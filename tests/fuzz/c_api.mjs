@@ -122,6 +122,56 @@ check(`
   '1', '2', 'ok cold2:function cold(a, b) { return a + b }', 'compiled'
 ])
 
+// The first call resolves forward declarations. Reruns reuse the code.
+check(`
+  function cold() { missing(); missing() }
+  function warm(x) {
+    x += 1
+    write(x)
+    write(x + delta)
+    return total
+  }
+  var total = 0
+  const delta = 2
+  function write(x) { total += x }
+  const first = warm(1)
+  write = x => total -= x
+  first + ':' + warm(1)
+`, 'lazy run lazy run lazy', ['deferred', 'ok 6:0', 'compiled', 'ok 6:0', 'compiled'])
+
+check(`
+  function get() { return later }
+  function self() { return self }
+  function make(x) { return function () { x += 1; return x } }
+  const old = self, inc = make(40)
+  self = 7
+  let error
+  try { get() } catch (e) { error = e.name }
+  let later = 3
+  const first = get()
+  later = 4;
+  [error, first, get(), old(), inc(), inc()].join()
+`, 'run run', ['ok ReferenceError,3,4,7,41,42', 'ok ReferenceError,3,4,7,41,42'])
+
+// Keep the inferred name, exact source, strict receiver and tail call.
+{
+  const fn = 'function (a, b,) { a += b; a && save(a); return pick(this, a, true, false, null) }'
+  const result = 'ok 5:5:warm:2:' + fn
+  check(`
+    'use strict'
+    const cold = function (x) { return x }
+    const warm = ${fn}, suffix = 1
+    function save(x) { total += x }
+    function pick(t, x, b, c, n) { return t === undefined && b && !c && n === null ? x : -1 }
+    var total = 0;
+    [warm(2, 3), total, warm.name, warm.length, warm.toString()].join(':')
+  `, 'lazy run lazy run lazy', ['deferred', result, 'compiled', result, 'compiled'])
+}
+
+for (const body of ['x() x()', 'x(1;return x', 'x + 1 = x', 'x = -1 ** 2', 'x();break']) {
+  check('function unused(x) {' + body + '}', 'run', ['compile -1'])
+}
+
 check(`
   function make(x) { return () => print(x) }
   setTimeout(make(1), 0)

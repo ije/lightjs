@@ -130,7 +130,7 @@ Lparse_stmt_for:
   cmp K,TOK_IN
   eq 32f
   cmp K,TOK_NAME
-  ne 6f
+  ne Lparse_for_init
 32:
   ld32(b,A,AST_KIND)
   cmp B,AST_ARRAY
@@ -206,11 +206,6 @@ Lparse_stmt_for:
   invoke(Lparse_loop_body)
   st(A,R,AST_C)
   jump Lparse_for_close
-6:
-  keep(A,A)
-  parse_node AST_EXPRESSION,24
-  take(B,C)
-  st(B,A,AST_A)
 Lparse_for_init:
   st(A,R,AST_A)
   ld(B,S,PARSE_FN)

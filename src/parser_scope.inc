@@ -45,16 +45,16 @@ Lparse_scope_open:
   st(A,S,PARSE_SCOPE)
   ret
 
-// Look up a lexical declaration from the host prelude or the script
-// enclosing a direct eval. These slots are not global object properties.
+// Look up an enclosing global lexical or a deferred function's script slot.
 // In: B = name entry
 // Out: C = global symbol or zero
 // Clobbers: D, E, F, G, H
 // Preserves: A, B, T, P, K, J, S, R
-Lparse_global_lexical:
+Lparse_global_binding:
   entry
   keep(A,B)
   keep(T,T)
+  imm(E,1)
   // Leave out the declarations of the script being compiled.
   ld(A,S,MODULE_BASE)
   ld(C,S,MODULE_CURRENT)
@@ -64,6 +64,18 @@ Lparse_global_lexical:
   jz(C,1f)
   ld(A,S,NEXT_NAME)
   ld(D,C,-16)
+  cmp D,-5
+  ne 2f
+  // Lazy script code survives reruns. Bind all original script slots,
+  // excluding globals added by host scripts during this run.
+  ld(D,S,EVAL_BLOCK)
+  jnz(D,1f)
+  imm(E,0)
+  ld(D,S,SCRIPT_BINDINGS)
+  jz(D,1f)
+  mov A,D
+  jump 1f
+2:
   cmp D,-3
   ne 1f
   ld(A,C,-40)
@@ -71,7 +83,7 @@ Lparse_global_lexical:
   ld(C,B,NAME_KEY)
   ld32(t,B,NAME_LENGTH)
   plus(T,C)
-  imm(B,1)
+  mov B,E
   invoke(Lfind_global)
   mov C,A
   take(T,D)
@@ -268,14 +280,26 @@ Lparse_scope_unresolved:
 52:
   keep(A,G)
   ld(B,A,AST_A)
-  invoke(Lparse_global_lexical)
+  invoke(Lparse_global_binding)
   take(A,G)
   imm(H,0)
   jz(C,4f)
   st(J,A,AST_B)
   st(B,J,VAR_NAME)
+  // All references in a standalone function share the same global slot.
+  ld(D,T,SCOPE_KIND)
+  cmp D,SCOPE_FUNCTION
+  ne 522f
+  st(J,B,NAME_VAR)
+  ld(D,T,SCOPE_FN)
+  st(D,J,VAR_FN)
+522:
   ld(D,C,16)
   plus(D,TOK_LET-Let)
+  cmp D,TOK_CONST
+  ls 523f
+  imm(D,TOK_VAR)
+523:
   st32(d,J,VAR_KIND)
   imm(D,WHERE_GLOBAL)
   st32(d,J,VAR_WHERE)
@@ -791,7 +815,7 @@ Lparse_declare_check_eval:
   entry
   keep(A,B)
   mov B,A
-  invoke(Lparse_global_lexical)
+  invoke(Lparse_global_binding)
   take(A,B)
   jnz(C,Lcompile_eval_conflict)
 #ifdef __aarch64__
@@ -1007,7 +1031,7 @@ Lparse_annex_vars:
   jz(F,7f)
 61:
   mov B,A
-  invoke(Lparse_global_lexical)
+  invoke(Lparse_global_binding)
   mov A,B
   jnz(C,8f)
 7:

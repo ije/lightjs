@@ -1,4 +1,10 @@
 const scale = String.raw`
+// Repeated calls share a name but must look up the callee each time.
+add(Function('let n = 0, f = x => { n += x; f = x => n -= x };' +
+  'f(1);f(2);'.repeat(5000) + '{ let f = () => n++; f();f() } return n')())
+add(Function('let n = 0; with ({ get f() { return () => ++n } }) { f();f() } return n')())
+add(eval('let f = x => x; f(1); (x = f(2)) => x; f(3); f(4)'))
+add(eval('let x = 0; for (x = 1; x < 3; x++) x; x?.toString()'))
 // Large function bodies put jumps out of the range of short branches.
 const forms = [
   'if (c) {P} else {P x++}',

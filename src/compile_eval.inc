@@ -64,6 +64,9 @@ Lcompile_eval:
   st(D,S,COMPILE_HEAP_LIMIT)
   imm(D,0)
   st(D,S,EVAL_BLOCK)
+  // The script already owns the source through the closing brace.
+  ld(R,B,-24)
+  jump 22f
 20:
   ld(R,B,-24)
   mov A,R
@@ -173,11 +176,20 @@ Lcompile_eval:
   invoke(Lparse_program)
   jump 12f
 11:
+  cmp B,-5
+  ne 111f
+  ld(A,S,EVAL_BLOCK)
+  jz(A,Lcompile_lazy_body)
+  imm(A,0)
+  jump 112f
+111:
   invoke(Lcompile_eval_scopes)
+112:
   ld(P,S,SOURCE)
   invoke(Lcompile_eval_program)
 12:
   invoke(Lgen_functions)
+Lcompile_eval_recycle:
   mov A,S
   ld(B,S,ARENA)
   ld(C,S,ARENA_TOP)
@@ -529,17 +541,11 @@ Lcompile_eval_program:
   ld(B,S,EVAL_SITE)
   ld(B,B,-16)
   cmp B,-5
-  ne 162f
+  ne 17f
   // Generate only the actual function, not a script creating a closure.
   ld(A,A,AST_A)
   st(A,S,PARSE_FUNCTIONS)
   imm(A,0)
-  jump 17f
-162:
-  keep(A,A)
-  parse_node AST_EXPRESSION,24
-  take(B,C)
-  st(B,A,AST_A)
   jump 17f
 16:
   imm(A,TOK_EOF)

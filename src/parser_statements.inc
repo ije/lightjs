@@ -58,8 +58,7 @@ Lparse_statements:
   keep(A,B)
   invoke(Lparse_statement)
   take(C,D)
-  ld(B,A,AST_A)
-  ld32(b,B,AST_KIND)
+  ld32(b,A,AST_KIND)
   cmp B,AST_STRING
   ne 22f
   cmp D,12
@@ -287,13 +286,14 @@ Lparse_stmt_empty:
   mov A,R
   leave
 Lparse_stmt_expression:
-  parse_node AST_EXPRESSION,24
-  keep(A,R)
+  // The root expression already has a list link.
+  ld(B,S,TOK_START)
+  keep(B,R)
   invoke(Lparse_expression)
-  take(R,D)
-  st(A,R,AST_A)
+  take(C,D)
   cmp K,58
   eq 2f
+  mov R,A
   ld32(b,A,AST_KIND)
   cmp B,AST_ASSIGN
   ne 11f
@@ -323,7 +323,8 @@ Lparse_stmt_expression:
   cmp B,AST_IDENT
   ne Lcompile_reject
   ld32(b,A,AST_POS)
-  ld32(c,R,AST_POS)
+  ld(E,S,SOURCE)
+  minus(C,E)
   cmp B,C
   ne Lcompile_reject
   ld(B,S,PARSE_SCOPE)

@@ -59,6 +59,34 @@ Lparse_call:
   invoke(Lparse_new)
   jump 2f
 1:
+  // Share the name reference, never the value loaded at a call site.
+  cmp K,TOK_NAME
+  ne 11f
+  byte(b,P,0)
+  cmp B,40
+  ne 11f
+  ld(B,S,PARSE_SCOPE)
+  ld(R,B,SCOPE_CALLEE)
+  jz(R,12f)
+  // Reparsing an arrow head can discard provisional references.
+  ld(C,B,SCOPE_REFS)
+  cmp C,R
+  ne 12f
+  ld(C,R,AST_A)
+  ld(D,S,TOK_VALUE)
+  cmp C,D
+  eq 13f
+12:
+  invoke(Lparse_ident)
+  mov R,A
+  ld(B,S,PARSE_SCOPE)
+  st(R,B,SCOPE_CALLEE)
+13:
+  invoke(Llex_next)
+  imm(A,0)
+  keep(A,A)
+  jump 51f
+11:
   invoke(Lparse_primary)
 2:
   mov R,A

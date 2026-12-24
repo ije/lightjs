@@ -188,6 +188,10 @@ Lgen_statement:
   check_stack 0,Lcompile_limit
   mov R,A
   ld32(b,R,AST_KIND)
+  mov C,B
+  minus(C,AST_FIELD)
+  cmp C,AST_RESOURCES-AST_FIELD
+  hi Lgen_stmt_expression
   cmp B,AST_DECLARE
   ne Lgen_stmt_annex
   ld(C,R,AST_B)
@@ -273,7 +277,7 @@ Lgen_stmt_annex:
   cmp B,AST_FIELD
   eq Lgen_stmt_field
   cmp B,AST_ANNEX
-  ne Lgen_stmt_expression
+  ne Lgen_stmt_var
   ld(A,R,AST_B)
   jz(A,Lgen_stmt_done)
   ld(A,R,AST_A)
@@ -282,9 +286,6 @@ Lgen_stmt_annex:
   invoke(Lgen_store_var)
   leave
 Lgen_stmt_expression:
-  cmp B,AST_EXPRESSION
-  ne Lgen_stmt_var
-  ld(A,R,AST_A)
   ld(B,S,GEN_COMPLETION)
   cmp B,0
   negv 2f

@@ -1045,8 +1045,9 @@ _\name:
 #define AST_TAIL       29   // AST_CALL in strict tail position
 #define AST_CONCAT     30   // A first string literal, B last
 #define AST_TEMPLATE   31   // A frozen template object at one tagged site
-#define AST_EXPR_LAST  31
-#define AST_EXPRESSION 32   // A expression
+
+// Statements occupy one range. Expressions link directly into statement lists.
+#define AST_FIELD      32   // A raw key, B value or 0, C this. Defines a field in the initializer of a class.
 #define AST_VAR        33   // A initializers, B last plain declaration, C kind
 #define AST_RETURN     34   // A expression or 0
 #define AST_IF         35   // A test, B then, C else
@@ -1067,21 +1068,21 @@ _\name:
 #define AST_WITH       50   // A object, B body, C slot + 1 (bit 32 for loops), D owner
 #define AST_ANNEX      51   // A block binding, B outer variable or 0, C enclosing scope
 #define AST_FOROF      52   // A target, B iterable, C body, D iterator register
-#define AST_CLASS      53   // A constructor, B members, C inner binding, D name. See N_CLASS_* above.
+#define AST_RESOURCES  53   // A protected statement, B stack register, C for-of declaration
+
 #define AST_CHAIN      54   // A expression, B jumps to its end
 #define AST_OPTIONAL   55   // A reference or value, B enclosing chain
+#define AST_CLASS      56   // A constructor, B members, C inner binding, D name. See N_CLASS_* above.
 #define AST_SUPER_GET  57   // A key expression
 #define AST_SUPER_CALL 58   // A arguments
 #define AST_YIELD      59   // A expression or 0, B delegate
 #define AST_AWAIT      60   // A expression
 #define AST_PRIVATE    61   // private name reference, same layout as AST_IDENT
 #define AST_IMPORT     62   // A specifier or 0 for meta, B options, C phase
-#define AST_RESOURCES  64   // A protected statement, B stack register, C for-of declaration
 #define AST_USING_BIND 65   // like AST_ASSIGN, A points to the using declaration
 #define AST_ARG_LENGTH 66   // verified read of the current arguments vector
 #define AST_ARG_AT     67   // B index
 #define AST_ARG_APPLY  68   // A member receiving this and arguments
-#define AST_FIELD      56   // A raw key, B value or 0, C this. Defines a field in the initializer of a class.
 #define AST_LOCAL_FN   69   // anonymous function used only as a direct callee
 
 // Scope.
@@ -1098,7 +1099,8 @@ _\name:
 #define SCOPE_VARS_INDEX  80 // name indexes of long lists, or 0
 #define SCOPE_DECLS_INDEX 88
 #define SCOPE_ITER      96   // iteration slots used by the scopes inside
-#define SCOPE_SIZE      104
+#define SCOPE_CALLEE    104   // last bare callee in this scope
+#define SCOPE_SIZE      112
 
 // Scope kinds. A block is the only zero kind.
 #define SCOPE_BLOCK     0

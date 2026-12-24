@@ -7,16 +7,47 @@ Lparse_async_function:
   invoke(Lparse_function)
   leave
 
-// Validate one return expression without building its AST. Names can only
-// read parameters. Anything requiring scope resolution or a larger grammar
-// restarts at return, so all early errors are still reported at parse time.
-Lparse_preparse_return:
+// Validate expression statements and a final return without building an AST.
+// Restart at the first token for captures or more complex syntax.
+// In: R = ordinary function, K = first body token
+// Out: A = -1 at the closing brace, or 0 at the first token
+// Clobbers: B, C, D, E, F, G, H, T, P, K, J
+// Preserves: S, R
+Lparse_preparse_body:
   entry
   ld(A,S,TOK_START)
   ld(B,R,FUNC_SCOPE)
+  ld(C,B,SCOPE_PARENT)
   ld(B,B,SCOPE_VARS)
+  // Only a direct child of the script can resolve free names without
+  // capturing a scope. A prelude has a separate set of globals.
+  imm(D,0)
+  ld(C,C,SCOPE_KIND)
+  cmp C,SCOPE_SCRIPT
+  ne 1f
+  ld(C,S,EVAL_SITE)
+  jnz(C,1f)
+  ld(C,S,MODULE_CURRENT)
+  jnz(C,1f)
+  ld(C,S,MODULE_HOST)
+  jz(C,2f)
+  ld(C,C,80)
+  jnz(C,1f)
+2:
+  mov D,R
+1:
+  keep(D,D)
   keep(A,B)
-  // Two bits per open group (0), call (1), or index (2). 3 is the root.
+  // Two bits per group (0), call (1), or index (2). Roots end in 3.
+  // 3 = return, 7 = statement head, 11 = rest of statement.
+Lparse_preparse_statement:
+  cmp K,TOK_NAME
+  ne 1f
+  imm(R,7)
+  jump Lparse_preparse_operand
+1:
+  cmp K,TOK_RETURN
+  ne Lparse_preparse_fallback
   imm(R,3)
   invoke(Llex_next)
   ld(B,S,TOK_NL)
@@ -29,7 +60,7 @@ Lparse_preparse_operand:
   jnz(B,Lparse_preparse_fallback)
   ld(B,SP,8)
 11:
-  jz(B,Lparse_preparse_fallback)
+  jz(B,13f)
   ld(C,B,VAR_NAME)
   cmp C,A
   eq 12f
@@ -38,6 +69,14 @@ Lparse_preparse_operand:
 12:
   ld32(c,B,VAR_KIND)
   jnz(C,Lparse_preparse_fallback)
+  jump 4f
+13:
+  // A declaration's own name would bind differently as an expression.
+  ld(B,SP,16)
+  jz(B,Lparse_preparse_fallback)
+  ld(C,B,FUNC_NAME)
+  cmp A,C
+  eq Lparse_preparse_fallback
   jump 4f
 2:
   cmp K,TOK_NUMBER
@@ -75,6 +114,25 @@ Lparse_preparse_operator:
   jump Lparse_preparse_operand
 4:
   invoke(Llex_next)
+  // Only a bare name at the start of a statement can be assigned here.
+  cmp R,7
+  ne 40f
+  imm(R,11)
+  cmp K,61
+  eq Lparse_preparse_operator
+  cmp K,TOK_ASSIGN_OP
+  eq Lparse_preparse_operator
+40:
+  cmp K,59
+  eq 60f
+  cmp K,41
+  ne 401f
+  mov A,R
+  mask(A,3)
+  cmp A,1
+  ls 53f
+  jump Lparse_preparse_fallback
+401:
   cmp K,46
   ne 41f
   invoke(Llex_next)
@@ -117,15 +175,9 @@ Lparse_preparse_operator:
   mov A,R
   mask(A,3)
   cmp K,44
-  ne 51f
-  cmp A,1
-  eq Lparse_preparse_operator
-  jump Lparse_preparse_fallback
-51:
-  cmp K,41
   ne 52f
   cmp A,1
-  ls 53f
+  eq Lparse_preparse_operator
   jump Lparse_preparse_fallback
 52:
   cmp K,93
@@ -137,7 +189,7 @@ Lparse_preparse_operator:
   jump 4b
 6:
   cmp K,255
-  hi Lparse_preparse_fallback
+  hi 60f
   // Nullish coalescing and exponentiation have extra grammar restrictions.
   cmp K,TOK_NULLISH
   eq Lparse_preparse_fallback
@@ -147,19 +199,33 @@ Lparse_preparse_operator:
   plus(A,K)
   byte(a,A,0)
   jnz(A,Lparse_preparse_operator)
-  cmp R,3
+60:
+  mov A,R
+  mask(A,3)
+  cmp A,3
   ne Lparse_preparse_fallback
   cmp K,59
   ne 61f
   invoke(Llex_next)
+  jump 62f
 61:
   cmp K,125
-  ne Lparse_preparse_fallback
-  plus(SP,16)
+  eq 63f
+  ld(A,S,TOK_NL)
+  jz(A,Lparse_preparse_fallback)
+62:
+  cmp K,125
+  eq 63f
+  cmp R,11
+  eq Lparse_preparse_statement
+  jump Lparse_preparse_fallback
+63:
+  plus(SP,32)
   imm(A,-1)
   leave
 Lparse_preparse_fallback:
   take(P,B)
+  plus(SP,16)
   invoke(Llex_next)
   imm(A,0)
   leave
@@ -580,7 +646,10 @@ Lparse_function_block:
   st(A,S,PARSE_NO_IN)
   parse_expect 123
   cmp K,TOK_RETURN
+  eq 619f
+  cmp K,TOK_NAME
   ne 621f
+619:
   ld(B,R,FUNC_BODY)
   jz(B,621f)
   ld(B,R,FUNC_FLAGS)
@@ -594,7 +663,7 @@ Lparse_function_block:
   cmp B,-5
   eq 621f
 620:
-  invoke(Lparse_preparse_return)
+  invoke(Lparse_preparse_body)
   jnz(A,622f)
 621:
   imm(A,125)

@@ -26,10 +26,6 @@ Llex_precedence:
 Llex_keyword_list:
   .short TOK_VAR
   .asciz "var"
-  .short TOK_FUNCTION
-  .asciz "function"
-  .short TOK_RETURN
-  .asciz "return"
   .short TOK_IF
   .asciz "if"
   .short TOK_ELSE
@@ -46,14 +42,6 @@ Llex_keyword_list:
   .asciz "continue"
   .short TOK_NEW
   .asciz "new"
-  .short TOK_THIS
-  .asciz "this"
-  .short TOK_NULL
-  .asciz "null"
-  .short TOK_TRUE
-  .asciz "true"
-  .short TOK_FALSE
-  .asciz "false"
   .short TOK_TYPEOF
   .asciz "typeof"
   .short TOK_VOID
@@ -103,10 +91,6 @@ Llex_keyword_list:
   .short TOK_UNSUPPORTED
   .asciz "enum"
   // Names with restrictions in strict code.
-  .short 1
-  .asciz "eval"
-  .short 2
-  .asciz "arguments"
   .short 3
   .asciz "implements"
   .short 3
@@ -121,14 +105,40 @@ Llex_keyword_list:
   .asciz "public"
   .short 3
   .asciz "static"
+// Only these words can have special meaning in a preparsed script function.
+Llex_lazy_keywords:
+  .short TOK_FUNCTION
+  .asciz "function"
+  .short TOK_RETURN
+  .asciz "return"
+  .short TOK_THIS
+  .asciz "this"
+  .short TOK_NULL
+  .asciz "null"
+  .short TOK_TRUE
+  .asciz "true"
+  .short TOK_FALSE
+  .asciz "false"
+  .short 1
+  .asciz "eval"
+  .short 2
+  .asciz "arguments"
   .short 0
 .p2align 2
 
-// Enter every keyword in the name table.
+// Enter keywords in the name table.
 Llex_keywords:
   entry
   keep(P,K)
   addr(P,Llex_keyword_list)
+  ld(B,S,EVAL_SITE)
+  jz(B,1f)
+  ld(B,B,-16)
+  cmp B,-5
+  ne 1f
+  ld(B,S,EVAL_BLOCK)
+  jnz(B,1f)
+  addr(P,Llex_lazy_keywords)
 1:
   ld16(a,P,0)
   jz(A,2f)
@@ -176,32 +186,31 @@ Llex_next:
   imm(A,0)
   st(A,S,TOK_NL)
 Llex_skip:
-  byte(k,P,0)
   addr(B,Llex_class)
+1:
+  byte(k,P,0)
   byte(a,B,K)
   cmp A,1
-  ne 1f
+  eq 2f
+  cmp A,2
+  ne 3f
+  st(P,S,TOK_NL)
+2:
   plus(P,1)
-  jump Llex_skip
-1:
+  jump 1b
+3:
   st(P,S,TOK_START)
-  cmp A,3
-  eq Llex_name
   cmp A,5
   ne 1f
   plus(P,1)
   ret
 1:
+  cmp A,3
+  eq Llex_ascii_name
   cmp A,6
   eq Llex_operator
   cmp A,4
   eq Llex_number
-  cmp A,2
-  ne 1f
-  st(P,S,TOK_NL)
-  plus(P,1)
-  jump Llex_skip
-1:
   cmp A,7
   eq Llex_string
   cmp A,8

@@ -45,10 +45,12 @@ Lgen_callee:
   cmp C,AST_IDENT
   ne 21f
   ld16(c,R,AST_D+6)
-  jz(C,21f)
+  jz(C,20f)
   plus(B,6)
-  invoke(Lgen_load_ident)
-  leave
+  jump Lgen_ident
+20:
+  imm(B,0)
+  jump Lgen_ident
 21:
   invoke(Lgen_expr)
   leave

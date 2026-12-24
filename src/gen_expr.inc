@@ -102,11 +102,6 @@ Lgen_effect_update:
   st(B,A,AST_C)
   jump Lgen_expr
 
-Lgen_load_ident:
-  entry
-  mov R,A
-  jump Lgen_ident
-
 // Read from the same with reference the subsequent store will use.
 Lgen_read_capture:
   entry

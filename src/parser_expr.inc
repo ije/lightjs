@@ -49,6 +49,23 @@ Lparse_expression:
 3:
   leave
 
+// A checked expression statement starts with a name. Only that name
+// can be an assignment target, and postfix updates were ruled out.
+// In: K = first name of a preparsed statement
+// Out: A = expression node, K = next token
+// Clobbers: B, C, D, E, F, G, H, T, P, J
+// Preserves: S, R
+Lparse_lazy_expression:
+  entry
+  invoke(Lparse_call)
+  cmp K,61
+  eq Lparse_assign_tail
+  cmp K,TOK_ASSIGN_OP
+  eq Lparse_assign_tail
+  imm(B,0)
+  keep(B,B)
+  jump Lparse_binary_next
+
 // In: K = first token
 // Out: A = AssignmentExpression node, K = next token
 // Clobbers: B, C, D, E, F, G, H, T, P, J
@@ -175,6 +192,7 @@ Lparse_assign:
   eq Lcompile_reject
   leave
 3:
+Lparse_assign_tail:
   imm(R,0)
   cmp K,61
   eq 1f
@@ -241,6 +259,21 @@ Lparse_expression_in:
   addr(A,Lparse_expression)
   jump 1f
 Lparse_assign_in:
+  // A delimiter after a name or literal ends the whole list item.
+  mov B,K
+  minus(B,TOK_NAME)
+  cmp B,TOK_STRING-TOK_NAME
+  hi 2f
+  byte(b,P,0)
+  cmp B,41
+  eq Lparse_primary
+  cmp B,44
+  eq Lparse_primary
+  cmp B,93
+  eq Lparse_primary
+  cmp B,125
+  eq Lparse_primary
+2:
   addr(A,Lparse_assign)
 1:
   entry
@@ -291,6 +324,14 @@ Lparse_binary:
   mov A,R
   jump Lparse_binary_next
 11:
+  mov B,K
+  minus(B,TOK_NAME)
+  cmp B,TOK_STRING-TOK_NAME
+  hi 12f
+  check_stack 0,Lcompile_limit
+  invoke(Lparse_postfix)
+  jump Lparse_binary_next
+12:
   invoke(Lparse_unary)
 Lparse_binary_next:
   // B = precedence, C = operator of K.

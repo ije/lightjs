@@ -172,15 +172,11 @@ Lgen_function_metadata:
 71:
   jz(D,74f)
   ld32(f,D,AST_KIND)
-  cmp F,AST_EXPRESSION
+  cmp F,AST_ASSIGN
   ne 72f
-  ld(F,D,AST_A)
-  ld32(g,F,AST_KIND)
-  cmp G,AST_ASSIGN
-  ne 72f
-  ld(G,F,AST_A)
+  ld(G,D,AST_A)
   jnz(G,72f)
-  ld(F,F,AST_B)
+  ld(F,D,AST_B)
   ld32(g,F,AST_KIND)
   cmp G,AST_MEMBER
   ne 72f

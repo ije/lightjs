@@ -93,6 +93,8 @@ Lcompile_lazy_entry:
   ld(C,S,HEAP)
   st(C,S,LAZY_NEXT)
   st(B,S,HEAP)
+  plus(SP,112)
+  jump 7f
 3:
   plus(SP,96)
   // Only the body shows if there is a tail call.
@@ -101,30 +103,11 @@ Lcompile_lazy_entry:
   ld(C,R,FLAGS)
   bits(D,C)
   take(B,C)
-  jz(B,4f)
   ld(C,R,FN_NAME)
   st(C,A,FN_NAME)
   st(D,A,FLAGS)
   st(A,B,0)
   mov B,A
-  jump 5f
-4:
-  // Retain the original descriptor, inferred name and source position.
-  st(D,R,FLAGS)
-  ld(B,A,FNDESC_CODE)
-  st(B,R,FNDESC_CODE)
-  ld(B,A,FNDESC_FRAME)
-  st(B,R,FNDESC_FRAME)
-  ld(B,A,FNDESC_COUNTER)
-  st(B,R,FNDESC_COUNTER)
-  ld(B,A,FNDESC_CODE_END)
-  st(B,R,FNDESC_CODE_END)
-  ld(B,A,FNDESC_CONSTS)
-  st(B,R,FNDESC_CONSTS)
-  st(R,B,CODE_HDR_DESC)
-  addr(B,Linterp_enter)
-  st(B,R,ENTRY_PC)
-  jump 7f
 5:
   st(B,R,FNDESC_CODE)
 Lcompile_lazy_install:
@@ -139,3 +122,92 @@ Lcompile_lazy_install:
   pop R
 #endif
   jump Linterp_enter
+
+// Script functions accepted by Lparse_preparse_body have simple parameters,
+// no captures and no references to their own name. Stop at the closing brace
+// without reading the next token in the enclosing script.
+// In: EVAL_SITE = lazy site, SOURCE = function start, J = fresh arena
+// Out: original descriptor with bytecode, via Lcompile_eval_recycle
+// Clobbers: A, B, C, D, E, F, G, H, T, P, K, J, R
+// Preserves: S
+Lcompile_lazy_body:
+  ld(P,S,SOURCE)
+  parse_alloc FUNC_BYTES
+  mov R,A
+  st(P,R,FUNC_START)
+  st(R,S,PARSE_FUNCTIONS)
+  st(R,S,PARSE_FN_TAIL)
+  st(R,S,PARSE_FN)
+  ld(B,S,EVAL_SITE)
+  ld(B,B,0)
+  st(B,R,FUNC_FLAGS)
+  imm(A,SCOPE_FUNCTION)
+  invoke(Lparse_scope_open)
+  st(A,R,FUNC_SCOPE)
+  invoke(Llex_next)
+  parse_expect TOK_FUNCTION
+  cmp K,TOK_NAME
+  ne 1f
+  invoke(Llex_next)
+1:
+  parse_expect 40
+2:
+  cmp K,41
+  eq 3f
+  cmp K,TOK_NAME
+  ne Lcompile_reject
+  ld(A,S,TOK_VALUE)
+  imm(B,0)
+  invoke(Lparse_declare)
+  invoke(Llex_next)
+  cmp K,44
+  ne 3f
+  invoke(Llex_next)
+  jump 2b
+3:
+  ld(A,R,FUNC_NLOCALS)
+  st(A,R,FUNC_NPARAMS)
+  parse_expect 41
+  parse_expect 123
+  // The preparse proved each statement is an assignment expression
+  // or the final return. No directives, declarations or labels remain.
+  mov A,R
+  plus(R,FUNC_BODY)
+  keep(A,A)
+4:
+  cmp K,TOK_NAME
+  ne 6f
+  invoke(Lparse_lazy_expression)
+  st(A,R,0)
+  mov R,A
+  plus(R,AST_NEXT)
+  cmp K,59
+  ne 5f
+  invoke(Llex_next)
+5:
+  cmp K,125
+  ne 4b
+  jump 7f
+6:
+  cmp K,TOK_RETURN
+  ne Lcompile_reject
+  invoke(Lparse_statement)
+  st(A,R,0)
+7:
+  take(R,B)
+  cmp K,125
+  ne Lcompile_reject
+  st(P,R,FUNC_END)
+  invoke(Lparse_scope_close)
+  ld(A,S,EVAL_SITE)
+  ld(B,A,-24)
+  ld(C,S,SOURCE)
+  plus(B,C)
+  cmp P,B
+  ne Lcompile_reject
+  ld(A,A,-8)
+  st(A,R,FUNC_DESC)
+  st(A,S,SCRIPT_DESC)
+  st(J,S,ARENA_TOP)
+  invoke(Lgen_function)
+  jump Lcompile_eval_recycle

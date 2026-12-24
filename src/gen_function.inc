@@ -323,11 +323,10 @@ Lgen_function:
   ld(A,B,AST_NEXT)
   jnz(A,1010f)
   ld32(a,B,AST_KIND)
+  cmp A,AST_CALL
+  eq Lgen_reserve_arguments
   cmp A,AST_RETURN
-  eq 1011f
-  cmp A,AST_EXPRESSION
   ne 1010f
-1011:
   ld(A,B,AST_A)
   jz(A,Lgen_reserve_arguments)
   ld32(a,A,AST_KIND)
@@ -1014,5 +1013,21 @@ Lgen_function_return:
   mask(A,-16)
   st(A,R,FNDESC_FRAME)
 
-// Fall through to Lgen_function_metadata.
+  // First call of a script function. Keep its original source and name.
+  ld(B,R,ENTRY_PC)
+  jz(B,Lgen_function_metadata)
+  take(C,A)
+#ifdef __aarch64__
+  ld(A,C,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_TAIL)
+  jz(A,7f)
+  ld(A,R,FLAGS)
+  bits(A,RETURNS_CALL)
+  st(A,R,FLAGS)
+7:
+#endif
+  addr(A,Linterp_enter)
+  st(A,R,ENTRY_PC)
+  leave
+
 #include "gen_metadata.inc"

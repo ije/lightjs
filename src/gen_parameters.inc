@@ -107,21 +107,21 @@ Lgen_check_parameters:
 3:
   jz(D,Lgen_eager_args)
   ld32(b,D,AST_KIND)
-  cmp B,AST_RETURN
-  eq 4f
-  cmp B,AST_EXPRESSION
-  ne Lgen_eager_args
-  ld(C,D,AST_A)
-  ld32(c,C,AST_KIND)
-  cmp C,AST_STRING
+  cmp B,AST_STRING
   ne 4f
   ld(D,D,AST_NEXT)
   jump 3b
 4:
   ld(C,D,AST_NEXT)
   jnz(C,Lgen_eager_args)
+  mov E,D
+  cmp B,AST_CALL
+  eq 40f
+  cmp B,AST_RETURN
+  ne Lgen_eager_args
   ld(E,D,AST_A)
   jz(E,Lgen_eager_args)
+40:
   ld32(c,E,AST_KIND)
   cmp C,AST_MEMBER
   eq 41f

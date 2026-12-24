@@ -2,8 +2,6 @@
 
 Llex_number:
   entry
-  imm(A,0)
-  imm(D,0)
   cmp K,48
   ne 1f
   byte(b,P,1)
@@ -27,20 +25,27 @@ Llex_number:
   jnz(C,Lcompile_reject)
   jump Llex_extended
 1:
-  mov B,A
-  shlq(B,2)
-  plus(A,B)
-  shlq(A,1)
-  plus(A,K)
+  mov A,K
   minus(A,48)
-  plus(D,1)
+  mov D,P
+2:
   plus(P,1)
   byte(k,P,0)
   mov B,K
   minus(B,48)
   cmp B,9
-  ls 1b
-  cmp D,15
+  hi 3f
+#ifdef __aarch64__
+  add A,A,A,lsl 2
+  add A,B,A,lsl 1
+#else
+  lea A,[A+A*4]
+  lea A,[B+A*2]
+#endif
+  jump 2b
+3:
+  plus(D,15)
+  cmp P,D
   hi Llex_extended
   cmp K,46
   eq Llex_extended

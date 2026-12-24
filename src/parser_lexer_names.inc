@@ -9,6 +9,10 @@ Llex_name:
   hs Llex_unicode
   cmp K,92
   eq Llex_unicode
+  jump 1f
+Llex_ascii_name:
+  entry
+  imm(R,0)
 1:
 #ifdef __aarch64__
   add w23,w23,w23,lsl 8
@@ -303,6 +307,21 @@ Llex_name_entry:
   ls 7f
   ld(H,A,NAME_KEY)
   mov T,C
+  // Compare the two ends of a short identifier without reading past it.
+  cmp D,8
+  hi 30f
+  ld32(b,H,0)
+  ld32(k,T,0)
+  cmp B,K
+  ne 41f
+  plus(H,D)
+  plus(T,D)
+  ld32(b,H,-4)
+  ld32(k,T,-4)
+  cmp B,K
+  eq 7f
+  jump 41f
+30:
 #ifdef __aarch64__
   mov x9,D
 31:
