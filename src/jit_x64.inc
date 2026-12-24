@@ -467,21 +467,6 @@ Ljit_publish:
   add SP,16
   test A,A
   jz Ljit_fail
-#ifdef LJS_PERF
-  mov [SP],A
-  mov T,S
-  mov B,P
-  mov C,A
-  lea A,[R+JIT_CODE]
-  mov D,J
-  sub D,A
-  mov A,[R+JIT_SLOT]
-  mov E,[A]
-  lea F,[P+FNDESC_JIT]
-  sub F,A
-  call ext(js_perf_code)
-  mov A,[SP]
-#endif
   mov B,[R+JIT_SLOT]
 #ifndef LJS_VM_NOOPT
   lea D,[P+FNDESC_JIT]
@@ -527,13 +512,6 @@ Ljit_publish:
   mov [B],A
   jmp Ljit_done
 Ljit_fail:
-#ifdef LJS_PERF
-  mov T,P
-  mov B,K
-  mov A,[R+JIT_SLOT]
-  mov C,[A]
-  call ext(js_perf_skip)
-#endif
   mov A,[R+JIT_SLOT]
   mov A,[A]
 #ifndef LJS_VM_NOOPT

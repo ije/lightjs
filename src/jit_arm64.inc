@@ -712,20 +712,6 @@ Ljit_finish:
   ldr x0,[sp,96]
 8:
 #endif
-#ifdef LJS_PERF
-  cbz x0,8f
-  str x0,[sp,96]
-  mov x2,x0
-  mov x0,S
-  ldr x1,[CTX,JIT_DESC]
-  ldr x9,[CTX,JIT_OUT]
-  sub x3,J,x9
-  ldr x4,[CTX,JIT_OPT]
-  ldr x5,[CTX,JIT_ENTRY]
-  system(js_perf_code)
-  ldr x0,[sp,96]
-8:
-#endif
 #ifdef LJS_VM_DEBUG
   // A place for a debugger breakpoint: x0 = code, x1 = size.
   str x0,[sp,96]

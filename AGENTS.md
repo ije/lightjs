@@ -128,18 +128,13 @@ follow `Lref_compile` in `wasm_ref` → `Lref_emit` in `wasm_jit` →
 
 Use trusted inputs. There is no execution timeout. `make` builds
 `build/<arm64|x64>/liblightjs.a`. Test shared changes on both CPUs.
-On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 testfuzz` for x64.
+On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
 
-- `make test262` clones Test262 if needed. Set `TEST262` for a local checkout,
+- `make test262` clones Test262 into `tests/TEST262` if needed. Set
   `TEST262_JOBS` for workers or `TEST262_REJECTIONS=1` for unhandled rejections.
-  Filter with `GROUPS='built-ins/Set language/expressions/yield'`.
-- `make testfuzz` compares with Node.js 26 or later and runs the runtime, event
-  and Wasm checks. Set `NODE=path` if `node` is older. Filter with `GROUPS='regexp dates loops'` or `GROUPS='runtime c_api wasm'`.
-  Set `SEED=n` for other random inputs. A failure prints its seed.
+  After building, run a subset with `node tests/test262.mjs built-ins/Set language/expressions/yield`.
 - Run `make bench` before and after performance changes on the same CPU.
-  Use `BENCH_DIR` for local Octane scripts or `GROUPS=v8-v7` for the V8 subset.
-- Run `make profile GROUPS='richards path/to/file.js'` on macOS to find hot code.
-  See below.
+  After building, run the V8 subset with `node tests/bench.mjs v8-v7`.
 - Verify generated tables manually. Make does not rebuild them.
 
 ```sh
@@ -161,21 +156,3 @@ pass a local data directory as the first argument.
 - `node scripts/words.mjs` writes `src/intl_words_data.bin` and its assembly
   wrapper `src/intl_words_data.inc`. Offline inputs are ICU 78.1 `cjdict.txt`
   and `thaidict.txt` plus the extracted `flores200_dataset/` directory.
-
-## Profile
-
-`make profile` samples the main thread every 0.2 ms in its own build, `build/<cpu>/profile`.
-Release code has no hooks. Set `TOP=n` for longer lists. Octane names need the
-scripts from `make bench`. The report shows:
-
-- Time per tier. `runtime`, `gc` and `jit compiler` are grouped by source file name.
-- JS functions as `line:column`, with the engine work done in their frames. `skip` names
-  the opcode and bytecode offset that stopped the optimizer, `exit` the one where
-  optimized code left (ARM64 only). For an inlined callee, the offset is in the callee.
-- Engine labels and lines in `src/`. A macro counts at the line that uses it.
-- Machine code blocks. Each `.s` file lists the share of samples per instruction.
-  A sample can land just after the slow instruction or at a branch target.
-
-`js_perf_code` and `js_perf_native` report published code under `LJS_PERF`.
-Call one of them from any new code publisher. `tests/runner.c` receives the
-events and `tests/profile.mjs` prints the report. Use `make bench` for scores.

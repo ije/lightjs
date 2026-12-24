@@ -6,14 +6,11 @@ import { constants } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const [engine, checkout, ...groups] = process.argv.slice(2)
-if (process.env.LJS_VM_AUDIT === '1') console.log('VM coverage audit. Compile -7 means unsupported.')
-const root = join(checkout || '', 'test')
-if (!checkout || !statSync(root, { throwIfNoEntry: false })?.isDirectory() ||
-    !statSync(join(checkout, 'harness'), { throwIfNoEntry: false })?.isDirectory()) {
-  console.error('Set TEST262 to a local checkout containing test/ and harness/')
-  process.exit(1)
-}
+const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
+const engine = join(import.meta.dirname, '..', 'build', cpu, 'test262')
+const checkout = join(import.meta.dirname, 'TEST262')
+const root = join(checkout, 'test')
+const groups = process.argv.slice(2)
 
 const files = new Set()
 for (const group of groups.length ? groups : ['.']) {
@@ -99,7 +96,7 @@ function items(meta, key) {
 }
 
 const counts = { fixtures: 0, modules: 0, async: 0, positive: 0, parse: 0, runtime: 0,
-  resolution: 0, modulePassed: 0, asyncPassed: 0, vm: 0 }
+  resolution: 0, modulePassed: 0, asyncPassed: 0 }
 
 // Workers pull files as they finish. Preserve file order for diagnostics.
 const queue = [...files].entries()
@@ -190,17 +187,12 @@ async function run() {
         input.write(prefix)
         input.write(name)
         input.uncork()
-        const { value, done } = await worker.replies.next()
+        let { value: reply, done } = await worker.replies.next()
         if (done) {
           const [code, signal] = await worker.exit
           worker = null
           report(mode, phase, signal === 'SIGALRM' ? 'timeout' : 'exit ' + (signal ? -constants.signals[signal] : code))
           continue
-        }
-        let reply = value
-        if (reply.startsWith('vm ')) {
-          counts.vm++
-          reply = reply.slice(3)
         }
         const unhandled = /^unhandled (\d+) /.exec(reply)
         if (unhandled) {
@@ -248,6 +240,5 @@ if (rejections.length) {
 console.log('Module files ' + counts.modules + ', passing ' + counts.modulePassed +
   ' including ' + counts.resolution + ' resolution errors')
 const passed = counts.positive + counts.parse + counts.runtime + counts.resolution
-if (counts.vm || process.env.TEST262_VM === '1') console.log('Compiled by VM', counts.vm, 'of', passed + failed, 'variants')
 console.log('Passed ' + passed + ' of ' + (passed + failed) + ' variants')
 process.exitCode = failed || !passed ? 1 : 0

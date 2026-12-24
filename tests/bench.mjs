@@ -3,11 +3,13 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
+const build = join(import.meta.dirname, '..', 'build')
 const revision = 'a17d4e0aabe52719fab1074f4b566d16d08a563c'
-const dir = process.env.BENCH_DIR || join('build', 'javascript-zoo', revision)
+const dir = join(build, 'javascript-zoo', revision)
 const v8v7 = ['richards', 'deltablue', 'crypto', 'raytrace', 'earley-boyer', 'regexp', 'splay', 'navier-stokes']
 const octane = [...v8v7, 'pdfjs', 'mandreel', 'gbemu', 'code-load', 'box2d', 'zlib', 'typescript']
-const groups = process.argv.slice(3).map(name => name.replace(/\.js$/, ''))
+const groups = process.argv.slice(2).map(name => name.replace(/\.js$/, ''))
 const isV8 = groups.length === 1 && groups[0] === 'v8-v7'
 const tests = isV8 ? v8v7 : groups.length ? [...new Set(groups)] : octane
 for (const test of tests) {
@@ -20,34 +22,25 @@ async function download(url, timeout = 180000) {
   return Buffer.from(await response.arrayBuffer())
 }
 
-if (!process.env.BENCH_DIR) {
-  mkdirSync(dir, { recursive: true })
-  await Promise.all(tests.map(async test => {
-    const file = join(dir, test + '.js')
-    if (existsSync(file)) return
-    console.log('Downloading', test + '.js')
-    const url = `https://raw.githubusercontent.com/ivankra/javascript-zoo/${revision}/bench/${test}.js`
-    writeFileSync(file, await download(url))
-  }))
-}
+mkdirSync(dir, { recursive: true })
+await Promise.all(tests.map(async test => {
+  const file = join(dir, test + '.js')
+  if (existsSync(file)) return
+  console.log('Downloading', test + '.js')
+  const url = `https://raw.githubusercontent.com/ivankra/javascript-zoo/${revision}/bench/${test}.js`
+  writeFileSync(file, await download(url))
+}))
 
 const repeats = Number(process.env.BENCH_RUNS ?? 1)
 if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats % 2 === 0) throw new Error('BENCH_RUNS must be a positive odd integer')
-const engines = { lightjs: process.argv[2] }
-if (process.env.BENCH_COMPARE) {
-  engines.old = process.env.BENCH_OLD || process.argv[2] + '-old'
-  if (!existsSync(engines.old)) throw new Error('Set BENCH_OLD to a saved benchmark executable')
-}
-if (process.env.BENCH_X64) engines.x64 = process.env.BENCH_X64
-const native = Object.keys(engines).length
+const engines = { lightjs: join(build, cpu, 'bench'), d8: process.env.D8 }
 const options = { encoding: 'utf8', timeout: 180000 }
-const mac = process.platform === 'darwin'
+const isMac = process.platform === 'darwin'
 
-engines.d8 = process.env.D8
 if (!engines.d8) {
-  const target = (mac ? 'mac' : 'linux') + (process.arch === 'arm64' ? '-arm64' : '64')
+  const target = (isMac ? 'mac' : 'linux') + (process.arch === 'arm64' ? '-arm64' : '64')
   const url = `https://storage.googleapis.com/chromium-v8/official/canary/v8-${target}-rel-`
-  const cache = join('build', 'v8', target)
+  const cache = join(build, 'v8', target)
   engines.d8 = join(cache, 'd8')
   const cached = spawnSync(engines.d8, ['-e', 'print(version())'], options).stdout?.trim()
   let version = cached
@@ -70,7 +63,7 @@ if (!engines.d8) {
 console.log('d8', execFileSync(engines.d8, ['--version'], options).trim())
 
 if (process.env.JSC) engines.jsc = process.env.JSC
-else if (mac) {
+else if (isMac) {
   const framework = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current'
   engines.jsc = join(framework, 'Helpers/jsc')
   const plist = join(framework, 'Resources/Info.plist')
@@ -79,10 +72,6 @@ else if (mac) {
 const names = Object.keys(engines)
 
 function row(label, values) {
-  if (process.env.BENCH_COMPARE) {
-    const ratio = values[0] / values[native]
-    values = [...values, label === 'Benchmark' ? 'lightjs/d8' : Number.isFinite(ratio) ? ratio.toFixed(3) : '']
-  }
   console.log(label.padEnd(22), ...values.map(value => String(value).padStart(14)))
 }
 
@@ -94,15 +83,12 @@ const counts = names.map(() => 0)
 let common = 0, total = 0
 for (const test of tests) {
   const file = join(dir, test + '.js')
-  const input = readFileSync(file, 'utf8')
-  const name = input.match(/new BenchmarkSuite\(['"]([a-zA-Z0-9]+)['"]/)?.[1]
+  const name = readFileSync(file, 'utf8').match(/new BenchmarkSuite\(['"]([a-zA-Z0-9]+)['"]/)?.[1]
   if (!name) throw new Error(`No BenchmarkSuite in ${file}`)
   const scores = [name]
   if (!isV8 && (name === 'Splay' || name === 'Mandreel')) scores.push(name + 'Latency')
-  const runs = Array.from({ length: repeats }, () => names.map((engine, i) =>
-    i < native ? spawnSync(engines[engine], [], { ...options, input })
-      : spawnSync(engines[engine], [file], options)
-  ))
+  const runs = Array.from({ length: repeats }, () =>
+    names.map(engine => spawnSync(engines[engine], [file], options)))
   for (const score of scores) {
     const values = names.map((_, i) => {
       const samples = []

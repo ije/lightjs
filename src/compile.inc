@@ -223,12 +223,7 @@ Lcompile_abort:
   st(A,S,START)
   cmp R,-1
   eq Lreport_syntax_error
-#ifdef LJS_VM_AUDIT
-  imm(A,-7)
-  jump Lexit
-#else
   jump Lthrow_limit
-#endif
 
 // J = the new arena, B = name table capacity.
 Lcompile_arena_setup:

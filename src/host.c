@@ -31,12 +31,6 @@ extern int js_run(ljs_script *, const char **);
 extern int js_resume(ljs_script *, const char **);
 extern int js_wasm_parse(void *, const void *, size_t, const void *);
 
-#ifdef LJS_PERF
-extern void js_perf_native(const char *kind, const char *code, size_t size);
-#else
-#define js_perf_native(kind, code, size) ((void)0)
-#endif
-
 #ifdef JIT_THREAD_PROTECTION
 static inline void jit_write_begin(void) {
   pthread_jit_write_protect_np(0);
@@ -112,7 +106,6 @@ uint64_t js_publish_regexp(ljs_script *s, const char *bytes, size_t size) {
   if (!fresh && !(page = jit_append(start, start + size))) return 0;
   memcpy(start, bytes, size);
   if (jit_end(page, start + size, LJS_OK)) return 0;
-  js_perf_native("regexp", start, size);
   uint64_t code = m->used;
   m->used += size;
   return code;
@@ -398,6 +391,50 @@ publish:
   return start;
 }
 
+#ifdef LJS_VM_OPT_DEBUG
+int js_vm_opt_allow(void) {
+  static unsigned count;
+  const char *max = getenv("LJS_JIT_MAX");
+  return !max || ++count <= strtoul(max, NULL, 10);
+}
+
+void js_vm_opt_exit(unsigned id, unsigned pc, size_t offset, unsigned op) {
+  fprintf(stderr, "tier 2 exit pc=%u op=%u node=%u source=%zu\n", pc, op, id, offset);
+}
+
+void js_vm_try_code(size_t offset, size_t optimized) {
+  fprintf(stderr, "%s try %s\n", optimized ? "tier 2" : "baseline", offset ? "loop" : "function");
+}
+
+void js_vm_opt_fail(unsigned pc, unsigned op, unsigned count,
+    const uint16_t *code, const uint16_t *end, const uint8_t *sizes, size_t inner, size_t offset) {
+  fprintf(stderr, "tier 2 skipped pc=%u op=%u nodes=%u source=%zu", pc, op, count, offset);
+  if (inner) fprintf(stderr, " callee=%zu", inner - 1);
+  fputc('\n', stderr);
+  if (!getenv("LJS_JIT_BYTECODE")) return;
+  for (const uint16_t *p = code; p < end; ) {
+    fprintf(stderr, "%5td  %u", (p - code) * 2, *p);
+    unsigned len = sizes[*p++] / 2;
+    for (unsigned i = 0; i < len && p < end; i++) fprintf(stderr, " %d", (int16_t)*p++);
+    fputc('\n', stderr);
+  }
+}
+
+void js_vm_opt_dump(const uint32_t *nodes, unsigned id, const uint32_t *intervals, int loop,
+    const uint32_t *code, const uint32_t *end, size_t offset) {
+  fprintf(stderr, "tier 2 %s source=%zu\n", loop ? "loop" : "function", offset);
+  if (getenv("LJS_JIT_CODE")) {
+    for (; code < end; code++) fprintf(stderr, ".long 0x%08x\n", *code);
+  }
+  if (!getenv("LJS_JIT_DUMP")) return;
+  for (; id; id = nodes[id * 8 + 7]) {
+    const uint32_t *n = nodes + id * 8, *v = intervals + id * 4;
+    fprintf(stderr, "%%%u op=%u rep=%u reg=%u (%u %u %u) imm=%x%08x snap=%u end=%u move=%u\n",
+      id, n[0] & 255, n[0] >> 8 & 255, n[0] >> 24, n[1], n[2], n[3], n[5], n[4], n[6], v[0], v[1]);
+  }
+}
+#endif
+
 intptr_t js_import_code(ljs_script *s, const ljs_module *module) {
   if (strlen(module->source) > LJS_MAX_SOURCE) return LJS_LIMIT;
   return js_compile_import(s, module);
@@ -545,7 +582,6 @@ int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out,
     status = js_wasm_parse(module, copy, length, options);
     char *end = *(char **)(module + WASM_CODE_END);
     status = jit_end(code, end, status);
-    if (!status) js_perf_native("wasm", code, end - code);
     // Only parsing writes code. Return the unused address space.
     size_t page = (size_t)sysconf(_SC_PAGESIZE), used = (end - code + page - 1) & ~(page - 1);
     if (!status && used < WASM_CODE_SIZE && !munmap(code + used, WASM_CODE_SIZE - used)) map->code_size = used;
