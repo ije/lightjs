@@ -135,6 +135,17 @@ Lopt_alloc_node:
   b.EQ 31f
   ldr x1,[CTX,OPT_MUTABLE]
   cbz x1,33f
+  // A nested loop can reload this and the callee from the frame.
+  ldr x1,[CTX,OPT_NESTED]
+  cbz x1,34f
+  ldrh w1,[x10,NODE_OP]
+  cmp w1,SSAOP_SLOT+(REP_TAG<<8)
+  b.NE 34f
+  ldr x1,[x10,NODE_IMM]
+  ldr x2,[CTX,JIT_NREGS]
+  cmp x1,x2
+  b.HI Lopt_remat_tag
+34:
   // Prefer a stack home for long-lived fields over repeated spills
   // of the inner loop's checked receivers.
   ldrh w1,[x10,NODE_OP]
@@ -196,10 +207,21 @@ Lopt_alloc_node:
   b.HS 40f
   sub w16,w16,w17
 40:
-  // Loading the element pointer can overwrite its dead receiver.
+  // A load can overwrite its dead raw receiver.
   ldrb w1,[x10,NODE_OP]
   cmp w1,SSAOP_DATA
-  cinc w14,w14,EQ
+  b.EQ 401f
+  cmp w1,OP_GetNamedOwn
+  ccmp w12,REP_TAG,0,EQ
+  b.NE 402f
+  ldr w1,[x10,NODE_A]
+  ssa_interval x1,x27,x1
+  ldr w1,[x1,INTERVAL_END]
+  cmp w1,w14
+  b.NE 402f
+401:
+  add w14,w14,1
+402:
   mov x1,0
 41:
   ldr w2,[x15,x1,lsl 2]
