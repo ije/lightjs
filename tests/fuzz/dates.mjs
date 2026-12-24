@@ -79,7 +79,7 @@ export function checks() {
   // Date uses the zone's POSIX rule after the last transition. An empty TZ means UTC.
   for (const [TZ, expected] of [['America/Nuuk', '60 120 1'], ['', '0 0 0']]) {
     const source = 'print(new Date("2050-07-01T00:00Z").getTimezoneOffset(), new Date("2050-01-01T00:00Z").getTimezoneOffset(), new Date(2050, 6, 1).getUTCHours())'
-    const output = exec([source], '', { env: { TZ } })
+    const output = exec(['-e', source], '', { env: { TZ } })
     assert.equal(output.trim(), expected, TZ)
   }
 
@@ -109,7 +109,7 @@ export function checks() {
   // A host zone that has no ID falls back to its current offset.
   for (const [TZ, id] of [[':UTC', 'UTC'], [':America/New_York', 'America/New_York'],
     ['/usr/share/zoneinfo/Asia/Tokyo', 'Asia/Tokyo'], ['No/Such', 'UTC'], ['<+0530>-5:30', '+05:30']])
-    assert.equal(exec([`
+    assert.equal(exec(['-e', `
     print(Temporal.Now.timeZoneId(), new Intl.DateTimeFormat().resolvedOptions().timeZone,
       new Date(0).toLocaleString('en') === new Date(0).toLocaleString('en', { timeZone: '${id}' }))
   `], '', { env: { TZ } }), `${id} ${id} true\n`)

@@ -703,28 +703,45 @@ int main(int argc, char **argv) {
     argc = 1;
   }
 #endif
-  ljs_script *script;
-  static char data[LJS_MAX_SOURCE + 1];
-  size_t length = 0;
-  if (argc == 1 || argc == 3) {
-    length = fread(data, 1, sizeof data, stdin);
-    if (ferror(stdin) || length == sizeof data) return 1;
-    data[length] = 0;
-  }
-  if (argc == 3) {
-    // Run a module twice with one binary import supplied on stdin.
-    ljs_module source = {"main.js", argv[1], 0};
-    ljs_module input = {argv[2], data, length};
-    if (ljs_compile_module(&script, &source, NULL, load_input, &input, NULL)) return 1;
-    int failed = ljs_run(script, NULL) || ljs_run(script, NULL);
-    ljs_free(script);
-    return failed;
-  }
   if (argc > 4) return 1;
-  // The larger Octane scripts exceed the command line size limit.
+  ljs_script *script;
+  const char *source;
+  if (argc > 1 && !strcmp(argv[1], "-e")) {
+    if (argc != 3) {
+      fprintf(stderr, "usage: %s [-e code | file]\n", argv[0]);
+      return 1;
+    }
+    source = argv[2];
+  } else if (argc == 4) {
+    source = argv[1];
+  } else {
+    static char data[LJS_MAX_SOURCE + 1];
+    FILE *file = argc == 2 ? fopen(argv[1], "rb") : stdin;
+    if (!file) {
+      perror(argv[1]);
+      return 1;
+    }
+    size_t length = fread(data, 1, sizeof data, file);
+    int failed = ferror(file);
+    if (failed) perror(argc == 2 ? argv[1] : "stdin");
+    if (file != stdin) fclose(file);
+    if (failed) return 1;
+    if (length == sizeof data) return report(LJS_LIMIT);
+    data[length] = 0;
+    if (argc == 3) {
+      // Run a module twice with one binary import supplied on stdin.
+      ljs_module module = {"main.js", argv[1], 0};
+      ljs_module input = {argv[2], data, length};
+      if (ljs_compile_module(&script, &module, NULL, load_input, &input, NULL)) return 1;
+      int result = ljs_run(script, NULL) || ljs_run(script, NULL);
+      ljs_free(script);
+      return result;
+    }
+    source = data;
+  }
 #ifdef LJS_VM_COMPILE_ONLY
   size_t offset = 0;
-  int status = ljs_compile(&script, argc == 1 ? data : argv[1], &offset);
+  int status = ljs_compile(&script, source, &offset);
   if (status == -7) {
     printf("%zu\n", offset);
     return 1;
@@ -733,8 +750,8 @@ int main(int argc, char **argv) {
   ljs_free(script);
   return 0;
 #endif
-  if (report(ljs_compile(&script, argc == 1 ? data : argv[1], NULL))) return 1;
-  if (argc <= 2) {
+  if (report(ljs_compile(&script, source, NULL))) return 1;
+  if (argc != 4) {
     int status = ljs_run(script, NULL);
 #ifdef LJS_PERF
     if (perf_log && !profile_stop()) return 1;

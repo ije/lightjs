@@ -1,5 +1,19 @@
 import assert from 'node:assert/strict'
+import { mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { exec } from './run.mjs'
+
+{
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'lightjs-runner-'))
+  const path = join(dir.path, 'hello world.js')
+  const source = 'print("hello", 42)'
+  assert.throws(() => exec([path]), { status: 1 })
+  assert.throws(() => exec(['-e']), { status: 1 })
+  writeFileSync(path, source)
+  assert.equal(exec([path]), 'hello 42\n')
+  assert.equal(exec(['-e', source]), 'hello 42\n')
+}
 
 // Numbers keep their decimal point under a host locale with a decimal comma.
 const env = { LC_ALL: 'de_DE.UTF-8' }
