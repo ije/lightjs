@@ -57,13 +57,7 @@ $(OUT)/bench: tests/bench.c $(LIB)
 $(OUT)/test262: tests/test262.c $(OUT)/engine_test262.o $(HOST)
 	$(BUILD) -DLJS_TEST262 $(CFLAGS) $^ $(LDLIBS) -o $@
 
-test262: $(OUT)/test262 | tests/TEST262
-	$(NODE) tests/test262.mjs
-
-tests/TEST262:
-	git clone --depth 1 https://github.com/tc39/test262.git $@
-
-bench: $(OUT)/bench
-	$(NODE) tests/bench.mjs
+bench test262: %: $(OUT)/%
+	@$(NODE) tests/$@.mjs
 
 -include $(wildcard $(OUT)/*.d)

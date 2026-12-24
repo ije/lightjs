@@ -1,7 +1,7 @@
 // Run Test262 variants with the checkout's own assertion and include files.
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { constants } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -11,6 +11,10 @@ const engine = join(import.meta.dirname, '..', 'build', cpu, 'test262')
 const checkout = join(import.meta.dirname, 'TEST262')
 const root = join(checkout, 'test')
 const groups = process.argv.slice(2)
+
+if (!existsSync(root)) {
+  execFileSync('git', ['clone', '--depth', '1', 'https://github.com/tc39/test262.git', checkout], { stdio: 'inherit' })
+}
 
 const files = new Set()
 for (const group of groups.length ? groups : ['.']) {
