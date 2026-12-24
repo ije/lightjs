@@ -1,0 +1,555 @@
+// Parse a comma expression starting at K.
+// In: K = first token
+// Out: A = node, K = next token
+// Clobbers: B, C, D, E, F, G, H, T, P, J
+// Preserves: S, R
+Lparse_expression:
+  entry
+  invoke(Lparse_assign)
+  cmp K,44
+  ne 3f
+  mov R,A
+  parse_node AST_SEQUENCE,24
+  st(R,A,AST_A)
+  keep(A,R)
+1:
+  invoke(Llex_next)
+  cmp K,41
+  ne 10f
+  // A trailing comma is only valid in the cover grammar of an arrow.
+  ld(B,S,TOK_START)
+  invoke(Lparse_peek)
+  cmp A,TOK_ARROW
+  ne Lcompile_reject
+  take(A,B)
+  leave
+10:
+  cmp K,TOK_SPREAD
+  ne 11f
+  // So is a rest parameter.
+  invoke(Lparse_spread_item)
+  cmp K,41
+  ne Lcompile_reject
+  keep(A,A)
+  ld(B,S,TOK_START)
+  invoke(Lparse_peek)
+  cmp A,TOK_ARROW
+  ne Lcompile_reject
+  take(A,B)
+  jump 12f
+11:
+  invoke(Lparse_assign)
+12:
+  ld(B,SP,8)
+  st(A,B,AST_NEXT)
+  st(A,SP,8)
+  cmp K,44
+  eq 1b
+  take(A,B)
+3:
+  leave
+
+// In: K = first token
+// Out: A = AssignmentExpression node, K = next token
+// Clobbers: B, C, D, E, F, G, H, T, P, J
+// Preserves: S, R
+Lparse_assign:
+  entry
+  check_stack 0,Lcompile_limit
+  cmp K,TOK_YIELD
+  ne 10f
+  ld(A,S,PARSE_FN)
+  ld(A,A,FUNC_FLAGS)
+  mov B,A
+  mask(B,FUNC_FLAG_PARAMETERS)
+  jnz(B,Lcompile_reject)
+  mov B,A
+  mask(B,FUNC_FLAG_GENERATOR)
+  jz(B,Lcompile_reject)
+  parse_node AST_YIELD,32
+  mov R,A
+  invoke(Llex_next)
+  ld(A,S,TOK_NL)
+  jnz(A,13f)
+  cmp K,42
+  ne 11f
+  imm(A,1)
+  st(A,R,AST_B)
+  invoke(Llex_next)
+  jump 12f
+11:
+  cmp K,59
+  eq 13f
+  cmp K,125
+  eq 13f
+  cmp K,41
+  eq 13f
+  cmp K,93
+  eq 13f
+  cmp K,44
+  eq 13f
+  cmp K,58
+  eq 13f
+12:
+  invoke(Lparse_assign)
+  st(A,R,AST_A)
+13:
+  mov A,R
+  leave
+10:
+  ld(R,S,TOK_START)
+  invoke(Lparse_async_ahead)
+  cmp A,TOK_NAME
+  ne 101f
+  ld(B,S,PARSE_NO_IN)
+  jz(B,14f)
+  // In a for head, distinguish async of => ... from async of <iterable>.
+  mov B,R
+  imm(A,1)
+  invoke(Lparse_peek_at)
+  cmp A,TOK_ARROW
+  eq 14f
+101:
+  // The head of an outer arrow is parsed twice. Go straight to the arrows
+  // that the first pass found in it, or nested heads take exponential time.
+  ld(B,S,PARSE_ARROWS)
+102:
+  jz(B,103f)
+  ld(C,B,8)
+  ld(B,B,0)
+  cmp R,C
+  lo 102b
+  eq 107f
+103:
+  ld(B,S,PARSE_SCOPE)
+  ld(B,B,SCOPE_REFS)
+  ld(C,S,PARSE_FN_TAIL)
+  keep(B,C)
+  invoke(Lparse_conditional)
+  take(B,C)
+  cmp K,TOK_ARROW
+  ne 3f
+  // Reparse the head without its provisional references or functions.
+  ld(A,S,TOK_NL)
+  jnz(A,Lcompile_reject)
+  ld(A,S,PARSE_SCOPE)
+  st(B,A,SCOPE_REFS)
+  st(C,S,PARSE_FN_TAIL)
+  imm(A,0)
+  st(A,C,FUNC_NEXT)
+  imm(D,PARSE_ARROWS)
+  plus(D,S)
+105:
+  ld(B,D,0)
+  jz(B,106f)
+  ld(C,B,8)
+  cmp C,R
+  lo 106f
+  mov D,B
+  jump 105b
+106:
+  parse_alloc 16
+  st(B,A,0)
+  st(R,A,8)
+  st(A,D,0)
+  mov P,R
+  invoke(Llex_next)
+  invoke(Lparse_async_ahead)
+107:
+  cmp A,40
+  ne 15f
+14:
+  invoke(Llex_next)
+  mov B,R
+  imm(A,10)
+  invoke(Lparse_function)
+  jump 16f
+15:
+  mov B,R
+  imm(A,2)
+  invoke(Lparse_function)
+16:
+  cmp K,61
+  eq Lcompile_reject
+  cmp K,TOK_ASSIGN_OP
+  eq Lcompile_reject
+  leave
+3:
+  imm(R,0)
+  cmp K,61
+  eq 1f
+  cmp K,TOK_ASSIGN_OP
+  ne 9f
+  ld(R,S,TOK_VALUE)
+1:
+  ld32(b,A,AST_KIND)
+  cmp B,AST_IDENT
+#ifdef __aarch64__
+  ne 10f
+  jnz(R,2f)
+  ld(C,A,AST_D)
+  bits(C,2)
+  st(C,A,AST_D)
+  jump 2f
+10:
+#else
+  eq 2f
+#endif
+  cmp B,AST_MEMBER
+  eq 2f
+  cmp B,AST_INDEX
+  eq 2f
+  cmp B,AST_SUPER_GET
+  eq 2f
+  cmp B,AST_CHAIN
+  eq Lcompile_reject
+  cmp B,AST_CALL
+  ne 12f
+  mov C,R
+  minus(C,TOK_OR)
+  cmp C,TOK_NULLISH-TOK_OR
+  ls Lcompile_reject
+  invoke(Lparse_call_target_check)
+  jump 2f
+12:
+  jnz(R,Lcompile_reject)
+  cmp B,AST_ARRAY
+  eq 11f
+  cmp B,AST_OBJECT
+  ne Lcompile_reject
+11:
+  imm(B,-1)
+  invoke(Lparse_pattern)
+2:
+  keep(A,R)
+  parse_node AST_ASSIGN,40
+  take(B,C)
+  st(B,A,AST_B)
+  st(C,A,AST_A)
+  mov R,A
+  invoke(Llex_next)
+  invoke(Lparse_assign)
+  st(A,R,AST_C)
+  mov A,R
+9:
+  cmp K,TOK_ARROW
+  eq Lcompile_reject
+  leave
+
+// Parse with the in operator allowed again.
+Lparse_expression_in:
+  addr(A,Lparse_expression)
+  jump 1f
+Lparse_assign_in:
+  addr(A,Lparse_assign)
+1:
+  entry
+  ld(B,S,PARSE_NO_IN)
+  keep(B,B)
+  imm(B,0)
+  st(B,S,PARSE_NO_IN)
+  indirect(A)
+  take(C,D)
+  st(C,S,PARSE_NO_IN)
+  leave
+
+Lparse_conditional:
+  entry
+  imm(A,0)
+  invoke(Lparse_binary)
+  cmp K,63
+  ne 9f
+  mov R,A
+  parse_node AST_COND,40
+  st(R,A,AST_A)
+  mov R,A
+  invoke(Llex_next)
+  invoke(Lparse_assign_in)
+  st(A,R,AST_B)
+  parse_expect 58
+  invoke(Lparse_assign)
+  st(A,R,AST_C)
+  mov A,R
+9:
+  leave
+
+// Operators that bind tighter than A.
+Lparse_binary:
+  entry
+  keep(A,A)
+  cmp K,TOK_PRIVATE
+  ne 11f
+  cmp A,7
+  hs Lcompile_reject
+  ld(A,S,PARSE_NO_IN)
+  jnz(A,Lcompile_reject)
+  invoke(Lparse_ident)
+  mov R,A
+  invoke(Llex_next)
+  cmp K,TOK_IN
+  ne Lcompile_reject
+  mov A,R
+  jump Lparse_binary_next
+11:
+  invoke(Lparse_unary)
+Lparse_binary_next:
+  // B = precedence, C = operator of K.
+  imm(B,0)
+  mov C,K
+  cmp K,256
+  hs 2f
+  addr(B,Llex_precedence)
+  plus(B,K)
+  byte(b,B,0)
+  jump 3f
+2:
+  cmp K,TOK_INSTANCEOF
+  ne 21f
+  imm(B,7)
+  imm(C,InstanceOf)
+  jump 3f
+21:
+  cmp K,TOK_IN
+  ne 3f
+  ld(D,S,PARSE_NO_IN)
+  jnz(D,3f)
+  imm(B,7)
+  imm(C,InOp)
+3:
+  ld(D,SP,0)
+  cmp B,D
+  ls Lparse_binary_done
+  mov R,A
+  keep(B,C)
+  imm(A,AST_BINARY)
+  cmp B,2
+  hi 4f
+  imm(A,AST_LOGICAL)
+4:
+  imm(B,40)
+  invoke(Lparse_new_node)
+  take(B,C)
+  st(C,A,AST_A)
+  st(R,A,AST_B)
+  mov R,A
+  keep(B,B)
+  invoke(Llex_next)
+  take(A,B)
+  // ** groups to the right.
+  cmp A,11
+  ne 5f
+  minus(A,1)
+5:
+  invoke(Lparse_binary)
+  st(A,R,AST_C)
+  // Nullish and boolean operators need parentheses when mixed.
+  ld32(b,R,AST_KIND)
+  cmp B,AST_LOGICAL
+  ne 51f
+  ld(B,R,AST_A)
+  ld(C,R,AST_B)
+52:
+  ld32(d,C,AST_KIND)
+  cmp D,AST_LOGICAL
+  ne 53f
+  ld32(d,C,AST_POS)
+  shrq(D,31)
+  jnz(D,53f)
+  ld(D,C,AST_A)
+  cmp D,B
+  eq 53f
+  cmp D,TOK_NULLISH
+  eq Lcompile_reject
+  cmp B,TOK_NULLISH
+  eq Lcompile_reject
+53:
+  cmp C,A
+  eq 8f
+  mov C,A
+  jump 52b
+51:
+  // Keep a chain of literal additions flat. The generator copies each
+  // part once, even for a long left-associated expression.
+  ld(B,R,AST_A)
+  cmp B,43
+  ne 8f
+  ld(B,R,AST_B)
+  mov C,B
+  ld32(d,B,AST_KIND)
+  cmp D,AST_STRING
+  eq 6f
+  cmp D,AST_CONCAT
+  ne 8f
+  ld(C,B,AST_B)
+  ld(B,B,AST_A)
+6:
+  mov D,A
+  ld32(e,A,AST_KIND)
+  cmp E,AST_STRING
+  eq 7f
+  cmp E,AST_CONCAT
+  ne 8f
+  ld(D,A,AST_B)
+  ld(A,A,AST_A)
+7:
+  st(A,C,AST_NEXT)
+  st(B,R,AST_A)
+  st(D,R,AST_B)
+  imm(A,AST_CONCAT)
+  st32(a,R,AST_KIND)
+8:
+  mov A,R
+  jump Lparse_binary_next
+Lparse_binary_done:
+  plus(SP,16)
+  leave
+
+Lparse_await_flags:
+  ld(B,S,PARSE_FN)
+  ld(A,B,FUNC_FLAGS)
+  mov C,A
+  mask(C,FUNC_FLAG_SCRIPT)
+  jz(C,1f)
+  ld(C,S,MODULE_CURRENT)
+  jz(C,1f)
+  ld(D,S,EVAL_SITE)
+  jnz(D,1f)
+  bits(A,FUNC_FLAG_ASYNC)
+  st(A,B,FUNC_FLAGS)
+  imm(D,1)
+  st(D,C,MODREC_ASYNC)
+1:
+  ret
+
+// In: K = first token
+// Out: A = node, K = next token
+// Clobbers: B, C, D, E, F, G, H, T, P, J
+// Preserves: S, R
+Lparse_unary:
+  entry
+  check_stack 0,Lcompile_limit
+  cmp K,TOK_AWAIT
+  ne 10f
+  invoke(Lparse_await_flags)
+  mask(A,FUNC_FLAG_ASYNC+FUNC_FLAG_PARAMETERS)
+  imm(B,FUNC_FLAG_ASYNC)
+  cmp A,B
+  ne Lcompile_reject
+  parse_node AST_AWAIT,24
+  mov R,A
+  invoke(Llex_next)
+  invoke(Lparse_unary)
+  cmp K,TOK_POW
+  eq Lcompile_reject
+  st(A,R,AST_A)
+  mov A,R
+  leave
+10:
+  imm(B,0)
+  cmp K,33
+  eq 1f
+  cmp K,45
+  eq 1f
+  cmp K,43
+  eq 1f
+  cmp K,126
+  eq 1f
+  imm(B,Typeof)
+  cmp K,TOK_TYPEOF
+  eq 1f
+  imm(B,Void)
+  cmp K,TOK_VOID
+  eq 1f
+  imm(B,Delete)
+  cmp K,TOK_DELETE
+  eq 1f
+  imm(R,1)
+  cmp K,TOK_INC
+  eq 2f
+  imm(R,-1)
+  cmp K,TOK_DEC
+  eq 2f
+  invoke(Lparse_postfix)
+  leave
+1:
+  jnz(B,3f)
+  mov B,K
+3:
+  mov R,B
+  parse_node AST_UNARY,32
+  st(R,A,AST_A)
+  mov R,A
+  invoke(Llex_next)
+  invoke(Lparse_unary)
+  // Only an update expression or a parenthesized unary can precede **.
+  cmp K,TOK_POW
+  eq Lcompile_reject
+  st(A,R,AST_B)
+  mov A,R
+  leave
+2:
+  parse_node AST_UPDATE,40
+  st(R,A,AST_A)
+  imm(B,1)
+  st(B,A,AST_C)
+  mov R,A
+  invoke(Llex_next)
+  invoke(Lparse_unary)
+  st(A,R,AST_B)
+  invoke(Lparse_target)
+  mov A,R
+  leave
+
+// A must be a variable or a property.
+Lparse_target:
+  ld32(b,A,AST_KIND)
+  cmp B,AST_IDENT
+  eq 1f
+  cmp B,AST_MEMBER
+  eq 1f
+  cmp B,AST_SUPER_GET
+  eq 1f
+  cmp B,AST_CALL
+  eq Lparse_call_target_check
+  cmp B,AST_INDEX
+  ne Lcompile_reject
+1:
+  ret
+Lparse_call_target_check:
+  ld(C,A,AST_B)
+  jz(C,1f)
+  ld32(c,C,AST_KIND)
+  cmp C,AST_TEMPLATE
+  eq Lcompile_reject
+1:
+  ld(C,S,PARSE_FN)
+  ld(C,C,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_STRICT)
+  jnz(C,Lcompile_reject)
+  ret
+
+Lparse_postfix:
+  entry
+  invoke(Lparse_call)
+  imm(R,1)
+  cmp K,TOK_INC
+  eq 1f
+  imm(R,-1)
+  cmp K,TOK_DEC
+  ne 9f
+1:
+  ld(B,S,TOK_NL)
+  jnz(B,9f)
+  invoke(Lparse_target)
+  keep(A,R)
+  parse_node AST_UPDATE,40
+  take(B,C)
+  st(B,A,AST_B)
+  st(C,A,AST_A)
+  mov R,A
+  invoke(Llex_next)
+  mov A,R
+9:
+  leave
+
+#include "parser_call.inc"

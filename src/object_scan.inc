@@ -1,0 +1,782 @@
+// B = normalized key, C = raw object. D = own property or zero.
+// Preserve A..C. A shape hit may materialize the descriptor list.
+// In: B = normalized key, C = raw object
+// Out: D = own property or zero
+// Clobbers: E, F, G, H, T
+// Preserves: A, B, C, P, K, J, S, R
+Lscan_own:
+  ld(D,C,OBJ_KIND)
+  cmp D,Arguments
+  ne 1f
+  entry
+  invoke(Larguments_expand)
+  invoke(Lscan_named)
+  leave
+1:
+  cmp D,0
+  eq Lscan_plain
+  mov E,D
+  shrq(E,48)
+  compare_shape E
+  ne 2f
+  // A miss can walk the prototype without materializing descriptors.
+  entry
+  invoke(Lshape_find)
+  cmp D,0
+  eq Lreturn_value
+  invoke(Lshape_expand)
+  invoke(Lscan_ready)
+  leave
+2:
+  cmp D,DeferredMarker
+  ne 1f
+  entry
+  invoke(Lmodule_access)
+  invoke(Lscan_ready)
+  leave
+1:
+  minus(D,INLINE_BASE)
+  cmp D,INLINE_BYTES
+  hi Lscan_named
+  imm(E,Tag)
+  cmp B,E
+  hs Lscan_ready
+  entry
+  invoke(Linline_find)
+  cmp D,E
+  ne 1f
+  imm(D,0)
+  leave
+1:
+  ld(D,C,OBJ_KIND)
+  minus(D,INLINE_BASE)
+  invoke(Linline_expand)
+  invoke(Lscan_ready)
+  leave
+// Permanent objects live in the script header or belong to native functions.
+.macro scan_permanent target
+#ifdef __aarch64__
+  sub D,C,S
+  cmp D,4096
+  lo \target
+  ldr D,[C,OBJ_KIND]
+  cmp D,JS_TAG
+  hs \target
+#else
+  mov D,C
+  minus(D,S)
+  cmp D,4096
+  lo \target
+  cmp dword ptr [C+12],Tag>>32
+  hs \target
+#endif
+.endm
+// Functions, collections and other exotic kinds share the property index.
+Lscan_named:
+  scan_permanent Lscan_permanent
+  ld(D,C,OBJ_HEAD)
+  cmp D,0
+  eq Lscan_done
+  ld(E,C,NONEXT)
+  cmp E,8
+  hs Lscan_indexed
+  jump Lscan_count
+// Search the list only. Callers may keep values in x9-x17 on ARM64.
+Lscan_ready:
+  scan_permanent Lscan_prototype
+.macro scan_key next,found=Lscan_found
+  ld(E,D,PROP_KEY)
+  cmp E,B
+  eq \found
+  imm(F,Tag)
+  cmp E,F
+#ifdef __aarch64__
+  ccmp B,F,2,LO
+#else
+  hs \next
+  cmp B,F
+#endif
+  hs \next
+  mov F,B
+  compare_key E,F,wg,wh,\next
+.endm
+
+Lscan_linear:
+  mov D,C
+1:
+  ld(D,D,PROP_NEXT)
+Lscan_item:
+  cmp D,0
+  eq 3f
+  scan_key 1b
+Lscan_found:
+  ld(E,D,PROP_FLAGS)
+  mask(E,GLOBAL_ALIAS)
+  cmp E,0
+  eq 3f
+  ld(E,D,PROP_ALIAS)
+  ld(E,E,0)
+  st(E,D,PROP_VALUE)
+3:
+  ret
+
+// Search the properties added since the last lookup, then the index. This
+// never allocates, so x9-x17 and the FP registers survive on ARM64.
+Lscan_unsynced:
+  ld(D,C,NONEXT)
+  cmp D,8
+  lo Lscan_linear
+  entry
+  keep(A,T)
+  mov T,D
+  mask(T,-8)
+  mov D,C
+1:
+  ld(D,D,PROP_NEXT)
+  cmp D,0
+  eq 3f
+  ld(E,T,IX_HEAD)
+  cmp D,E
+  eq 2f
+  scan_key 1b,4f
+  jump 4f
+2:
+  invoke(Lindex_slot)
+  ld(D,F,0)
+  cmp D,0
+  eq 3f
+4:
+  invoke(Lscan_found)
+3:
+  take(A,T)
+  leave
+
+#ifdef __aarch64__
+// Map the first two letters of a name to a bit of OBJECT_KEYS_MASK.
+.macro first_letters dst,key,tmp
+  ldrb \tmp,[\key]
+  cbz \tmp,971f
+  ldrb \tmp,[\key,1]
+  lsl \tmp,\tmp,2
+971:
+  ldrb \dst,[\key]
+  add \dst,\dst,\tmp
+.endm
+#endif
+
+// Cache both hits and misses on a prototype while its descriptor list
+// head and deletion epoch agree. F = cache entry on a miss.
+.macro scan_cached list,miss
+#ifdef __aarch64__
+  ldr E,[S,REALM_ROOT]
+  cmp E,S
+  ne \list
+  // Reject new names without walking Object.prototype. A new head or
+  // forget_members forces a rebuild. Collisions use the normal lookup.
+  sub D,C,S
+  cmp D,OBJECT_PROTO
+  ccmp B,JS_TAG,2,EQ
+  hs 975f
+  ldr D,[C,OBJ_HEAD]
+  cbz D,979f
+  ldr E,[S,OBJECT_KEYS_HEAD]
+  ldr F,[S,OBJECT_KEYS_MASK]
+  cmp D,E
+  eq 974f
+  str D,[S,OBJECT_KEYS_HEAD]
+  mov F,0
+972:
+  ldp D,E,[D,PROP_NEXT]
+  cmp E,JS_TAG
+  hs 973f
+  first_letters we,E,wg
+  mov G,1
+  lsl G,G,E
+  orr F,F,G
+973:
+  cbnz D,972b
+  str F,[S,OBJECT_KEYS_MASK]
+974:
+  first_letters wd,B,wg
+  lsr F,F,D
+  tbnz F,0,975f
+  mov D,0
+979:
+  ret
+975:
+  ldr E,[S,MEMBER_TABLE]
+  cbz E,\list
+  member_bucket F,G,B,C,xzr
+  sub F,F,0x80000
+  ldp G,H,[F]
+  cmp G,B
+  ccmp H,C,0,EQ
+  ne \miss
+  ldp G,H,[F,16]
+  ldr D,[C,OBJ_HEAD]
+  ldr E,[S,MEMBER_EPOCH]
+  cmp G,D
+  ccmp H,E,0,EQ
+  ne \miss
+  ldr D,[F,32]
+  cbnz D,Lscan_found
+  ret
+#else
+  ld(E,S,REALM_ROOT)
+  cmp E,S
+  ne \list
+  ld(E,S,MEMBER_TABLE)
+  cmp E,0
+  eq \list
+  mov F,C
+  shrq(F,3)
+  xorq(F,B)
+  mov G,F
+  shrq(G,12)
+  xorq(F,G)
+  mask(F,4095)
+  shlq(F,6)
+  plus(F,E)
+  minus(F,0x80000)
+  cmp B,[F]
+  ne \miss
+  cmp C,[F+8]
+  ne \miss
+  ld(D,C,OBJ_HEAD)
+  cmp D,[F+16]
+  ne \miss
+  ld(E,S,MEMBER_EPOCH)
+  cmp E,[F+24]
+  ne \miss
+  ld(D,F,32)
+  cmp D,0
+  ne Lscan_found
+  ret
+#endif
+.endm
+// This can build an index. Other callers of the cache keep raw cells.
+Lscan_permanent:
+  scan_cached Lscan_counted,1f
+1:
+  entry
+  mov R,F
+  invoke(Lscan_counted)
+  jump Lscan_remember
+Lscan_prototype:
+  scan_cached Lscan_linear,1f
+1:
+  entry
+  mov R,F
+  invoke(Lscan_unsynced)
+Lscan_remember:
+#ifdef __aarch64__
+  // Only remember keys retained by the descriptor or compiled script,
+  // symbols and the static names of small indexes.
+  cbz D,2f
+  ldr E,[D,PROP_KEY]
+  cmp E,B
+  eq 3f
+2:
+  cmp B,JS_TAG
+  hs 3f
+  adr E,Lindex_names
+  sub E,B,E
+  cmp E,SMALL_INDEX_COUNT*4
+  lo 3f
+  sub E,B,S
+  cmp E,COMPACT_SIZE
+  lo Lreturn_value
+  ldr E,[S,HEAP_START]
+  cmp B,E
+  hs Lreturn_value
+3:
+  ldr E,[C,OBJ_HEAD]
+  ldr F,[S,MEMBER_EPOCH]
+  stp B,C,[R]
+  stp E,F,[R,16]
+  str D,[R,32]
+  leave
+#else
+  // Only remember keys retained by the descriptor or compiled script.
+  cmp D,0
+  eq 2f
+  cmp B,[D+8]
+  eq 3f
+2:
+  imm(E,Tag)
+  cmp B,E
+  hs 3f
+  mov E,B
+  minus(E,S)
+  cmp E,COMPACT_SIZE
+  lo Lreturn_value
+  ld(E,S,HEAP_START)
+  cmp B,E
+  hs Lreturn_value
+3:
+  ld(E,C,OBJ_HEAD)
+  ld(F,S,MEMBER_EPOCH)
+  st(B,R,0)
+  st(C,R,8)
+  st(E,R,16)
+  st(F,R,24)
+  st(D,R,32)
+  leave
+#endif
+
+// An object with more than 31 descriptors owns a hash index, linked
+// from the NONEXT word. The list stays in insertion order, newest first.
+Lscan_plain:
+  ld(D,C,OBJ_HEAD)
+  cmp D,0
+  eq Lscan_done
+  ld(E,C,NONEXT)
+  cmp E,8
+  hs Lscan_indexed
+  mov E,C
+  minus(E,S)
+  cmp E,4096
+  hs Lscan_count
+  // The global object starts with all builtins and grows with each script.
+  cmp E,GLOBAL_THIS
+  ne Lscan_permanent
+  jump 21f
+// Few permanent objects outgrow the member cache. Give them an index late.
+Lscan_counted:
+  ld(D,C,OBJ_HEAD)
+  cmp D,0
+  eq Lscan_done
+  ld(E,C,NONEXT)
+  cmp E,8
+  hs Lscan_indexed
+  imm(T,127)
+  jump 1f
+Lscan_count:
+  // Search a short dictionary as we count it.
+#ifdef __aarch64__
+  mov T,DICTIONARY_LIST
+#else
+  imm(T,31)
+#endif
+1:
+  scan_key 11f
+  jump Lscan_found
+11:
+  mov E,D
+  ld(D,D,PROP_NEXT)
+  cmp D,0
+  eq Lscan_end
+  minus(T,1)
+  cmp T,0
+  ne 1b
+  jump 21f
+Lscan_end:
+  addr(F,Lclosure_lazy)
+  cmp E,F
+  eq Lscan_lazy
+Lscan_done:
+  ret
+// The first properties of a closure are created when a key matches one.
+Lscan_lazy:
+  imm(D,0)
+  imm(F,Tag)
+  cmp B,F
+  hs Lscan_done
+  entry
+  invoke(Lfirst_key)
+  jz(D,Lreturn_value)
+  keep(A,B)
+  mov B,D
+  invoke(Lclosure_expand)
+  invoke(Lscan_linear)
+  take(A,B)
+  leave
+
+// Find the name of a first property of functions.
+// In: B = raw string key
+// Out: D = its own address of the key, or 0
+// Clobbers: E, F, G, H
+// Preserves: A, B, C, T, P, K, J, S, R
+Lfirst_key:
+.irp key,Llength_name,Lname_key,Lproto_key
+  addr(E,\key)
+  mov F,B
+  compare_key E,F,wg,wh,1f
+  addr(D,\key)
+  ret
+1:
+.endr
+  imm(D,0)
+  ret
+Lscan_indexed:
+  ld(E,D,PROP_KEY)
+  cmp E,B
+  eq Lscan_found
+21:
+Lscan_index:
+  entry
+  keep(A,B)
+  mov R,C
+  ld(T,R,NONEXT)
+  mask(T,-8)
+  cmp T,0
+  ne Lindex_sync
+Lindex_build:
+  ld(F,S,HEAP)
+  ld(D,S,POOL_AT)
+  cmp F,D
+  lo 21f
+  mov C,R
+  invoke(Lclosure_expand)
+  invoke(Lindex_compact)
+  shlq(D,4)
+#ifdef __aarch64__
+  mov E,256
+#else
+  imm(E,512)
+#endif
+1:
+  cmp E,D
+  hs 2f
+  shlq(E,1)
+  jump 1b
+2:
+  mov C,E
+  plus(C,IX_SLOTS)
+  ld(F,S,HEAP)
+  invoke(Lallocate_cell)
+  cmp C,F
+  lo 3f
+  // This is the linear heap. Scan the list instead if the key is a string
+  // there that the caller has not committed yet.
+  ld(D,SP,8)
+  untag D
+  cmp D,F
+  lo 3f
+21:
+  st(F,S,HEAP)
+  mov C,R
+  take(A,B)
+  invoke(Lscan_ready)
+  jnz(D,Lreturn_value)
+  invoke(Lscan_lazy)
+  leave
+3:
+  imm(F,0)
+  st(F,C,IX_HEAD)
+  st(F,C,IX_BALANCE)
+  mov F,E
+  minus(F,1)
+  st(F,C,IX_MASK)
+  // Grow at 75% occupancy.
+  shrq(F,5)
+  mov G,F
+  shlq(F,1)
+  plus(F,G)
+  st(F,C,IX_FREE)
+  keep(C,C)
+  mov A,C
+  plus(A,IX_SLOTS)
+  mov C,E
+  imm(B,0)
+  system(memset)
+  take(T,C)
+  ld(E,R,NONEXT)
+  mask(E,1+WATCHED_PROTO+PROTO_CELL)
+  bits(E,T)
+  st(E,R,NONEXT)
+Lindex_sync:
+  ld(C,R,OBJ_HEAD)
+  ld(D,T,IX_HEAD)
+  cmp C,D
+  eq 3f
+2:
+  ld(D,T,IX_FREE)
+  cmp D,0
+  eq Lindex_build
+  minus(D,1)
+  st(D,T,IX_FREE)
+  ld(D,T,IX_BALANCE)
+  plus(D,1)
+  st(D,T,IX_BALANCE)
+  ld(B,C,PROP_KEY)
+  invoke(Lindex_slot)
+  st(C,F,0)
+  ld(C,C,PROP_NEXT)
+  ld(D,T,IX_HEAD)
+  cmp C,D
+  eq 2f
+  cmp C,0
+  ne 2b
+  // The list was replaced.
+  jump Lindex_build
+2:
+  ld(C,R,0)
+  st(C,T,IX_HEAD)
+3:
+  ld(B,SP,8)
+  invoke(Lindex_slot)
+  mov C,R
+  take(A,B)
+  ld(D,F,0)
+  cmp D,0
+  eq 4f
+  invoke(Lscan_found)
+4:
+  leave
+
+// Unlink the dead descriptors of object R and count the others in D.
+Lindex_compact:
+  mov E,R
+  imm(D,0)
+  dead_key A,F
+1:
+  ld(F,E,0)
+  cmp F,0
+  eq 3f
+  ld(G,F,PROP_KEY)
+  cmp G,A
+  ne 2f
+  ld(F,F,PROP_NEXT)
+  st(F,E,0)
+  jump 1b
+2:
+  mov E,F
+  plus(D,1)
+  jump 1b
+3:
+  ret
+
+// Hash text at H into D. With start, the CRC path returns a short key
+// in A and a mask through the NUL in H. H is zero for other reads.
+.macro hash_text start
+  imm(D,0)
+#ifdef __ARM_FEATURE_CRC32
+  // Hash words through the terminator, padding the final word with zeros.
+985:
+  and A,H,4095
+  cmp A,4088
+  hi 987f
+  ldr A,[H]
+  // The first set high bit marks the first NUL byte.
+  mov F,0x0101010101010101
+  sub F,A,F
+  bic F,F,A
+  ands F,F,0x8080808080808080
+  b.NE 986f
+  crc32x wd,wd,A
+  add H,H,8
+  b 985b
+986:
+.ifnb \start
+  cmp H,\start
+.endif
+  sub H,F,1
+  eor H,H,F
+  and A,A,H
+.ifnb \start
+  csel H,H,xzr,EQ
+.endif
+  crc32x wd,wd,A
+  b 989f
+987:
+  // Read through a page boundary only when the string continues.
+  mov F,8
+9871:
+  ldrb wa,[H],1
+  cbz A,988f
+  crc32b wd,wd,wa
+  subs F,F,1
+  ne 9871b
+  b 985b
+988:
+.ifnb \start
+  mov H,0
+.endif
+  crc32b wd,wd,wzr
+  subs F,F,1
+  ne 988b
+989:
+#else
+985:
+  byte(a,H,0)
+  cmp A,0
+  eq 986f
+  mov F,D
+  shlq(D,5)
+  plus(D,F)
+  plus(D,A)
+  plus(H,1)
+  jump 985b
+986:
+#endif
+.endm
+
+// Find the slot for key B in index T with open addressing.
+Lindex_slot:
+  imm(E,Tag)
+  mov D,B
+  cmp B,E
+  hs 1f
+  mov H,B
+  hash_text B
+1:
+  calendar_const F,0x9e3779b1
+#ifdef __aarch64__
+  umull D,wd,wf
+#else
+  low32 D
+  product D,F
+#endif
+  shrq(D,16)
+  shlq(D,3)
+1:
+  ld(E,T,IX_MASK)
+  mask(D,E)
+  mov F,T
+  plus(F,D)
+  plus(F,IX_SLOTS)
+  ld(G,F,0)
+  jz(G,4f)
+  ld(G,G,PROP_KEY)
+  cmp G,B
+  eq 4f
+  imm(E,Tag)
+  cmp G,E
+  hs 3f
+  cmp B,E
+  hs 3f
+#ifdef __ARM_FEATURE_CRC32
+  // A short key already has a masked, terminated word from hash_text.
+  cbz H,5f
+  and E,G,4095
+  cmp E,4088
+  hi 5f
+  ldr E,[G]
+  eor E,E,A
+  tst E,H
+  ne 3f
+  ret
+5:
+#endif
+  mov H,B
+  compare_key G,H,wa,we,6f
+4:
+  ret
+6:
+#ifdef __ARM_FEATURE_CRC32
+  mov H,0
+#endif
+3:
+  plus(D,8)
+  jump 1b
+
+#ifdef __aarch64__
+// Read a text key from plain objects and layouts without any allocation.
+// In: A = key, B = receiver
+// Out: A = value and EQ, or NE and T = object that needs an index, or 0
+// Clobbers: C, D, E, F, G, H, T, x9, x10, x11, x12
+// Preserves: B, P, K, J, S, R, x13-x17, the FP registers. A on a miss.
+Ltext_get:
+  mov T,0
+  and C,A,0xffffffffffff
+  lsr D,A,47
+  eor D,D,0x1fff0
+  cmp D,4
+  eq 1f
+  cmp D,5
+  ne 9f
+  and C,A,0x7fffffffffff
+  ldr C,[C,24]
+  cbz C,8f
+1:
+  stp x30,B,[sp,-32]!
+  str A,[sp,16]
+  mov x9,B
+  mov B,C
+  mov x10,ObjTag
+  mov x11,SCRIPT_BYTES
+2:
+  eor C,x9,x10
+  sub E,C,S
+  cmp E,x11
+  hs 7f
+  ldp D,E,[C]
+  cbnz E,5f
+  cbz D,4f
+  mov x12,DICTIONARY_LIST+1
+  ldr T,[C,NONEXT]
+  ands T,T,-8
+  ne 34f
+3:
+  scan_key 31f,6f
+  b 6f
+31:
+  subs x12,x12,1
+  eq 71f
+  ldr D,[D,PROP_NEXT]
+  cbnz D,3b
+  b 4f
+32:
+  // New properties are not in the index yet.
+  scan_key 33f,6f
+  b 6f
+33:
+  subs x12,x12,1
+  eq 71f
+  ldr D,[D,PROP_NEXT]
+  cbz D,71f
+34:
+  ldr E,[T,IX_HEAD]
+  cmp D,E
+  ne 32b
+  bl Lindex_slot
+  ldr D,[F]
+  cbnz D,6f
+4:
+  ldr x9,[C,PROTO]
+  add E,JS_TAG,1
+  cmp x9,E
+  ne 2b
+  mov A,JS_TAG
+  b 62f
+5:
+  // Only a layout, or an object without own properties.
+  lsr E,E,48
+  sub E,E,SHAPE_KIND
+  cmp E,OUTLINE_KIND-SHAPE_KIND
+  hi 7f
+  cmp E,1
+  eq 51f
+  bl Lshape_slot
+  cbz D,4b
+  ldr A,[D]
+  b 62f
+51:
+  cbz D,4b
+  b 7f
+6:
+  ldp D,E,[D,PROP_VALUE]
+  mov F,ACCESSOR+GLOBAL_ALIAS+MODULE_ALIAS
+  tst E,F
+  add F,JS_TAG,ArrayHole
+  ccmp D,F,4,EQ
+  eq 7f
+  mov A,D
+62:
+  ldp x30,B,[sp],32
+  cmp A,A
+  ret
+71:
+  mov T,C
+  b 72f
+7:
+  mov T,0
+72:
+  ldr A,[sp,16]
+  ldp x30,B,[sp],32
+8:
+  cmp S,0
+9:
+  ret
+#endif

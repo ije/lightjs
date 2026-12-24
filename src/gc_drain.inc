@@ -1,0 +1,368 @@
+// Trace the work list. Weak containers have a flagged size word. Their
+// weak fields are handled after tracing and they link through [72].
+Lpool_drain:
+#ifdef __aarch64__
+  entry
+#endif
+  keep(P,K)
+Lpool_drain_next:
+  cmp R,F
+  hs Lpool_drain_done
+  // Visit children before siblings to keep nearby allocations hot.
+#ifdef __aarch64__
+  ldr A,[F,-8]!
+  ldrb wb,[A]
+  and B,B,127
+  sub A,A,E
+  add A,C,A,lsl 3
+Lpool_drain_ready:
+  cmp B,127
+  ne 3f
+  ldr B,[A]
+  tbnz B,63,Lweak_found
+3:
+  add J,J,B,lsl 3
+  // Skip a four-word header only if it has no other pool references.
+  // A+32 is an interior pointer only for a block longer than its header.
+  cmp B,4
+  add B,A,B,lsl 3
+  b.LO 41f
+  ldp x9,x10,[A]
+  ldp x11,x12,[A,16]
+  orr x9,x9,x12
+  cmp x9,C
+  b.HS 41f
+  and x10,x10,0x7fffffffffff
+  sub x10,x10,C
+  cmp x10,D
+  b.LO 41f
+  add x9,A,32
+  and x11,x11,0x7fffffffffff
+  cmp x9,B
+  ccmp x11,x9,0,LO
+  ccmp x11,C,0,NE
+  b.HS 41f
+  cmp x9,B
+  b.EQ Lpool_drain_next
+  mov A,x9
+41:
+  // Trace field pairs together. Queue the second and descend into the
+  // first directly. Interior pointers use the general range lookup.
+  sub x9,B,A
+  cmp x9,16
+  ne 43f
+  ldp x9,x10,[A]
+  and x10,x10,0x7fffffffffff
+  and x13,x9,0x7fffffffffff
+  sub x10,x10,C
+  sub x9,x13,C
+  cmp x10,D
+  hs 42f
+  add x10,E,x10,lsr 3
+  ldrb w11,[x10]
+  cbz x11,43f
+  tbnz x11,7,42f
+  orr x11,x11,128
+  strb w11,[x10]
+  str x10,[F],8
+  // Fetch the queued child while tracing its sibling.
+  sub x10,x10,E
+  prfm pldl1keep,[C,x10,lsl 3]
+42:
+  cmp x9,D
+  hs Lpool_drain_next
+  add x9,E,x9,lsr 3
+  ldrb w11,[x9]
+  cbz x11,43f
+  tbnz x11,7,Lpool_drain_next
+  orr x12,x11,128
+  strb w12,[x9]
+  // The first child already has a decoded address and size.
+  and A,x13,-8
+  mov B,x11
+  b Lpool_drain_ready
+43:
+#else
+  minus(F,8)
+  ld(A,F,0)
+  byte(b,A,0)
+  mask(B,127)
+  minus(A,E)
+  shlq(A,3)
+  plus(A,C)
+Lpool_drain_ready:
+  cmp B,127
+  ne 3f
+  ld(B,A,0)
+  cmp B,0
+  negv Lweak_found
+3:
+  shlq(B,3)
+  plus(J,B)
+  plus(B,A)
+  // Skip the header only when none of its words can reach another block.
+  mov G,[A]
+  or G,[A+24]
+  cmp G,C
+  jae 41f
+  mov G,[A+8]
+  shl G,17
+  shr G,17
+  sub G,C
+  cmp G,D
+  jb 41f
+  mov G,[A+16]
+  shl G,17
+  shr G,17
+  cmp G,C
+  jb 40f
+  lea H,[A+32]
+  cmp G,H
+  jne 41f
+  cmp H,B
+  jae 41f
+40:
+  add A,32
+  cmp A,B
+  je Lpool_drain_next
+  // For field pairs, queue the second child and trace the first directly.
+  lea G,[A+16]
+  cmp G,B
+  jne 41f
+  mov G,[A+8]
+  shl G,17
+  shr G,17
+  sub G,C
+  cmp G,D
+  jae 42f
+  shr G,3
+  add G,E
+  movzx dh,byte ptr [G]
+  test H,H
+  jz 41f
+  cmp H,128
+  jae 42f
+  or H,128
+  mov [G],wh
+  mov [F],G
+  add F,8
+42:
+  mov G,[A]
+  shl G,17
+  shr G,17
+  sub G,C
+  cmp G,D
+  jae Lpool_drain_next
+  shr G,3
+  lea H,[E+G]
+  movzx dp,byte ptr [H]
+  test P,P
+  jz 41f
+  cmp P,128
+  jae Lpool_drain_next
+  or byte ptr [H],128
+  mov B,P
+  lea A,[C+G*8]
+  jmp Lpool_drain_ready
+41:
+#endif
+  invoke(Lpool_words)
+  jump Lpool_drain_next
+Lpool_drain_done:
+  take(P,K)
+#ifdef __aarch64__
+  leave
+#else
+  ret
+#endif
+// B = flagged size word of the block at A.
+Lweak_found:
+  mov G,B
+  shrq(G,61)
+  cmp G,WEAK_WAITING
+  eq Lweak_waiting
+  // Weak records are opaque. Containers trace their strong fields.
+  mov G,B
+  shlq(G,1)
+  shlq(B,3)
+  cmp G,0
+  negv Lpool_drain_next
+  plus(J,B)
+  plus(A,8)
+  mov K,A
+  ld(G,K,8)
+  imm(B,56)
+  cmp G,WasmGcMarker
+  eq 1f
+  cmp G,WasmModule
+  lo 2f
+  cmp G,WasmException
+  hi 2f
+1:
+  // Lwasm_trace handles the guest pointer.
+  ld(H,S,WASM_FOUND)
+  st(H,K,72)
+  st(K,S,WASM_FOUND)
+  jump 4f
+2:
+  ld(H,S,POOL_WEAK)
+  st(H,K,72)
+  st(K,S,POOL_WEAK)
+  // Weak maps and sets keep only their header. Their table and entries
+  // are kept by the weak pass.
+  cmp G,FinalCtor
+  eq 4f
+  imm(B,40)
+  cmp G,WeakRefCtor
+  ne 4f
+  // A WeakRef created or read in the current job keeps its target.
+  imm(B,32)
+  ld(G,K,40)
+  ld(H,S,REALM_ROOT)
+  ld(H,H,WEAK_EPOCH)
+  cmp G,H
+  ne 4f
+  imm(B,40)
+4:
+  plus(B,K)
+  invoke(Lpool_words)
+  ld(G,K,8)
+  cmp G,FinalCtor
+  ne Lpool_drain_next
+  // Registry cells are kept with their held values.
+  ld(P,K,40)
+5:
+  cmp P,0
+  eq Lpool_drain_next
+  plus(J,48)
+  mov G,P
+  invoke(Lweak_block)
+  bits(H,128)
+  cmp G,0
+  eq 6f
+  put(h,G,0)
+6:
+  mov A,P
+  plus(A,16)
+  mov B,A
+  plus(B,8)
+  invoke(Lpool_words)
+  ld(P,P,0)
+  jump 5b
+
+// Weak map entries wait for the key at A. Restore its first word and tag,
+// queue the values, then trace the key itself.
+Lweak_waiting:
+  mov K,B
+  shlq(K,3)
+  shrq(K,35)
+  shlq(K,3)
+  plus(K,C)
+  ld(G,K,COLLECTION_SAVED)
+  st(G,A,0)
+  shlq(B,32)
+  shrq(B,32)
+  ld(G,K,COLLECTION_PREV)
+  mask(G,1)
+  cmp G,0
+  eq 1f
+  imm(B,127)
+1:
+  mov G,A
+  minus(G,C)
+  shrq(G,3)
+  plus(G,E)
+  mov H,B
+  bits(H,128)
+  put(h,G,0)
+  keep(A,B)
+2:
+  ld(P,K,COLLECTION_PREV)
+  mask(P,-2)
+  mov A,K
+  plus(A,COLLECTION_VALUE)
+  mov B,A
+  plus(B,8)
+  invoke(Lpool_words)
+  mov K,P
+  jnz(K,2b)
+  take(A,B)
+  jump Lpool_drain_ready
+
+// G is a value or address. Return the tag address of its pool allocation
+// in G and the tag in H. Outside the pool G is 0 and H is 128.
+Lweak_block:
+  shlq(G,17)
+  shrq(G,17)
+  minus(G,C)
+  cmp G,D
+  hs 2f
+  shrq(G,3)
+  plus(G,E)
+1:
+  byte(h,G,0)
+  cmp H,0
+  ne 3f
+  cmp G,E
+  eq 2f
+  minus(G,1)
+  jump 1b
+2:
+  imm(G,0)
+  imm(H,128)
+3:
+  ret
+
+// Allocate a weak container of B bytes with a link word after it.
+Lweak_object:
+  entry
+  plus(B,16)
+  invoke(Lreserve)
+  // The mark visits only the containers in the pool.
+  ld(E,S,POOL_START)
+  mov D,C
+  minus(D,E)
+  imm(E,POOL_BYTES)
+  cmp D,E
+  hs Lthrow_limit
+  imm(B,1)
+  shlq(B,63)
+  invoke(Lweak_flag)
+  invoke(Linit_object)
+  leave
+
+// Lallocate_cell with -C bytes for a weak record that the collector does not trace.
+Lweak_cell:
+  entry
+  keep(A,B)
+  keep(D,E)
+  imm(A,8)
+  minus(A,C)
+  mov C,A
+  invoke(Lallocate_cell)
+  imm(B,3)
+  shlq(B,62)
+  invoke(Lweak_flag)
+  take(D,E)
+  take(A,B)
+  leave
+
+// Give the pool allocation at C a size word with flags B and skip it.
+Lweak_flag:
+  ld(A,S,POOL_START)
+  mov E,C
+  minus(E,A)
+  imm(A,POOL_BYTES)
+  cmp E,A
+  hs 1f
+  shrq(E,3)
+  ld(A,S,POOL_MARK)
+  plus(E,A)
+  byte(d,E,0)
+  bits(B,D)
+  st(B,C,0)
+  imm(D,127)
+  put(d,E,0)
+  plus(C,8)
+1:
+  ret

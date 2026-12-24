@@ -1,0 +1,450 @@
+// One stable mapping per memory, shared by JS views and all importing instances.
+Lwasm_alloc_memory:
+  entry
+  mov R,A
+  ld(B,R,Pages)
+  mov C,B
+  low32 C
+  cmp C,MaxMemoryPages
+  hi Lthrow_range_error
+  shrq(B,32)
+  shlq(B,16)
+  plus(B,MemBytes)
+  mov D,C
+  shlq(D,16)
+  imm(C,MAP_MEMORY)
+  mov A,S
+  system(js_wasm_alloc)
+  cmp A,0
+  eq Lthrow_range_error
+  ld(B,R,MemBound)
+  st(B,A,MemBound)
+  ld(B,R,Shared)
+  st(B,A,Shared)
+  ld(B,R,Memory64)
+  st(B,A,Memory64)
+  ld(B,R,Pages)
+  st(B,A,Pages)
+  mov B,A
+  plus(B,MemBytes)
+  st(B,A,Memory)
+  ld(B,S,WASM_STATE)
+  st(B,A,MemState)
+  leave
+
+// A is the live memory, B the page delta. Return the old count or -1.
+Lwasm_grow:
+  entry
+  mov R,A
+  cmp B,MaxMemoryPages
+  hi 3f
+  ld(D,R,Pages)
+  shrq(D,32)
+#ifdef __aarch64__
+  add G,R,Pages
+1:
+  ldaxr wa,[G]
+  add E,A,B
+  cmp E,D
+  hi 3f
+  stlxr wf,we,[G]
+  cbnz wf,1b
+#else
+  mov eax,[R+Pages]
+1:
+  lea E,[A+B]
+  cmp E,D
+  ja 3f
+  lock cmpxchg [R+Pages],r8d
+  jne 1b
+#endif
+  ld(C,R,MemState)
+  ld(D,C,MapCharge)
+  shlq(B,16)
+  plus(D,B)
+  st(D,C,MapCharge)
+  ld(C,R,MemBuffer)
+  cmp C,0
+  eq 2f
+  imm(E,0)
+  st(E,R,MemBuffer)
+  ld(D,R,Shared)
+  cmp D,0
+  ne 2f
+  // Private buffers detach even for grow(0). Old shared views retain their size.
+  untag C
+  imm(D,TB_WASM+2)
+  st(D,C,TB_FLAGS)
+  mov R,A
+  imm(A,0)
+  invoke(Lbuffer_adjust)
+  mov A,R
+2:
+  leave
+3:
+  imm(A,-1)
+  leave
+
+// Guest helper ABI: operands, opcode with memory index, immediate, instance.
+wasm_entry js_wasm_memory
+  entry
+  mov R,arg0
+  mov E,B
+  shrq(E,RtMemoryShift)
+  shlq(E,3)
+  plus(E,D)
+  ld(E,E,MemStates)
+  mask(B,RtOpcodeMask)
+  cmp B,RtDataDrop
+  eq Lwasm_drop
+  ld(F,E,Memory64)
+  ld(G,R,0)
+  cmp F,0
+  ne 1f
+  low32 G
+1:
+  cmp B,OpMemoryGrow
+  ne 2f
+  mov A,E
+  mov B,G
+  keep(F,F)
+  invoke(Lwasm_grow)
+  take(F,B)
+  cmp F,0
+  ne Lwasm_mem_result
+  low32 A
+  jump Lwasm_mem_result
+2:
+  ld(H,E,Pages)
+  low32 H
+  shlq(H,16)
+  cmp G,H
+  hi Lwasm_mem_trap
+  minus(H,G)
+  ld(A,E,Memory)
+  plus(A,G)
+  cmp B,RtAtomicNotify
+  hs Lwasm_wait
+  ld(G,R,16)
+  cmp F,0
+  ne 3f
+  low32 G
+3:
+  cmp B,RtMemoryInit
+  eq Lwasm_init_data
+  cmp B,RtMemoryCopy
+  eq Lwasm_copy
+  cmp G,H
+  hi Lwasm_mem_trap
+  ld(B,R,8)
+  mov C,G
+  system(memset)
+  jump Lwasm_mem_ok
+
+Lwasm_drop:
+  shlq(C,4)
+  plus(C,D)
+  plus(C,VmSegments)
+  imm(A,0)
+  st(A,C,8)
+  jump Lwasm_mem_ok
+Lwasm_init_data:
+  shlq(C,4)
+  plus(C,D)
+  plus(C,VmSegments)
+  ld(B,C,0)
+  ld(E,C,8)
+  jump 1f
+Lwasm_copy:
+  shlq(C,3)
+  plus(C,D)
+  ld(C,C,MemStates)
+  ld(B,C,Memory)
+  ld(E,C,Pages)
+  low32 E
+  shlq(E,16)
+  ld(F,C,Memory64)
+  cmp F,0
+  ne 2f
+1:
+  low32 G
+  ld(C,R,8)
+  low32 C
+  jump 3f
+2:
+  ld(C,R,8)
+3:
+  cmp G,H
+  hi Lwasm_mem_trap
+  cmp C,E
+  hi Lwasm_mem_trap
+  minus(E,C)
+  cmp G,E
+  hi Lwasm_mem_trap
+  cmp G,0
+  eq Lwasm_mem_ok
+  plus(B,C)
+  mov C,G
+  system(memmove)
+  jump Lwasm_mem_ok
+
+Lwasm_wait:
+  cmp C,H
+  hi Lwasm_mem_trap
+  minus(H,C)
+  plus(A,C)
+  imm(C,4)
+  cmp B,RtAtomicWait64
+  ne 1f
+  imm(C,8)
+1:
+  cmp H,C
+  lo Lwasm_mem_trap
+  mov G,C
+  minus(G,1)
+  mask(G,A)
+  cmp G,0
+  ne Lwasm_mem_trap
+  mov G,B
+  mov B,A
+  ld(A,D,VmScript)
+  ld(D,R,8)
+  cmp G,RtAtomicNotify
+  ne 2f
+  mov C,D
+  low32 C
+  system(js_thread_notify)
+  jump Lwasm_mem_result
+2:
+  ld(E,E,Shared)
+  cmp E,0
+  eq Lwasm_mem_trap
+  ld(E,A,REALM_ROOT)
+  ld(E,E,RUN_MODE)
+  cmp E,RUN_POLL
+  hs Lwasm_mem_trap
+  ld(E,R,16)
+  system(js_wasm_wait)
+Lwasm_mem_result:
+  st(A,R,0)
+Lwasm_mem_ok:
+  imm(A,0)
+  leave
+Lwasm_mem_trap:
+  imm(A,-2)
+  leave
+
+Lwasm_address: .asciz "address"
+Lwasm_i32: .asciz "i32"
+Lwasm_i64: .asciz "i64"
+Lwasm_initial: .asciz "initial"
+Lwasm_maximum: .asciz "maximum"
+Lwasm_shared: .asciz "shared"
+Lwasm_grow_key: .asciz "grow"
+Lwasm_memory_tag: .asciz "WebAssembly.Memory"
+.p2align 2
+
+Lwasm_address_type:
+  entry
+  string_key Lwasm_address
+  invoke(Llookup)
+  imm(B,Tag)
+  cmp A,B
+  eq 1f
+  invoke(Lwasm_text)
+  keep(A,A)
+  addr(B,Lwasm_i32)
+  system(strcmp)
+  take(B,D)
+  cmp A,0
+  eq 1f
+  mov A,B
+  addr(B,Lwasm_i64)
+  system(strcmp)
+  cmp A,0
+  ne Lthrow_type_error
+  imm(A,1)
+  leave
+1:
+  imm(A,0)
+  leave
+
+Lwasm_memory_new:
+  entry
+  invoke(Lrequire_object)
+  keep(A,A)
+  minus(SP,32)
+  mov R,SP
+  mov C,A
+  invoke(Lwasm_address_type)
+  st(A,R,Memory64)
+  ld(C,R,32)
+  string_key Lwasm_initial
+  invoke(Llookup)
+  invoke(Lwasm_page_value)
+  st(A,R,Pages)
+  ld(C,R,32)
+  string_key Lwasm_maximum
+  invoke(Llookup)
+  imm(B,Tag)
+  cmp A,B
+  eq 2f
+  invoke(Lwasm_page_value)
+  mov B,A
+  plus(B,1)
+  jump 3f
+2:
+  ld(B,R,Memory64)
+  imm(A,65536)
+  cmp B,0
+  eq 3f
+  imm(A,MaxMemoryPages)
+  imm(B,0)
+3:
+  st(B,R,MemBound)
+  ld(B,R,Pages)
+  cmp B,A
+  hi Lthrow_range_error
+  shlq(A,32)
+  bits(A,B)
+  st(A,R,Pages)
+  ld(C,R,32)
+  string_key Lwasm_shared
+  invoke(Llookup)
+  invoke(Lis_truthy)
+  st(A,R,Shared)
+  ld(B,R,MemBound)
+  cmp A,B
+  hi Lthrow_type_error
+  mov A,R
+  invoke(Lwasm_alloc_memory)
+  plus(SP,48)
+  invoke(Lwasm_memory_object)
+  leave
+
+Lwasm_memory_object:
+  entry
+  mov R,A
+  ld(A,R,MemObject)
+  cmp A,0
+  ne Lreturn_value
+  mov A,R
+  imm(B,WasmMemory)
+  invoke(Lwasm_wrap)
+  st(A,R,MemObject)
+  leave
+
+Lwasm_page_value:
+  entry
+  ld(B,R,Memory64)
+  cmp B,0
+  ne 1f
+  invoke(Lto_number)
+  mov B,A
+  shlq(B,1)
+  imm(C,0xffe0000000000000)
+  cmp B,C
+  hs Lthrow_type_error
+  invoke(Larray_integer)
+  cmp A,0
+  negv Lthrow_type_error
+  mov B,A
+  shrq(B,32)
+  cmp B,0
+  ne Lthrow_type_error
+  cmp A,65536
+  hi Lthrow_range_error
+  leave
+1:
+  invoke(Lwasm_u64)
+  cmp A,MaxMemoryPages
+  hi Lthrow_range_error
+  leave
+
+// Address arguments must fit in u64 before conversion to a guest index.
+Lwasm_u64:
+  entry
+  invoke(Ltyped_big_raw)
+  big_test H,B
+  ne 1f
+  cell_ptr H
+  ld(B,H,0)
+  cmp B,16
+  hi Lthrow_type_error
+  ld(B,H,8)
+  cmp B,0
+  ne Lthrow_type_error
+1:
+  leave
+
+Lwasm_memory_method:
+  mov R,C
+  mov E,D
+  invoke(Lrequire_object)
+  untag A
+  ld(B,A,8)
+  cmp B,WasmMemory
+  ne Lthrow_type_error
+  cmp R,WasmBuffer
+  ld(R,A,32)
+  eq 1f
+  cmp F,0
+  eq Lthrow_type_error
+  ld(A,E,-16)
+  invoke(Lwasm_page_value)
+  mov B,A
+  mov A,R
+  invoke(Lwasm_grow)
+  cmp A,-1
+  eq Lthrow_range_error
+  ld(B,R,Memory64)
+Lwasm_index_result:
+  cmp B,0
+  ne 2f
+  invoke(Llength_number_value)
+  leave
+2:
+  keep(A,A)
+  mov E,SP
+  imm(D,0)
+  imm(F,BigIntView)
+  invoke(Ltyped_big_load)
+  plus(SP,16)
+  mov A,E
+  leave
+1:
+  ld(A,R,MemBuffer)
+  cmp A,0
+  ne Lreturn_value
+  imm(E,BufferMarker)
+  ld(B,R,Shared)
+  cmp B,0
+  eq 2f
+  imm(E,SharedMarker)
+2:
+  imm(A,0)
+  imm(B,8)
+  imm(C,0)
+  invoke(Lbuffer_make)
+  ld(B,R,Memory)
+  st(B,C,TB_DATA)
+  ld(B,R,Pages)
+  low32 B
+  shlq(B,16)
+  st(B,C,TB_SIZE)
+  st(B,C,TB_MAX)
+  // The buffer keeps the memory object alive.
+  ld(D,R,MemObject)
+  ld(B,R,Shared)
+  cmp B,0
+  eq 3f
+  st(B,C,NONEXT)
+  st(D,C,TB_BYTES+16)
+  jump 4f
+3:
+  imm(B,TB_WASM)
+  st(B,C,TB_FLAGS)
+  st(D,C,TB_BYTES)
+4:
+  st(A,R,MemBuffer)
+  leave

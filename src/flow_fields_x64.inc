@@ -1,0 +1,571 @@
+// Named access in the object tier. Guards come from the site's cache. A
+// descriptor address is only valid during one MEMBER_EPOCH, so it lives in a
+// record in permanent memory. Lflow_refresh looks the key up again.
+#define RC_SLOT     0       // descriptor, or first descriptor of Object.prototype
+#define RC_HOLDER   8       // tagged prototype, or first descriptor of a dictionary
+#define RC_KEY      16
+#define RC_EPOCH    24
+#define RC_SIZE     32
+#define RC_INHERIT  0       // property of a prototype
+#define RC_ADD      1       // no prototype has the key
+#define RC_OWN      2       // own property of one dictionary
+// Record of a forwarding constructor, in the room of two others.
+#define RF_CLOSURE  32
+#define RF_INIT     40      // descriptor of the method
+#define RF_APPLY    48      // descriptor of Function.prototype.apply
+#define RF_TARGET   56      // code of the method
+
+// Find or make the record for this instruction and emit its check.
+// In: C = holder, D = RC_* type, E = register of the receiver
+// Out: G = offset of the record from S
+// Clobbers: A, B, C, D, T, flags
+Lflow_fresh:
+  keep(F,H)
+  mov H,C
+  mov F,D
+  mov C,[R+FL_FRAME]
+  mov C,[C+FR_DESC]
+  mov C,[C+FNDESC_CONSTS]
+  movzx eax,word ptr [K+4]
+  mov B,[C+A*8]
+  untag B
+  mov G,[S+SHAPE_NEXT]
+  xor D,D
+1:
+  cmp D,[R+FL_RECORDS]
+  jae 2f
+  cmp B,[G+RC_KEY]
+  jne 3f
+  cmp H,[G+RC_HOLDER]
+  jne 3f
+  cmp F,[R+FL_TYPES+D*8]
+  je 4f
+3:
+  add G,RC_SIZE
+  inc D
+  jmp 1b
+2:
+  cmp D,FLOW_RECORDS
+  jae Lflow_fail
+  lea A,[G+RC_SIZE]
+  mov C,A
+  sub C,[S+SHAPE_BASE]
+  cmp C,0x1000000-16
+  ja Lflow_fail
+  sub A,S
+  shr A,31
+  jnz Lflow_fail
+  mov qword ptr [G+RC_SLOT],0
+  mov [G+RC_HOLDER],H
+  mov [G+RC_KEY],B
+  mov qword ptr [G+RC_EPOCH],-1
+  mov [R+FL_TYPES+D*8],F
+  mov qword ptr [R+FL_ERAS+D*8],0
+  inc qword ptr [R+FL_RECORDS]
+4:
+  sub G,S
+  mov A,[R+FL_ERA]
+  cmp F,RC_OWN
+  je 5f
+  cmp A,[R+FL_ERAS+D*8]
+  je 9f
+  mov [R+FL_ERAS+D*8],A
+5:
+  flow_mem FX_LOAD,RG_A,RG_S,MEMBER_EPOCH
+  lea C,[G+RC_EPOCH]
+  mov D,FX_CMP
+  mov A,RG_A
+  mov B,RG_S
+  call Lflow_mem
+  mov word ptr [J],0x0075    // jne to the refresh
+  add J,2
+  mov H,J
+  cmp F,RC_INHERIT
+  je 7f
+  cmp F,RC_ADD
+  je 6f
+  flow_mem FX_LOAD,RG_A,E,OBJ_HEAD
+  lea C,[G+RC_HOLDER]
+  jmp 61f
+6:
+  flow_mem FX_LOAD,RG_A,RG_S,OBJECT_PROTO
+  mov C,G
+61:
+  mov A,RG_A
+  mov B,RG_S
+  mov D,FX_CMP
+  call Lflow_mem
+7:
+  mov word ptr [J],0x0074    // je over it
+  add J,2
+  push J
+  mov A,J
+  sub A,H
+  mov [H-1],al
+  flow_reg FX_LOAD,RG_C,E
+  mov A,RG_A
+  mov C,G
+  call Lflow_const32
+  mov A,RG_D
+  mov C,F
+  call Lflow_const32
+  flow_call Lflow_refresh
+  pop C
+  mov A,J
+  sub A,C
+  mov [C-1],al
+  flow_guard CC_NE
+9:
+  take(F,H)
+  ret
+
+// Make a record. In: C = key of the method, D = its code
+// Out: A = offset from S. Clobbers C, D, T, flags.
+Lflow_forward_record:
+  mov T,[R+FL_RECORDS]
+  cmp T,FLOW_RECORDS-1
+  jae Lflow_fail
+  add qword ptr [R+FL_RECORDS],2
+  mov qword ptr [R+FL_TYPES+T*8],-1
+  mov qword ptr [R+FL_TYPES+T*8+8],-1
+  shl T,5
+  add T,[S+SHAPE_NEXT]
+  lea A,[T+2*RC_SIZE]
+  sub A,[S+SHAPE_BASE]
+  cmp A,0x1000000-16
+  ja Lflow_fail
+  mov [T+RC_KEY],C
+  mov [T+RF_TARGET],D
+  mov qword ptr [T+RF_CLOSURE],0
+  mov A,T
+  sub A,S
+  mov C,A
+  shr C,31
+  jnz Lflow_fail
+  ret
+
+// Guard the kind C of the object in register E with record F.
+Lflow_kind:
+  test byte ptr [F+V_FLAGS],VF_KIND
+  jz 1f
+  cmp C,[F+V_KIND]
+  jne Lflow_bail
+  ret
+1:
+  mov [F+V_KIND],C
+  mov T,C
+  mov B,E
+  mov C,OBJ_KIND
+  call Lflow_same_word
+  or byte ptr [F+V_FLAGS],VF_KIND
+  ret
+// Guard that the word at register B + C equals T. Clobbers A, B, C, D, T.
+Lflow_same_word:
+  keep(G,H)
+  mov G,B
+  mov H,C
+  mov C,T
+  mov A,T
+  shr A,48
+  cmp A,SHAPE_KIND
+  jne 1f
+  // The address identifies a shape.
+  push C
+  mov A,7
+  mov C,H
+  mov D,0x81
+  call Lflow_mem
+  pop C
+  mov [J],edx
+  add J,4
+  jmp 2f
+1:
+  mov A,RG_A
+  call Lflow_const
+  flow_mem FX_CMP,RG_A,G,H
+2:
+  flow_guard CC_NE
+  take(G,H)
+  ret
+
+// Guard that the object in register E with record F has no property list.
+Lflow_head:
+  test byte ptr [F+V_FLAGS],VF_HEAD+VF_PLAIN
+  jnz 1f
+  mov eax,OBJ_HEAD
+  call Lflow_zero
+  or byte ptr [F+V_FLAGS],VF_HEAD
+1:
+  ret
+// Guard its prototype C.
+Lflow_proto:
+  test byte ptr [F+V_FLAGS],VF_PROTO
+  jz 1f
+  cmp C,[F+V_PROTO]
+  jne Lflow_bail
+  ret
+1:
+  mov [F+V_PROTO],C
+  mov T,C
+  mov B,E
+  mov C,PROTO
+  call Lflow_same_word
+  or byte ptr [F+V_FLAGS],VF_PROTO
+  ret
+
+// Load the receiver of the access at K. Out: E = register, F = record
+Lflow_receiver:
+  flow_slot 2
+  call Lflow_get
+  mov C,VT_OBJECT
+  call Lflow_raw
+  mov E,A
+  mov F,D
+  ret
+
+// This site has no cache yet, so the path is probably rare. If it ran after
+// all and still has no cache, it uses the bytecode.
+Lflow_cold:
+  call Lflow_nospec
+  test D,D
+  jnz Lflow_op_generic
+  mov qword ptr [R+FL_COLD],1
+  jmp Lflow_bail
+
+Lflow_op_get:
+  call Lflow_nospec
+  test A,A
+  jnz Lflow_op_generic
+  mov eax,[K+6]
+  test eax,eax
+  jg Lflow_get_own
+  js Lflow_get_guarded
+  mov C,[K+10]
+  cmp qword ptr [K+34],0
+  jne 1f
+  or C,[K+42]
+  jnz Lflow_op_generic
+  jmp Lflow_cold
+1:
+  test C,C
+  jz Lflow_get_dictionary
+  shr C,48
+  sub C,SHAPE_KIND
+  cmp C,1
+  ja Lflow_op_generic
+  cmp qword ptr [K+18],0
+  jne Lflow_op_generic
+  cmp qword ptr [K+26],0
+  je Lflow_op_generic
+  call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_head
+  mov C,[K+26]
+  call Lflow_proto
+  mov C,[K+26]
+  mov D,RC_INHERIT
+  call Lflow_fresh
+// Load the value of the descriptor in record G.
+Lflow_get_slot:
+  flow_mem FX_LOAD,RG_C,RG_S,G
+  flow_emit
+    test qword ptr [C+PROP_FLAGS],~(WRITABLE+CONFIG+ENUMERABLE)
+  flow_done
+  flow_guard CC_NE
+  call Lflow_result
+  mov E,A
+  mov F,B
+  flow_mem FX_LOAD,F,RG_C,PROP_VALUE
+  flow_mem FX_CMP,F,RG_S,JIT_AT_HOLE
+  flow_guard CC_E
+  mov A,E
+  jmp Lflow_define
+Lflow_get_dictionary:
+  cmp qword ptr [K+26],0
+  jne Lflow_op_generic
+  call Lflow_receiver
+  xor C,C
+  call Lflow_kind
+  xor C,C
+  mov D,RC_OWN
+  call Lflow_fresh
+  jmp Lflow_get_slot
+
+Lflow_get_own:
+  call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_key
+  call Lflow_result
+  mov F,A
+  mov H,B
+  mov dg,[K+6]
+  flow_mem FX_LOAD,H,E,G
+  mov A,F
+  jmp Lflow_define
+// Guard the key in front of the field of an inline object.
+Lflow_key:
+  mov T,[K+18]
+  test T,T
+  jz 1f
+  mov edx,[K+6]
+  sub C,8
+  mov B,E
+  jmp Lflow_same_word
+1:
+  ret
+
+// The property is on a prototype with a shape, or behind one.
+Lflow_get_guarded:
+  cmp eax,IC_CHAIN_SLOT
+  je Lflow_get_chain
+  cmp eax,IC_ABSENT_SLOT
+  jae Lflow_op_generic
+  call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_head
+  mov C,[K+26]
+  call Lflow_proto
+  mov G,[K+26]
+  untag G
+  mov H,[K+18]
+  cmp qword ptr [K+34],0
+  je 1f
+  call Lflow_holder
+  flow_emit
+    cmp qword ptr [C],0
+  flow_done
+  flow_guard CC_NE
+  mov T,[K+34]
+  mov B,RG_C
+  mov C,PROTO
+  call Lflow_same_word
+  mov G,[K+34]
+  untag G
+  mov H,[K+42]
+1:
+  call Lflow_holder
+  call Lflow_result
+  mov E,A
+  mov F,B
+  mov eax,[K+6]
+  and eax,0x7fffffff
+  mov G,A
+  flow_mem FX_LOAD,F,RG_C,G
+  mov A,E
+  jmp Lflow_define
+// Load object G into rdx and guard its kind H.
+Lflow_holder:
+  mov C,G
+  mov A,RG_C
+  call Lflow_const
+  mov T,H
+  mov B,RG_C
+  mov C,OBJ_KIND
+  jmp Lflow_same_word
+
+Lflow_get_chain:
+  call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_head
+  flow_mem FX_LOAD,RG_C,E,PROTO
+  flow_emit
+    sub C,[S+JIT_AT_OBJECT]
+    cmp C,SCRIPT_SIZE
+  flow_done
+  flow_guard CC_AE
+  flow_emit
+    add C,S
+    cmp qword ptr [C],0
+  flow_done
+  flow_guard CC_NE
+  mov T,[K+18]
+  mov B,RG_C
+  mov C,OBJ_KIND
+  call Lflow_same_word
+  mov T,[K+26]
+  mov B,RG_C
+  mov C,PROTO
+  call Lflow_same_word
+  mov C,[K+26]
+  mov D,RC_INHERIT
+  call Lflow_fresh
+  jmp Lflow_get_slot
+
+Lflow_op_set:
+  call Lflow_nospec
+  test A,A
+  jnz Lflow_op_generic
+  flow_slot 2
+  call Lflow_get
+  flow_value F,A
+  mov eax,[K+6]
+  mov C,[K+10]
+  mov D,[K+2+IC_ADD_FROM]
+  test byte ptr [F+V_FLAGS],VF_KIND
+  jz 2f
+  mov T,[F+V_KIND]
+  test eax,eax
+  jle 1f
+  cmp T,C
+  je Lflow_set_own
+1:
+  test D,D
+  jz 2f
+  cmp T,D
+  je Lflow_set_add
+  jmp Lflow_op_generic
+2:
+  // A new object more likely gets the property here.
+  test byte ptr [F+V_FLAGS],VF_PLAIN
+  jz 1f
+  test D,D
+  jnz Lflow_set_add
+1:
+  test eax,eax
+  jg Lflow_set_own
+  js Lflow_op_generic
+  cmp qword ptr [K+34],0
+  je 3f
+  test C,C
+  jz Lflow_op_generic
+3:
+  test D,D
+  jnz Lflow_set_add
+  test C,C
+  jnz Lflow_op_generic
+  jmp Lflow_cold
+Lflow_set_own:
+  call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_key
+  flow_acc
+  mov B,RG_A
+  call Lflow_tagged
+  mov dg,[K+6]
+  flow_mem FX_STORE,RG_A,E,G
+  jmp Lflow_advance
+Lflow_set_add:
+  call Lflow_receiver
+  mov C,[K+2+IC_ADD_FROM]
+  call Lflow_kind
+  mov C,[K+2+IC_ADD_PROTO]
+  call Lflow_proto
+  test byte ptr [F+V_FLAGS],VF_PLAIN
+  jnz 1f
+  call Lflow_head
+  mov eax,NONEXT
+  call Lflow_zero
+  or byte ptr [F+V_FLAGS],VF_PLAIN
+1:
+  mov C,[K+2+IC_ADD_PROTO]
+  mov D,RC_ADD
+  call Lflow_fresh
+  flow_acc
+  mov B,RG_A
+  call Lflow_tagged
+  mov dg,[K+2+IC_ADD_OFFSET]
+  flow_mem FX_STORE,RG_A,E,G
+  mov G,[K+2+IC_ADD_TO]
+  mov A,RG_A
+  mov C,G
+  call Lflow_const
+  flow_mem FX_STORE,RG_A,E,OBJ_KIND
+  // Another value can be the same object.
+  mov A,[R+FL_COUNT]
+  lea C,[R+FL_VALUES+V_SIZE]
+  mov B,[K+2+IC_ADD_FROM]
+2:
+  cmp B,[C+V_KIND]
+  jne 3f
+  and byte ptr [C+V_FLAGS],~VF_KIND
+3:
+  add C,V_SIZE
+  dec A
+  jns 2b
+  mov [F+V_KIND],G
+  or byte ptr [F+V_FLAGS],VF_KIND
+  mov qword ptr [R+FL_EXIT],0
+  jmp Lflow_advance
+
+// The code after an allocation cannot know if there was a collection.
+Lflow_op_object:
+  mov D,[R+FL_FRAME]
+  mov E,[D+FR_DESC]
+  mov H,EMPTY_KIND
+  cmp word ptr [K],OP_Object
+  jne 1f
+  xor H,H
+  jmp 2f
+1:
+  op_literal K,E
+  mov H,A
+  mov C,EMPTY_KIND
+  cmp H,C
+  jne 2f
+  xor H,H
+2:
+  mov C,H
+  mov A,RG_A
+  call Lflow_const
+  flow_call Lflow_literal
+  call Lflow_made
+  mov [C+V_KIND],H
+  mov A,OBJECT_PROTO
+  add A,S
+  mov D,ObjTag
+  or A,D
+  mov [C+V_PROTO],A
+  mov byte ptr [C+V_FLAGS],VF_FACTS
+  mov A,E
+  jmp Lflow_define
+// Out: E = id, C = record of the new object in register rdx
+Lflow_made:
+  inc qword ptr [R+FL_ERA]
+  call Lflow_result
+  mov E,A
+  mov F,C
+  mov byte ptr [C+V_TYPE],VT_OBJECT
+  mov byte ptr [C+V_RAW],1
+  flow_reg FX_LOAD,B,RG_C
+  mov C,F
+  ret
+Lflow_op_init:
+  call Lflow_receiver
+  flow_acc
+  mov B,RG_A
+  call Lflow_tagged
+  movzx dg,word ptr [K+4]
+  flow_mem FX_STORE,RG_A,E,G
+  jmp Lflow_advance
+
+// Global names that are not in a slot. The record stays with the script.
+Lflow_op_late:
+  mov D,[R+FL_FRAME]
+  mov D,[D+FR_DESC]
+  cmp D,[S+HEAP_START]
+  jae Lflow_op_generic
+  mov D,[D+FNDESC_CONSTS]
+  movzx eax,word ptr [K+2]
+  mov E,[D+A*8]
+  test qword ptr [E+32],~STRICT_FN
+  jnz Lflow_op_generic
+  cmp qword ptr [E],0
+  jne Lflow_op_generic
+  call Lflow_nospec
+  test A,A
+  jnz Lflow_op_generic
+  mov A,RG_A
+  mov C,E
+  call Lflow_const
+  flow_call Lflow_run_late
+  flow_guard CC_NE
+  call Lflow_result
+  mov E,A
+  flow_reg FX_LOAD,B,RG_C
+  mov A,E
+  jmp Lflow_define

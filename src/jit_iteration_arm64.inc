@@ -1,0 +1,190 @@
+// The interpreter opens the record in the frame. Its homes stay the only
+// copy: every step updates them in place.
+Ljit_op_IterOpen:
+  str x30,[sp,-16]!
+  bl Ljit_op_interp
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_ResourceOpen
+  mov x10,4
+  csinc x10,x10,xzr,NE
+  bl Ljit_new_homes
+  ldr x30,[sp],16
+  ret
+// Step a record. An element of a plain array needs no call. x17 is zero
+// in the code when the iterator is done.
+Ljit_op_BindNext:
+Ljit_op_IterNext:
+  stp x30,x24,[sp,-32]!
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldrsh x0,[BCP]
+  mvn x0,x0
+  bl Ljit_homeoff
+  str x3,[sp,16]
+  mov w1,w24
+  mov w2,21
+  add x3,x3,24
+  jit_mem ldr x0,[x0]
+  jit_ins cbnz x0,.
+  orr w0,w0,w24
+  bl Ljit_bcold
+  mov w1,16
+  mov w2,21
+  ldr x3,[sp,16]
+  add x3,x3,16
+  jit_mem ldr x0,[x0]
+  mov w1,17
+  mov w2,21
+  ldr x3,[sp,16]
+  jit_mem ldr x0,[x0]
+  jit_emit and x16,x16,0xffffffffffff
+  jit_emit ldr x30,[x16,ARR_LENGTH]
+  jit_emit cmp x17,x30
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit ldr x30,[x16,ARR_ELEMENTS]
+  mov w1,w24
+  mov w2,0
+  mov w3,0
+  jit_rrr ldr x0,[x30,x17,lsl 3]
+  jit_array_value
+  jit_emit add x17,x17,1
+  mov w1,17
+  mov w2,21
+  ldr x3,[sp,16]
+  jit_mem str x0,[x0]
+  bl Ljit_here
+  str x0,[sp,24]
+  bl Ljit_cold_begin
+  ldr x3,[sp,16]
+  jit_ins add x16,x21,0
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_IterNext
+  b.NE 3f
+  // The end of a plain array.
+  output_begin
+    ldr x30,[x16,24]
+    cbnz x30,1f
+    ldr x30,[x16,16]
+    and x30,x30,0xffffffffffff
+    ldr x17,[x30,ARR_BACKING]
+    cbnz x17,1f
+    ldr x17,[x16]
+    ldr x30,[x30,ARR_LENGTH]
+    cmp x17,x30
+    b.LO 1f
+    mov x17,0
+    b .
+  1:
+  output_end
+  bl Ljit_here
+  sub x0,x0,4
+  ldr x1,[sp,24]
+  bl Ljit_fix
+3:
+  bl Ljit_save
+  ldr x3,[sp,16]
+  jit_ins add x1,x21,0
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_IterNext
+  far_addr x2,Literation_next
+  far_addr x3,Ldestructure_next
+  csel x2,x2,x3,EQ
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  jit_emit mov x17,x1
+  bl Ljit_restore
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  jit_rrr mov x0,x0
+  bl Ljit_here
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  jit_epoch
+  mov w0,0
+  bl Ljit_def_g
+  ldurh w24,[BCP,-2]
+  jit_ins cbz x17,.
+  mov w9,w0
+  cmp w24,OP_IterNext
+  b.EQ Ljit_cond_jump
+  ldp x30,x24,[sp],32
+  ret
+Ljit_op_AsyncValue:
+  stp x30,x24,[sp,-32]!
+  mov w0,1
+  bl Ljit_sync_acc
+  bl Ljit_try_pc
+  jit_emit mov x0,x23
+  ldrsh x2,[BCP]
+  neg x2,x2
+  jit_ins sub x1,x20,0
+  orr w0,w0,w2,lsl 13
+  str w0,[J],4
+  far_addr x2,Linterp_async_step
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  jit_emit mov x23,x0
+  jit_emit mov x17,x1
+  bl Ljit_resumed
+  jit_ins cbz x17,.
+  mov w9,w0
+  mov w24,OP_AsyncValue
+  b Ljit_cond_jump
+// Only an async function can wait for the disposal.
+Ljit_op_ResourceClose:
+  ldr x9,[CTX,JIT_DESC]
+  ldr x9,[x9,FLAGS]
+  tst x9,GENERATOR
+  b.EQ Ljit_op_interp
+// The interpreter runs this instruction at its place in the bytecode and
+// saves the frame. A resume enters below, with every value in its home.
+// Paths that only the interpreter takes, such as a catch, also get here.
+Ljit_op_suspend:
+  str x30,[sp,-16]!
+  mov w0,1
+  bl Ljit_sync_acc
+  mov w1,21
+  sub x2,BCP,2
+  bl Ljit_imm
+  jit_emit ldr x16,[x22,RT_DISPATCH]
+  jit_emit br x16
+  // The code of a loop has no other entry.
+  ldr x9,[CTX,JIT_ENTRY]
+  cbnz x9,1f
+  mov x0,JIT_MARK_SIZE
+  bl Ljit_alloc
+  mov x8,x0
+  ldurh w9,[BCP,-2]
+  adr x10,Lop_length
+  ldrb w10,[x10,x9]
+  add x10,x10,BCP
+  ldr x9,[CTX,JIT_CODE]
+  sub x10,x10,x9
+  str x10,[x8,JIT_MARK_POS]
+  ldr x9,[CTX,JIT_RESUMES]
+  str x9,[x8,JIT_MARK_NEXT]
+  str x8,[CTX,JIT_RESUMES]
+  bl Ljit_here
+  str x0,[x8,JIT_MARK_LABEL]
+  ldr x10,[CTX,JIT_NREGS]
+  cbz x10,2f
+  sub x9,x10,1
+  bl Ljit_new_slots
+2:
+  ldr x30,[sp],16
+  b Ljit_resumed
+1:
+  str xzr,[CTX,JIT_LIVE]
+  ldr x30,[sp],16
+  ret

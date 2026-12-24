@@ -1,0 +1,598 @@
+// Allocation from the pool and the linear heap.
+
+// Pooled allocations use one size byte per eight
+// bytes, with the high bit reserved for marking.
+// In: B = size in bytes
+// Out: C = uninitialized cell
+// Clobbers: B, D
+// Preserves: A, E, F, G, H, T, P, K, J, S, R
+Lreserve:
+  ld(C,S,HEAP)
+  ld(D,S,POOL_AT)
+  cmp C,D
+  lo Lreserve_heap
+  imm(D,POOL_LIMIT)
+  cmp B,D
+  hi Lreserve_heap
+  cmp B,32
+  lo Lreserve_heap
+  plus(B,7)
+  mask(B,-8)
+  cmp B,1008
+#ifdef __aarch64__
+  ls 3f
+#else
+  ja 2f
+  reserve_cell 3f
+  ret
+2:
+#endif
+  plus(B,8)
+3:
+#ifdef __aarch64__
+  // Give large buffers their own runs. A live small object between two
+  // dead buffers would otherwise prevent the collector from joining them.
+  cmp B,4096
+  hs Lreserve_large
+  ldr C,[S,POOL_TOP]
+  ldr D,[S,POOL_END]
+  add x16,C,B
+  cmp x16,D
+  hi 1f
+  str x16,[S,POOL_TOP]
+Lreserve_tag:
+  ldr D,[S,POOL_TAG_BASE]
+  add D,D,C,lsr 3
+  lsr B,B,3
+  cmp B,127
+  lo 3f
+  str B,[C],8
+  mov B,127
+3:
+  strb wb,[D]
+  ret
+1:
+  ldr C,[S,POOL_SMALL]
+  cbz C,2f
+  ldp x16,D,[C]
+  str x16,[S,POOL_SMALL]
+  b 4f
+2:
+  ldr C,[S,POOL_FREE]
+  cbz C,5f
+  cmp C,1
+  b.lt 3f
+  ldp x16,D,[C]
+  str x16,[S,POOL_FREE]
+4:
+  add x16,C,B
+  cmp x16,D
+  hi 1b
+  b 3f
+5:
+  // Once the list is empty, both sizes can use the last available run.
+  ldr C,[S,POOL_LARGE]
+  ldr D,[S,POOL_LARGE_END]
+  add x16,C,B
+  cmp x16,D
+  hi 6f
+  str x16,[S,POOL_LARGE]
+  b Lreserve_tag
+Lreserve_large:
+  ldr C,[S,POOL_LARGE]
+  ldr D,[S,POOL_LARGE_END]
+  add x16,C,B
+  cmp x16,D
+  hi 2f
+  str x16,[S,POOL_LARGE]
+  b Lreserve_tag
+2:
+  ldr C,[S,POOL_FREE]
+  cbz C,5f
+  cmp C,1
+  b.lt 3f
+  ldp x16,D,[C]
+  str x16,[S,POOL_FREE]
+  add x16,C,B
+  cmp x16,D
+  ls 3f
+  // Leave smaller gaps available for ordinary object allocations.
+  ldr x16,[S,POOL_SMALL]
+  str x16,[C]
+  str C,[S,POOL_SMALL]
+  b 2b
+5:
+  ldr C,[S,POOL_TOP]
+  ldr D,[S,POOL_END]
+  add x16,C,B
+  cmp x16,D
+  hi 6f
+  str x16,[S,POOL_TOP]
+  b Lreserve_tag
+6:
+  mov C,0
+3:
+  entry
+  mov R,B
+  b Lpool_refill
+#else
+  entry
+  mov R,B
+  cmp R,4096
+  hs 6f
+  ld(C,S,POOL_TOP)
+  ld(D,S,POOL_END)
+  mov B,C
+  plus(B,R)
+  cmp B,D
+  hi 2f
+  st(B,S,POOL_TOP)
+Lreserve_tag:
+  mov B,C
+  shrq(B,3)
+  add B,[S+POOL_TAG_BASE]
+  shrq(R,3)
+  cmp R,127
+  lo 3f
+  st(R,C,0)
+  plus(C,8)
+  imm(R,127)
+3:
+  put(r,B,0)
+  leave
+2:
+  ld(C,S,POOL_SMALL)
+  cmp C,0
+  eq 4f
+  ld(B,C,0)
+  st(B,S,POOL_SMALL)
+  jump 5f
+4:
+  ld(C,S,POOL_FREE)
+  cmp C,0
+  eq 7f
+  negv Lpool_refill
+  ld(B,C,0)
+  st(B,S,POOL_FREE)
+5:
+  ld(D,C,8)
+  mov B,C
+  plus(B,R)
+  cmp B,D
+  hi 2b
+  jump Lpool_refill
+7:
+  // Once the lists are empty, both sizes can use the last large run.
+  ld(C,S,POOL_LARGE)
+  ld(D,S,POOL_LARGE_END)
+  mov B,C
+  plus(B,R)
+  cmp B,D
+  hi 8f
+  st(B,S,POOL_LARGE)
+  jump Lreserve_tag
+8:
+  imm(C,0)
+  jump Lpool_refill
+6:
+  // Give large buffers their own runs. A live small object between two
+  // dead buffers would otherwise prevent the collector from joining them.
+  ld(C,S,POOL_LARGE)
+  ld(D,S,POOL_LARGE_END)
+  mov B,C
+  plus(B,R)
+  cmp B,D
+  hi 2f
+  st(B,S,POOL_LARGE)
+  jump Lreserve_tag
+2:
+  ld(C,S,POOL_FREE)
+  cmp C,0
+  eq 5f
+  negv Lpool_refill
+  ld(B,C,0)
+  st(B,S,POOL_FREE)
+  ld(D,C,8)
+  mov B,C
+  plus(B,R)
+  cmp B,D
+  ls Lpool_refill
+  // Leave smaller gaps available for ordinary object allocations.
+  ld(B,S,POOL_SMALL)
+  st(B,C,0)
+  st(C,S,POOL_SMALL)
+  jump 2b
+5:
+  ld(C,S,POOL_TOP)
+  ld(D,S,POOL_END)
+  mov B,C
+  plus(B,R)
+  cmp B,D
+  hi 8b
+  st(B,S,POOL_TOP)
+  jump Lreserve_tag
+#endif
+
+Lreserve_heap:
+  plus(B,C)
+  mov D,S
+  plus(D,SCRIPT_SIZE)
+  cmp B,D
+  hi Lthrow_limit
+  st(B,S,HEAP)
+  ret
+
+// Allocate C bytes for a runtime record and return them in C.
+// Every other register is kept.
+// In: C = size in bytes
+// Out: C = uninitialized cell
+// Clobbers: none
+// Preserves: A, B, D, E, F, G, H, T, P, K, J, S, R
+Lallocate_cell:
+#ifdef __aarch64__
+  stp A,B,[sp,-32]!
+  str D,[sp,16]
+  mov x16,32
+  add B,C,7
+  and B,B,-8
+  cmp B,x16
+  csel B,B,x16,HS
+  cmp B,1008
+  hi 1f
+  ldr A,[S,POOL_TOP]
+  ldr D,[S,POOL_END]
+  add x16,A,B
+  cmp x16,D
+  hi 1f
+  str x16,[S,POOL_TOP]
+  ldr D,[S,POOL_TAG_BASE]
+  add D,D,A,lsr 3
+  lsr B,B,3
+  strb wb,[D]
+  mov C,A
+  ldr D,[sp,16]
+  ldp A,B,[sp],32
+  ret
+1:
+  ldr D,[sp,16]
+  ldp A,B,[sp],32
+#else
+  cmp C,1008
+  ja 2f
+  keep(B,D)
+  lea B,[C+7]
+  and B,-8
+  mov D,32
+  cmp B,D
+  cmovb B,D
+  reserve_cell 1f
+  take(B,D)
+  ret
+1:
+  take(B,D)
+2:
+#endif
+  cmp C,0
+  negv Lweak_cell
+  entry
+  keep(A,B)
+  keep(D,E)
+  keep(F,G)
+  keep(H,T)
+  ld(D,S,HEAP)
+  plus(D,7)
+  mask(D,-8)
+  st(D,S,HEAP)
+  mov B,C
+  cmp B,32
+  hs 1f
+  imm(B,32)
+1:
+  invoke(Lreserve)
+  take(H,T)
+  take(F,G)
+  take(D,E)
+  take(A,B)
+  leave
+
+// Allocate a runtime record that the collector can free.
+// In: B = size in bytes, a multiple of 8
+// Out: A = zeroed cell
+// Clobbers: C, D
+// Preserves: B, E, F, G, H, T, P, K, J, S, R
+Lzero_cell:
+  entry
+  mov C,B
+  invoke(Lallocate_cell)
+  mov A,C
+  plus(C,B)
+  imm(D,0)
+1:
+  minus(C,8)
+  st(D,C,0)
+  cmp C,A
+  ne 1b
+  leave
+
+// Move a string just built at the end of the linear heap into the pool.
+// A is its first byte and is the only register changed.
+// In: A = raw text at the end of the linear heap
+// Out: A = its pool copy, or the same text if it does not fit
+// Clobbers: none
+// Preserves: B, C, D, E, F, G, H, T, P, K, J, S, R
+Lpool_string:
+  entry
+  keep(B,C)
+  keep(D,E)
+  keep(F,G)
+  keep(H,T)
+  ld(C,S,HEAP)
+  ld(D,S,POOL_AT)
+  cmp C,D
+  lo 2f
+  minus(C,A)
+  imm(D,POOL_LIMIT)
+  cmp C,D
+  hi 2f
+  st(A,S,HEAP)
+  keep(A,C)
+  mov B,C
+  cmp B,32
+  hs 1f
+  imm(B,32)
+1:
+  invoke(Lreserve)
+  mov A,C
+  take(B,C)
+  // In a full pool the copy can overlap the scratch.
+  system(memmove)
+2:
+  take(H,T)
+  take(F,G)
+  take(D,E)
+  take(B,C)
+  leave
+
+// R bytes. C is a free run ending at D, 0 when none fits or -1 before
+// the first allocation of a run.
+Lpool_refill:
+  keep(A,E)
+  keep(F,G)
+  keep(H,T)
+  keep(P,K)
+  keep(J,R)
+  cmp C,0
+  eq 1f
+  negv 9f
+Lpool_split:
+  // Clear reclaimed space on demand. Leave the tail linked so a
+  // later large allocation can still take the whole remaining run.
+  imm(B,0x10000)
+  cmp R,B
+  ls 2f
+  mov B,R
+2:
+  mov A,C
+  plus(A,B)
+  mov E,D
+  minus(E,A)
+  cmp E,32
+  negv 3f
+  ld(E,S,POOL_FREE)
+  st(E,A,0)
+  st(D,A,8)
+  st(A,S,POOL_FREE)
+  mov D,A
+3:
+  mov A,C
+  mov H,C
+  mov C,D
+  minus(C,A)
+  ld(E,S,POOL_USED)
+  plus(E,C)
+  st(E,S,POOL_USED)
+  jump Lpool_open
+9:
+  imm(A,0)
+  st(A,S,POOL_FREE)
+  st(A,S,POOL_SWEEP)
+  st(A,S,POOL_USED)
+  st(A,S,POOL_HEAP)
+  imm(A,GC_MIN_BUDGET)
+  st(A,S,POOL_BUDGET)
+  ld(A,S,POOL_START)
+  st(A,S,POOL_FRESH)
+1:
+  ld(A,S,POOL_SWEEP)
+  cmp A,0
+  ne 6f
+  // Released runs count as new space. Take the first one that fits.
+  ld(E,S,POOL_COLD)
+  jz(E,14f)
+  ld(A,S,POOL_USED)
+  ld(B,S,POOL_BUDGET)
+  cmp A,B
+  hs 8f
+  mov B,S
+  imm(A,POOL_COLD)
+  plus(B,A)
+11:
+  ld(D,E,8)
+  mov C,D
+  minus(C,E)
+  cmp C,R
+  hs 12f
+  mov B,E
+  ld(E,E,0)
+  jnz(E,11b)
+  jump 14f
+12:
+  ld(F,E,0)
+  imm(A,GC_CHUNK)
+  cmp A,R
+  hs 13f
+  mov A,R
+13:
+  imm(G,GC_RELEASE)
+  plus(G,A)
+  cmp C,G
+  lo 13f
+  // The rest of the run has no pages yet.
+  plus(A,E)
+  st(F,A,0)
+  st(D,A,8)
+  st(D,A,16)
+  mov D,A
+  mov F,A
+13:
+  st(F,B,0)
+  mov C,E
+  jump Lpool_split
+14:
+  // The next fresh chunk has a page of tags in a new pool, then reaches
+  // the next MiB of tags.
+  ld(D,S,POOL_FRESH)
+  ld(C,S,POOL_START)
+  mov A,D
+  minus(A,C)
+  shrq(A,3)
+  imm(B,0x100000)
+  mov T,A
+  mask(T,0xfffff)
+  minus(B,T)
+  cmp A,0
+  ne 3f
+  cmp R,0x20000
+  hi 3f
+  // POOL_MARK has the same offset in its page as POOL_START. End the tags
+  // with a page, unless that leaves too few.
+  imm(B,0x4000)
+  mov T,C
+  mask(T,0x3fff)
+  minus(B,T)
+  mov T,R
+  shrq(T,3)
+  plus(T,0x800)
+  cmp B,T
+  hs 3f
+  plus(B,0x4000)
+3:
+  mov T,R
+  shrq(T,3)
+4:
+  cmp B,T
+  hs 4f
+  plus(B,0x100000)
+  jump 4b
+4:
+  mov H,D
+  shlq(B,3)
+  plus(D,B)
+  ld(T,S,POOL_MARK)
+  cmp D,T
+  ls 4f
+  mov D,T
+4:
+  mov B,D
+  minus(B,H)
+  ld(E,S,POOL_USED)
+  ld(F,S,POOL_BUDGET)
+  cmp B,R
+  lo 4f
+  cmp E,F
+  lo 7f
+  jump 8f
+4:
+  // Mark a full pool again only after it gave back enough space or the
+  // linear heap grew enough.
+  cmp E,GC_RECLAIM
+  hs 8f
+  ld(E,S,HEAP)
+  ld(G,S,POOL_HEAP)
+  minus(E,G)
+  shrq(F,2)
+  imm(D,GC_LINEAR)
+  cmp F,D
+  ls 41f
+  mov F,D
+41:
+  imm(D,1)
+  cmp E,F
+  negv Lpool_overflow
+  jump 8f
+7:
+  plus(E,B)
+  st(E,S,POOL_USED)
+  st(D,S,POOL_FRESH)
+  // The first run gets zeroes from mmap. Reopen old pages with the
+  // same invariant, including the JIT slots of dynamic functions.
+  ld(C,S,POOL_PRIOR)
+  jz(C,73f)
+  ld(E,S,POOL_START)
+  plus(C,E)
+  cmp C,H
+  ls 73f
+  cmp C,D
+  ls 72f
+  mov C,D
+72:
+  minus(C,H)
+  keep(A,B)
+  keep(H,D)
+  mov A,H
+  imm(B,0)
+  system(memset)
+  take(H,D)
+  take(A,B)
+  jump 71f
+73:
+  // These tags are still zero too.
+  imm(B,0)
+71:
+  ld(C,S,POOL_MARK)
+  plus(A,C)
+  mov C,B
+  shrq(C,3)
+Lpool_open:
+  cmp R,4096
+  lo 4f
+  st(H,S,POOL_LARGE)
+  st(D,S,POOL_LARGE_END)
+  jump 5f
+4:
+  st(H,S,POOL_TOP)
+  st(D,S,POOL_END)
+5:
+  imm(B,0)
+  system(memset)
+  jump 2f
+8:
+  invoke(Lpool_mark)
+  ld(A,S,POOL_SWEEP)
+  jz(A,2f)
+6:
+  invoke(Lpool_sweep)
+2:
+  imm(D,0)
+Lpool_overflow:
+  take(J,R)
+  take(P,K)
+  take(H,T)
+  take(F,G)
+  take(A,E)
+  mov B,R
+  cmp B,1008
+  ls 3f
+  minus(B,8)
+3:
+#ifdef __aarch64__
+  take(R,x30)
+#else
+  pop R
+#endif
+  cmp D,0
+  eq Lreserve
+  ld(C,S,HEAP)
+  plus(C,7)
+  mask(C,-8)
+  jump Lreserve_heap

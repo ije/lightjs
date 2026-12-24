@@ -1,0 +1,631 @@
+// Register conventions for routines called with invoke:
+//   S is the script state. P, K, J and R survive runtime calls. The parser
+//   advances P, K and J. Code generation advances J.
+//   A..H and T are scratch unless a contract says otherwise.
+//   x9-x17, FP registers and flags are scratch unless listed in Out.
+// A contract gives In, Out, Clobbers and Preserves for a normal return.
+// Throw helpers (Lthrow_*, Lraise) never return, so a branch can reach them
+// from any stack depth. Lreturn_* labels need an open entry frame.
+// Generic reads expose binary64 numbers. IntTag lives only in dense slots.
+.macro array_value reg
+#ifdef __aarch64__
+  sub x17,\reg,JS_TAG
+  lsr x17,x17,32
+  cmp x17,(IntTag-Tag)>>32
+  b.NE 993f
+  sbfx x17,\reg,0,32
+  scvtf d31,x17
+  fmov \reg,d31
+993:
+#else
+  movq xmm15,\reg
+  sar \reg,32
+  cmp \reg,IntTag>>32
+  jne 993f
+  cvtdq2pd xmm15,xmm15
+993:
+  movq \reg,xmm15
+#endif
+.endm
+.macro calendar_const reg,n
+#ifdef __aarch64__
+  mov \reg,(\n & 65535)
+  .if \n > 65535
+    movk \reg,((\n >> 16) & 65535),lsl 16
+  .endif
+#else
+  mov \reg,\n
+#endif
+.endm
+// Add an offset between 0xfff000 and 0x1ffe000.
+.macro plus_far reg,n
+#ifdef __aarch64__
+  add \reg,\reg,0xfff000
+  add \reg,\reg,\n-0xfff000
+#else
+  add \reg,\n
+#endif
+.endm
+.macro product dst,src
+#ifdef __aarch64__
+  mul \dst,\dst,\src
+#else
+  imul \dst,\src
+#endif
+.endm
+.macro untag reg
+#ifdef __aarch64__
+  and \reg,\reg,0xffffffffffff
+#else
+  shlq(\reg,16)
+  shrq(\reg,16)
+#endif
+.endm
+// Bit 47 selects a string node. Its first word distinguishes a rope
+// (tagged left string), view (parent bytes) or flat string (zero).
+// The second word holds the right string, view range or UTF-16 data.
+// Then come the byte and unit counts packed together and the flat bytes.
+// Flags from bit 61 indicate a trailing high surrogate, a leading low
+// surrogate and a high and low surrogate meeting inside a rope.
+#define STR_NODE_MIN 32
+#ifndef ROPE_MIN
+#define ROPE_MIN 256
+#endif
+// Set the zero flag for a string node.
+.macro rope_test reg,tmp
+#ifdef __aarch64__
+  lsr \tmp,\reg,47
+  sub \tmp,\tmp,0x1f000
+  cmp \tmp,0xff5
+#else
+  mov \tmp,\reg
+  shr \tmp,47
+  cmp \tmp,0x1fff5
+#endif
+.endm
+// Branch when a value known to be a string has a node.
+.macro if_rope reg,label
+#ifdef __aarch64__
+  tbnz \reg,47,\label
+#else
+  bt \reg,47
+  jc \label
+#endif
+.endm
+.macro rope_node reg
+#ifdef __aarch64__
+  and \reg,\reg,0x7fffffffffff
+#else
+  shl \reg,17
+  shr \reg,17
+#endif
+.endm
+// A view has either raw bytes or a flat parent node. A negative offset
+// word stores the unit offset above the byte offset and selects the node.
+.macro view_bytes parent,offset
+#ifdef __aarch64__
+  tbz \offset,63,991f
+#else
+  test \offset,\offset
+  jns 991f
+#endif
+  ld(\parent,\parent,24)
+991:
+  low32 \offset
+  plus(\parent,\offset)
+.endm
+.macro view_units parent,offset
+  ld(\parent,\parent,8)
+#ifdef __aarch64__
+  ubfx \offset,\offset,32,31
+  add \parent,\parent,\offset,lsl 1
+#else
+  shl \offset,1
+  shr \offset,33
+  lea \parent,[\parent+\offset*2]
+#endif
+.endm
+// Decode a link of a buffer's view list. Zero ends the list.
+.macro view_link reg,tmp
+#ifdef __aarch64__
+  eor \reg,\reg,\reg,asr 63
+#else
+  mov \tmp,\reg
+  sar \tmp,63
+  xor \reg,\tmp
+#endif
+.endm
+
+// Flatten A in code without a frame.
+.macro flat_leaf
+  entry
+  invoke(Lflatten)
+#ifdef __aarch64__
+  take(R,x30)
+#else
+  pop R
+#endif
+.endm
+
+#include "object_cache.inc"
+
+// Once settled, a rejected promise reuses the reaction tail to track
+// its first observer, even when the handler belongs to another realm.
+.macro observe_rejection promise
+  ld(E,\promise,PROMISE_TAIL)
+  cmp E,0
+  eq 981f
+  ld(F,E,UNHANDLED)
+  minus(F,1)
+  st(F,E,UNHANDLED)
+  imm(F,0)
+  st(F,\promise,PROMISE_TAIL)
+981:
+.endm
+
+#ifdef __aarch64__
+.macro clear_instance_runs
+  mov x16,INSTANCE_RUNS
+  add x16,S,x16
+  movi v0.16b,0
+  .irp offset,0,32,64,96
+    stp q0,q0,[x16,\offset]
+  .endr
+.endm
+
+.macro js_registers
+  mov x24,SCRIPT_BYTES
+  mov JS_TAG,Tag
+  mov ARRAY_TAG,ArrTag
+  mov OBJECT_TAG,ObjTag
+  mov FUNCTION_TAG,FnTag
+.endm
+#endif
+
+.macro start_engine resume=0,nested=0
+#ifdef __aarch64__
+  stp x29,x30,[sp,-160]!
+  stp x19,x20,[sp,16]
+  stp x21,x22,[sp,32]
+  stp x23,x24,[sp,48]
+  stp x25,x26,[sp,64]
+  stp x27,x28,[sp,80]
+  // Generated code can use d8-d15. Preserve the host's values across the run.
+  stp d8,d9,[sp,96]
+  stp d10,d11,[sp,112]
+  stp d12,d13,[sp,128]
+  stp d14,d15,[sp,144]
+  js_registers
+#else
+  push rbp
+  push rbx
+  push r12
+  push r13
+  push r14
+  push r15
+  sub rsp,8
+#endif
+  mov S,arg0
+  mov T,SP
+.if !\nested
+  ld(J,S,STACK_TOP)
+  mov SP,J
+.endif
+  keep(T,T)
+  mov BP,SP
+  imm(J,0)
+.if !\resume
+  // Compiled literals outlive the compiler header saved by eval and import.
+  imm(A,-1)
+  st(A,S,POOL_AT)
+#ifdef __aarch64__
+  str xzr,[S,POOL_END]
+#else
+  mov qword ptr [S+POOL_END],0
+#endif
+.endif
+.endm
+
+.macro literal value
+#ifdef __aarch64__
+.if (\value) - Tag >= 0 && (\value) - Tag < 0x1000000
+  tagged A,(\value) - Tag
+.else
+  ldr A,980f
+  b 981f
+980: .quad \value
+981:
+.endif
+#else
+  movabs A,\value
+#endif
+.endm
+
+// The handler points at a jump to the catch block. Protect the lexical
+// environment and the generated frame even when a nested call throws.
+.macro protect
+  keep(P,J)
+  keep(K,R)
+  ld(B,S,HANDLER)
+  keep(B,A)
+  mov B,SP
+  st(B,S,HANDLER)
+.endm
+
+// Allocate in the root realm until root_end. An error becomes a RangeError
+// of the current realm.
+// Clobbers: A, B
+.macro root_begin
+  keep(S,D)
+  ld(S,S,REALM_ROOT)
+  addr(A,Lroot_failed)
+  protect
+.endm
+// Clobbers: B, C, D
+.macro root_end
+  take(B,C)
+  st(B,S,HANDLER)
+  take(K,R)
+  take(P,J)
+  take(S,D)
+.endm
+
+.macro check_stack call=0,fail=Lthrow_limit
+  mov T,SP
+  // Leave room to construct and catch a RangeError in guest calls.
+.if \call
+  plus(T,CALL_BUDGET)
+  cmp T,BP
+  lo Lcall_overflow
+.else
+  plus(T,STACK_BUDGET)
+  cmp T,BP
+  lo \fail
+.endif
+.endm
+
+// FLAGS stores the index of the first default plus one, when present.
+.macro formal_length dst,src
+  ld(\dst,\src,FLAGS)
+  shlq(\dst,2)
+  shrq(\dst,LENGTH_SHIFT+2)
+  cmp \dst,0
+  eq 981f
+  minus(\dst,1)
+  jump 982f
+981:
+  ld(\dst,\src,ARITY)
+982:
+.endm
+
+.macro root_proto reg,tmp
+  mov \reg,S
+  plus(\reg,OBJECT_PROTO)
+  imm(\tmp,ObjTag)
+  bits(\reg,\tmp)
+.endm
+
+// B is a multiple of eight in [32, 1008]. Larger blocks need a size word.
+.macro reserve_cell slow,tmp=x16
+  // A disabled pool has no open run.
+#ifdef __aarch64__
+  ldr C,[S,POOL_TOP]
+  ldr D,[S,POOL_END]
+  add \tmp,C,B
+  cmp \tmp,D
+  hi \slow
+  str \tmp,[S,POOL_TOP]
+  ldr D,[S,POOL_TAG_BASE]
+  add D,D,C,lsr 3
+  lsr B,B,3
+  strb wb,[D]
+#else
+  mov D,[S+POOL_TOP]
+  add D,B
+  cmp D,[S+POOL_END]
+  ja \slow
+  mov C,[S+POOL_TOP]
+  mov [S+POOL_TOP],D
+  mov D,C
+  shr D,3
+  add D,[S+POOL_TAG_BASE]
+  shr B,3
+  mov [D],sil
+#endif
+.endm
+
+// Optimized code can embed a watched method, prototype or builtin.
+.macro invalidate_method_write object,slot
+#ifdef __aarch64__
+  ldr x16,[\slot,16]
+  cmp x16,OBJECT_TAG
+  b.HS 984f
+  ldr x16,[\object,8]
+  cmp x16,ArrayProto
+  b.EQ 984f
+  cmp x16,FnPrototype
+  b.NE 985f
+984:
+  invalidate_prototype \object
+985:
+#endif
+.endm
+
+.macro invalidate_prototype object
+#ifdef __aarch64__
+  ldr x16,[\object,NONEXT]
+  tbz x16,2,986f
+  stp x0,x30,[sp,-16]!
+  mov x0,\object
+  bl Linterp_invalidate
+  ldp x0,x30,[sp],16
+986:
+#endif
+.endm
+
+// Forget the memory that machine code has checked. CLOBBERS tmp.
+.macro forget_memory script,tmp
+  add \tmp,\script,0x2000
+  .irp offset,0,16,32,48,64,80,96,112,128,144,160
+    stp xzr,xzr,[\tmp,VIEW_CACHE-0x2000+\offset]
+  .endr
+.endm
+
+// End the life of every cached descriptor. CLOBBERS tmp.
+.macro forget_members script,tmp,indexes=0
+  ld(\tmp,\script,MEMBER_EPOCH)
+  plus(\tmp,1)
+  st(\tmp,\script,MEMBER_EPOCH)
+#ifdef __aarch64__
+  str xzr,[\script,ARRAY_SPECIES_CACHE]
+  str xzr,[\script,ARRAY_SPECIES_CACHE+8]
+  str xzr,[\script,OBJECT_KEYS_HEAD]
+.if \indexes
+  forget_memory \script,\tmp
+.endif
+#else
+  mov qword ptr [\script+ARRAY_SPECIES_CACHE],0
+  mov qword ptr [\script+ARRAY_SPECIES_CACHE+8],0
+#endif
+.endm
+
+// A foreign built-in can edit an object owned by the root realm.
+.macro forget_descriptors tmp,root
+  forget_members S,\tmp
+  ld(\root,S,REALM_ROOT)
+  cmp \root,S
+  eq 986f
+  forget_members \root,\tmp
+986:
+.endm
+
+// A key that no lookup can name. Enumeration skips it as a private name.
+.macro dead_key reg,tmp
+  imm(\reg,Tag)
+  imm(\tmp,CellBase)
+  bits(\reg,\tmp)
+  plus(\reg,SymbolCell+PrivateBase)
+.endm
+
+// Clear the decoded strings, cached concatenations and the prepend buffer. CLOBBERS A-C.
+.macro forget_views
+#ifdef __aarch64__
+  str xzr,[S,REGEXP_INPUT]
+  str xzr,[S,REGEXP_LONG]
+  // Rows of an older epoch never match, but would keep their strings.
+  mov A,CONCAT_CACHE
+  add A,A,S
+  add B,A,1024
+990:
+  stp xzr,xzr,[A],32
+  stp xzr,xzr,[A,-16]
+  cmp A,B
+  b.LO 990b
+#endif
+  ld(A,S,REGEXP_EPOCH)
+  plus(A,1)
+  st(A,S,REGEXP_EPOCH)
+  mov A,S
+  plus(A,0x2000)
+  plus(A,UNIT_VIEWS-0x2000)
+  imm(B,256/8+3)
+  imm(C,0)
+990:
+  st(C,A,0)
+  plus(A,8)
+  minus(B,1)
+  cmp B,0
+  ne 990b
+  imm(A,STRING_LENGTHS)
+  plus(A,S)
+  imm(B,32)
+990:
+  st(C,A,0)
+  plus(A,16)
+  minus(B,1)
+  cmp B,0
+  ne 990b
+  imm(A,SHORT_VIEWS)
+  plus(A,S)
+  imm(B,8)
+990:
+  st(C,A,0)
+  plus(A,64)
+  minus(B,1)
+  cmp B,0
+  ne 990b
+  st(C,S,VIEW_SOURCE)
+  .irp row,0,32,64,96
+    st(C,S,STRING_CURSORS+\row)
+  .endr
+  .irp row,0,16,32,48
+    st(C,S,SCAN_TIMES+\row)
+  .endr
+  imm(A,TEXT_HASHES)
+  plus(A,S)
+  imm(B,TEXT_HASH_COUNT)
+990:
+  st(C,A,0)
+  plus(A,16)
+  minus(B,1)
+  cmp B,0
+  ne 990b
+  st(C,S,APPEND_RETRY)
+.endm
+
+// Reset the linear heap to REG unless REG points into the pool.
+.macro release_units reg,tmp
+  ld(\tmp,S,POOL_MARK)
+  cmp \reg,\tmp
+  lo 988f
+  st(\reg,S,HEAP)
+988:
+.endm
+
+// An engine descriptor inherits nothing from Object.prototype.
+.macro drop_proto object,tmp,null
+  mov \tmp,\object
+  untag \tmp
+  tagged \null,1
+  st(\null,\tmp,PROTO)
+.endm
+
+// Test the non-extensible flag.
+.macro sealed_object reg,object
+  ld(\reg,\object,NONEXT)
+  mask(\reg,1)
+  cmp \reg,0
+.endm
+
+// Decode the two bytes after a lead byte 237 into A, for Lencode_utf8 to
+// join a raw low surrogate with an escaped high one. CLOBBERS E.
+.macro surrogate_tail cursor
+  byte(a,\cursor,0)
+  byte(e,\cursor,1)
+  plus(\cursor,2)
+  mask(A,63)
+  shlq(A,6)
+  mask(E,63)
+  bits(A,E)
+  plus(A,0xd000)
+.endm
+
+// Allocate a runtime record. Other registers are kept.
+.macro record_cell dst,bytes
+#ifdef __aarch64__
+  .ifc \dst,x2
+  keep(D,x30)
+  mov C,\bytes
+  bl Lallocate_cell
+  take(D,x30)
+  .else
+  keep(C,x30)
+  mov C,\bytes
+  bl Lallocate_cell
+  mov \dst,C
+  take(C,x30)
+  .endif
+#else
+  .ifc \dst,rdx
+  mov C,\bytes
+  call Lallocate_cell
+  .else
+  push C
+  mov C,\bytes
+  call Lallocate_cell
+  mov \dst,C
+  pop C
+  .endif
+#endif
+.endm
+
+// Sparse arrays keep a logical length after the backing object's header.
+.macro array_length dst,arr,tmp
+  ld(\tmp,\arr,ARR_BACKING)
+  ld(\dst,\arr,ARR_LENGTH)
+  cmp \tmp,0
+  eq 979f
+  untag \tmp
+  ld(\tmp,\tmp,SPARSE_LENGTH)
+  cmp \tmp,\dst
+  ls 979f
+  mov \dst,\tmp
+979:
+.endm
+
+.macro typed_immutable view,tmp
+  ld(\tmp,\view,TYPED_FLAGS)
+#ifdef __aarch64__
+  tst \tmp,TB_IMMUTABLE
+#else
+  mask(\tmp,TB_IMMUTABLE)
+  cmp \tmp,0
+#endif
+.endm
+
+.macro if_proxy obj,tmp,marker,where
+  mov \tmp,\obj
+  shrq(\tmp,48)
+  bits(\tmp,2)
+  imm(\marker,65535)
+  cmp \tmp,\marker
+  ne 987f
+  mov \tmp,\obj
+  untag \tmp
+  ld(\tmp,\tmp,8)
+  addr(\marker,Lproxy_marker)
+  cmp \tmp,\marker
+  eq \where
+987:
+.endm
+
+.macro if_private key,tmp,where
+  cell_test \key,\tmp,3
+  eq \where
+.endm
+
+// Compare the tag and the kind bits of a primitive cell.
+.macro cell_test value,tmp,kind
+#ifdef __aarch64__
+  lsr \tmp,\value,47
+  bfi \tmp,\value,17,2
+#else
+  mov \tmp,\value
+  ror \tmp,47
+  and \tmp,0x7ffff
+#endif
+  imm(T,Tag)
+  shrq(T,47)
+  plus(T,1)
+  .if \kind
+  plus(T,\kind*0x20000)
+  .endif
+  cmp \tmp,T
+.endm
+
+.macro cell_ptr reg
+#ifdef __aarch64__
+  and \reg,\reg,0x7ffffffffff8
+#else
+  shlq(\reg,17)
+  shrq(\reg,20)
+  shlq(\reg,3)
+#endif
+.endm
+
+// Branch to YES if the offset from Tag is a symbol. C is scratch.
+.macro symbol_offset reg,yes
+  cmp \reg,Primitive
+  lo 989f
+  imm(C,CellBase)
+  cmp \reg,C
+  lo \yes
+  imm(C,CellBase*2)
+  cmp \reg,C
+  hs 989f
+  mov C,\reg
+  mask(C,1)
+  cmp C,0
+  ne \yes
+989:
+.endm

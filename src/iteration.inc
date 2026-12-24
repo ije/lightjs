@@ -1,0 +1,548 @@
+Literation_throw:
+  mov E,SP
+  keep(A,A)
+  addr(A,Literation_rethrow)
+  protect
+  mov B,E
+  invoke(Literation_close)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,32)
+Literation_rethrow:
+  take(A,B)
+  jump Lraise
+
+Literation_async: .asciz "async"
+Literation_next_key: .asciz "next"
+Literation_done_key: .asciz "done"
+Literation_return_key: .asciz "return"
+.p2align 2
+
+// Record layout: cursor, cached next method, source or iterator, kind.
+// The normal array and string paths do not allocate an iterator object.
+// In: B = record (cursor, next method, source, kind)
+// Out: the record is ready for Literation_next. Kind 0 steps an array, 1 a
+//   string and 4 a typed array in place, when @@iterator is the built-in
+//   method and `next` of its iterator prototype is untouched. Kind 2 calls
+//   the cached next method. Literation_next reads the source each time, so
+//   the array can change during the loop.
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Literation_open:
+  entry
+  mov R,B
+  ld(C,R,16)
+  imm(D,StrTag)
+  cmp C,D
+  hs 1f
+  mov B,C
+  literal Tag+IteratorSymbol
+  imm(C,At)
+  invoke(Lbinary)
+  ld(B,R,16)
+  jump Literation_custom
+1:
+  imm(D,ArrTag)
+  cmp C,D
+  hs 2f
+  mov A,C
+  invoke(Lflatten)
+  st(A,R,16)
+  mov C,A
+  untag C
+  st(C,R,0)
+  imm(A,1)
+  st(A,R,24)
+  ld(A,S,STRING_PROTO)
+  cmp A,0
+  eq 6f
+  mov C,S
+  plus(C,STRING_PROTO)
+  jump 3f
+2:
+  imm(D,ErrorTag)
+  cmp C,D
+  hs 4f
+  imm(A,0)
+  st(A,R,24)
+  untag C
+  ld(C,C,24)
+  cmp C,0
+  ne 4f
+  ld(A,S,ARRAY_PROTO)
+  cmp A,0
+  eq 6f
+  // Remember the descriptor of the method. Deletion and collection change
+  // the epoch.
+  ld(A,S,ITER_METHOD)
+  ld(D,S,ITER_METHOD_EPOCH)
+  ld(E,S,MEMBER_EPOCH)
+  jz(A,21f)
+  cmp D,E
+  eq 22f
+21:
+  ld(A,S,REALM_ROOT)
+  cmp A,S
+  ne 23f
+  literal Tag+IteratorSymbol
+  mov B,A
+  mov C,S
+  plus(C,ARRAY_PROTO)
+  imm(D,ObjTag)
+  bits(C,D)
+  invoke(Lfind_property)
+  mov A,S
+  plus(A,ARRAY_PROTO)
+  cmp A,E
+  ne 23f
+  jz(D,23f)
+  mov A,D
+  st(A,S,ITER_METHOD)
+  ld(E,S,MEMBER_EPOCH)
+  st(E,S,ITER_METHOD_EPOCH)
+22:
+  ld(E,A,PROP_VALUE)
+  tagged D,ArrayValues
+  cmp E,D
+  ne 23f
+  ld(C,S,ITER_ARRAY_PROTO)
+  tagged D,NativeRef+ArrayNext
+  invoke(Literation_untouched)
+  eq 6f
+23:
+  mov C,S
+  plus(C,ARRAY_PROTO)
+3:
+  imm(D,ObjTag)
+  bits(C,D)
+4:
+  imm(D,ObjTag)
+  cmp C,D
+  lo Lthrow_type_error
+  literal Tag+IteratorSymbol
+  mov B,A
+  ld(A,R,16)
+  invoke(Llookup_receiver)
+  ld(C,R,24)
+  cmp C,5
+  ne 4f
+  imm(E,Tag)
+  mov F,A
+  minus(F,E)
+  cmp F,1
+  ls 6f
+4:
+  cmp D,0
+  ne 5f
+  jump Lthrow_type_error
+5:
+  ld(B,R,16)
+Literation_method:
+  tagged C,NativeRef+IterString
+  cmp A,C
+  ne 5f
+  ld(C,R,24)
+  cmp C,1
+  ne Literation_custom
+  ld(C,S,ITER_STRING_PROTO)
+  tagged D,NativeRef+IterStringNext
+  invoke(Literation_untouched)
+  eq 6f
+  jump Literation_custom
+5:
+  ld(C,S,ITER_ARRAY_PROTO)
+  tagged D,NativeRef+ArrayNext
+  invoke(Literation_untouched)
+  ne Literation_custom
+  tagged C,ArrayValues
+  cmp A,C
+  ne 5f
+  imm(C,ArrTag)
+  cmp B,C
+  lo 5f
+  imm(C,ErrorTag)
+  cmp B,C
+  lo 6f
+5:
+  tagged C,NativeRef+TypedMethods+34
+  cmp A,C
+  ne 5f
+  imm(C,ObjTag)
+  cmp B,C
+  lo 5f
+  mov C,B
+  untag C
+  ld(C,C,8)
+  cmp C,TypedMarker
+  ne 5f
+  imm(C,4)
+  st(C,R,24)
+  leave
+5:
+Literation_custom:
+  invoke(Literation_call)
+  st(A,R,16)
+  mov B,A
+  addr(A,Literation_next_key)
+  imm(C,StrTag)
+  bits(A,C)
+  imm(C,At)
+  invoke(Lbinary)
+  st(A,R,8)
+  imm(A,2)
+  st(A,R,24)
+6:
+  leave
+
+// In: C = iterator prototype or zero, D = its built-in next method
+// Out: EQ if no script changed the prototype or it does not exist yet
+// Clobbers: C, E, F
+// Preserves: A, B, D, G, H, T, P, K, J, S, R
+Literation_untouched:
+  cmp C,0
+  eq 1f
+  // Literator_child adds next, then the tag.
+  untag C
+  ld(C,C,OBJ_HEAD)
+  cmp C,0
+  eq 2f
+  ld(C,C,PROP_NEXT)
+  cmp C,0
+  eq 2f
+  ld(E,C,PROP_KEY)
+  addr(F,Literation_next_key)
+  cmp E,F
+  ne 1f
+  ld(E,C,PROP_VALUE)
+  cmp E,D
+  ne 1f
+  ld(E,C,PROP_FLAGS)
+  mask(E,ACCESSOR)
+  cmp E,0
+1:
+  ret
+2:
+  cmp C,1
+  ret
+
+Literation_call:
+  entry
+  invoke(Literation_invoke)
+  invoke(Lis_object)
+  lo Lthrow_type_error
+  leave
+Literation_invoke:
+  entry
+  invoke(Lcallable)
+  ne Lthrow_type_error
+  keep(A,B)
+  mov B,SP
+  imm(A,0)
+  invoke(Ldispatch)
+  plus(SP,16)
+  leave
+
+// In: B = record from Literation_open
+// Out: B = 1 and the value in A, or B = 0 at the end. C is then 1 if A is a
+//   result object whose value was not read.
+// Clobbers: C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Literation_next:
+  entry
+  mov R,B
+  ld(A,R,24)
+  cmp A,2
+  eq Literation_object
+  cmp A,1
+  eq Literation_string
+  cmp A,4
+  ne 1f
+  ld(C,R,16)
+  untag C
+  byte(d,C,TYPED_BAD)
+  cmp D,0
+  ne Lthrow_type_error
+  ld(D,R,0)
+  ld(E,C,TYPED_COUNT)
+  cmp D,E
+  hs Literation_done
+  mov E,D
+  plus(E,1)
+  st(E,R,0)
+  invoke(Ltyped_load)
+  mov A,E
+  jump Literation_yield
+1:
+  ld(B,R,16)
+  mov C,B
+  untag C
+  ld(D,C,0)
+  ld(A,R,0)
+  cmp A,D
+  lo 2f
+  array_length D,C,E
+  cmp A,D
+  hs Literation_done
+  mov E,A
+  plus(E,1)
+  st(E,R,0)
+  jump 1f
+2:
+  mov E,A
+  plus(E,1)
+  st(E,R,0)
+  ld(C,C,16)
+  mov D,A
+  shlq(D,3)
+  plus(C,D)
+  ld(C,C,0)
+  tagged D,ArrayHole
+  cmp C,D
+  eq 1f
+  array_value C
+  mov A,C
+  jump Literation_yield
+1:
+#ifdef __aarch64__
+  ucvtf d0,A
+#else
+  cvtsi2sd xmm0,A
+#endif
+  fpout(A)
+  imm(C,At)
+  invoke(Lbinary)
+  jump Literation_yield
+
+Literation_string:
+  ld(B,R,0)
+  byte(c,B,0)
+  cmp C,0
+  eq Literation_done
+  ld(A,S,HEAP)
+  mov D,A
+  mov E,S
+  plus(E,SCRIPT_SIZE)
+1:
+  cmp D,E
+  hs Lthrow_limit
+  put(c,D,0)
+  plus(D,1)
+  plus(B,1)
+  byte(c,B,0)
+  mov F,C
+  mask(F,192)
+  cmp F,128
+  eq 1b
+  cmp D,E
+  hs Lthrow_limit
+  imm(C,0)
+  put(c,D,0)
+  plus(D,1)
+  st(D,S,HEAP)
+  st(B,R,0)
+  invoke(Lpool_string)
+  imm(B,StrTag)
+  bits(A,B)
+  jump Literation_yield
+
+Literation_object:
+  ld(A,R,8)
+  ld(B,R,16)
+  // Native steps return the value and the done flag in registers.
+  mov C,B
+  shrq(C,48)
+  imm(D,0xfffd)
+  cmp C,D
+  ne 1f
+  mov C,B
+  untag C
+  ld(D,C,8)
+  tagged E,CollectionNext
+  cmp A,E
+  ne 2f
+  addr(E,Lcollection_next)
+  cmp D,E
+  ne 1f
+  invoke(Lcollection_step)
+  jump 5f
+2:
+  tagged E,NativeRef+ArrayNext
+  cmp A,E
+  ne 3f
+  cmp D,ArrayNext
+  ne 1f
+  mov A,B
+  invoke(Larray_iterator_step)
+  jump 5f
+3:
+  tagged E,NativeRef+IterNext
+  cmp A,E
+  ne 4f
+  cmp D,IterNext
+  ne 1f
+  mov A,B
+  imm(C,IterNext)
+  invoke(Literator_resume)
+  jump 5f
+4:
+  tagged E,NativeNext
+  cmp A,E
+  ne 1f
+  addr(E,Lgenerator_name)
+  cmp D,E
+  ne 1f
+  mov A,B
+  imm(C,NativeNext)
+  imm(F,0)
+  invoke(Lgenerator_direct)
+  cmp B,0
+  eq Literation_check
+5:
+  tagged C,3
+  cmp B,C
+  eq Literation_done
+  jump Literation_yield
+1:
+  invoke(Literation_call)
+Literation_check:
+  mov R,A
+  mov B,R
+  addr(A,Literation_done_key)
+  imm(C,StrTag)
+  bits(A,C)
+  imm(C,At)
+  invoke(Lbinary)
+  invoke(Lis_truthy)
+  jz(A,1f)
+  mov A,R
+  imm(B,0)
+  imm(C,1)
+  leave
+1:
+  mov B,R
+  addr(A,Ldata_key)
+  imm(C,StrTag)
+  bits(A,C)
+  imm(C,At)
+  invoke(Lbinary)
+Literation_yield:
+  imm(B,1)
+  leave
+Literation_done:
+  imm(B,0)
+  imm(C,0)
+  leave
+
+// The finally token 1 means the body threw. In that case a failure in
+// return must not replace the exception saved in the bytecode frame.
+Linterp_iterator_close:
+  imm(A,One)
+  cmp R,A
+  ne Literation_close
+  entry
+  mov R,B
+  addr(A,1f)
+  protect
+  mov B,R
+  invoke(Literation_return)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,32)
+1:
+  leave
+
+Literation_close:
+  entry
+  invoke(Literation_return)
+  cmp B,0
+  eq Lreturn_value
+  invoke(Lis_object)
+  lo Lthrow_type_error
+  imm(B,0)
+  leave
+
+// B indicates whether return was called. Async iterators validate after await.
+Literation_return:
+  entry
+  ld(A,B,24)
+  cmp A,5
+  eq 2f
+  cmp A,2
+  eq 2f
+  cmp A,1
+  ls 3f
+  cmp A,4
+  ne 1f
+3:
+  // A fast iterator may acquire an inherited return during the loop.
+  // Build its receiver with the current cursor only for such a method.
+  ld(C,S,ITER_PROTO)
+  jnz(C,4f)
+  ld(C,S,OBJECT_PROTO)
+  ld(D,S,INITIAL_PROTO_HEAD)
+  cmp C,D
+  eq 1f
+  imm(D,ObjTag)
+  mov C,S
+  plus(C,OBJECT_PROTO)
+  bits(C,D)
+4:
+  mov R,B
+  ld(D,S,ITER_ARRAY_PROTO)
+  cmp A,1
+  ne 5f
+  ld(D,S,ITER_STRING_PROTO)
+5:
+  cmp D,0
+  eq 5f
+  mov C,D
+5:
+  string_key Literation_return_key
+  invoke(Lfind_property)
+  cmp D,0
+  ne 5f
+  // A proxy in the chain comes back with its tag.
+  imm(D,ObjTag)
+  cmp E,D
+  lo 1f
+5:
+  ld(A,R,24)
+  cmp A,1
+  tagged A,ArrayValues
+  ne 5f
+  tagged A,NativeRef+IterString
+5:
+  ld(B,R,16)
+  invoke(Literation_call)
+  mov C,A
+  untag C
+  ld(D,R,0)
+  ld(E,R,24)
+  cmp E,1
+  eq 6f
+  plus(C,8)
+6:
+  st(D,C,32)
+  mov R,A
+  jump 7f
+2:
+  ld(R,B,16)
+7:
+  mov B,R
+  addr(A,Literation_return_key)
+  imm(C,StrTag)
+  bits(A,C)
+  imm(C,At)
+  invoke(Lbinary)
+  imm(B,Tag)
+  mov C,A
+  minus(C,B)
+  cmp C,1
+  ls 1f
+  mov B,R
+  invoke(Literation_invoke)
+  imm(B,1)
+  leave
+1:
+  imm(B,0)
+  leave

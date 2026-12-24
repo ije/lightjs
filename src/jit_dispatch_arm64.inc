@@ -1,0 +1,370 @@
+Ljit_call_plain:
+  str x30,[sp,-64]!
+Ljit_call_target:
+  ldur x10,[BCP,4]
+  cbz x10,Ljit_call_generic
+  cmn x10,1
+  b.EQ 9f
+  tbnz x10,63,Ljit_call_generic
+  b 10f
+9:
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_Call
+  b.NE Ljit_call_generic
+  mov x10,0
+  b 11f
+10:
+  ldrh w11,[BCP,2]
+  ldr x12,[x10,FNDESC_FRAME]
+  ldr x13,[x10,FNDESC_NPARAMS]
+  cmp x12,4000
+  b.HS Ljit_call_generic
+  cmp x12,x11,lsl 3
+  b.LO Ljit_call_generic
+  cmp x13,30
+  b.HI Ljit_call_generic
+11:
+  str x10,[sp,16]
+  bl Ljit_next_stub
+  ldr x9,[CTX,JIT_NEWFIX]
+  ldr x2,[sp,16]
+  mov w24,0
+  cbnz x9,12f
+  // Keep the callee register across sync unless setting up the call
+  // would overwrite it. x10 holds argc and x11 the new frame.
+  mov w5,-1
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_Call
+  b.NE 131f
+  ldrsh x9,[BCP]
+  neg x9,x9
+  str x9,[sp,8]
+  sub x9,x9,3
+  add x8,STA,STATE_SLOTS
+  add x8,x8,x9,lsl 5
+  ldr w0,[x8,SLOT_VALUE]
+  cbz w0,131f
+  mov w2,0
+  bl Ljit_locate
+  cbnz w4,130f
+  sub w9,w5,10
+  cmp w9,1
+  b.LS 130f
+  // A plain call can write this and the callee in pairs with the
+  // context and arguments slots. A miss needs the original receiver.
+  cbz x10,131f
+  ldr w9,[x10,FNDESC_RESUME]
+  tbnz w9,1,131f
+  ldr w9,[x8,SLOT_SIZE+SLOT_VALUE]
+  cbz w9,131f
+  ldr x3,[CTX,JIT_VALUES]
+  add x3,x3,x9,lsl 4
+  ldr w4,[x3,JIT_VAL_FLAGS]
+  tbz w4,0,131f
+  ldr x4,[x3,JIT_VAL_BITS]
+  cmp x4,JS_TAG
+  b.NE 131f
+  mov w24,1
+  str wzr,[x8,SLOT_VALUE]
+  str wzr,[x8,SLOT_SIZE+SLOT_VALUE]
+  b 131f
+130:
+  mov w5,-1
+131:
+  str w5,[sp,24]
+  bl Ljit_new_frame
+  ldr w5,[sp,24]
+  tbnz w5,31,13f
+  cbz w24,132f
+  mov w3,w5
+  mov w1,0
+  mov w2,0
+  jit_rrr mov x12,x0
+  bl Ljit_cold_begin
+  jit_emit stp x25,x12,[x11,FRAME_THIS]
+  bl Ljit_cold_end
+  jit_emit eor x13,x12,x28
+  b 16f
+132:
+  jit_ins eor x13,x0,x28
+  orr w0,w0,w5,lsl 5
+  str w0,[J],4
+  b 14f
+13:
+  jit_emit ldr x12,[x11,FRAME_CALLEE]
+  jit_emit eor x13,x12,x28
+14:
+  ldr x1,[sp,16]
+  cbz x1,16f
+  ldr x0,[sp,8]
+  sub x0,x0,3
+  bl Ljit_method_target
+  cbz x0,16f
+  and x2,x0,0xffffffffffff
+  mov w1,30
+  bl Ljit_imm
+  jit_emit cmp x13,x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  mov w1,14
+  ldr x2,[sp,16]
+  bl Ljit_imm
+  b 17f
+16:
+  jit_emit sub x14,x13,x22
+  jit_emit cmp x14,x24
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit ldr x14,[x13,8]
+  ldr x2,[sp,16]
+  cbnz x2,12f
+  bl Ljit_dynamic_frame
+  b Ljit_call_enter_frame
+// Any local bytecode closure of the right arity can run directly.
+Ljit_dynamic_frame:
+  str x30,[sp,-16]!
+  jit_emit ldr x0,[x11,FRAME_THIS]
+  jit_emit ldr x15,[x14,ENTRY_PC]
+  mov w1,16
+  adr x2,Linterp_enter
+  bl Ljit_imm
+  jit_emit cmp x15,x16
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldp x17,x12,[x14,FNDESC_FRAME]
+  jit_emit cmp x0,x26
+  jit_emit ccmp x10,x12,0,HS
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x15,[x13,32]
+  jit_emit str x15,[x11,FRAME_CONTEXT]
+  jit_emit sub x0,x11,x17
+  ldr x30,[sp],16
+  ret
+12:
+  mov w1,30
+  bl Ljit_imm
+  jit_emit cmp x14,x30
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Ljit_bcold
+17:
+  // A constructor has already allocated this.
+  ldr x9,[CTX,JIT_NEWFIX]
+  cbnz x9,3f
+  cbnz w24,3f
+  // A sloppy function gets an object as this.
+  ldr x10,[sp,16]
+  ldr x9,[x10,FLAGS]
+  tbnz x9,14,3f
+  ldr x9,[sp,8]
+  subs x9,x9,2
+  b.LT 1f
+  mov x1,SLOT_SIZE
+  madd x1,x9,x1,STA
+  ldr w0,[x1,STATE_SLOTS+SLOT_VALUE]
+  cbz w0,1f
+  // An object whose kind was checked stays as it is.
+  ldr w6,[x1,STATE_SLOTS+SLOT_KEPOCH]
+  ldr w7,[STA,STATE_EPOCH]
+  cmp w6,w7
+  b.EQ 3f
+  ldr x3,[CTX,JIT_VALUES]
+  add x3,x3,x0,lsl 4
+  ldr w4,[x3,JIT_VAL_FLAGS]
+  tbz w4,0,1f
+  ldr x5,[x3,JIT_VAL_BITS]
+  cmp x5,JS_TAG
+  b.EQ 2f
+1:
+  jit_emit ldr x0,[x11,FRAME_THIS]
+  jit_emit cmp x0,x26
+  jit_emit b.HS .+24
+  jit_emit sub x1,x0,x25
+  jit_emit cmp x1,1
+  mov w0,0x54000000
+  add w0,w0,8
+  bl Ljit_bcold
+2:
+  jit_emit ldr x0,[x22,ROOT_ENV+RECEIVER]
+  jit_emit str x0,[x11,FRAME_THIS]
+3:
+  // Missing arguments are undefined.
+  ldr x10,[sp,16]
+  ldrh w11,[BCP,2]
+  ldr x13,[x10,FNDESC_NPARAMS]
+4:
+  cmp x11,x13
+  b.HS 5f
+  mvn x12,x11
+  lsl x12,x12,3
+  and x12,x12,0x1ff
+  jit_ins stur x25,[x11,0]
+  orr w0,w0,w12,lsl 12
+  str w0,[J],4
+  add x11,x11,1
+  b 4b
+5:
+  ldr x12,[x10,FNDESC_FRAME]
+  jit_ins sub x0,x11,0
+  orr w0,w0,w12,lsl 10
+  str w0,[J],4
+  ldr w11,[x10,FNDESC_RESUME]
+  and w1,w11,3
+  cmp w1,2
+  b.NE 51f
+  cmp w11,4096
+  b.HS 51f
+  ldrh w2,[BCP,2]
+  cmp x13,x2
+  b.NE 51f
+  // A recompiled or retired leaf must still take its current entry.
+  jit_emit ldr w17,[x14,FNDESC_RESUME]
+  jit_ins cmp w17,0
+  orr w0,w0,w11,lsl 10
+  str w0,[J],4
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x16,[x14,FNDESC_JIT]
+  jit_ins cbz x16,.
+  bl Ljit_bcold
+  and w11,w11,-4
+  jit_ins add x16,x16,0
+  orr w0,w0,w11,lsl 10
+  str w0,[J],4
+  jit_emit mov x21,x0
+  jit_emit blr x16
+  bl Ljit_here
+  bl Ljit_cold_call
+  b 21f
+51:
+  jit_emit ldr x15,[x13,32]
+  cbz w24,53f
+  ldr x9,[x10,FLAGS]
+  tbnz x9,14,52f
+  jit_emit ldr x1,[x22,ROOT_ENV+RECEIVER]
+  jit_emit stp x15,x1,[x11,FRAME_CONTEXT]
+  b 54f
+52:
+  jit_emit stp x15,x25,[x11,FRAME_CONTEXT]
+54:
+  jit_emit stp x12,xzr,[x11,FRAME_CALLEE]
+  bl Ljit_enter_ready
+  b 21f
+53:
+  jit_emit str x15,[x11,FRAME_CONTEXT]
+Ljit_call_enter_frame:
+  bl Ljit_enter_frame
+  b 21f
+Ljit_cold_call:
+  stp x30,x0,[sp,-16]!
+  bl Ljit_cold_begin
+  jit_emit ldr x16,[x22,RT_CALL]
+  jit_emit blr x16
+  bl Ljit_here
+  ldr x1,[sp,8]
+  bl Ljit_fix
+  mov w0,0x14000000
+  str w0,[J],4
+  ldr x30,[sp],16
+  b Ljit_cold_end
+Ljit_enter_frame:
+  jit_emit str xzr,[x11,FRAME_ARGS]
+Ljit_enter_ready:
+  str x30,[sp,-16]!
+  jit_emit add x1,x0,STACK_BUDGET
+  jit_emit cmp x1,x29
+  mov w0,0x54000000
+  add w0,w0,3
+  bl Ljit_bcold
+  b 1f
+Ljit_enter_fit:
+  str x30,[sp,-16]!
+1:
+  jit_emit ldp x16,x30,[x14,FNDESC_JIT]
+  jit_emit stp x10,x0,[x11,FRAME_ARGC]
+  jit_emit str x30,[x11,FRAME_CONSTS]
+  jit_emit mov sp,x0
+  // Any other callee takes the generic call and comes back after it.
+  bl Ljit_here
+  add x0,x0,24
+  bl Ljit_cold_call
+  bl Ljit_next_stub
+  jit_emit adr x9,.+25
+  jit_emit stp x9,x20,[x11,FRAME_RETURN]
+  jit_emit mov x20,x11
+  jit_emit str x20,[x22,INTERP_TOP]
+  jit_ins cbz x16,.
+  bl Ljit_bcold
+  jit_emit blr x16
+  // A function without machine code starts in the interpreter.
+  bl Ljit_cold_begin
+  jit_emit ldr x16,[x22,RT_ENTER]
+  jit_emit br x16
+  bl Ljit_cold_end
+  ldr x30,[sp],16
+  ret
+Ljit_call_generic:
+  ldr x9,[CTX,JIT_NEWFIX]
+  cbnz x9,201f
+  bl Ljit_new_frame
+  ldur x9,[BCP,4]
+  add x0,JS_TAG,ArrayMethods+25
+  cmp x9,x0
+  b.NE 201f
+  ldurh w0,[BCP,-2]
+  cmp w0,OP_Call
+  b.NE 201f
+  ldrh w0,[BCP,2]
+  cmp w0,2
+  b.LO 201f
+  ldr x0,[CTX,JIT_NREGS]
+  ldr x1,[CTX,JIT_CODE]
+  sub x2,BCP,x1
+  add x2,x2,12
+  bl Ljit_live_at
+  cbnz w0,201f
+  mov w1,16
+  far_addr x2,Linterp_splice
+  bl Ljit_imm
+  b 202f
+201:
+  jit_emit ldr x16,[x22,RT_CALL]
+202:
+  jit_emit blr x16
+21:
+  ldr x0,[CTX,JIT_NEWFIX]
+  cbz x0,22f
+  str xzr,[CTX,JIT_NEWFIX]
+  bl Ljit_patch
+22:
+Ljit_call_done:
+  // In return f(...), the result is already in the return register.
+  ldurh w0,[BCP,-2]
+  cmp w0,OP_Call
+  b.NE 3f
+  ldrh w0,[BCP,12]
+  cmp w0,OP_Return
+  b.NE 3f
+  ldr x30,[sp],64
+  b Ljit_return_acc
+3:
+  // The callee owns its frame: the registers there hold nothing now.
+  ldrsh x9,[BCP]
+  mvn x9,x9
+  subs x9,x9,FRAME_BCP/8
+  csel x9,xzr,x9,LT
+  ldr x10,[CTX,JIT_NREGS]
+  mov x11,SLOT_SIZE
+  madd x11,x9,x11,STA
+  add x11,x11,STATE_SLOTS
+1:
+  cmp x9,x10
+  b.HS 2f
+  str xzr,[x11,SLOT_VALUE]
+  add x11,x11,SLOT_SIZE
+  add x9,x9,1
+  b 1b
+2:
+  ldr x30,[sp],64
+  b Ljit_resumed

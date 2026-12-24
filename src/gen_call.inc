@@ -1,0 +1,346 @@
+// Load callee A and store its receiver in register B. Parenthesized
+// optional chains preserve a reference through their end.
+Lgen_callee:
+  entry
+  mov R,A
+  ld32(c,A,AST_KIND)
+  cmp C,AST_CHAIN
+  ne 11f
+  // A short circuit skips the member load and its receiver store.
+  gen_op OP_LdaUndefined
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  jump 1f
+11:
+  cmp C,AST_OPTIONAL
+  ne 2f
+1:
+  check_stack 0,Lcompile_limit
+  ld(A,R,AST_A)
+  invoke(Lgen_callee)
+  invoke(Lgen_optional)
+  leave
+2:
+  cmp C,AST_SUPER_GET
+  ne 22f
+  keep(B,B)
+  imm(A,OP_Ldar)
+  imm(B,1)
+  invoke(Lgen_op_u16)
+  take(B,C)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  mov A,R
+  invoke(Lgen_expr)
+  leave
+22:
+  cmp C,AST_MEMBER
+  eq 3f
+  cmp C,AST_INDEX
+  eq 3f
+  gen_op OP_LdaUndefined
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  mov A,R
+  cmp C,AST_IDENT
+  ne 21f
+  ld16(c,R,AST_D+6)
+  jz(C,21f)
+  plus(B,6)
+  invoke(Lgen_load_ident)
+  leave
+21:
+  invoke(Lgen_expr)
+  leave
+3:
+  keep(B,C)
+  ld(A,R,AST_A)
+  invoke(Lgen_expr)
+  take(B,C)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  cmp C,AST_INDEX
+  eq 4f
+  imm(A,OP_GetNamed)
+  invoke(Lgen_op_reg)
+  invoke(Lgen_key)
+  leave
+4:
+  keep(B,B)
+  ld(A,R,AST_B)
+  invoke(Lgen_expr)
+  take(B,C)
+  imm(A,OP_GetKeyed)
+  invoke(Lgen_op_reg)
+  leave
+
+// A call lays out the callee's frame header and the arguments in
+// consecutive registers. The base is odd to keep the stack aligned.
+Lgen_call:
+  // For f()() and f()?.(), the inner call can use the same frame.
+  ld(A,R,AST_A)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_OPTIONAL
+  ne 1f
+  ld(B,A,AST_A)
+  ld32(b,B,AST_KIND)
+1:
+  cmp B,AST_CALL
+  ne 2f
+  invoke(Lgen_expr)
+  imm(B,1)
+  jump 3f
+2:
+  imm(B,0)
+3:
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+#ifdef __aarch64__
+  plus(A,1) // FRAME_BCP above the regular header
+#endif
+  bits(A,1)
+  keep(A,B)
+  plus(A,FRAME_HEADER-1)
+  st(A,S,GEN_TEMP)
+  invoke(Lgen_temp)
+  ld(B,SP,8)
+  jz(B,4f)
+  ld(B,SP,0)
+  plus(B,6)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  gen_op OP_LdaUndefined
+  ld(B,SP,0)
+  plus(B,7)
+  jump 41f
+4:
+  ld(A,R,AST_A)
+  ld(B,SP,0)
+  plus(B,7)
+  invoke(Lgen_callee)
+  ld(B,SP,0)
+  plus(B,6)
+41:
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_C)
+  cmp A,0
+  negv Lgen_spread
+  ld(B,S,GEN_TEMP)
+  plus(B,A)
+  cmp B,MAX_REGISTERS
+  hs Lgen_many_args
+  invoke(Lgen_arguments)
+  ld(A,R,AST_D)
+  jz(A,6f)
+Lgen_call_eval:
+  // A direct eval: the record of what the code sees follows.
+  invoke(Lgen_snapshot)
+  ld(B,S,EVAL_SITE)
+  jnz(B,52f)
+  ld(B,R,AST_B)
+  jz(B,52f)
+  ld32(c,B,AST_KIND)
+  cmp C,AST_STRING
+  ne 52f
+  ld(B,B,AST_A)
+  untag B
+  st(B,A,-8)
+  ld(B,S,EVAL_PENDING)
+  st(B,A,-16)
+  ld32(c,R,AST_POS)
+  st(C,A,-24)
+  st(A,S,EVAL_PENDING)
+52:
+  invoke(Lgen_operand)
+  keep(B,B)
+  ld(B,SP,16)
+  plus(B,8)
+  imm(A,OP_CallEval)
+  ld32(c,R,AST_KIND)
+  cmp C,AST_TAIL
+  ne 51f
+  imm(A,OP_TailEval)
+51:
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_C)
+  st16(a,J,0)
+  take(B,C)
+  st16(b,J,2)
+  plus(J,4)
+  jump 7f
+6:
+  ld(B,SP,0)
+  plus(B,8)
+  imm(A,OP_Call)
+  ld32(c,R,AST_KIND)
+  cmp C,AST_TAIL
+  ne 61f
+  imm(A,OP_TailCall)
+61:
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_C)
+  st16(a,J,0)
+  plus(J,2)
+7:
+  // The function that the call reaches, for the machine code.
+  imm(A,0)
+  st(A,J,0)
+  plus(J,8)
+  take(A,B)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave
+
+// Evaluate the arguments of node R into fresh registers.
+Lgen_arguments:
+  entry
+  keep(R,R)
+  ld(R,R,AST_B)
+1:
+  jz(R,2f)
+  mov A,R
+  invoke(Lgen_expr)
+  invoke(Lgen_temp)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(R,R,AST_NEXT)
+  jump 1b
+2:
+  take(R,A)
+  leave
+
+// Build a literal or argument list, consuming each iterable before
+// evaluating the next element.
+Lgen_spread_array:
+  entry
+  mov R,A
+  invoke(Lgen_temp)
+  keep(A,A)
+  mov B,A
+  imm(A,OP_Array)
+  invoke(Lgen_op_reg)
+  imm(A,0)
+  st16(a,J,0)
+  plus(J,2)
+  ld(B,SP,8)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  jz(R,5f)
+2:
+  ld32(b,R,AST_KIND)
+  cmp B,AST_SPREAD
+  ne 3f
+  ld(A,R,AST_A)
+  invoke(Lgen_expr)
+  ld(B,SP,8)
+  imm(A,OP_SpreadAppend)
+  invoke(Lgen_op_reg)
+  jump 4f
+3:
+  cmp B,AST_HOLE
+  ne 31f
+  tagged A,ArrayHole
+  invoke(Lgen_load_const)
+  jump 32f
+31:
+  mov A,R
+  invoke(Lgen_expr)
+32:
+  ld(B,SP,8)
+  imm(A,91)
+  invoke(Lgen_emit_binary)
+4:
+  ld(R,R,AST_NEXT)
+  jnz(R,2b)
+5:
+  take(A,B)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  leave
+
+// A long argument list need not reserve a register per argument.
+Lgen_many_args:
+  imm(A,-1)
+  st(A,R,AST_C)
+Lgen_spread:
+  ld(A,R,AST_B)
+  invoke(Lgen_spread_array)
+  ld(B,SP,0)
+  plus(B,6)
+  ld32(c,R,AST_KIND)
+  imm(A,OP_SpreadNew)
+  cmp C,AST_NEW
+  eq 5f
+  ld(A,R,AST_D)
+  jnz(A,Lgen_call_eval)
+  imm(A,OP_SpreadCall)
+  cmp C,AST_TAIL
+  ne 41f
+  imm(A,OP_SpreadTail)
+41:
+  invoke(Lgen_op_reg)
+  ld(B,SP,0)
+  plus(B,7)
+  imm(A,-1)
+  minus(A,B)
+  st16(a,J,0)
+  plus(J,2)
+  jump 6f
+5:
+  invoke(Lgen_op_reg)
+6:
+  take(A,B)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave
+
+Lgen_new:
+  // The frame of the constructor, as for a call.
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+#ifdef __aarch64__
+  plus(A,1)
+#endif
+  bits(A,1)
+  keep(A,A)
+  plus(A,FRAME_HEADER-1)
+  st(A,S,GEN_TEMP)
+  invoke(Lgen_temp)
+  ld(A,R,AST_A)
+  invoke(Lgen_expr)
+  ld(B,SP,0)
+  plus(B,6)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_C)
+  cmp A,0
+  negv Lgen_spread
+  ld(B,S,GEN_TEMP)
+  plus(B,A)
+  cmp B,MAX_REGISTERS
+  hs Lgen_many_args
+  invoke(Lgen_arguments)
+  ld(B,SP,0)
+  plus(B,8)
+  imm(A,OP_New)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_C)
+  st16(a,J,0)
+  imm(A,0)
+  st(A,J,2)
+#ifdef __aarch64__
+  st(A,J,10)
+  st(A,J,18)
+  st(A,J,26)
+#endif
+  plus(J,IC_NEW-2)
+  ld(B,SP,0)
+  plus(B,8)
+  imm(A,OP_NewResult)
+  invoke(Lgen_op_reg)
+  take(A,B)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave

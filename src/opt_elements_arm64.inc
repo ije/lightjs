@@ -1,0 +1,437 @@
+// A discarded append of one guarded Latin-1 character. Re-enter the
+// interpreter at the append for the first character and buffer growth.
+Lopt_append_char:
+  ldrh w0,[BCP,4]
+  cmp w0,TOK_APPEND
+  b.NE Lopt_fail
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,Lopt_fail
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,Lopt_fail
+  cbz x24,Lopt_fail
+  opt_node x5,x24
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,SSAOP_INTRINSIC
+  b.NE Lopt_fail
+  ldr w0,[x5,NODE_IMM]
+  cmp w0,NativeRef+FromChar
+  mov w1,StringMethods
+  ccmp w0,w1,4,NE
+  b.NE Lopt_fail
+  str xzr,[CTX,OPT_RESTART]
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  mov x2,x24
+  mov x4,0
+  mov w0,OP_Binary
+  bl Lopt_binary
+  str xzr,[CTX,OPT_RESTART]
+  b Lopt_result
+
+// Join a string and another primitive. Other operands can run user code.
+// They leave before the operation. As in a constructor call, the
+// allocator has no exception snapshot.
+Lopt_concat:
+  cbz x24,Lopt_fail
+  ldr x0,[CTX,JIT_TRY]
+  cbnz x0,Lopt_fail
+  ldr x0,[CTX,OPT_MUTABLE]
+  cbz x0,Lopt_mutate
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  mov x2,x24
+  mov x4,0
+  mov w0,w28
+  bl Lopt_binary
+  str x0,[CTX,OPT_ALLOCS]
+  b Lopt_result
+
+// An out-of-bounds store in a loop can be a sequential append. Do not
+// reuse dense lengths or element pointers across a possible resize.
+Lopt_append:
+  cbz x24,Lopt_fail
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,Lopt_fail
+  ldr x0,[CTX,OPT_RESIZE]
+  tbnz x0,1,Lopt_mutate
+  mov x0,1
+  str x0,[CTX,OPT_MUTABLE]
+  str x0,[CTX,OPT_RESIZE]
+  str xzr,[CTX,OPT_RESTART]
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x9,x0
+  ldrsh x0,[BCP,4]
+  bl Lopt_slot
+  mov x3,x0
+  opt_mark x3,NODE_NUM|NODE_INDEX
+  mov x1,x9
+  mov x2,x24
+  mov x4,ArrayMethods
+  mov w0,SSAOP_APPEND
+  bl Lopt_node
+  str xzr,[CTX,OPT_RESTART]
+  b Lopt_next
+
+// A failed array read before an append can use guarded charAt.
+// On a miss, resume at the property read, including inherited indices.
+Lopt_text_index:
+  cbz x24,Lopt_fail
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x2,x0
+  mov x1,x24
+  opt_mark x1,NODE_NUM|NODE_INDEX
+  mov x4,StringMethods
+  mov w0,SSAOP_INTRINSIC
+  bl Lopt_binary
+  b Lopt_result
+
+// A previous array guard failed. Specialize this site for strings.
+Lopt_text_length:
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  mov x4,1
+  mov w0,OP_GetArrayLength
+  bl Lopt_unary
+  // A string's unit count stays constant for an invariant input.
+  ldr x1,[CTX,OPT_LOOP]
+  cbz x1,Lopt_result
+  ldr w1,[x5,NODE_A]
+  opt_node x1,x1
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_SLOT
+  b.NE Lopt_result
+  ldrb w1,[x1,NODE_FLAGS]
+  and w1,w1,NODE_PRE|NODE_PHI
+  cmp w1,NODE_PRE
+  b.NE Lopt_result
+  strb w1,[x5,NODE_FLAGS]
+  b Lopt_result
+Lssa_typed:
+Lssa_element:
+Lopt_array:
+  bl Lopt_operand
+  mov x1,x0
+  cmp w28,OP_GetKeyed
+  b.NE 7f
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,7f
+  ldr x10,[CTX,OPT_DIAMOND]
+  cbz x10,7f
+  // An untrained site can use a typed view already guarded at entry.
+  ldr x0,[CTX,OPT_BINDINGS]
+  cbz x0,7f
+  ldr x9,[CTX,OPT_COUNT]
+71:
+  opt_node x5,x9
+  ldrb w0,[x5,NODE_OP]
+  ldr w2,[x5,NODE_A]
+  cmp w0,SSAOP_ARRAY
+  ccmp w2,w1,0,EQ
+  b.NE 72f
+  ldr w0,[x5,NODE_IMM]
+  sub w0,w0,1
+  cmp w0,SSA_TYPED_KINDS
+  b.LO Lopt_view_access
+72:
+  subs x9,x9,1
+  b.NE 71b
+  b Lopt_cold_arm
+7:
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_FLAGS]
+  and w0,w0,NODE_PRE|NODE_PHI
+  cmp w0,NODE_PRE
+  b.NE 8f
+  ldr x0,[CTX,OPT_MUTABLE]
+  cbz x0,9f
+  // A call can resize an array or detach a view. Recheck both reads
+  // and writes in the loop when retrying after a failed hoist.
+  ldr x0,[CTX,OPT_RETRY]
+  cbnz x0,8f
+  cmp w28,OP_GetKeyed
+  mov w0,OP_GetArrayLength
+  ccmp w28,w0,4,NE
+  b.NE 9f
+  // A join invalidates fields, but invariant arrays are still dense.
+  // The effects pass rejects a call or resize anywhere in this loop.
+  ldr x0,[CTX,OPT_RESIZE]
+  tbz x0,1,8f
+  ldr x0,[CTX,OPT_DIAMOND]
+  cbz x0,9f
+8:
+  // An array read from a field may be different on every iteration.
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  mov x4,0
+  cmp w28,OP_GetArrayLength
+  b.EQ 81f
+  cmp w28,OP_GetTypedField
+  b.NE 82f
+  ldur w0,[BCP,10]
+  cmp w0,364
+  b.NE Lopt_fail
+  // The getter guard needs the tag registers in the loop body.
+  mov w0,1
+  str x0,[CTX,OPT_MUTABLE]
+  add x4,BCP,2
+81:
+  mov w0,w28
+  bl Lopt_unary
+  b Lopt_result
+82:
+  cbz x24,Lopt_fail
+  cmp w28,OP_GetKeyed
+  b.EQ Lopt_at_read
+  sub w4,w28,OP_GetTyped-1
+  cmp w4,SSA_TYPED_KINDS
+  b.LS Lopt_at_read
+  ldrsh x0,[BCP,4]
+  bl Lopt_slot
+  mov x2,x0
+  opt_mark x2,NODE_NUM|NODE_INDEX
+  mov x3,x24
+  sub w4,w28,OP_SetTyped-1
+  cmp w28,OP_SetTyped
+  csel w4,wzr,w4,LO
+  cbz w4,83f
+  opt_mark x3,NODE_NUM
+83:
+  mov w0,SSAOP_AT
+  bl Lopt_node
+  str xzr,[CTX,OPT_RESTART]
+  b Lopt_next
+Lopt_read_element:
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  cbz x24,Lopt_fail
+  sub w4,w28,OP_GetTyped-1-OPT_MIXED
+Lopt_at_read:
+  mov x2,x24
+  opt_mark x2,NODE_NUM|NODE_INDEX
+  // Fold a repeated dense read in the same effect-free region.
+  cbnz x4,3f
+  ldr x0,[CTX,OPT_COUNT]
+  ldr w8,[CTX,OPT_SNAPSHOT]
+1:
+  cbz x0,3f
+  opt_node x5,x0
+  ldrb w6,[x5,NODE_OP]
+  cmp w6,SSAOP_AT
+  b.EQ 2f
+  cmp w6,OP_GetNamedOwn
+  b.EQ 11f
+  cmp w6,SSAOP_CONST
+  b.EQ 11f
+  sub w6,w6,OP_Add
+  cmp w6,OP_Shr-OP_Add
+  b.HI 3f
+11:
+  sub x0,x0,1
+  b 1b
+2:
+  ldr w6,[x5,NODE_SNAP]
+  cmp w6,w8
+  b.NE 3f
+  ldp w6,w7,[x5,NODE_A]
+  ldr w8,[x5,NODE_C]
+  ldr w9,[x5,NODE_IMM]
+  orr w8,w8,w9
+  cmp w6,w1
+  ccmp w7,w2,0,EQ
+  ccmp w8,0,0,EQ
+  b.EQ Lopt_result
+3:
+  mov w0,SSAOP_AT
+  bl Lopt_binary
+  b Lopt_result
+9:
+  mov w0,SSAOP_ARRAY
+  cmp w28,OP_GetTypedField
+  b.NE 10f
+  ldur w4,[BCP,10]
+  cmp w4,364
+  b.NE Lopt_fail
+  mov w4,OPT_VIEW
+  b 11f
+10:
+  mov w4,0
+  cmp w28,OP_GetTyped
+  b.LO 1f
+  sub w4,w28,OP_GetTyped-1
+  ssa_typed_kind w4,1f
+1:
+  cbnz w4,11f
+  ldr x6,[CTX,OPT_RESIZE]
+  tbnz x6,0,Lopt_fail
+  mov x6,2
+  str x6,[CTX,OPT_RESIZE]
+11:
+  bl Lopt_receiver
+  mov x9,x0
+  ldr x7,[CTX,OPT_COUNT]
+  cmp x7,x9
+  b.NE 2f
+  mov x1,x9
+  mov w0,SSAOP_LENGTH
+  bl Lopt_unary
+  mov w2,NODE_PRE
+  strb w2,[x5,NODE_FLAGS]
+  mov x1,x9
+  mov w0,SSAOP_DATA
+  bl Lopt_unary
+  mov w2,NODE_PRE
+  strb w2,[x5,NODE_FLAGS]
+2:
+Lopt_view_access:
+  add x0,x9,1
+  cmp w28,OP_GetArrayLength
+  b.EQ Lopt_result
+  cmp w28,OP_GetTypedField
+  b.NE 20f
+  // Keep the getter cache with the length, separate from the kind.
+  opt_node x5,x0
+  ldr x1,[x5,NODE_IMM]
+  cmp x1,OPT_VIEW
+  b.HI Lopt_fail
+  add x1,BCP,2
+  str x1,[x5,NODE_IMM]
+  b Lopt_result
+20:
+  opt_mark x9,NODE_INDEX
+  cbz x24,Lopt_fail
+  // Exit at the store with its finished value, so a reduction can reuse
+  // its previous register before committing the result.
+  cmp w28,OP_SetKeyed
+  b.NE 21f
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,21f
+  str xzr,[CTX,OPT_RESTART]
+21:
+  bl Lopt_checkpoint
+  add x1,x9,2
+  // Count uses of the data pointer until register allocation.
+  ssa_interval x5,x27,x1
+  ldr w4,[x5,INTERVAL_SPILL]
+  add w4,w4,1
+  str w4,[x5,INTERVAL_SPILL]
+  opt_node x5,x1
+  ldr x4,[x5,NODE_IMM]
+  cmp w28,OP_GetKeyed
+  b.EQ 3f
+  sub w0,w28,OP_GetTyped
+  cmp w0,SSA_TYPED_KINDS
+  b.LO 3f
+  ldrsh x0,[BCP,4]
+  bl Lopt_slot
+  mov x2,x0
+  opt_mark x2,NODE_NUM|NODE_INDEX
+  mov x3,x24
+  cbnz w4,31f
+  // A tagged copy would exit immediately on a packed integer destination.
+  // Use the live loop input as a hint. Entry guards check both arrays.
+  ldr x5,[CTX,JIT_ENTRY]
+  cbz x5,4f
+  opt_node x5,x3
+  ldrb w6,[x5,NODE_OP]
+  cmp w6,OP_GetKeyed
+  b.NE 4f
+  ldr w6,[x5,NODE_IMM]
+  cbnz w6,4f
+  opt_node x5,x9
+  ldr w5,[x5,NODE_A]
+  opt_node x5,x5
+  ldrb w6,[x5,NODE_OP]
+  cmp w6,SSAOP_SLOT
+  b.NE 4f
+  ldr x5,[x5,NODE_IMM]
+  ldr x6,[CTX,JIT_NREGS]
+  cmp x5,x6
+  b.HS 4f
+  ldr x6,[CTX,JIT_SP]
+  ldr x6,[x6,8]
+  mvn x5,x5
+  ldr x5,[x6,x5,lsl 3]
+  mov x6,ArrTag
+  eor x5,x5,x6
+  sub x6,x5,S
+  mov x7,SCRIPT_BYTES
+  cmp x6,x7
+  b.HS 4f
+  ldr x5,[x5,8]
+  tbz x5,30,4f
+  opt_mark x3,NODE_NUM|NODE_INDEX
+  b 4f
+31:
+  opt_mark x3,NODE_NUM
+4:
+  opt_mark x9,NODE_WRITTEN
+  str xzr,[CTX,OPT_RESTART]
+  mov w0,OP_SetKeyed
+  bl Lopt_node
+  mov x10,x0
+  b 6f
+3:
+  mov x2,x24
+  opt_mark x2,NODE_NUM|NODE_INDEX
+  mov w0,OP_GetKeyed
+  bl Lopt_binary
+  mov x10,x0
+6:
+  // An intervening store can reach this element through another view.
+  sub x11,x10,1
+7:
+  cmp x11,x9
+  b.LS 9f
+  opt_node x12,x11
+  ldrb w13,[x12,NODE_OP]
+  cmp w13,OP_SetKeyed
+  b.EQ 9f
+  cmp w13,SSAOP_AT
+  b.NE 70f
+  ldr w14,[x12,NODE_C]
+  cbnz w14,9f
+70:
+  cmp w13,SSAOP_ELSE
+  b.EQ 9f
+  cmp w13,SSAOP_JOIN
+  b.EQ 9f
+  cmp w13,SSAOP_MEETUP
+  b.EQ 9f
+  // A later store in an inner loop reaches its next iteration.
+  cmp w13,SSAOP_INNER
+  b.EQ 9f
+  cmp w13,SSAOP_REPEAT
+  b.EQ 9f
+  cmp w13,OP_GetKeyed
+  b.NE 8f
+  ldp w13,w14,[x12,NODE_A]
+  cmp w13,w1
+  ccmp w14,w2,0,EQ
+  b.NE 8f
+  ldrb w13,[x5,NODE_OP]
+  cmp w13,OP_SetKeyed
+  b.NE 71f
+  opt_mark x10,NODE_CHECKED
+  b Lopt_next
+71:
+  sub x10,x10,1
+  str x10,[CTX,OPT_COUNT]
+  stp xzr,xzr,[x5]
+  stp xzr,xzr,[x5,16]
+  mov x0,x11
+  b Lopt_result
+8:
+  sub x11,x11,1
+  b 7b
+9:
+  ldrb w13,[x5,NODE_OP]
+  cmp w13,OP_SetKeyed
+  b.EQ Lopt_next
+  b Lopt_result

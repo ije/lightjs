@@ -1,0 +1,220 @@
+// Fill the function descriptor used by closures and both JITs.
+
+Lgen_function_metadata:
+  jz(R,9f)
+  // Count the contexts between the parent and the one that is used.
+  ld(C,SP,0)
+  ld(D,C,FUNC_OUTER)
+  mask(D,-1-OUTER_ALL)
+  ld(C,C,FUNC_PARENT)
+  imm(B,0)
+1:
+  cmp C,D
+  eq 3f
+  ld32(a,C,FUNC_NITER)
+  jz(A,11f)
+  plus(B,1)
+11:
+  ld(A,C,FUNC_NCONTEXT)
+  jz(A,2f)
+  plus(B,1)
+2:
+  ld(C,C,FUNC_OUTER)
+  mask(C,-1-OUTER_ALL)
+  jump 1b
+3:
+  st(B,R,FNDESC_SKIP)
+  ld(C,SP,0)
+  ld(A,C,FUNC_NPARAMS)
+  st(A,R,FNDESC_NPARAMS)
+  mov B,A
+  ld(D,C,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_REST)
+  jz(D,40f)
+  minus(B,1)
+40:
+  ld(D,C,FUNC_DEFAULTS)
+4:
+  jz(D,5f)
+  ld(E,D,8)
+  jnz(E,41f)
+  ld(D,D,16)
+  jump 4b
+41:
+  ld(B,D,DEFAULT_REGISTER)
+5:
+  st(B,R,ARITY)
+  shlq(A,3)
+  plus(A,FIRST_SLOT+15)
+#ifndef __aarch64__
+  // Ldispatch builds the arguments object. Its heap frame doubles as
+  // the context, including the slots aliased by sloppy parameters.
+  test qword ptr [C+FUNC_FLAGS],FUNC_FLAG_ARGUMENTS
+  jz 5f
+  mov B,[C+FUNC_NCONTEXT]
+  lea B,[B*8+8+15]
+  cmp A,B
+  cmovb A,B
+5:
+#endif
+  mask(A,-16)
+  ld(B,C,FUNC_FLAGS)
+  imm(D,FUNC_FLAG_TARGET)
+  bits(D,FUNC_FLAG_DERIVED)
+  mask(B,D)
+  jz(B,5f)
+  plus(A,16)
+5:
+  st(A,R,FRAME_SIZE)
+  ld(A,C,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_STRICT)
+  st(A,R,FNDESC_STRICT)
+  addr(A,Linterp_enter)
+  ld(B,C,FUNC_BODY)
+  cmp B,-1
+  ne 51f
+  addr(A,Lcompile_lazy_entry)
+51:
+  st(A,R,ENTRY_PC)
+  imm(A,0)
+  ld(B,C,FUNC_DEFAULTS)
+  jz(B,5f)
+  imm(A,UNMAPPED_ARGS)
+5:
+  ld(B,C,FUNC_FLAGS)
+  mov D,B
+  mask(B,FUNC_FLAG_STRICT)
+  jz(B,5f)
+  bits(A,STRICT_FN)
+5:
+  mov B,D
+  mask(B,FUNC_FLAG_ARROW)
+  jz(B,5f)
+  bits(A,LEXICAL)
+5:
+  mov B,D
+  mask(B,FUNC_FLAG_TARGET)
+  jz(B,5f)
+  bits(A,NEED_TARGET)
+5:
+#ifndef __aarch64__
+  test D,FUNC_FLAG_ARGUMENTS
+  jz 5f
+  bits(A,NEED_ARGS)
+5:
+#endif
+  mask(D,FUNC_FLAG_METHOD)
+  jz(D,5f)
+  bits(A,METHOD)
+5:
+  ld(B,C,FUNC_FLAGS)
+  mov D,B
+  mask(D,FUNC_FLAG_ASYNC)
+  jz(D,52f)
+  bits(A,ASYNC_BODY)
+  mask(B,FUNC_FLAG_GENERATOR)
+  jz(B,53f)
+  bits(A,ASYNC_GEN)
+  jump 53f
+52:
+  mask(B,FUNC_FLAG_GENERATOR)
+  jz(B,5f)
+53:
+  bits(A,GENERATOR)
+  bits(A,METHOD)
+5:
+  ld(B,C,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_CLASS)
+  jz(B,5f)
+  bits(A,IS_CLASS)
+  addr(B,Linterp_class_enter)
+  ld(D,C,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_DERIVED)
+  jz(D,51f)
+  bits(A,DERIVED)
+  ld(D,C,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_HAS_ARROW)
+  jz(D,52f)
+  bits(A,ESCAPES)
+52:
+  ld(D,C,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_DEFAULT)
+  jz(D,51f)
+  addr(B,Lclass_default)
+51:
+  st(B,R,ENTRY_PC)
+5:
+  ld(B,C,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_FIELD_NAME)
+  jz(B,5f)
+  bits(A,NAMED_FIELD)
+5:
+#ifdef __aarch64__
+  ld(B,C,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_TAIL)
+  jz(B,5f)
+  bits(A,RETURNS_CALL)
+5:
+#endif
+  st(A,R,FLAGS)
+#ifdef __aarch64__
+  // Count this.x assignments. Each capacity has its own transition tree, so
+  // later additions always check the right limit. One below the default
+  // needs a body with nothing else. T marks other statements.
+  ld(D,C,FUNC_FLAGS)
+  cmp D,FUNC_FLAG_STRICT
+  hi 7f
+  ld(D,C,FUNC_BODY)
+  cmp D,-1
+  eq 7f
+  imm(E,0)
+  imm(T,0)
+71:
+  jz(D,74f)
+  ld32(f,D,AST_KIND)
+  cmp F,AST_EXPRESSION
+  ne 72f
+  ld(F,D,AST_A)
+  ld32(g,F,AST_KIND)
+  cmp G,AST_ASSIGN
+  ne 72f
+  ld(G,F,AST_A)
+  jnz(G,72f)
+  ld(F,F,AST_B)
+  ld32(g,F,AST_KIND)
+  cmp G,AST_MEMBER
+  ne 72f
+  ld(F,F,AST_A)
+  ld32(f,F,AST_KIND)
+  cmp F,AST_THIS
+  ne 72f
+  plus(E,1)
+  jump 73f
+72:
+  imm(T,1)
+73:
+  ld(D,D,AST_NEXT)
+  jump 71b
+74:
+  cmp E,SHAPE_FIELDS
+  hi 75f
+  jnz(T,7f)
+75:
+  st(E,R,FNDESC_CTOR_FIELDS)
+7:
+#endif
+  addr(A,Lempty)
+  ld(B,C,FUNC_NAME)
+  jz(B,6f)
+  ld(A,B,NAME_KEY)
+6:
+  st(A,R,FN_NAME)
+  ld(A,C,FUNC_START)
+  ld(B,C,FUNC_END)
+  minus(B,A)
+  st(B,R,FN_SIZE)
+  mov C,A
+  invoke(Lfunction_source)
+9:
+  take(R,A)
+  leave

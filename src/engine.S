@@ -1,0 +1,101 @@
+#ifdef __aarch64__
+#include "asm_arm64.inc"
+#else
+#include "asm_x64.inc"
+#endif
+
+#include "engine.h"
+
+.text
+.p2align 4
+#include "js_macros.inc"
+#include "runtime_callable.inc"
+#include "scope.inc"
+#include "js_compile.inc"
+#include "js_run.inc"
+#include "parser.inc"
+#include "ops.inc"
+#include "compile.inc"
+#include "gen.inc"
+#ifdef __aarch64__
+#include "interp_arm64.inc"
+#include "jit_arm64.inc"
+// Conditional branches reach 1 MiB: the code below gets to Lthrow_syntax_error from here.
+  .balign 4
+Lthrow_syntax_error_hop:
+  b Lthrow_syntax_error
+Lthrow_limit_hop:
+  b Lthrow_limit
+#define Lthrow_syntax_error Lthrow_syntax_error_hop
+#define Lthrow_limit Lthrow_limit_hop
+#else
+#include "interp_x64.inc"
+#ifndef LJS_VM_NOJIT
+#include "jit_x64.inc"
+#endif
+#endif
+#include "dynamic.inc"
+#include "bigint.inc"
+#include "calendar.inc"
+#include "scanner.inc"
+#include "string_append.inc"
+#include "class.inc"
+#include "private.inc"
+#include "with.inc"
+#include "runtime.inc"
+#include "array.inc"
+#include "functions.inc"
+#include "coerce.inc"
+#include "exception.inc"
+#include "module.inc"
+#include "iteration.inc"
+#include "destructuring.inc"
+#include "object.inc"
+#include "realm.inc"
+#include "gc.inc"
+#include "object_methods.inc"
+#include "json.inc"
+#include "builtin.inc"
+#include "date.inc"
+#include "symbol.inc"
+#include "primitive.inc"
+#include "number_methods.inc"
+#include "decimal.inc"
+#include "decimal_data.inc"
+#include "generator.inc"
+#include "collection.inc"
+#include "promise.inc"
+#include "shadow.inc"
+#include "temporal.inc"
+#include "intl.inc"
+#include "async.inc"
+#include "interp_generator.inc"
+#include "disposable.inc"
+#include "reflect.inc"
+#include "proxy.inc"
+#include "array_methods.inc"
+#include "array_from.inc"
+#include "iterator.inc"
+#include "typed_array.inc"
+#include "buffer.inc"
+#include "wasm_js.inc"
+#include "atomics.inc"
+#include "timers.inc"
+#include "dom_exception.inc"
+#include "structured_clone.inc"
+#ifdef LJS_TEST262
+#include "test262_agents.inc"
+#endif
+#include "string_methods.inc"
+#include "uri.inc"
+#include "bytes.inc"
+#include "regexp.inc"
+#include "math.inc"
+#ifdef __aarch64__
+#include "opt.inc"
+#endif
+#include "intl_words_data.inc"
+
+#ifndef __APPLE__
+.section .note.GNU-stack,"",%progbits
+#endif

@@ -1,0 +1,171 @@
+// Runtime calls made by machine code with live registers. x17 selects the operation.
+
+#ifdef YOUNG_BYTES
+Lopt_stub_young_cell:
+  mov x17,2
+  b Lopt_stub_spill
+#endif
+// x12 is the callee and x13 is the plan. Return EQ on success.
+Lopt_stub_replan:
+  mov x17,4
+  b Lopt_stub_spill
+// A deferred closure made on a control-flow edge. x16 is its descriptor.
+Lopt_stub_closure:
+  mov x17,5
+  b Lopt_stub_spill
+// Add x12 and x13 if one is a string and the other a string, number,
+// boolean, null or undefined. Return the string in x16, or zero.
+// The caller saves its live registers. Clobbers x0-x15, x17 and d0-d31.
+Lopt_stub_concat:
+  mov x17,StrTag>>48
+  add x16,x25,3
+  cmp x17,x12,lsr 48
+  b.EQ 1f
+  cmp x12,x16
+  b.HI 2f
+  cmp x17,x13,lsr 48
+  b.NE 2f
+  b 3f
+1:
+  cmp x17,x13,lsr 48
+  ccmp x13,x16,0,NE
+  b.HI 2f
+3:
+  stp x24,x30,[sp,-48]!
+  stp x26,x27,[sp,16]
+  str x28,[sp,32]
+  mov A,x13
+  mov B,x12
+  mov C,43
+  bl Lbinary
+  mov x16,A
+  ldp x26,x27,[sp,16]
+  ldr x28,[sp,32]
+  ldp x24,x30,[sp],48
+  ret
+2:
+  mov x16,0
+  ret
+Lopt_stub_grow:
+  mov x17,1
+  b Lopt_stub_spill
+Lopt_stub_alloc:
+  mov x17,0
+Lopt_stub_spill:
+  stp x23,x30,[sp,-416]!
+  stp x24,x26,[sp,16]
+  stp x27,x28,[sp,32]
+  stp x0,x1,[sp,48]
+  stp x2,x3,[sp,64]
+  stp x4,x5,[sp,80]
+  stp x6,x7,[sp,96]
+  stp x8,x9,[sp,112]
+  stp x10,x11,[sp,128]
+  stp d0,d1,[sp,144]
+  stp d2,d3,[sp,160]
+  stp d4,d5,[sp,176]
+  stp d6,d7,[sp,192]
+  stp d8,d9,[sp,208]
+  stp d10,d11,[sp,224]
+  stp d12,d13,[sp,240]
+  stp d14,d15,[sp,256]
+  stp d16,d17,[sp,272]
+  stp d18,d19,[sp,288]
+  stp d20,d21,[sp,304]
+  stp d22,d23,[sp,320]
+  stp d24,d25,[sp,336]
+  stp d26,d27,[sp,352]
+  stp d28,d29,[sp,368]
+  stp x12,x13,[sp,384]
+  stp x14,x15,[sp,400]
+  mov x24,SCRIPT_BYTES
+  mov x26,ArrTag
+  mov x27,ObjTag
+  mov x28,FnTag
+  tbz x17,2,6f
+  tbz x17,0,7f
+  mov A,x16
+  bl Lclosure
+  and x9,A,0xffffffffffff
+  ldr x10,[K,FRAME_CONTEXT]
+  ldr x11,[x9,8]
+  ldr x11,[x11,FNDESC_SKIP]
+  cbz x11,2f
+1:
+  ldr x10,[x10]
+  subs x11,x11,1
+  b.NE 1b
+2:
+  str x10,[x9,32]
+  mov C,A
+  b 3f
+7:
+  mov x9,x13
+  mov x11,0
+  bl Linterp_validate_this
+  b 3f
+6:
+#ifdef YOUNG_BYTES
+  tbz x17,1,4f
+  tbnz x17,0,5f
+  mov B,x16
+  bl Lyoung_reserve
+  b 3f
+4:
+#else
+  tbnz x17,1,5f
+#endif
+  cbnz x17,2f
+  ldr C,[S,HEAP]
+  add C,C,7
+  and C,C,-8
+  str C,[S,HEAP]
+  mov B,x16
+  bl Lreserve
+  b 3f
+2:
+  mov C,x16
+  ldp F,D,[C]
+  ldr E,[C,16]
+  mov B,x13
+  and G,D,ELEMENT_KIND
+  and D,D,SEALED_FLAG-1
+  bl Lgrow_elements
+  b 3f
+5:
+  mov A,StrTag
+  orr A,A,x16
+  str A,[sp,-16]!
+  bl Lflatten
+  ldr A,[sp],16
+  bl Lstring_data
+  mov C,A
+3:
+  mov x16,C
+  ldp x14,x15,[sp,400]
+  ldp x12,x13,[sp,384]
+  ldp d28,d29,[sp,368]
+  ldp d26,d27,[sp,352]
+  ldp d24,d25,[sp,336]
+  ldp d22,d23,[sp,320]
+  ldp d20,d21,[sp,304]
+  ldp d18,d19,[sp,288]
+  ldp d16,d17,[sp,272]
+  ldp d14,d15,[sp,256]
+  ldp d12,d13,[sp,240]
+  ldp d10,d11,[sp,224]
+  ldp d8,d9,[sp,208]
+  ldp d6,d7,[sp,192]
+  ldp d4,d5,[sp,176]
+  ldp d2,d3,[sp,160]
+  ldp d0,d1,[sp,144]
+  ldp x10,x11,[sp,128]
+  ldp x8,x9,[sp,112]
+  ldp x6,x7,[sp,96]
+  ldp x4,x5,[sp,80]
+  ldp x2,x3,[sp,64]
+  ldp x0,x1,[sp,48]
+  ldp x27,x28,[sp,32]
+  ldp x24,x26,[sp,16]
+  ldp x23,x30,[sp],416
+  ret

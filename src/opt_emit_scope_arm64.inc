@@ -1,0 +1,164 @@
+// x12 keeps a live value of x30 over the allocation.
+Lopt_emit_closure:
+  ldr x8,[STA,NODE_IMM]
+  ldr x0,[x8,FLAGS]
+  tst x0,METHOD
+  mov x9,48
+  mov x0,56
+  csel x9,x9,x0,EQ
+  opt_emit mov x12,x30
+  bl Ljit_bump
+  opt_emit mov x30,x12
+  mov w1,12
+  mov x2,x8
+  bl Ljit_imm
+  mov w1,17
+  far_addr x2,Lclosure_lazy
+  bl Ljit_imm
+  opt_emit stp x17,x12,[x16]
+  opt_emit add x17,x22,FUNCTION_PROTO
+  opt_emit mov x13,ObjTag
+  opt_emit orr x17,x17,x13
+  opt_ins stp x17,xzr,[x16,PROTO]
+  bl Ljit_heap_store
+  opt_emit ldr x17,[x20,FRAME_CONTEXT]
+  ldr x9,[x8,FNDESC_SKIP]
+1:
+  cbz x9,2f
+  opt_emit ldr x17,[x17]
+  sub x9,x9,1
+  b 1b
+2:
+  opt_emit ldr x12,[x12,FAST_ONE]
+  opt_ins stp x17,x12,[x16,32]
+  bl Ljit_heap_store
+  ldr x0,[x8,FLAGS]
+  tst x0,METHOD
+  b.EQ 3f
+  opt_emit str xzr,[x16,HOME_OBJECT]
+3:
+  opt_emit mov x17,FnTag
+  b Lopt_tag_new
+
+// Slots that the next instructions write start without a value. The
+// allocator returns cleared memory and nothing can observe it before then.
+Lopt_emit_scope:
+  ldr x8,[STA,NODE_IMM]
+  add x9,x8,1
+  lsl x9,x9,3
+  mov x0,32
+  cmp x9,x0
+  csel x9,x9,x0,HS
+  opt_emit mov x12,x30
+  bl Ljit_bump
+  opt_emit mov x30,x12
+  opt_emit ldr x17,[x20,FRAME_CONTEXT]
+  opt_ins str x17,[x16]
+  bl Ljit_heap_store
+  opt_emit str x16,[x20,FRAME_CONTEXT]
+  mov x11,0
+  mov x9,STA
+1:
+  ldr w0,[x9,NODE_NEXT]
+  cbz w0,3f
+  opt_node x9,x0
+  ldrb w0,[x9,NODE_OP]
+  cbz w0,1b
+  cmp w0,SSAOP_SLOT
+  mov w1,SSAOP_CONST
+  ccmp w0,w1,4,NE
+  b.EQ 1b
+  cmp w0,OP_StaContext
+  b.NE 3f
+  ldr w0,[x9,NODE_A]
+  ldrh w1,[x9,NODE_IMM]
+  orr w0,w0,w1
+  cbnz w0,3f
+  ldrh w0,[x9,NODE_IMM+2]
+  mov x1,1
+  lsl x1,x1,x0
+  orr x11,x11,x1
+  b 1b
+3:
+  mov x9,1
+4:
+  cmp x9,x8
+  b.HI 6f
+  tbnz x11,0,5f
+  opt_ins str x25,[x16]
+  orr w0,w0,w9,lsl 10
+  bl Ljit_heap_store
+5:
+  lsr x11,x11,1
+  add x9,x9,1
+  b 4b
+6:
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  opt_rrr mov x0,x0
+  b Lopt_done
+
+// Load a context through the nearest one that is in a register.
+Lopt_emit_context:
+  ldrh w8,[STA,NODE_IMM+2]
+  ldr w0,[STA,NODE_B]
+  cbz w0,1f
+  mov w1,16
+  bl Lopt_src
+  mov w2,w0
+  b 3f
+1:
+  ldr w0,[STA,NODE_A]
+  bl Lopt_context_base
+  mov w2,16
+3:
+  cbz w8,4f
+31:
+  sub w8,w8,1
+  cmp w8,0
+  mov w1,16
+  csel w1,w24,w1,EQ
+  mov w3,0
+  opt_mem ldr x0,[x0]
+  mov w2,16
+  cbnz w8,31b
+  b Lopt_done
+4:
+  mov w1,w24
+  mov w3,w2
+  mov w2,0
+  opt_rrr mov x0,x0
+  b Lopt_done
+
+// Load the context of the closure in node w0, or of this frame if zero.
+// Out: generated x16. Clobbers: x0-x7 and flags
+Lopt_context_base:
+  str x30,[sp,-16]!
+  cbz w0,1f
+  mov w1,12
+  bl Lopt_src
+  mov w1,16
+  mov w2,w0
+  mov w3,28
+  opt_rrr eor x0,x0,x0
+  opt_emit ldr x16,[x16,32]
+  b 3f
+1:
+  ldr w1,[CTX,JIT_LEAF]
+  tbz w1,1,2f
+  // The direct entry has the closure but no saved context.
+  opt_emit cbz x11,.+20
+  ldr x3,[CTX,JIT_FRAME]
+  add x3,x3,FRAME_CALLEE
+  mov w1,16
+  mov w2,21
+  opt_mem ldr x0,[x0]
+  opt_emit eor x16,x16,x28
+  opt_emit ldr x16,[x16,32]
+  opt_emit b .+8
+2:
+  opt_emit ldr x16,[x20,FRAME_CONTEXT]
+3:
+  ldr x30,[sp],16
+  ret

@@ -1,0 +1,311 @@
+Ltags:
+  imm(T,0)
+Ltag:
+  cmp R,0
+  eq Lsection_end
+  ld32(a,J,TagCount)
+  cmp A,65536
+  hs Llimit
+  mov S,A
+  plus(A,1)
+  st32(a,J,TagCount)
+  shlq(S,3)
+  plus(S,J)
+  plus(S,VmTags)
+  read(a)
+  cmp A,0
+  ne Lbad
+  invoke(Ltag_type)
+  ld32(b,A,24)
+  cmp B,0
+  ne Lbad
+  st(A,S,0)
+  cmp T,0
+  ne Limport_next
+  minus(R,1)
+  jump Ltag
+Ltag_type:
+  entry
+  invoke(Lu32)
+  ld32(b,J,Types)
+  cmp A,B
+  hs Lbad
+  check_func_type
+  shlq(A,5)
+  plus(A,VmTypes)
+  plus(A,J)
+  leave
+
+// A protected range links to the previous range. Each clause points to a
+// branch stub, patched by the same chain used by normal forward branches.
+Lcatch_table:
+  entry
+  mov R,A
+  invoke(Lu32)
+  cmp A,65536
+  hi Llimit
+  mov H,A
+  ld(G,J,CatchCursor)
+  st(G,R,FrameTarget)
+  ld(B,J,Handlers)
+  st(B,G,0)
+  st(G,J,Handlers)
+  st32(h,G,24)
+#ifdef __aarch64__
+  str w15,[G,28]
+#else
+  mov esi,[rbp+WindowBase]
+  mov [G+28],esi
+#endif
+  plus(G,32)
+  mov C,A
+  shlq(C,1)
+  plus(C,A)
+  shlq(C,3)
+  plus(C,G)
+  mov B,J
+  plus(B,TypeIds)
+  cmp C,B
+  hi Llimit
+  st(C,J,CatchCursor)
+Lcatch_clause:
+  cmp H,0
+  eq Lcatch_ready
+  ld(A,J,WritableEnd)
+  cmp S,A
+  hs Llimit
+  read(a)
+  cmp A,3
+  hi Lbad
+  mov B,A
+  mask(B,1)
+  st32(b,G,4)
+  imm(T,0)
+  cmp A,2
+  hs 1f
+  invoke(Lu32)
+  ld32(b,J,TagCount)
+  cmp A,B
+  hs Lbad
+  mov T,A
+  plus(T,1)
+1:
+  st32(t,G,0)
+  st(S,G,8)
+  invoke(Lu32)
+  plus(A,1)
+  shlq(A,FrameShift)
+  mov B,R
+  minus(B,J)
+  imm(D,VmBlocks)
+  minus(B,D)
+  cmp A,B
+  hi Lbad
+  mov D,R
+  minus(D,A)
+  ld32(b,D,FrameHeight)
+  shlq(B,3)
+  st32(b,G,16)
+  mov F,D
+  plus(F,FrameResult)
+  ld32(a,D,FrameKind)
+  cmp A,OpLoop
+  ne 2f
+  minus(F,FrameResult-FrameParams)
+2:
+  ld32(c,F,8)
+  ld(F,F,0)
+  ld32(b,G,4)
+  minus(C,B)
+  imm(A,0)
+  cmp T,0
+  eq 3f
+  minus(T,1)
+  shlq(T,3)
+  plus(T,VmTags)
+  ld(T,J,T)
+  ld32(a,T,8)
+3:
+  cmp A,C
+  ne Lbad
+  cmp C,0
+  eq 5f
+  ld(E,T,0)
+  ld32(c,T,12)
+  st32(c,G,20)
+  mov C,A
+4:
+  ld32(a,F,0)
+  ld32(b,E,0)
+  invoke(Lmatch_type)
+  plus(E,4)
+  plus(F,4)
+  minus(C,1)
+  cmp C,0
+  ne 4b
+5:
+  ld32(a,G,4)
+  cmp A,0
+  eq 6f
+  ld32(a,F,0)
+  imm(B,0xe9)
+  invoke(Lmatch_type)
+6:
+  keep(G,H)
+#ifdef __aarch64__
+  mov x10,D
+  bl Ljump
+#else
+  mov r8,D
+  cmp byte ptr [r8+FrameKind],OpLoop
+  jne 7f
+  mov rax,[r8+FrameTarget]
+  sub rax,r15
+  sub eax,5
+  call Lemit_branch
+  jmp 8f
+7:
+  call Lforward
+8:
+#endif
+  take(G,H)
+  plus(G,24)
+  minus(H,1)
+  jump Lcatch_clause
+Lcatch_ready:
+  ld(A,R,FrameTarget)
+  st(S,A,8)
+  leave
+
+// A throw captures the payload before unwinding any guest frames.
+Lmake_exception:
+  enter_vm
+  mov R,arg0
+  mov P,C
+  mov S,D
+  ld(J,S,Module)
+  cmp P,0
+  ne 1f
+  ld(A,R,0)
+  leave_vm
+1:
+  imm(K,1)
+  cmp P,-1
+  eq 4f
+  mov K,P
+  minus(K,1)
+  shlq(K,3)
+  plus(K,VmTags)
+  ld(K,J,K)
+  ld32(k,K,12)
+4:
+  mov B,K
+  shlq(B,3)
+  mov D,R
+  plus(D,B)
+  plus(B,71)
+  mask(B,-16)
+  invoke(Lgc_allocate)
+  ld(B,S,VmException)
+  st(B,A,-GcWrapper)
+  imm(B,0)
+  st(B,S,VmException)
+  imm(B,0x69)
+  st(B,A,0)
+  mov B,K
+  plus(B,1)
+  st(B,A,8)
+  st(P,A,16)
+  cmp K,0
+  eq 3f
+  mov B,A
+  plus(B,24)
+2:
+  ld(C,R,0)
+  st(C,B,0)
+  plus(R,8)
+  plus(B,8)
+  minus(K,1)
+  cmp K,0
+  ne 2b
+3:
+  leave_vm
+
+// A exception, B return PC, C instance, D guest frame. Return B landing
+// address and C end of the catch operands. A survives unsuccessful searches.
+Lfind_catch:
+  mov T,C
+  plus(T,VmTagObjects)
+  minus(T,8)
+  ld(C,C,Module)
+  ld(E,C,Handlers)
+  ld(H,A,16)
+1:
+  cmp E,0
+  eq 8f
+  ld(C,E,8)
+  cmp B,C
+  ls 4f
+  ld(C,E,16)
+  cmp B,C
+  hi 4f
+  ld32(f,E,24)
+  mov G,E
+  plus(G,32)
+2:
+  cmp F,0
+  eq 4f
+  ld32(c,G,0)
+  cmp C,0
+  eq 5f
+  cmp C,H
+  eq 5f
+  cmp H,-1
+  eq 3f
+  shlq(C,3)
+  ld(C,T,C)
+  cmp C,0
+  eq 3f
+  keep(B,D)
+  mov B,H
+  shlq(B,3)
+  ld(B,T,B)
+  cmp B,C
+  take(B,D)
+  eq 5f
+3:
+  plus(G,24)
+  minus(F,1)
+  jump 2b
+4:
+  ld(E,E,0)
+  jump 1b
+5:
+  ld32(c,G,16)
+  plus(C,D)
+  ld32(d,E,28)
+  ld32(f,G,20)
+  mov E,A
+  plus(E,24)
+  cmp F,0
+  eq 7f
+6:
+  ld(B,E,0)
+  st(B,C,0)
+  plus(E,8)
+  plus(C,8)
+  minus(F,1)
+  cmp F,0
+  ne 6b
+7:
+  ld32(b,G,4)
+  cmp B,0
+  eq 9f
+  st(A,C,0)
+  plus(C,8)
+9:
+  ld(B,G,8)
+  ret
+8:
+  imm(B,0)
+  ret

@@ -1,0 +1,87 @@
+// Exits from a script run and the shared throw helpers.
+
+Lok:
+  imm(A,0)
+  jump Lexit
+Lpending:
+  st(R,S,RUN_MODULE)
+  imm(B,0)
+  st(B,S,OUTPUT)
+  imm(A,1) // LJS_PENDING
+  jump Lexit
+Lthrow_syntax_error:
+  // A shared helper can report an early error while compiling an eval.
+  jump Lcompile_syntax_error
+Lreport_syntax_error:
+  ld(B,S,MODULE_CURRENT)
+  cmp B,0
+  eq 1f
+  ld(C,S,MODULE_ROOT)
+  cmp B,C
+  ne Lresolution
+1:
+  imm(A,-1)
+  jump Lexit
+Ltrap:
+  imm(A,-2)
+  jump Lexit
+Lcall_overflow:
+Lthrow_limit:
+  // Running code can catch a limit. Stop if there is no room for the error.
+  ld(A,S,LIMIT_RAISED)
+  cmp A,0
+  ne 1f
+  ld(A,S,HANDLER)
+  cmp A,0
+  eq 1f
+  st(S,S,LIMIT_RAISED)
+  addr(A,Lempty)
+  imm(B,RangeErr)
+  invoke(Lmake_error)
+  imm(B,0)
+  st(B,S,LIMIT_RAISED)
+  jump Lraise
+1:
+  imm(A,-3)
+  jump Lexit
+Lthrow_reference_error:
+  imm(B,RefErr)
+  imm(A,-4)
+  jump Lhost_error
+Lthrow_type_error:
+  imm(B,TypeErr)
+  imm(A,-5)
+Lhost_error:
+  ld(C,S,HANDLER)
+  cmp C,0
+  eq Lexit
+  // A VM entry installs a handler even if the script has no catch block.
+  keep(A,A)
+  addr(A,Lempty)
+  invoke(Lmake_error)
+  take(T,C)
+  jump Lraise_status
+Lexit:
+  ld(T,BP,0)
+  mov SP,T
+#ifdef __aarch64__
+  ldp d14,d15,[sp,144]
+  ldp d12,d13,[sp,128]
+  ldp d10,d11,[sp,112]
+  ldp d8,d9,[sp,96]
+  ldp x27,x28,[sp,80]
+  ldp x25,x26,[sp,64]
+  ldp x23,x24,[sp,48]
+  ldp x21,x22,[sp,32]
+  ldp x19,x20,[sp,16]
+  ldp x29,x30,[sp],160
+#else
+  add rsp,8
+  pop r15
+  pop r14
+  pop r13
+  pop r12
+  pop rbx
+  pop rbp
+#endif
+  ret

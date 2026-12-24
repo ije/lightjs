@@ -1,0 +1,2092 @@
+// Compile a matcher program to machine code. One emitter per instruction
+// keeps the frame, the choices and the undo entries of the interpreter, but
+// choices hold machine addresses. Code is traced from the start of the
+// program. A program address can have two entries: state 0 knows nothing,
+// state 1 has the ASCII unit at the input pointer in register A.
+// A branch goes to the queue as {end of the branch, address, kind}. The kind
+// is the state of the target or the emitter of a rare path. Paths that the
+// queue asks for are emitted once, behind the code before them.
+//
+// Emitters: P = address after the pair, B = operand, J = output, K = header,
+// R = the state below. They clobber A-H, T and end in Lrxj_trace to go on at
+// P or in Lrxj_work.
+// Machine code: P = input, K = match frame, R = end of the input, A = unit,
+// D and E = first and shortest end of a run, F = count, G = limit of a run.
+#define RXJ_BASE 0
+#define RXJ_LIMIT 8
+#define RXJ_PROG 16
+#define RXJ_TAIL 24
+#define RXJ_HEAD 32
+#define RXJ_LOADED 40
+#define RXJ_SETS 48     // number of sets in the tables
+#define RXJ_FAIL 56     // take the newest choice
+#define RXJ_OVER 64
+#define RXJ_ENTRY 72
+#define RXJ_SHAPE 80    // kind of the current set
+#define RXJ_LOW 88      // first member or index in the tables
+#define RXJ_SPAN 96     // last member minus the first
+#define RXJ_INVERT 104  // test the complement
+#define RXJ_TEMP 112
+#define RXJ_TABLES 120
+#define RXJ_SLOT 128    // slot of the stack pointer
+#define RXJ_WIDE 136    // number of ranges below
+#define RXJ_OTHERS 144  // the ranges are those outside the set
+#define RXJ_RANGES 152  // units above ASCII, first and last
+#define RXJ_SITES (RXJ_RANGES+RXJ_WIDE_MAX*16)
+#define RXJ_WIDE_MAX 9
+#define RXJ_SET (RXJ_SITES+RXJ_WIDE_MAX*8)
+#define RXJ_MAP (RXJ_SET+64*16)
+#define RXJ_QUEUE 0x4000
+#define RXJ_CODE 0x28000
+#define RXJ_CODE_SIZE 0x10000
+#define RXJ_SIZE (RXJ_CODE+RXJ_CODE_SIZE)
+#define RXJ_PROGRAM 0x7000  // two map entries for each 16 bytes
+#define RXJ_CAPTURES 250
+#define RXJ_REPEATS 0x100000
+#define SHAPE_RANGE 0
+#define SHAPE_TABLE 1
+#define SHAPE_ANY 2
+#define SHAPE_NONE 3
+#define RXC_ALWAYS 16
+#define RXC_NEVER 17
+// Registers and conditions of the machine code.
+#ifdef __aarch64__
+#define RR_A 0
+#define RR_B 1
+#define RR_C 2
+#define RR_D 3
+#define RR_E 4
+#define RR_F 5
+#define RR_G 6
+#define RR_T 8
+#define RR_P 19
+#define RR_K 20
+#define RR_R 23
+#define RXC_EQ 0
+#define RXC_NE 1
+#define RXC_HS 2
+#define RXC_LO 3
+#define RXC_HI 8
+#define RXC_LS 9
+#define RXJ_SCALAR 16  // units of a run before vectors pay off
+#else
+#define RR_A 0
+#define RR_B 6
+#define RR_C 2
+#define RR_D 1
+#define RR_E 8
+#define RR_F 9
+#define RR_G 10
+#define RR_T 7
+#define RR_P 12
+#define RR_K 13
+#define RR_R 3
+#define RXC_LO 2
+#define RXC_HS 3
+#define RXC_EQ 4
+#define RXC_NE 5
+#define RXC_LS 6
+#define RXC_HI 7
+#endif
+
+.macro rxj_out name,first,second
+  imm(A,\first)
+  imm(B,\second)
+  invoke(Lrxo_\name)
+.endm
+// Branch on COND to a pc in a register or to a rare path of this pc.
+.macro rxj_to cond,kind,pc
+  imm(C,\cond)
+  imm(A,\kind)
+  mov B,\pc
+  invoke(Lrxj_to)
+.endm
+.macro rxj_rare cond,name
+  imm(C,\cond)
+  addr(A,Lrxj_\name)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_to)
+.endm
+.macro rxj_fail cond
+  imm(C,\cond)
+  invoke(Lrxj_fail_if)
+.endm
+.macro rxj_call name,operand
+  mov B,\operand
+  addr(A,Lrx_native_\name)
+  invoke(Lrxo_call)
+.endm
+// Leave the end of a forward branch in one stack pair for rxj_here.
+.macro rxj_ahead cond
+  imm(C,\cond)
+  invoke(Lrxo_branch)
+  keep(J,J)
+.endm
+.macro rxj_here
+  take(A,B)
+  mov B,J
+  invoke(Lrxo_patch)
+.endm
+// Remember this place as an entry at PC. CLOBBERS A-C.
+.macro rxj_entry state,pc
+  mov A,\pc
+  imm(B,\state)
+  invoke(Lrxj_map)
+  ld(C,R,RXJ_BASE)
+  mov A,J
+  minus(A,C)
+  st32(a,B,0)
+.endm
+.macro rxj_plain
+  imm(A,0)
+  st(A,R,RXJ_LOADED)
+.endm
+.macro rxj_move bytes
+  imm(A,RR_P)
+  imm(B,RR_P)
+  imm(C,\bytes)
+  invoke(Lrxo_add)
+.endm
+.macro rxj_check_end
+  rxj_out cmp,RR_P,RR_R
+.endm
+
+#ifdef __aarch64__
+#include "regexp_jit_arm64.inc"
+#else
+#include "regexp_jit_x64.inc"
+#endif
+
+// In: A = header. Out: A = code word for [header,80], or zero
+// Clobbers: B-H, T. Preserves: P, K, J, S, R
+Lregexp_jit:
+  entry
+  keep(P,K)
+  keep(J,J)
+  mov K,A
+  imm(A,0)
+  ld(D,K,120)
+  cmp D,RXJ_PROGRAM
+  hi 9f
+  ld(D,K,16)
+  cmp D,RXJ_CAPTURES
+  hi 9f
+  minus(SP,RXJ_SIZE)
+  mov R,SP
+  st(A,R,RXJ_LOADED)
+  st(A,R,RXJ_SETS)
+  shlq(D,4)
+  plus(D,96)
+  st(D,R,RXJ_SLOT)
+  mov B,R
+  plus(B,RXJ_QUEUE)
+  st(B,R,RXJ_TAIL)
+  st(B,R,RXJ_HEAD)
+  ld(P,K,104)
+  st(P,R,RXJ_PROG)
+  ld(C,K,120)
+  mov B,R
+  plus(B,RXJ_MAP)
+  mov D,C
+  shrq(D,1)
+  plus(D,B)
+1:
+  st(A,B,0)
+  plus(B,8)
+  cmp B,D
+  lo 1b
+  // A set needs 24 bytes of program, so these tables always suffice.
+  shrq(C,7)
+  plus(C,1)
+  cmp C,8
+  ls 1f
+  imm(C,8)
+1:
+  st(C,R,RXJ_TABLES)
+  mov J,R
+  plus(J,RXJ_CODE)
+  st(J,R,RXJ_BASE)
+  shlq(C,7)
+  plus(C,J)
+1:
+  st(A,J,0)
+  st(A,J,8)
+  plus(J,16)
+  cmp J,C
+  lo 1b
+  mov A,R
+  plus(A,RXJ_SIZE)
+  minus(A,2048)
+  st(A,R,RXJ_LIMIT)
+  invoke(Lrxo_start)
+  // Every attempt starts here. The first choice ends it.
+  rxj_entry 1,P
+  rxj_out store,RR_P,80
+  imm(A,0)
+  mov B,P
+  invoke(Lrxj_push)
+  ld(B,R,RXJ_SLOT)
+  invoke(Lrxo_save_sp)
+  plus(P,16)
+
+// Emit the instructions from P until this state of one exists.
+Lrxj_trace:
+  ld(A,R,RXJ_LIMIT)
+  cmp J,A
+  hi Lrxj_reject
+  mov A,P
+  ld(B,R,RXJ_LOADED)
+  invoke(Lrxj_map)
+  ld(C,R,RXJ_BASE)
+  cmp A,0
+  ne 1f
+  mov A,J
+  minus(A,C)
+  st32(a,B,0)
+  ld(A,P,0)
+  ld(B,P,8)
+  plus(P,16)
+  ld32(c,A,-4)
+  cmp C,0
+  eq Lrxj_reject
+  plus(A,C)
+  goto(A)
+1:
+  plus(A,C)
+  keep(A,A)
+  imm(C,RXC_ALWAYS)
+  invoke(Lrxo_branch)
+  take(B,C)
+  mov A,J
+  invoke(Lrxo_patch)
+Lrxj_work:
+  ld(A,R,RXJ_HEAD)
+  ld(B,R,RXJ_TAIL)
+  cmp A,B
+  eq Lrxj_done
+  ld(P,A,8)
+  ld(C,A,16)
+  cmp C,1
+  hi 2f
+  st(C,R,RXJ_LOADED)
+  mov B,C
+  mov A,P
+  invoke(Lrxj_map)
+  cmp A,0
+  eq Lrxj_trace
+  ld(B,R,RXJ_BASE)
+  plus(B,A)
+  ld(C,R,RXJ_HEAD)
+  ld(A,C,0)
+  plus(C,24)
+  st(C,R,RXJ_HEAD)
+  invoke(Lrxo_patch)
+  jump Lrxj_work
+2:
+  ld(B,R,RXJ_LIMIT)
+  cmp J,B
+  hi Lrxj_reject
+  keep(C,C)
+  mov C,A
+  ld(A,C,0)
+  plus(C,24)
+  st(C,R,RXJ_HEAD)
+  mov B,J
+  invoke(Lrxo_patch)
+  ld(B,P,8)
+  plus(P,16)
+  take(A,C)
+  goto(A)
+
+Lrxj_reject:
+  mov SP,R
+  imm(A,0)
+  jump 8f
+Lrxj_done:
+  ld(B,R,RXJ_BASE)
+  mov C,J
+  minus(C,B)
+  plus(C,15)
+  mask(C,-16)
+  mov A,S
+  system(js_publish_regexp)
+  mov SP,R
+  cmp A,0
+  eq 8f
+  ld(B,R,RXJ_ENTRY)
+  ld(C,R,RXJ_BASE)
+  minus(B,C)
+  plus(A,B)
+8:
+  plus(SP,RXJ_SIZE)
+9:
+  take(J,B)
+  take(P,K)
+  leave
+
+// In: A = program address, B = state
+// Out: A = offset of its code or zero, B = map entry
+// Clobbers: C
+Lrxj_map:
+  ld(C,R,RXJ_PROG)
+  minus(A,C)
+  shrq(A,1)
+  shlq(B,2)
+  plus(B,A)
+  plus(B,R)
+  plus(B,RXJ_MAP)
+  ld32(a,B,0)
+  ret
+
+// In: A = kind, B = program address, C = condition
+// Clobbers: A-H, T
+Lrxj_to:
+  cmp C,RXC_NEVER
+  eq 1f
+  entry
+  keep(A,B)
+  invoke(Lrxo_branch)
+  take(A,B)
+  invoke(Lrxj_queue)
+  leave
+1:
+  ret
+// Queue the branch or address that ends at J. CLOBBERS C, D.
+Lrxj_queue:
+  ld(C,R,RXJ_TAIL)
+  mov D,R
+  plus(D,RXJ_CODE)
+  minus(D,32)
+  cmp C,D
+  hi Lrxj_reject
+  st(J,C,0)
+  st(B,C,8)
+  st(A,C,16)
+  plus(C,24)
+  st(C,R,RXJ_TAIL)
+  ret
+
+Lrxj_fail_if:
+  ld(B,R,RXJ_FAIL)
+// Branch to the code at B on the condition C.
+Lrxj_back:
+  cmp C,RXC_NEVER
+  eq 1f
+  entry
+  keep(B,B)
+  invoke(Lrxo_branch)
+  take(B,C)
+  mov A,J
+  invoke(Lrxo_patch)
+  leave
+1:
+  ret
+
+// Push a choice of the program address B in state A with the input.
+Lrxj_push:
+  imm(D,RR_P)
+Lrxj_push_with:
+  entry
+  keep(D,D)
+  keep(A,B)
+  invoke(Lrxo_address)
+  take(A,B)
+  invoke(Lrxj_queue)
+  imm(A,RR_T)
+  take(B,C)
+  invoke(Lrxo_push)
+  leave
+
+// Describe the set at A for Lrxo_test. A range excludes other than ASCII
+// by itself. Everything else needs a test for ASCII first.
+// Out: A = shape. Clobbers: B-H, T
+Lrxj_shape:
+  entry
+  ld(E,A,0)
+  ld(F,A,8)
+  imm(A,0)
+  st(A,R,RXJ_INVERT)
+  invoke(Lrxj_range)
+  imm(A,SHAPE_RANGE)
+  cmp B,0
+  ne 8f
+  imm(A,SHAPE_NONE)
+  mov B,E
+  bits(B,F)
+  cmp B,0
+  eq 8f
+  imm(G,-1)
+  xorq(E,G)
+  xorq(F,G)
+  imm(A,SHAPE_ANY)
+  mov B,E
+  bits(B,F)
+  cmp B,0
+  eq 8f
+  imm(A,1)
+  st(A,R,RXJ_INVERT)
+  invoke(Lrxj_range)
+  imm(A,SHAPE_TABLE)
+  cmp B,0
+  ne 8f
+  imm(B,0)
+  st(B,R,RXJ_INVERT)
+  xorq(E,G)
+  xorq(F,G)
+  // Find the set in the tables or add it.
+  imm(D,0)
+  ld(G,R,RXJ_SETS)
+  mov C,R
+  plus(C,RXJ_SET)
+1:
+  cmp D,G
+  hs 2f
+  ld(A,C,0)
+  ld(B,C,8)
+  plus(D,1)
+  plus(C,16)
+  cmp A,E
+  ne 1b
+  cmp B,F
+  ne 1b
+  minus(D,1)
+  jump 7f
+2:
+  ld(A,R,RXJ_TABLES)
+  shlq(A,3)
+  cmp D,A
+  hs Lrxj_reject
+  st(E,C,0)
+  st(F,C,8)
+  plus(G,1)
+  st(G,R,RXJ_SETS)
+  // Eight sets share the 128 bytes of a table.
+  mov A,D
+  shrq(A,3)
+  shlq(A,7)
+  ld(B,R,RXJ_BASE)
+  plus(B,A)
+  mov H,D
+  mask(H,7)
+  imm(G,1)
+3:
+  cmp H,0
+  eq 4f
+  shlq(G,1)
+  minus(H,1)
+  jump 3b
+4:
+  imm(H,0)
+5:
+  cmp H,64
+  ne 6f
+  mov E,F
+6:
+  mov A,E
+  mask(A,1)
+  cmp A,0
+  eq 6f
+  byte(a,B,0)
+  bits(A,G)
+  put(a,B,0)
+6:
+  shrq(E,1)
+  plus(B,1)
+  plus(H,1)
+  cmp H,128
+  lo 5b
+7:
+  st(D,R,RXJ_LOW)
+  imm(B,-1)
+  st(B,R,RXJ_SPAN)
+  imm(A,SHAPE_TABLE)
+8:
+  st(A,R,RXJ_SHAPE)
+  leave
+
+// Out: B = 1 if E and F are one range, with its limits stored
+// Clobbers: C, D, H, T
+Lrxj_range:
+  imm(D,0)
+  mov H,E
+  mov T,F
+  cmp H,0
+  ne 1f
+  imm(D,64)
+  mov H,F
+  imm(T,0)
+  cmp H,0
+  eq 8f
+1:
+  // D is the first member. H holds the members from there and T the rest.
+  mov C,H
+  mask(C,1)
+  cmp C,0
+  ne 2f
+  shrq(H,1)
+  plus(D,1)
+  jump 1b
+2:
+  imm(C,-1)
+3:
+  plus(C,1)
+  shrq(H,1)
+  mov B,H
+  mask(B,1)
+  cmp B,0
+  ne 3b
+  cmp H,0
+  ne 8f
+  cmp T,0
+  eq 5f
+  // The range has to continue in the second word.
+  mov B,D
+  plus(B,C)
+  cmp B,63
+  ne 8f
+4:
+  mov B,T
+  mask(B,1)
+  cmp B,0
+  eq 8f
+  plus(C,1)
+  shrq(T,1)
+  cmp T,0
+  ne 4b
+5:
+  st(D,R,RXJ_LOW)
+  st(C,R,RXJ_SPAN)
+  imm(B,1)
+  ret
+8:
+  imm(B,0)
+  ret
+
+// Test register A for the set at A. Other than ASCII goes to B in state 0
+// if B is not zero. The caller handles it otherwise.
+// Out: C = condition of a member
+Lrxj_test_set:
+  entry
+  keep(B,B)
+  invoke(Lrxj_shape)
+  take(B,C)
+  cmp A,SHAPE_RANGE
+  eq 1f
+  cmp B,0
+  eq 1f
+  imm(A,0)
+  invoke(Lrxj_ascii_to)
+1:
+  invoke(Lrxo_test)
+  ld(A,R,RXJ_INVERT)
+  xorq(C,A)
+  leave
+// Other than ASCII goes to B with the kind A.
+Lrxj_ascii_to:
+  entry
+  keep(A,B)
+  rxj_out compare,RR_A,128
+  take(A,B)
+  imm(C,RXC_HS)
+  invoke(Lrxj_to)
+  leave
+
+Lrxj_unit:
+  imm(D,16)
+  jump 1f
+Lrxj_units2:
+  imm(D,32)
+  jump 1f
+Lrxj_units3:
+  imm(D,48)
+  jump 1f
+Lrxj_units4:
+  imm(D,64)
+1:
+  imm(H,0)
+  jump 2f
+Lrxj_letter:
+  imm(D,16)
+  imm(H,32)
+2:
+  mov E,B
+  // Join the literals behind it, up to four units.
+3:
+  ld(A,P,0)
+  imm(C,0)
+  imm(G,16)
+  addr(T,Lrx_unit)
+  cmp A,T
+  eq 4f
+  imm(G,32)
+  addr(T,Lrx_units2)
+  cmp A,T
+  eq 4f
+  imm(G,48)
+  addr(T,Lrx_units3)
+  cmp A,T
+  eq 4f
+  imm(G,16)
+  imm(C,32)
+  addr(T,Lrx_letter)
+  cmp A,T
+  ne 5f
+4:
+  mov A,G
+  plus(A,D)
+  cmp A,64
+  hi 5f
+  ld(B,P,8)
+  regexp_shift B
+  regexp_shift C
+  bits(E,B)
+  bits(H,C)
+  mov D,A
+  plus(P,16)
+  jump 3b
+5:
+  invoke(Lrxo_literal)
+  rxj_plain
+  jump Lrxj_trace
+
+Lrxj_class:
+  ld(A,R,RXJ_LOADED)
+  cmp A,0
+  ne 2f
+  rxj_check_end
+  rxj_fail RXC_HS
+  imm(C,0)
+  invoke(Lrxo_load)
+  mov A,P
+  invoke(Lrxj_shape)
+  cmp A,SHAPE_RANGE
+  eq 1f
+  addr(A,Lrxj_class_slow)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+  invoke(Lrxj_test_shape)
+  xorq(C,1)
+  invoke(Lrxj_fail_if)
+  jump 3f
+1:
+  invoke(Lrxj_test_shape)
+  xorq(C,1)
+  addr(A,Lrxj_class_out)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_to)
+  jump 3f
+2:
+  mov A,P
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  xorq(C,1)
+  invoke(Lrxj_fail_if)
+3:
+  rxj_move 2
+  plus(P,16)
+  rxj_plain
+  jump Lrxj_trace
+Lrxj_class_out:
+  keep(B,B)
+  rxj_out compare,RR_A,128
+  rxj_fail RXC_LO
+  take(B,C)
+Lrxj_class_slow:
+  addr(D,Lrxj_class_call)
+  imm(E,0)
+  invoke(Lrxj_wide)
+  cmp A,0
+  eq Lrxj_class_call
+  rxj_move 2
+  jump 1f
+Lrxj_class_call:
+  ld(B,P,-8)
+  rxj_call atom,B
+  rxj_fail RXC_EQ
+1:
+  plus(P,16)
+  rxj_to RXC_ALWAYS,0,P
+  jump Lrxj_work
+Lrxj_test_shape:
+  entry
+  invoke(Lrxo_test)
+  ld(A,R,RXJ_INVERT)
+  xorq(C,A)
+  leave
+
+Lrxj_atom:
+  ld(A,B,8)
+  cmp A,REGEXP_NOTBOUND
+  hi 9f
+  cmp A,REGEXP_BOUND
+  hs 5f
+  cmp A,REGEXP_END
+  eq 3f
+  cmp A,REGEXP_START
+  eq 2f
+  cmp A,REGEXP_REF
+  ne 9f
+  // Exact units of a capture compare as memory.
+  ld(C,B,56)
+  imm(D,REGEXP_I+REGEXP_U+REGEXP_V+REGEXP_REVERSE)
+  mask(C,D)
+  cmp C,0
+  ne 9f
+  ld(C,B,16)
+  ld(D,B,48)
+  cmp D,0
+  eq 1f
+  ld(C,D,24)
+  cmp C,0
+  ne 9f
+  ld(C,D,16)
+1:
+  ld(D,K,16)
+  cmp C,D
+  hi 9f
+  shlq(C,4)
+  plus(C,80)
+  rxj_call reference,C
+  jump 8f
+2:
+  // A line starts after a terminator. The rare ones need the full test.
+  keep(B,B)
+  rxj_out load_slot,RR_B,0
+  rxj_out cmp,RR_P,RR_B
+  rxj_to RXC_EQ,0,P
+  imm(C,-2)
+  jump 4f
+3:
+  keep(B,B)
+  rxj_check_end
+  rxj_to RXC_EQ,0,P
+  imm(C,0)
+4:
+  invoke(Lrxo_load)
+  rxj_out compare,RR_A,10
+  rxj_to RXC_EQ,0,P
+  rxj_out compare,RR_A,13
+  rxj_to RXC_EQ,0,P
+  rxj_out compare,RR_A,0x2000
+  rxj_fail RXC_LO
+  take(B,C)
+  jump 9f
+5:
+  mov D,A
+  mask(D,1)
+  xorq(D,REGEXP_BOUND & 1)
+  keep(D,D)
+  addr(A,Lrxj_word)
+  invoke(Lrxj_shape)
+  invoke(Lrxo_bound)
+  take(D,C)
+  imm(C,RXC_EQ)
+  xorq(C,D)
+  invoke(Lrxj_fail_if)
+  jump Lrxj_trace
+Lrxj_atom_slow:
+9:
+  rxj_call atom,B
+8:
+  rxj_fail RXC_EQ
+  rxj_plain
+  jump Lrxj_trace
+.p2align 3
+Lrxj_word: .quad 0x03ff000000000000,0x07fffffe87fffffe
+
+Lrxj_start:
+  rxj_out load_slot,RR_B,0
+  rxj_out cmp,RR_P,RR_B
+  jump 1f
+Lrxj_end:
+  rxj_check_end
+1:
+  rxj_fail RXC_NE
+  jump Lrxj_trace
+
+Lrxj_skip:
+  plus(P,B)
+  jump Lrxj_trace
+Lrxj_drop:
+  keep(B,B)
+  imm(C,16)
+  invoke(Lrxo_drop)
+  take(B,C)
+  plus(P,B)
+  jump Lrxj_trace
+Lrxj_fork:
+  plus(B,P)
+  imm(A,0)
+  invoke(Lrxj_push)
+  jump Lrxj_trace
+Lrxj_fork_back:
+  plus(B,P)
+  keep(B,B)
+  invoke(Lrxj_check_stack)
+  imm(A,0)
+  mov B,P
+  plus(B,32)
+  invoke(Lrxj_push)
+  take(P,C)
+  jump Lrxj_trace
+// Pushes between two jumps back are bounded, so only those test the stack.
+Lrxj_check_stack:
+  entry
+  invoke(Lrxo_stack)
+  imm(C,RXC_LO)
+  ld(B,R,RXJ_OVER)
+  invoke(Lrxj_back)
+  leave
+
+// Load the unit for a choice. The rare path keeps both ways.
+.macro rxj_choice rare
+  ld(A,R,RXJ_LOADED)
+  cmp A,0
+  ne 1f
+  rxj_check_end
+  rxj_rare RXC_HS,\rare
+  imm(C,0)
+  invoke(Lrxo_load)
+  addr(A,Lrxj_\rare)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+1:
+.endm
+// Compare the sets at P. Out: A = members of both, B = only in the first
+.macro rxj_overlap
+  ld(A,P,0)
+  ld(B,P,8)
+  ld(C,P,16)
+  ld(D,P,24)
+  mov E,A
+  mov F,B
+  mask(A,C)
+  mask(B,D)
+  xorq(E,A)
+  xorq(F,B)
+  bits(A,B)
+  mov B,E
+  bits(B,F)
+.endm
+Lrxj_choice:
+  plus(B,P)
+  st(B,R,RXJ_TEMP)
+  rxj_choice choice_any
+  // Units are ready from here on.
+  ld(A,R,RXJ_LOADED)
+  cmp A,0
+  ne 1f
+  mov A,P
+  minus(A,16)
+  imm(B,1)
+  invoke(Lrxj_map)
+  cmp A,0
+  ne 1f
+  ld(C,R,RXJ_BASE)
+  mov A,J
+  minus(A,C)
+  st32(a,B,0)
+1:
+  imm(A,1)
+  st(A,R,RXJ_LOADED)
+  mov A,P
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  xorq(C,1)
+  imm(A,1)
+  ld(B,R,RXJ_TEMP)
+  invoke(Lrxj_to)
+  rxj_overlap
+  cmp A,0
+  eq 3f
+  keep(B,B)
+  cmp B,0
+  eq 1f
+  mov A,P
+  plus(A,16)
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  xorq(C,1)
+  invoke(Lrxo_branch)
+1:
+  take(A,B)
+  keep(J,A)
+  imm(A,0)
+  ld(B,R,RXJ_TEMP)
+  invoke(Lrxj_push)
+  take(A,C)
+  cmp C,0
+  eq 3f
+  mov B,J
+  invoke(Lrxo_patch)
+3:
+  plus(P,32)
+  jump Lrxj_trace
+Lrxj_choice_any:
+  plus(B,P)
+  imm(A,0)
+  invoke(Lrxj_push)
+  plus(P,32)
+  rxj_to RXC_ALWAYS,0,P
+  jump Lrxj_work
+
+Lrxj_loop:
+  mov A,B
+  plus(B,P)
+  st(B,R,RXJ_TEMP)
+  cmp A,0
+  negv 1f
+  jump 2f
+1:
+  invoke(Lrxj_check_stack)
+2:
+  rxj_choice loop_any
+  imm(A,1)
+  st(A,R,RXJ_LOADED)
+  mov A,P
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  keep(C,C)
+  rxj_overlap
+  cmp A,0
+  take(C,D)
+  ne 1f
+  imm(A,1)
+  ld(B,R,RXJ_TEMP)
+  invoke(Lrxj_to)
+  jump 3f
+1:
+  xorq(C,1)
+  keep(B,C)
+  cmp C,RXC_NEVER
+  eq 1f
+  invoke(Lrxo_branch)
+1:
+  take(B,C)
+  keep(J,C)
+  cmp B,0
+  eq 1f
+  mov A,P
+  plus(A,16)
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  xorq(C,1)
+  imm(A,1)
+  ld(B,R,RXJ_TEMP)
+  invoke(Lrxj_to)
+1:
+  imm(A,0)
+  mov B,P
+  plus(B,32)
+  invoke(Lrxj_push)
+  ld(B,R,RXJ_TEMP)
+  rxj_to RXC_ALWAYS,1,B
+  take(A,C)
+  cmp C,RXC_NEVER
+  eq Lrxj_work
+  mov B,J
+  invoke(Lrxo_patch)
+3:
+  plus(P,32)
+  jump Lrxj_trace
+Lrxj_loop_any:
+  plus(B,P)
+  keep(B,B)
+  plus(P,32)
+  mov B,P
+  imm(A,0)
+  invoke(Lrxj_push)
+  take(B,C)
+  rxj_to RXC_ALWAYS,0,B
+  jump Lrxj_work
+
+Lrxj_arm:
+  plus(B,P)
+  st(B,R,RXJ_TEMP)
+  rxj_choice arm_any
+  imm(A,1)
+  st(A,R,RXJ_LOADED)
+  mov A,P
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  xorq(C,1)
+  imm(A,1)
+  ld(B,R,RXJ_TEMP)
+  invoke(Lrxj_to)
+  ld(B,R,RXJ_TEMP)
+  imm(A,0)
+  invoke(Lrxj_push)
+  plus(P,16)
+  jump Lrxj_trace
+Lrxj_arm_any:
+  plus(B,P)
+  imm(A,0)
+  invoke(Lrxj_push)
+  plus(P,16)
+  rxj_to RXC_ALWAYS,0,P
+  jump Lrxj_work
+
+Lrxj_open:
+  imm(A,RR_P)
+  invoke(Lrxo_store)
+  jump Lrxj_trace
+Lrxj_zero:
+  invoke(Lrxo_zero)
+  jump Lrxj_trace
+Lrxj_mark:
+  imm(D,1)
+  jump 1f
+Lrxj_zero_mark:
+  imm(D,0)
+1:
+  keep(B,D)
+  imm(A,RR_B)
+  invoke(Lrxo_load_slot)
+  imm(A,0)
+  mov B,P
+  imm(D,RR_B)
+  invoke(Lrxj_push_with)
+  take(B,D)
+  plus(P,16)
+  cmp D,0
+  ne Lrxj_open
+  jump Lrxj_zero
+Lrxj_undo:
+  imm(A,RR_P)
+  invoke(Lrxo_store)
+Lrxj_go_fail:
+  rxj_fail RXC_ALWAYS
+  jump Lrxj_work
+Lrxj_empty:
+  imm(A,RR_B)
+  invoke(Lrxo_load_slot)
+  rxj_out cmp,RR_P,RR_B
+  rxj_fail RXC_EQ
+  jump Lrxj_trace
+Lrxj_empty_counted:
+  imm(A,RR_B)
+  invoke(Lrxo_load_slot)
+  rxj_out cmp,RR_P,RR_B
+  rxj_ahead RXC_NE
+  imm(A,RR_B)
+  ld(B,P,0)
+  invoke(Lrxo_load_slot)
+  imm(A,RR_B)
+  ld(B,P,8)
+  invoke(Lrxo_compare)
+  rxj_fail RXC_HS
+  rxj_here
+  plus(P,16)
+  jump Lrxj_trace
+
+Lrxj_count_lazy:
+  imm(D,1)
+  jump 1f
+Lrxj_count:
+  imm(D,0)
+1:
+  plus(B,P)
+  st(B,R,RXJ_TEMP)
+  keep(D,D)
+  invoke(Lrxj_check_stack)
+  imm(A,RR_D)
+  ld(B,P,0)
+  invoke(Lrxo_load_slot)
+  imm(A,0)
+  mov B,P
+  plus(B,16)
+  imm(D,RR_D)
+  invoke(Lrxj_push_with)
+  imm(A,RR_D)
+  imm(B,RR_D)
+  imm(C,1)
+  invoke(Lrxo_add)
+  imm(A,RR_D)
+  ld(B,P,0)
+  invoke(Lrxo_store)
+  rxj_plain
+  // Stay below the minimum and leave at the maximum.
+  ld32(b,P,8)
+  cmp B,RXJ_REPEATS
+  hi Lrxj_reject
+  cmp B,1
+  ls 1f
+  imm(A,RR_D)
+  invoke(Lrxo_compare)
+  ld(B,R,RXJ_TEMP)
+  rxj_to RXC_LO,0,B
+1:
+  ld32(b,P,12)
+  plus(P,32)
+  imm(A,0x7fffffff)
+  cmp B,A
+  eq 1f
+  cmp B,RXJ_REPEATS
+  hi Lrxj_reject
+  imm(A,RR_D)
+  invoke(Lrxo_compare)
+  rxj_to RXC_HS,0,P
+1:
+  take(D,C)
+  imm(A,0)
+  cmp D,0
+  eq 1f
+  ld(B,R,RXJ_TEMP)
+  invoke(Lrxj_push)
+  jump Lrxj_trace
+1:
+  mov B,P
+  invoke(Lrxj_push)
+  ld(P,R,RXJ_TEMP)
+  jump Lrxj_trace
+
+Lrxj_close:
+  imm(D,0)
+  jump 1f
+Lrxj_close_reverse:
+  imm(D,1)
+  jump 1f
+Lrxj_close_fixed:
+  imm(D,2)
+1:
+  keep(B,D)
+  invoke(Lrxj_save_capture)
+  take(B,D)
+  keep(B,D)
+  ld(C,P,8)
+  cmp D,2
+  eq 1f
+  imm(A,RR_B)
+  mov B,C
+  invoke(Lrxo_load_slot)
+  jump 2f
+1:
+  imm(A,0)
+  minus(A,C)
+  mov C,A
+  imm(A,RR_B)
+  imm(B,RR_P)
+  invoke(Lrxo_add)
+2:
+  take(B,D)
+  keep(B,D)
+  imm(A,RR_B)
+  cmp D,1
+  ne 1f
+  imm(A,RR_P)
+1:
+  invoke(Lrxo_store)
+  take(B,D)
+  plus(B,8)
+  imm(A,RR_P)
+  cmp D,1
+  ne 1f
+  imm(A,RR_B)
+1:
+  invoke(Lrxo_store)
+  plus(P,16)
+  jump Lrxj_trace
+// Push the capture at B with its undo instruction, which is at P.
+Lrxj_save_capture:
+  entry
+  keep(B,B)
+  imm(A,RR_E)
+  invoke(Lrxo_load_slot)
+  ld(B,SP,0)
+  plus(B,8)
+  imm(A,RR_F)
+  invoke(Lrxo_load_slot)
+  rxj_out push,RR_E,RR_F
+  take(C,B)
+  imm(A,RR_C)
+  imm(B,RR_K)
+  invoke(Lrxo_add)
+  imm(A,0)
+  mov B,P
+  imm(D,RR_C)
+  invoke(Lrxj_push_with)
+  leave
+Lrxj_capture_undo:
+  rxj_out pop,RR_E,RR_F
+  invoke(Lrxo_restore)
+  jump Lrxj_go_fail
+Lrxj_reset:
+  ld(D,P,0)
+  plus(P,16)
+  cmp D,16
+  hi Lrxj_reject
+1:
+  keep(B,D)
+  imm(A,RR_E)
+  invoke(Lrxo_load_slot)
+  rxj_out compare,RR_E,0
+  rxj_ahead RXC_EQ
+  ld(B,SP,16)
+  invoke(Lrxj_save_capture)
+  ld(B,SP,16)
+  invoke(Lrxo_zero)
+  ld(B,SP,16)
+  plus(B,8)
+  invoke(Lrxo_zero)
+  rxj_here
+  take(B,D)
+  plus(B,16)
+  minus(D,1)
+  cmp D,0
+  ne 1b
+  plus(P,16)
+  jump Lrxj_trace
+
+Lrxj_look:
+  keep(B,B)
+  invoke(Lrxo_save_sp)
+  take(B,C)
+  plus(B,8)
+  jump Lrxj_open
+Lrxj_look_end:
+  keep(B,B)
+  plus(B,8)
+  imm(A,RR_P)
+  invoke(Lrxo_load_slot)
+  take(B,C)
+  imm(C,0)
+  invoke(Lrxo_load_sp)
+  rxj_plain
+  jump Lrxj_trace
+Lrxj_look_fail:
+  imm(C,0)
+  invoke(Lrxo_load_sp)
+  rxj_plain
+  jump Lrxj_trace
+Lrxj_push_clear:
+  imm(A,0)
+  mov B,P
+  invoke(Lrxj_push)
+  plus(P,32)
+  jump Lrxj_trace
+Lrxj_clear:
+  ld(D,P,0)
+  shlq(D,1)
+  cmp D,64
+  hi Lrxj_reject
+1:
+  keep(B,D)
+  invoke(Lrxo_zero)
+  take(B,D)
+  plus(B,8)
+  minus(D,1)
+  cmp D,0
+  ne 1b
+  jump Lrxj_go_fail
+
+Lrxj_match:
+  imm(C,16)
+  invoke(Lrxo_load_sp)
+  imm(C,1)
+  invoke(Lrxo_return)
+  jump Lrxj_work
+
+// The attempt has failed and P is its start again. Step to the next start.
+Lrxj_none:
+  ld(A,K,8)
+  mask(A,REGEXP_Y)
+  cmp A,0
+  ne 8f
+  ld(A,K,40)
+  cmp A,0
+  eq 1f
+  // The caller searches for literals.
+  cmp A,-2
+  ne 8f
+1:
+  rxj_check_end
+  rxj_rare RXC_HS,lost
+  rxj_move 2
+  ld(A,K,8)
+  mask(A,REGEXP_U+REGEXP_V)
+  cmp A,0
+  eq 1f
+  imm(C,-2)
+  invoke(Lrxo_load)
+  rxj_out compare,RR_A,0xd800
+  rxj_ahead RXC_LO
+  rxj_call step,P
+  rxj_here
+1:
+  ld(A,K,40)
+  cmp A,0
+  eq 7f
+  // Skip units that cannot start a match.
+#ifdef __aarch64__
+  imm(B,RXJ_SCALAR)
+  invoke(Lrxo_run)
+#endif
+  rxj_check_end
+  mov B,P
+  minus(B,16)
+  rxj_to RXC_HS,1,B
+  keep(J,J)
+  imm(C,0)
+  invoke(Lrxo_load)
+  mov A,K
+  plus(A,56)
+  invoke(Lrxj_shape)
+  imm(A,1)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+  invoke(Lrxj_test_shape)
+  imm(A,1)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_to)
+  rxj_move 2
+#ifdef __aarch64__
+  rxj_out cmp,RR_P,RR_G
+#else
+  rxj_check_end
+#endif
+  imm(C,RXC_LO)
+  take(B,A)
+  invoke(Lrxj_back)
+#ifdef __aarch64__
+  // The caller searches faster if the next start is far away.
+  rxj_check_end
+  mov B,P
+  minus(B,16)
+  rxj_to RXC_HS,1,B
+  rxj_move -2
+  jump 8f
+#endif
+7:
+  mov B,P
+  minus(B,16)
+  rxj_to RXC_ALWAYS,1,B
+  jump Lrxj_work
+Lrxj_lost:
+8:
+  imm(C,0)
+  invoke(Lrxo_return)
+  jump Lrxj_work
+
+// Repeat one character. The data at P is set, minimum and maximum, retry
+// instruction and what can follow. P + 48 names the test of a shorter end:
+// state 1 tests what follows the end and state 0 accepts it.
+Lrxj_greedy:
+  ld(A,P,16)
+  imm(B,RXJ_REPEATS)
+  cmp A,B
+  hi Lrxj_reject
+  ld(B,P,24)
+  imm(D,RXJ_REPEATS)
+  cmp B,D
+  ls 1f
+  imm(A,0x7fffffff)
+  cmp B,A
+  ne Lrxj_reject
+1:
+#ifdef __aarch64__
+  cmp B,RXJ_SCALAR
+  ls 1f
+  mov B,RXJ_SCALAR
+1:
+#endif
+  invoke(Lrxo_run)
+  rxj_entry 0,P
+  keep(J,J)
+  rxj_out cmp,RR_P,RR_G
+#ifdef __aarch64__
+  rxj_rare RXC_HS,greedy_long
+#else
+  mov B,P
+  plus(B,16)
+  rxj_to RXC_HS,0,B
+#endif
+  imm(C,0)
+  invoke(Lrxo_load)
+  rxj_move 2
+  mov A,P
+  invoke(Lrxj_shape)
+  cmp A,SHAPE_RANGE
+  eq 1f
+  addr(A,Lrxj_greedy_over)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+1:
+  invoke(Lrxj_test_shape)
+  take(B,D)
+  invoke(Lrxj_back)
+  rxj_move -2
+  ld(A,R,RXJ_SHAPE)
+  cmp A,SHAPE_RANGE
+  ne 1f
+  addr(A,Lrxj_greedy_other)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+1:
+  mov B,P
+  plus(B,16)
+  rxj_entry 0,B
+  ld(A,P,16)
+  ld(B,P,40)
+  mask(B,2)
+  shrq(B,1)
+  cmp A,B
+  lo 2f
+  imm(A,RR_E)
+  imm(B,RR_D)
+  ld(C,P,16)
+  shlq(C,1)
+  invoke(Lrxo_add)
+  ld(A,P,16)
+  cmp A,0
+  eq 1f
+  rxj_out cmp,RR_P,RR_E
+  rxj_fail RXC_LO
+1:
+  ld(A,P,40)
+  mask(A,2)
+  cmp A,0
+  eq 1f
+2:
+  plus(P,64)
+  rxj_plain
+  jump Lrxj_trace
+1:
+  invoke(Lrxj_accept)
+  jump Lrxj_trace
+// Choose the end of a greedy run. P = its data. Out: P = what follows
+Lrxj_accept:
+  entry
+  plus(P,48)
+  rxj_entry 1,P
+  invoke(Lrxj_follow)
+  xorq(C,1)
+  mov B,P
+  minus(B,16)
+  imm(A,1)
+  invoke(Lrxj_to)
+  rxj_entry 0,P
+  rxj_out cmp,RR_P,RR_E
+  mov B,P
+  plus(B,16)
+  rxj_to RXC_EQ,0,B
+  rxj_out push,RR_E,RR_E
+  imm(A,0)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_push)
+  plus(P,16)
+  rxj_plain
+  leave
+// Test the unit at the input for the set at P. The end and other than
+// ASCII are accepted. Out: C = condition of a member
+Lrxj_follow:
+  imm(C,RXC_ALWAYS)
+  ld(A,P,0)
+  ld(B,P,8)
+  mask(A,B)
+  cmp A,-1
+  eq 1f
+  entry
+  rxj_check_end
+  rxj_to RXC_HS,0,P
+  imm(C,0)
+  invoke(Lrxo_load)
+  imm(A,0)
+  mov B,P
+  invoke(Lrxj_ascii_to)
+  mov A,P
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  leave
+1:
+  ret
+// Give one character back.
+Lrxj_greedy_retry:
+  mov B,P
+  minus(B,16)
+  rxj_entry 0,B
+  rxj_out pop,RR_E,RR_E
+  mov B,P
+  minus(B,16)
+  rxj_entry 1,B
+  keep(J,J)
+  rxj_out cmp,RR_P,RR_E
+  rxj_fail RXC_EQ
+  rxj_move -2
+  ld(A,P,-8)
+  mask(A,1)
+  cmp A,0
+  eq 1f
+  rxj_call pair,P
+1:
+  invoke(Lrxj_follow)
+  xorq(C,1)
+  take(B,A)
+  invoke(Lrxj_back)
+  rxj_to RXC_ALWAYS,0,P
+  jump Lrxj_work
+Lrxj_greedy_over:
+  rxj_move -2
+Lrxj_greedy_other:
+  // Finish the run here if ranges describe the other members. State 1 of P
+  // is the end of this loop and state 1 of P + 16 the test.
+  ld(B,P,24)
+  invoke(Lrxo_limit)
+  mov B,P
+  plus(B,16)
+  rxj_entry 1,B
+  ld(B,P,-8)
+  addr(D,Lrxj_greedy_call)
+  imm(E,1)
+  invoke(Lrxj_wide)
+  cmp A,0
+  eq Lrxj_greedy_call
+  keep(J,J)
+  rxj_move 2
+  rxj_out cmp,RR_P,RR_G
+  rxj_to RXC_HS,1,P
+  imm(C,0)
+  invoke(Lrxo_load)
+  imm(A,1)
+  mov B,P
+  plus(B,16)
+  invoke(Lrxj_ascii_to)
+  mov A,P
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  take(B,D)
+  invoke(Lrxj_back)
+  rxj_entry 1,P
+  imm(A,RR_E)
+  imm(B,RR_D)
+  ld(C,P,16)
+  shlq(C,1)
+  invoke(Lrxo_add)
+  rxj_out cmp,RR_P,RR_E
+  rxj_fail RXC_LO
+  jump 2f
+Lrxj_greedy_call:
+  rxj_call run,P
+  rxj_fail RXC_EQ
+2:
+  ld(A,P,40)
+  mask(A,2)
+  cmp A,0
+  eq 1f
+  // The sets tell nothing about other than ASCII, so this run can give
+  // characters back.
+  invoke(Lrxj_accept)
+  jump Lrxj_trace
+1:
+  plus(P,48)
+  rxj_to RXC_ALWAYS,1,P
+  jump Lrxj_work
+#ifdef __aarch64__
+Lrxj_greedy_long:
+  ld(B,P,24)
+  cmp B,RXJ_SCALAR
+  ls 1f
+  invoke(Lrxo_limit)
+  rxj_out cmp,RR_P,RR_G
+  mov B,P
+  plus(B,16)
+  rxj_to RXC_HS,0,B
+  rxj_call long,P
+  rxj_out cmp,RR_P,RR_G
+  rxj_to RXC_LO,0,P
+1:
+  plus(P,16)
+  rxj_to RXC_ALWAYS,0,P
+  jump Lrxj_work
+#endif
+
+// Test register A, which is not ASCII, for the character node B. Members
+// fall through. Others fail if E is zero and go to state 1 of P otherwise.
+// D is the rare path that takes over at a surrogate in Unicode mode.
+// Out: A = 0 without code if ranges cannot describe the node
+Lrxj_wide:
+  entry
+  keep(D,E)
+  invoke(Lrxj_wide_ranges)
+  cmp A,0
+  eq 8f
+  cmp G,0
+  eq 1f
+  imm(A,RR_B)
+  imm(B,RR_A)
+  imm(C,-0xd800)
+  invoke(Lrxo_add)
+  rxj_out compare,RR_B,0x7ff
+  imm(C,RXC_LS)
+  ld(A,SP,0)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_to)
+1:
+  imm(E,0)
+2:
+  ld(A,R,RXJ_WIDE)
+  cmp E,A
+  hs 5f
+  keep(E,E)
+  shlq(E,4)
+  plus(E,R)
+  ld(C,E,RXJ_RANGES)
+  ld(D,E,RXJ_RANGES+8)
+  cmp C,D
+  ne 3f
+  imm(A,RR_A)
+  mov B,C
+  invoke(Lrxo_compare)
+  imm(C,RXC_EQ)
+  jump 4f
+3:
+  minus(D,C)
+  keep(D,D)
+  imm(A,0)
+  minus(A,C)
+  mov C,A
+  imm(A,RR_B)
+  imm(B,RR_A)
+  invoke(Lrxo_add)
+  take(B,D)
+  imm(A,RR_B)
+  invoke(Lrxo_compare)
+  imm(C,RXC_LS)
+4:
+  ld(A,R,RXJ_OTHERS)
+  cmp A,0
+  ne 6f
+  invoke(Lrxo_branch)
+  ld(E,SP,0)
+  shlq(E,3)
+  plus(E,R)
+  st(J,E,RXJ_SITES)
+  jump 7f
+6:
+  ld(E,SP,24)
+  invoke(Lrxj_wide_no)
+7:
+  take(E,D)
+  plus(E,1)
+  jump 2b
+5:
+  ld(A,R,RXJ_OTHERS)
+  cmp A,0
+  ne 7f
+  imm(C,RXC_ALWAYS)
+  ld(E,SP,8)
+  invoke(Lrxj_wide_no)
+  imm(E,0)
+6:
+  ld(A,R,RXJ_WIDE)
+  cmp E,A
+  hs 7f
+  mov A,E
+  shlq(A,3)
+  plus(A,R)
+  ld(A,A,RXJ_SITES)
+  mov B,J
+  plus(E,1)
+  keep(E,E)
+  invoke(Lrxo_patch)
+  take(E,D)
+  jump 6b
+7:
+  imm(A,1)
+8:
+  take(D,E)
+  leave
+Lrxj_wide_no:
+  cmp E,0
+  eq Lrxj_fail_if
+  imm(A,1)
+  mov B,P
+  jump Lrxj_to
+
+// Collect the units above ASCII that the character node B matches.
+// Out: A = 0 if it needs the matcher, G = nonzero in Unicode mode
+// Clobbers: B-F, H, T
+Lrxj_wide_ranges:
+  entry
+  imm(A,0)
+  st(A,R,RXJ_WIDE)
+  st(A,R,RXJ_OTHERS)
+  ld(F,B,56)
+  mov G,F
+  mask(G,REGEXP_U+REGEXP_V)
+  ld(D,B,8)
+  cmp D,REGEXP_CHAR
+  eq 1f
+  cmp D,REGEXP_ANY
+  eq 2f
+  cmp D,REGEXP_NOTSET
+  hi 3f
+  // Strings in a class are not one character.
+  ld(A,B,48)
+  cmp A,0
+  negv 4f
+  ne 8f
+4:
+  mask(D,1)
+  st(D,R,RXJ_OTHERS)
+  ld(B,B,16)
+5:
+  cmp B,0
+  eq 7f
+  // Any operation below REGEXP_SET is a range here.
+  ld(D,B,8)
+  cmp D,REGEXP_SET
+  hs 6f
+  ld(C,B,16)
+  ld(D,B,24)
+  mov A,F
+  mask(A,REGEXP_I)
+  cmp A,0
+  eq 4f
+  // Without Unicode mode, other units never fold to ASCII.
+  cmp G,0
+  ne 8f
+  cmp D,128
+  hs 8f
+4:
+  invoke(Lrxj_wide_add)
+  jump 4f
+6:
+  cmp D,REGEXP_DIGIT
+  lo 8f
+  cmp D,REGEXP_SPACE
+  hi 8f
+  invoke(Lrxj_wide_category)
+  cmp A,0
+  eq 8f
+4:
+  ld(B,B,0)
+  jump 5b
+1:
+  mov A,F
+  mask(A,REGEXP_I)
+  cmp A,0
+  ne 8f
+  ld(C,B,16)
+  mov D,C
+  invoke(Lrxj_wide_add)
+  jump 7f
+2:
+  imm(A,1)
+  st(A,R,RXJ_OTHERS)
+  mask(F,REGEXP_S)
+  cmp F,0
+  ne 7f
+  imm(C,0x2028)
+  imm(D,0x2029)
+  invoke(Lrxj_wide_add)
+  jump 7f
+3:
+  cmp D,REGEXP_SPACE+1
+  ne 4f
+  imm(A,1)
+  st(A,R,RXJ_OTHERS)
+  minus(D,1)
+4:
+  invoke(Lrxj_wide_category)
+  cmp A,0
+  eq 8f
+7:
+  ld(A,R,RXJ_WIDE)
+  cmp A,RXJ_WIDE_MAX
+  hi 8f
+  imm(A,1)
+  leave
+8:
+  imm(A,0)
+  leave
+// Add C to D without ASCII and astral characters. Clobbers: A, C, D, T
+Lrxj_wide_add:
+  imm(A,0xffff)
+  cmp D,A
+  ls 1f
+  mov D,A
+1:
+  cmp C,128
+  hs 1f
+  imm(C,128)
+1:
+  cmp C,D
+  hi 2f
+  ld(A,R,RXJ_WIDE)
+  mov T,A
+  plus(A,1)
+  st(A,R,RXJ_WIDE)
+  cmp T,RXJ_WIDE_MAX
+  hs 2f
+  shlq(T,4)
+  plus(T,R)
+  st(C,T,RXJ_RANGES)
+  st(D,T,RXJ_RANGES+8)
+2:
+  ret
+// Add the category D. Out: A = 0 if it depends on folding
+Lrxj_wide_category:
+  cmp D,REGEXP_SPACE
+  eq 2f
+  hs 9f
+  cmp D,REGEXP_WORD
+  lo 1f
+  mov A,F
+  mask(A,REGEXP_I)
+  cmp A,0
+  eq 1f
+  cmp G,0
+  ne 9f
+1:
+  mask(D,1)
+  cmp D,0
+  eq 3f
+  entry
+  imm(C,128)
+  imm(D,0xffff)
+  invoke(Lrxj_wide_add)
+  jump 4f
+2:
+  entry
+  .irp unit,0x20292028,0x200a2000,0x00a000a0,0x16801680,0x202f202f,0x205f205f,0x30003000,0xfefffeff
+  calendar_const C,\unit
+  mov D,C
+  shrq(D,16)
+  mask(C,0xffff)
+  invoke(Lrxj_wide_add)
+  .endr
+4:
+  imm(A,1)
+  leave
+3:
+  imm(A,1)
+  ret
+9:
+  imm(A,0)
+  ret
+
+// F counts the characters that a run with a maximum can still take.
+.macro rxj_lazy_limit data,no
+  ld(A,P,\data+8)
+  imm(B,0x7fffffff)
+  cmp A,B
+  eq \no
+.endm
+.macro rxj_lazy_count
+  rxj_out compare,RR_F,0
+  rxj_fail RXC_EQ
+  imm(A,RR_F)
+  imm(B,RR_F)
+  imm(C,-1)
+  invoke(Lrxo_add)
+.endm
+Lrxj_lazy:
+  ld(A,P,16)
+  imm(B,RXJ_REPEATS)
+  cmp A,B
+  hi Lrxj_reject
+  cmp A,0
+  eq 1f
+  rxj_call least,P
+  rxj_fail RXC_EQ
+1:
+  rxj_lazy_limit 16,1f
+  imm(B,RXJ_REPEATS)
+  cmp A,B
+  hi Lrxj_reject
+  ld(B,P,16)
+  minus(A,B)
+  mov B,A
+  imm(A,RR_F)
+  invoke(Lrxo_imm)
+1:
+  plus(P,48)
+  rxj_entry 1,P
+  keep(J,J)
+  invoke(Lrxj_follow)
+  keep(C,C)
+  imm(A,0)
+  mov B,P
+  invoke(Lrxj_to)
+  take(C,A)
+  cmp C,RXC_ALWAYS
+  eq 2f
+  rxj_lazy_limit -32,1f
+  rxj_lazy_count
+1:
+  mov A,P
+  minus(A,48)
+  imm(B,0)
+  invoke(Lrxj_test_set)
+  xorq(C,1)
+  invoke(Lrxj_fail_if)
+  rxj_move 2
+  ld(B,SP,0)
+  imm(C,RXC_ALWAYS)
+  invoke(Lrxj_back)
+2:
+  plus(SP,16)
+  rxj_entry 0,P
+  rxj_lazy_limit -32,1f
+  rxj_out compare,RR_F,0
+  mov B,P
+  plus(B,16)
+  rxj_to RXC_EQ,0,B
+  rxj_out push,RR_F,RR_F
+1:
+  imm(A,0)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_push)
+  plus(P,16)
+  rxj_plain
+  jump Lrxj_trace
+// Take one more character.
+Lrxj_lazy_retry:
+  rxj_lazy_limit -32,1f
+  rxj_out pop,RR_F,RR_F
+  rxj_lazy_count
+1:
+  rxj_check_end
+  rxj_fail RXC_HS
+  imm(C,0)
+  invoke(Lrxo_load)
+  mov A,P
+  minus(A,48)
+  invoke(Lrxj_shape)
+  cmp A,SHAPE_RANGE
+  eq 1f
+  addr(A,Lrxj_lazy_other)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+  invoke(Lrxj_test_shape)
+  xorq(C,1)
+  invoke(Lrxj_fail_if)
+  jump 2f
+1:
+  invoke(Lrxj_test_shape)
+  xorq(C,1)
+  addr(A,Lrxj_lazy_out)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_to)
+2:
+  rxj_move 2
+  rxj_to RXC_ALWAYS,1,P
+  jump Lrxj_work
+Lrxj_lazy_out:
+  rxj_out compare,RR_A,128
+  rxj_fail RXC_LO
+Lrxj_lazy_other:
+  ld(B,P,-56)
+  addr(D,Lrxj_lazy_call)
+  imm(E,0)
+  invoke(Lrxj_wide)
+  cmp A,0
+  eq Lrxj_lazy_call
+  rxj_move 2
+  jump 1f
+Lrxj_lazy_call:
+  ld(B,P,-56)
+  rxj_call atom,B
+  rxj_fail RXC_EQ
+1:
+  rxj_to RXC_ALWAYS,1,P
+  jump Lrxj_work
+
+// Helpers for machine code. A result goes to A, zero is a failure.
+// Preserves: E, F, K, J, S, R. P advances over what matched.
+Lrx_native_atom:
+  entry
+  keep(E,F)
+  rx_simple B
+  take(E,F)
+  leave
+// B is the offset of a capture.
+Lrx_native_reference:
+  plus(B,K)
+  ld(C,B,0)
+  ld(D,B,8)
+  minus(D,C)
+  mov A,R
+  minus(A,P)
+  cmp D,A
+  hi 3f
+  plus(D,C)
+1:
+  cmp C,D
+  hs 2f
+  rx_unit(a,C)
+  rx_unit(b,P)
+  plus(C,2)
+  plus(P,2)
+  cmp A,B
+  eq 1b
+3:
+  imm(A,0)
+  ret
+2:
+  imm(A,1)
+  ret
+// Finish a greedy run that started at D. B is its data. Out: E = shortest end
+Lrx_native_run:
+  entry
+  mov R,B
+  ld(E,R,16)
+  shlq(E,1)
+  plus(E,D)
+  invoke(Lrx_run_other)
+  leave
+// Take the minimum of a lazy run with the data B.
+Lrx_native_least:
+  entry
+  mov R,B
+  ld(E,R,16)
+1:
+  invoke(Lrx_member_at)
+  cmp A,0
+  eq 2f
+  minus(E,1)
+  cmp E,0
+  ne 1b
+2:
+  leave
+// P went back one unit in a run that starts at E. Step over a whole pair.
+Lrx_native_pair:
+  cmp P,E
+  eq 1f
+  mov D,P
+  regexp_pair 1f
+  mov P,D
+1:
+  ret
+// P went forward from a high surrogate, whose unit is in A.
+Lrx_native_step:
+  cmp P,R
+  hs 1f
+  shrq(A,10)
+  cmp A,54
+  ne 1f
+  rx_unit(a,P)
+  shrq(A,10)
+  cmp A,55
+  ne 1f
+  plus(P,2)
+1:
+  ret
+#ifdef __aarch64__
+Lrx_native_long:
+  regexp_class_run P,G,B,0,1
+  ret
+#endif

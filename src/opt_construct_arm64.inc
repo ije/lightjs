@@ -1,0 +1,557 @@
+// Two sites can use one plan when they agree on the constructor,
+// initializer and final shape. Clobbers x2 and x3.
+.macro opt_same_plan left,right
+  ldr x2,[\left]
+  ldr x3,[\right]
+  cmp x2,x3
+  ldr x2,[\left,72]
+  ldr x3,[\right,72]
+  ccmp x2,x3,0,EQ
+  ldr x2,[\left,56]
+  ldr x3,[\right,56]
+  ccmp x2,x3,0,EQ
+.endm
+
+// The only heap writes in a region are to existing data slots. A shape,
+// vector and its length therefore stay valid up to the next exit.
+Lopt_receiver:
+  ldrb w6,[x5,NODE_FLAGS]
+  and w6,w6,NODE_PRE|NODE_PHI
+  cmp w6,NODE_PRE
+  b.NE Lopt_fail
+  ldr x8,[CTX,OPT_COUNT]
+1:
+  opt_node x5,x8
+  ldrb w6,[x5,NODE_OP]
+  cmp w6,w0
+  b.NE 2f
+  ldr w6,[x5,NODE_A]
+  cmp w6,w1
+  b.NE 2f
+  ldr x6,[x5,NODE_IMM]
+  cmp x6,x4
+  b.EQ 3f
+  cmp w0,SSAOP_ARRAY
+  b.NE 4f
+  cbz x6,Lopt_fail
+  cbz x4,Lopt_fail
+  cmp x4,OPT_VIEW
+  b.EQ 3f
+  cmp x6,OPT_VIEW
+  b.NE Lopt_fail
+  // The element opcode supplies the kind for the length's view.
+  str x4,[x5,NODE_IMM]
+  str x4,[x5,2*NODE_SIZE+NODE_IMM]
+  b 3f
+4:
+  cmp w0,SSAOP_CTOR
+  b.NE Lopt_fail
+  opt_same_plan x6,x4
+  b.NE Lopt_fail
+3:
+  mov x0,x8
+  ret
+2:
+  subs x8,x8,1
+  b.NE 1b
+  str x30,[sp,-16]!
+  bl Lopt_unary
+  mov w1,NODE_PRE
+  strb w1,[x5,NODE_FLAGS]
+  ldr x30,[sp],16
+  ret
+
+// A literal has a fixed shape and no constructor or prototype guard.
+// Reuse the constructor plan's shape and size slots for materialization.
+Lopt_new_literal:
+  ldr x0,[CTX,JIT_TRY]
+  cbnz x0,Lopt_fail
+  ldr x0,[CTX,OPT_DESC]
+  ldr x0,[x0,FNDESC_CONSTS]
+  ldrh w1,[BCP,2]
+  ldr x10,[x0,x1,lsl 3]
+  bl Ljit_literal_shape
+  mov x11,0
+  b Lopt_private_layout
+Lopt_initializer_end:
+  cbz x24,Lopt_fail
+  ldr x0,[CTX,OPT_DEPTH]
+  cbz x0,Lopt_fail
+  // Only a pure initializer has no object until its last store.
+  ldr x1,[CTX,OPT_NREGS]
+  add x1,x1,1
+  ldr w1,[STA,x1,lsl 2]
+  cbnz w1,Lopt_last_add
+  cmp x0,1
+  b.NE Lopt_fail
+  ldr x9,[sp,8]
+  ldrh w0,[x9]
+  cmp w0,OP_New
+  b.NE Lopt_fail
+  // The initializer returns undefined. Continue after NewResult.
+  add x9,x9,IC_NEW+2
+  str x9,[sp,8]
+  ldur x10,[BCP,18]
+  and x9,x10,0xffffffffffff
+  ldur x9,[x9,-24]
+  ldur x9,[x9,-16]
+  add x9,x9,32
+  ldur x11,[BCP,26]
+Lopt_private_layout:
+  mov x0,72
+  bl Ljit_alloc
+  str xzr,[x0]
+  str x11,[x0,24]
+  stp x10,x9,[x0,56]
+  mov x4,x0
+  mov w0,OP_New
+  bl Lopt_input
+  str x0,[CTX,OPT_ALLOCS]
+  opt_mark x0,NODE_CHECKED
+  cbz x11,Lopt_result
+  mov x2,x24
+  mov x24,x0
+  mov x1,x0
+  mov w0,SSAOP_INIT
+  mov x4,32
+  bl Lopt_binary
+  b Lopt_return
+Lopt_init_literal:
+  cbz x24,Lopt_fail
+  bl Lopt_operand
+  opt_node x1,x0
+  ldrb w1,[x1,NODE_OP]
+  cmp w1,OP_New
+  b.NE Lopt_fail
+  mov x1,x0
+  mov x2,x24
+  mov w0,SSAOP_INIT
+  ldrh w4,[BCP,4]
+  bl Lopt_binary
+  b Lopt_next
+
+// Inlinees can construct an empty Array or apply a learned field plan.
+// Leave x10 at the NewResult operand for the bytecode scanner.
+Lopt_inline_new:
+  ldur x1,[x10,4]
+  cbnz x1,1f
+  ldrh w1,[x10,2]
+  cbnz w1,Lopt_invoke
+  ldur x1,[x10,12]
+  add x2,JS_TAG,ArrayCtor
+  cmp x1,x2
+  b.NE Lopt_invoke
+  b 2f
+1:
+  ldur x1,[x10,IC_NEW_PLAN]
+  cbz x1,Lopt_invoke
+  ldr x2,[x1,56]
+  cbz x2,Lopt_invoke
+  ldr x1,[x1]
+  cbz x1,Lopt_invoke
+2:
+  add x10,x10,IC_NEW
+  ldrh w0,[x10],2
+  cmp w0,OP_NewResult
+  b.NE Lopt_invoke
+  ret
+
+// The baseline learns the final layout and the argument or constant for
+// each field. Guard the plan once before using it throughout this region.
+Lopt_new:
+  // The allocator slow path has no exception snapshot.
+  ldr x0,[CTX,JIT_TRY]
+  cbnz x0,Lopt_fail
+  ldrh w0,[BCP,IC_NEW+2]
+  cmp w0,OP_NewResult
+  b.NE Lopt_fail
+  ldrsh x0,[BCP,2]
+  ldrsh x1,[BCP,IC_NEW+4]
+  cmp x0,x1
+  b.NE Lopt_fail
+  ldur x4,[BCP,6]
+  cbnz x4,6f
+  // Array() and new Array() use the same guard on the evaluated callee.
+  ldrh w0,[BCP,4]
+  cbnz w0,Lopt_fail
+  ldur x0,[BCP,14]
+  add x1,JS_TAG,ArrayCtor
+  cmp x0,x1
+  b.NE Lopt_fail
+  bl Lopt_checkpoint
+  mov w4,ArrayCtor
+  b Lopt_native_target
+6:
+  cmn x4,1
+  b.EQ Lopt_fail
+  ldur x4,[BCP,IC_NEW_PLAN+2]
+  cbz x4,60f
+  ldr x1,[x4]
+  cbz x1,Lopt_fail
+  ldr x1,[x4,56]
+  cbnz x1,61f
+60:
+  // Without a field plan, keep the call and its NewResult checkpoint
+  // unless the initializer can be inlined.
+  ldr x1,[CTX,OPT_DEPTH]
+  cbnz x1,Lopt_new_body
+  cbz x4,Lopt_new_body
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbz x1,Lopt_mutate
+  bl Lopt_checkpoint
+  // Inline a pure initializer ending in this.field = expression.
+  // Its receiver is unobservable until the assignment completes.
+  mov x0,BCP
+  bl Lopt_excluded
+  b.EQ Lopt_invoke
+  ldur x4,[BCP,IC_NEW_PLAN+2]
+  ldr x9,[x4,72]
+  ldr x0,[x9,FLAGS]
+  mov x1,IS_CLASS+BOUND+GENERATOR+LEXICAL
+  movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x0,x1
+  b.NE Lopt_new_body
+  ldr x0,[x9,FNDESC_NPARAMS]
+  ldrh w1,[BCP,4]
+  cmp x0,x1
+  b.HI Lopt_new_body
+  ldr x10,[x9,FNDESC_CODE]
+  ldr x11,[x9,FNDESC_CODE_END]
+  sub x0,x11,x10
+  cmp x0,IC_SET+14
+  b.LO Lopt_new_body
+  cmp x0,512
+  b.HI Lopt_new_body
+  ldr w0,[x10]
+  mov w1,OP_Ldar
+  movk w1,FRAME_THIS/8,lsl 16
+  cmp w0,w1
+  b.NE Lopt_new_body
+  ldrh w0,[x10,4]
+  cmp w0,OP_Star
+  b.NE Lopt_new_body
+  ldrh w8,[x10,6]
+  add x10,x10,8
+  ldr x12,[CTX,JIT_OPLEN]
+80:
+  cmp x10,x11
+  b.HS Lopt_new_body
+  ldrh w0,[x10],2
+  cmp w0,OP_SetNamedAdd
+  b.EQ 82f
+  cmp w0,OP_New
+  b.NE 86f
+  bl Lopt_inline_new
+  b 81f
+86:
+  cmp w0,OP_LdaConst
+  b.LS 81f
+  cmp w0,OP_LdaLate
+  b.EQ 81f
+  cmp w0,OP_LdaGlobal
+  b.EQ 81f
+  cmp w0,OP_GetNamedSame
+  b.EQ 81f
+  cmp w0,OP_GetNamedOwn
+  b.EQ 81f
+  sub w1,w0,OP_Add
+  cmp w1,OP_Shr-OP_Add
+  b.LS 81f
+  sub w1,w0,OP_Ldar
+  cmp w1,1
+  b.HI Lopt_new_body
+  ldrh w1,[x10]
+  cmp w1,w8
+  b.EQ Lopt_new_body
+  tbz w1,15,Lopt_new_body
+81:
+  ldrb w0,[x12,x0]
+  add x10,x10,x0
+  b 80b
+82:
+  sub x0,x11,x10
+  cmp x0,IC_SET+4
+  b.LO Lopt_new_body
+  ldrh w0,[x10]
+  cmp w0,w8
+  b.NE Lopt_new_body
+  ldr w0,[x10,4]
+  cmp w0,32
+  b.NE Lopt_new_body
+  ldr w0,[x10,IC_SET]
+  mov w1,OP_LdaUndefined
+  movk w1,OP_Return,lsl 16
+  cmp w0,w1
+  b.NE Lopt_new_body
+  ldr x0,[x10,24]
+  ldr x1,[x4,24]
+  cmp x0,x1
+  b.NE Lopt_new_body
+  str BCP,[sp,-16]!
+  mov BCP,x10
+  bl Ljit_watch_add
+  ldr BCP,[sp],16
+  cbz x0,Lopt_new_body
+  ldrsh x10,[BCP,2]
+  neg x10,x10
+  sub x1,x10,3
+  ldr w1,[STA,x1,lsl 2]
+  cbz w1,Lopt_fail
+  mov w0,SSAOP_CTOR
+  bl Lopt_unary
+  mov w0,SSAOP_FRESH_PROTO
+  bl Lopt_input
+  ldr x4,[x4,72]
+  b Lopt_inline
+61:
+  bl Lopt_checkpoint
+  ldrsh x9,[BCP,2]
+  neg x9,x9
+  sub x0,x9,3
+  ldr w1,[STA,x0,lsl 2]
+  cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldur x4,[BCP,IC_NEW_PLAN+2]
+  // In mutable code the guard belongs here, after any earlier calls.
+  mov w0,SSAOP_CTOR
+  ldr x2,[CTX,OPT_MUTABLE]
+  cbz x2,71f
+  ldr x2,[CTX,OPT_LOOP]
+  cbz x2,610f
+  // A loop can still hoist the guard of an invariant callee.
+  ldrb w2,[x5,NODE_FLAGS]
+  and w2,w2,NODE_PRE|NODE_PHI
+  cmp w2,NODE_PRE
+  b.EQ 71f
+610:
+  // Nested constructions often use the same callee. Only pass reads
+  // and initialization of the immediately preceding fresh object.
+  ldr x8,[CTX,OPT_COUNT]
+  ldr x7,[CTX,OPT_ALLOCS]
+  cbz x7,65f
+62:
+  cmp x8,x7
+  b.LO 65f
+  opt_node x5,x8
+  ldrb w6,[x5,NODE_OP]
+  b.EQ 63f
+  sub x8,x8,1
+  cmp w6,OP_LdaGlobal
+  b.EQ 62b
+  cmp w6,SSAOP_CONST
+  b.EQ 62b
+  cmp w6,SSAOP_INIT
+  ldr w6,[x5,NODE_A]
+  ccmp w6,w7,0,EQ
+  b.EQ 62b
+  b 65f
+63:
+  cmp w6,OP_New
+  b.NE 65f
+  ldurb w6,[x5,NODE_OP-NODE_SIZE]
+  cmp w6,SSAOP_CTOR
+  ldur w6,[x5,NODE_A-NODE_SIZE]
+  ccmp w6,w1,0,EQ
+  b.NE 65f
+  ldur x6,[x5,NODE_IMM-NODE_SIZE]
+  opt_same_plan x6,x4
+  b.NE 65f
+  sub x5,x5,NODE_SIZE
+  str xzr,[CTX,OPT_SNAPSHOT]
+  b 72f
+65:
+  bl Lopt_unary
+  str xzr,[CTX,OPT_SNAPSHOT]
+  b 72f
+71:
+  str xzr,[CTX,OPT_SNAPSHOT]
+  bl Lopt_receiver
+72:
+  ldr x10,[x5,NODE_IMM]
+  ldr x11,[x10,56]
+  cbz x11,Lopt_fail
+  and x11,x11,0xffffffffffff
+  ldr x11,[x11]
+  cbz x11,Lopt_fail
+  cmp x11,MAX_SHAPE_FIELDS*8
+  b.HI Lopt_fail
+  ldrsh x12,[BCP,2]
+  neg x12,x12
+  ldrh w13,[BCP,4]
+  add x14,CTX,0x3000
+  add x14,x14,OPT_FIELDS-0x3000
+  mov x15,0
+  add x16,x10,IC_FIELDS_SIZE
+1:
+  ldr x3,[x16,x15]
+  ldrh w1,[x3]
+  cmp w1,OP_Ldar
+  b.NE 2f
+  ldrsh x1,[x3,2]
+  mvn x1,x1
+  cmp x1,x13
+  b.HS 3f
+  add x1,x1,x12
+  ldr w0,[STA,x1,lsl 2]
+  cbz w0,Lopt_fail
+  ldr x2,[x10,IC_FIELDS_ZERO]
+  lsr x3,x15,3
+  lsr x2,x2,x3
+  tbz x2,0,4f
+  // A numeric literal needs no run-time test for a falsy default.
+  opt_node x1,x0
+  ldrb w3,[x1,NODE_OP]
+  cmp w3,SSAOP_CONST
+  b.NE 11f
+  ldr x4,[x1,NODE_IMM]
+  cmp x4,JS_TAG
+  b.HS 11f
+  cbz x4,4f
+  fmov d0,x4
+  fcmp d0,0.0
+  b.EQ 3f
+  b.VS 3f
+  b 4f
+11:
+  mov x1,x0
+  opt_mark x1,NODE_NUM
+  mov w0,SSAOP_DEFAULT
+  mov x4,0
+  bl Lopt_unary
+  b 4f
+2:
+  ldr x4,[x10,72]
+  bl Lopt_literal
+  b 4f
+3:
+  ldr x2,[x10,IC_FIELDS_ZERO]
+  lsr x3,x15,3
+  lsr x2,x2,x3
+  tst x2,1
+  csel x4,xzr,JS_TAG,NE
+  mov w0,SSAOP_CONST
+  bl Lopt_input
+  mov w1,NODE_PRE
+  strb w1,[x5,NODE_FLAGS]
+4:
+  str w0,[x14],4
+  add x15,x15,8
+  cmp x15,x11
+  b.LO 1b
+  mov x4,x10
+  mov w0,OP_New
+  bl Lopt_input
+  mov x24,x0
+  str x0,[CTX,OPT_ALLOCS]
+  sub x14,x14,x11,lsr 1
+  mov x15,0
+5:
+  mov w0,SSAOP_INIT
+  mov x1,x24
+  ldr w2,[x14],4
+  add x4,x15,32
+  bl Lopt_binary
+  add x15,x15,8
+  cmp x15,x11
+  b.LO 5b
+  add BCP,BCP,IC_NEW+2
+  b Lopt_next
+
+// Inline any other constructor that ends with its only return. The object
+// is real from the start, so an exit inside can show it.
+Lopt_new_body:
+  ldr x0,[CTX,OPT_ARGS]
+  cbnz x0,Lopt_fail
+  ldr x0,[CTX,OPT_RECORD]
+  ldr x1,[CTX,OPT_BRANCH]
+  orr x0,x0,x1
+  cbnz x0,Lopt_invoke
+  ldr x0,[CTX,OPT_DEPTH]
+  cmp x0,4
+  b.HS Lopt_invoke
+  ldur x4,[BCP,6]
+  sub x0,x4,1
+  tbnz x0,63,Lopt_invoke
+  ldr x0,[x4,FLAGS]
+  mov x1,IS_CLASS+BOUND+GENERATOR+LEXICAL
+  movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x0,x1
+  b.NE Lopt_invoke
+  ldr x0,[x4,FNDESC_NPARAMS]
+  ldrh w1,[BCP,4]
+  cmp x1,x0
+  b.HI Lopt_invoke
+  ldr x0,[x4,FNDESC_CONSTS]
+  ldr x0,[x0,CODE_HDR_HANDLERS]
+  cbnz x0,Lopt_invoke
+  ldr x0,[x4,FNDESC_CODE]
+  ldrh w0,[x0]
+  cmp w0,OP_SaveArgs
+  b.EQ Lopt_invoke
+  mov x0,BCP
+  bl Lopt_excluded
+  b.EQ Lopt_invoke
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbz x1,Lopt_mutate
+  bl Lopt_checkpoint
+  ldur x4,[BCP,6]
+  ldr x14,[CTX,OPT_MUTABLE]
+  b Lopt_inline_body
+// x4 = descriptor, x8 and x16 = early return and loop, x10 = position after
+// the first return, x11 = end of the code
+Lopt_new_receiver:
+  orr x0,x8,x16
+  cbnz x0,Lopt_invoke
+  cmp x10,x11
+  b.NE Lopt_invoke
+  ldurh w0,[x10,-4]
+  cmp w0,OP_LdaUndefined
+  b.NE Lopt_invoke
+  mov x11,x4
+  bl Lopt_constructor
+  cbz x0,Lopt_invoke
+  stp x0,x1,[sp,-48]!
+  stp x2,x3,[sp,16]
+  str x11,[sp,32]
+  // A private plan without a constructor: closure, prototype record,
+  // prototype, first shape and size.
+  mov x0,72
+  bl Ljit_alloc
+  mov x4,x0
+  ldp x0,x1,[sp]
+  ldp x2,x3,[sp,16]
+  stp xzr,x1,[x4]
+  stp x0,x2,[x4,16]
+  str xzr,[x4,IC_FIELDS_KIND]
+  mov x1,SHAPE_FIELDS*8
+  cbz x3,1f
+  ldur x1,[x3,-16]
+1:
+  add x1,x1,32
+  mov x0,EMPTY_KIND
+  orr x3,x3,x0
+  stp x3,x1,[x4,56]
+  str x4,[sp]
+  ldrsh x0,[BCP,2]
+  neg x0,x0
+  sub x0,x0,3
+  ldr w1,[STA,x0,lsl 2]
+  cbz w1,Lopt_fail
+  mov w0,SSAOP_CTOR
+  bl Lopt_unary
+  mov w0,SSAOP_CONST
+  mov x4,JS_TAG
+  bl Lopt_input
+  mov w1,NODE_PRE
+  strb w1,[x5,NODE_FLAGS]
+  str w0,[CTX,OPT_FRESH+4]
+  ldr x4,[sp]
+  mov w0,OP_New
+  bl Lopt_input
+  opt_mark x0,NODE_WRITTEN
+  str w0,[CTX,OPT_FRESH]
+  ldr x4,[sp,32]
+  add sp,sp,48
+  ldrsh x10,[BCP,2]
+  neg x10,x10
+  b Lopt_inline

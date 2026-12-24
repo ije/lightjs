@@ -1,0 +1,218 @@
+// Handlers for calls, spread and arguments.
+
+Linterp_op_CallEval:
+  movsx T,word ptr [J]
+  lea G,[K+T*8]
+  mov C,A
+  movzx eax,word ptr [J+2]
+  add J,14
+  mov F,-8
+  tagged T,NativeRef+Eval
+  cmp [G+FRAME_CALLEE],T
+  je 1f
+  cmp A,65535
+  jne Linterp_call_frame
+  mov B,[G+FRAME_CALLEE]
+  mov H,[G+FRAME_THIS]
+  jmp Linterp_spread_slots
+1:
+  cmp A,65535
+  jne 2f
+  untag R
+  mov A,[R]
+  mov G,[R+16]
+  add G,8
+2:
+  mov R,Tag
+  test A,A
+  jz Linterp_dispatch
+  mov R,[G-8]
+  mov A,R
+  shr A,48
+  cmp A,(StrTag>>48)&65535
+  jne Linterp_dispatch
+  mov A,R
+  call Lflatten
+  untag A
+  movzx edi,word ptr [J-10]
+  cmp T,WIDE_OPERAND
+  jne 1f
+  mov edi,[J-20]
+1:
+  mov H,[K+FRAME_CONSTS]
+  mov B,[H+T*8]
+  call Lcompile_eval
+  // Linterp_run copies the caller's context, this, callee and arguments.
+  mov E,A
+  xor A,A
+  call Linterp_run
+  jmp Linterp_result
+
+// Stage VM slots or a dense spread array as generic argument pairs.
+Linterp_op_SpreadCall:
+  mov C,A
+  interp_reg B
+  interp_reg H
+  jmp 1f
+Linterp_op_SpreadNew:
+  interp_reg B
+  mov H,Tag
+  mov C,OP_New
+1:
+Linterp_spread_slots:
+  keep(B,H)
+  untag R
+  mov A,[R]
+  mov G,[R+16]
+  mov F,8
+  jmp 2f
+Linterp_op_RestArgs:
+  movsx T,word ptr [J]
+Linterp_rest_args:
+  add J,2
+  lea G,[K+T*8]
+  mov A,[K+FRAME_ARGC]
+  xor H,H
+  add A,T
+  add A,1
+  cmovl A,H
+  mov F,-8
+  mov C,OP_Array
+  jmp Linterp_stage
+Linterp_op_Call:
+Linterp_op_New:
+Linterp_op_Array:
+  movsx T,word ptr [J]
+  lea G,[K+T*8]
+  movzx eax,word ptr [J+2]
+  mov F,-8
+  movzx edx,word ptr [J-2]
+  add J,4
+  cmp C,OP_Array
+  je 2f
+  add J,8
+Linterp_call_frame:
+  mov B,[G+FRAME_CALLEE]
+  mov H,Tag
+  cmp C,OP_New
+  je 1f
+  mov H,[G+FRAME_THIS]
+1:
+  keep(B,H)
+  sub G,8
+2:
+Linterp_stage:
+  mov T,A
+  shl T,4
+  neg T
+  lea T,[SP+T+STACK_BUDGET]
+  cmp T,BP
+  jb Lthrow_limit
+  mov D,SP
+  mov H,A
+3:
+  test H,H
+  jz 4f
+  mov B,[G]
+  keep(B,B)
+  add G,F
+  dec H
+  jmp 3b
+4:
+  mov B,SP
+  cmp C,OP_Array
+  je 5f
+  cmp C,OP_New
+  je 6f
+  cmp C,OP_TailCall
+  jae Linterp_tail_call
+  call Ldispatch
+  jmp 7f
+5:
+  mov C,ArrayOf
+  call Lunary
+  jmp 7f
+6:
+  call Lconstruct
+7:
+  mov SP,[K+FRAME_SP]
+  jmp Linterp_result
+Linterp_tail_call:
+  // Keep the staged pairs while dropping the entry and its handler.
+  // The dispatch frame then belongs to the callee.
+  mov H,[K+80]
+  mov [S+HANDLER],H
+  mov H,[K+128]
+  mov [S+INTERP_TOP],H
+  mov H,[K+136]
+  mov [S+INTERP_PC],H
+  mov J,[K+152]
+  mov R,[K+160]
+  mov K,[R]
+  jmp Ltail_target
+Linterp_op_With:
+  mov A,R
+  call Lwith_object
+  jmp Linterp_result
+Linterp_op_NewResult:
+  // Lconstruct already selected the result.
+  add J,2
+  jmp Linterp_dispatch
+
+// Dispatch keeps the original argument pairs above this frame.
+Linterp_op_SaveArgs:
+  mov A,[K+FRAME_RETURN]
+  mov [K+FRAME_ARGS],A
+  jmp Linterp_dispatch
+Linterp_op_ArgLength:
+  mov B,[K+FRAME_ARGS]
+  mov A,ObjTag
+  cmp B,A
+  jae 1f
+  cvtsi2sd xmm0,qword ptr [K+FRAME_ARGC]
+  movq R,xmm0
+  jmp Linterp_dispatch
+1:
+  addr(R,Llength_name)
+  mov A,StrTag
+  or R,A
+  jmp Linterp_arg_property
+Linterp_op_ArgAt:
+  mov B,[K+FRAME_ARGS]
+  mov A,ObjTag
+  cmp B,A
+  jae Linterp_arg_property
+  movq xmm0,R
+  cvttsd2si A,xmm0
+  cmp A,[K+FRAME_ARGC]
+  jae 1f
+  cvtsi2sd xmm1,A
+  ucomisd xmm1,xmm0
+  jne 1f
+  shl A,4
+  sub B,A
+  mov R,[B-16]
+  jmp Linterp_dispatch
+1:
+  keep(R,K)
+  mov R,[K+FRAME_BCP]
+  mov D,B
+  mov A,[K+FRAME_ARGC]
+  mov E,[K+FRAME_CONSTS]
+  mov E,[E+CODE_HDR_DESC]
+  mov K,[K+FRAME_CALLER]
+  // The environment can be on the stack. Do not refer to it later.
+  keep(D,E)
+  lea B,[A*8+ARG_VALUES]
+  call Lreserve
+  take(D,E)
+  call Larguments_init
+  call Larguments_expand
+  mov B,[K+ARGS]
+  take(R,K)
+  mov [K+FRAME_ARGS],B
+Linterp_arg_property:
+  mov A,R
+  mov C,At
+  call Lbinary
+  jmp Linterp_result

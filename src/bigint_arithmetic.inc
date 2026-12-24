@@ -1,0 +1,614 @@
+Lbigint_unary:
+  cmp R,ToNumber
+  ne 1f
+  invoke(Lbigint_text)
+  invoke(Lread_decimal)
+  leave
+1:
+  cmp R,43
+  eq Lthrow_type_error
+  big_words C,A
+  plus(C,2)
+  keep(A,A)
+  invoke(Lbigint_size)
+  mov B,A
+  take(A,C)
+  keep(B,B)
+  invoke(Lbigint_load_sized)
+  ld(A,SP,0)
+  cmp R,Inc
+  eq 4f
+  cmp R,Dec
+  ne 6f
+4:
+  ld(B,S,BIG_N)
+  plus(B,A)
+  imm(C,1)
+5:
+  ld(D,A,0)
+  cmp R,Inc
+  ne 7f
+  plus(D,C)
+  mov C,D
+  shrq(C,32)
+  jump 8f
+7:
+  minus(D,C)
+  mov C,D
+  shrq(C,63)
+8:
+  low32 D
+  st(D,A,0)
+  cmp C,0
+  eq 3f
+  plus(A,8)
+  cmp A,B
+  lo 5b
+  jump 3f
+6:
+  cmp R,45
+  ne 1f
+  invoke(Lbigint_negate)
+  jump 3f
+1:
+  cmp R,126
+  ne Lthrow_type_error
+  ld(B,S,BIG_N)
+  plus(B,A)
+  imm(C,-1)
+  low32 C
+2:
+  ld(D,A,0)
+  xorq(D,C)
+  st(D,A,0)
+  plus(A,8)
+  cmp A,B
+  lo 2b
+3:
+  take(A,B)
+  invoke(Lbigint_pack_sized)
+  leave
+
+// B is the left operand and A the right. Size the scratch for the result.
+Lbigint_binary:
+  keep(P,K)
+  keep(J,R)
+  big_words C,A
+  big_words D,B
+  // Every buffer also holds the larger operand.
+  mov E,C
+  cmp E,D
+  hs 1f
+  mov E,D
+1:
+  st(E,S,BIG_N)
+  cmp R,Power
+  eq Lbigint_power_size
+  cmp R,LeftShift
+  eq Lbigint_shift_size
+  cmp R,RightShift
+  eq Lbigint_shift_size
+  cmp R,42
+  ne Lbigint_sized
+  plus(C,D)
+Lbigint_sized:
+  ld(E,S,BIG_N)
+  cmp C,E
+  hs 1f
+  mov C,E
+1:
+  plus(C,2)
+  keep(A,B)
+  invoke(Lbigint_size)
+  mov P,A
+  ld(C,S,BIG_N)
+  mov K,P
+  plus(K,C)
+  mov J,K
+  plus(J,C)
+  ld(A,SP,0)
+  mov B,K
+  invoke(Lbigint_load_sized)
+  take(B,A)
+  mov B,P
+  invoke(Lbigint_load_sized)
+  cmp R,42
+  eq Lbigint_times
+  cmp R,47
+  eq Lbigint_divide
+  cmp R,37
+  eq Lbigint_divide
+  cmp R,Power
+  eq Lbigint_power
+  cmp R,LeftShift
+  eq Lbigint_shift
+  cmp R,RightShift
+  eq Lbigint_shift
+  cmp R,45
+  ne 1f
+  mov A,K
+  invoke(Lbigint_negate)
+  jump 2f
+1:
+  cmp R,43
+  eq 2f
+  cmp R,38
+  eq 2f
+  cmp R,94
+  eq 2f
+  cmp R,124
+  ne Lthrow_type_error
+2:
+  mov A,P
+  mov B,K
+  mov C,J
+  imm(D,0)
+3:
+  ld(E,A,0)
+  ld(F,B,0)
+  cmp R,38
+  ne 4f
+  mask(E,F)
+  jump 7f
+4:
+  cmp R,94
+  ne 5f
+  xorq(E,F)
+  jump 7f
+5:
+  cmp R,124
+  ne 6f
+  bits(E,F)
+  jump 7f
+6:
+  plus(E,F)
+  plus(E,D)
+  mov D,E
+  shrq(D,32)
+  low32 E
+7:
+  st(E,C,0)
+  plus(A,8)
+  plus(B,8)
+  plus(C,8)
+  cmp A,K
+  lo 3b
+Lbigint_finish:
+  mov A,J
+  invoke(Lbigint_pack_sized)
+  take(J,R)
+  take(P,K)
+  leave
+
+// Bound the result by the bit length of the base times the exponent.
+// A base of 0, 1 or -1 allows any exponent.
+Lbigint_power_size:
+  mov E,A
+  cell_ptr E
+  ld(F,E,8)
+  cmp F,0
+  ne Lthrow_range_error
+  ld(G,E,0)
+  imm(H,0)
+  cmp G,0
+  eq 1f
+  ld(H,E,16)
+  cmp G,8
+  ls 1f
+  imm(H,-1)
+1:
+  mov E,B
+  cell_ptr E
+  ld(F,E,8)
+  ld(G,E,0)
+  // A product of single words needs both words of its limbs.
+  imm(C,2)
+  cmp G,0
+  eq Lbigint_sized
+  plus(E,G)
+  ld(E,E,8)
+  cmp F,0
+  eq 2f
+  xorq(E,F)
+  plus(E,1)
+2:
+#ifdef __aarch64__
+  clz E,E
+  neg E,E
+  add E,E,64
+#else
+  bsr E,E
+  plus(E,1)
+#endif
+  shlq(G,2)
+  minus(G,32)
+  plus(G,E)
+  cmp G,1
+  eq Lbigint_sized
+  mov C,H
+  shrq(C,32)
+  cmp C,0
+  ne Lthrow_range_error
+  mov C,G
+  product C,H
+  shrq(C,5)
+  plus(C,2)
+  jump Lbigint_sized
+
+// A left shift grows by the shift amount. A zero left operand does not.
+Lbigint_shift_size:
+  mov E,A
+  cell_ptr E
+  ld(F,E,8)
+  ld(G,E,0)
+  mov H,F
+  cmp G,0
+  eq 1f
+  ld(H,E,16)
+1:
+  mov C,D
+  imm(E,LeftShift)
+  cmp F,0
+  eq 2f
+  imm(E,RightShift)
+  imm(T,1)
+  shlq(T,32)
+  minus(T,H)
+  mov H,T
+2:
+  cmp R,E
+  ne Lbigint_sized
+  mov E,B
+  cell_ptr E
+  ld(T,E,0)
+  ld(E,E,8)
+  bits(T,E)
+  cmp T,0
+  eq Lbigint_sized
+  cmp G,8
+  hi Lthrow_range_error
+  shrq(H,5)
+  plus(C,H)
+  plus(C,1)
+  jump Lbigint_sized
+
+Lbigint_compare:
+  cell_ptr A
+  cell_ptr B
+  ld(C,A,0)
+  plus(C,16)
+  plus(C,A)
+1:
+  ld(D,A,0)
+  ld(E,B,0)
+  cmp D,E
+  ne Lcompare_unequal
+  plus(A,8)
+  plus(B,8)
+  cmp A,C
+  lo 1b
+  jump Lcompare_equal
+
+// Unsigned multiplication of the magnitudes in A and B into C.
+Lbigint_product:
+  entry
+  keep(P,K)
+  keep(J,J)
+  mov P,C
+  mov R,B
+  // The packed operands wait in the upper half of the result.
+  invoke(Lbigint_len)
+  ld(B,S,BIG_N)
+  shrq(B,4)
+  shlq(B,3)
+  plus(B,P)
+  mov K,B
+  invoke(Llimbs_pack)
+  mov J,C
+  mov A,R
+  invoke(Lbigint_len)
+  mov B,J
+  invoke(Llimbs_pack)
+  mov E,C
+  minus(E,J)
+  mov R,J
+  minus(R,K)
+  mov C,P
+  jz(E,1f)
+  jz(R,1f)
+  mov A,R
+  bits(A,E)
+  cmp A,8
+  ne 2f
+  ld(A,K,0)
+  ld(B,J,0)
+  wide_mul B
+  st(A,P,0)
+  st(C,P,8)
+  mov C,P
+  plus(C,16)
+  jump 1f
+2:
+  plus(C,E)
+  plus(C,R)
+  keep(C,C)
+  ld(T,S,HEAP)
+  plus(T,7)
+  mask(T,-8)
+  ld(A,S,BIG_N)
+  plus(T,A)
+  plus(T,A)
+  plus(T,A)
+  invoke(Llimbs_multiply)
+  take(C,D)
+1:
+  mov A,P
+  invoke(Llimbs_unpack)
+  take(J,T)
+  take(P,K)
+  leave
+
+Lbigint_times:
+  big_sign E,P
+  big_sign F,K
+  xorq(F,E)
+  keep(F,R)
+  cmp E,0
+  eq 1f
+  mov A,P
+  invoke(Lbigint_negate)
+1:
+  big_sign E,K
+  cmp E,0
+  eq 2f
+  mov A,K
+  invoke(Lbigint_negate)
+2:
+  mov A,P
+  mov B,K
+  mov C,J
+  invoke(Lbigint_product)
+  take(E,R)
+Lbigint_signed:
+  cmp E,0
+  eq Lbigint_finish
+  mov A,J
+  invoke(Lbigint_negate)
+  jump Lbigint_finish
+
+Lbigint_power:
+  big_sign E,P
+  ld(R,K,0)
+  mov F,R
+  mask(F,1)
+  mask(E,F)
+  keep(E,E)
+  big_sign A,P
+  cmp A,0
+  eq 1f
+  mov A,P
+  invoke(Lbigint_negate)
+1:
+  // Only a base of 0, 1 or -1 reaches here with a larger exponent.
+  mov A,K
+  imm(B,0)
+2:
+  plus(A,8)
+  cmp A,J
+  eq 3f
+  ld(C,A,0)
+  cmp C,0
+  eq 2b
+  mov R,F
+  bits(R,2)
+  jump 2b
+3:
+  mov A,K
+4:
+  st(B,A,0)
+  plus(A,8)
+  cmp A,J
+  lo 4b
+  imm(A,1)
+  st(A,K,0)
+5:
+  cmp R,0
+  eq 7f
+  mov A,R
+  mask(A,1)
+  cmp A,0
+  eq 6f
+  mov A,K
+  mov B,P
+  mov C,J
+  invoke(Lbigint_product)
+  mov A,J
+  mov J,K
+  mov K,A
+6:
+  shrq(R,1)
+  cmp R,0
+  eq 7f
+  mov A,P
+  mov B,P
+  mov C,J
+  invoke(Lbigint_product)
+  mov A,J
+  mov J,P
+  mov P,A
+  jump 5b
+7:
+  mov J,K
+  take(E,F)
+  jump Lbigint_signed
+
+// Shift P into J by whole words and then by the bits left in D.
+Lbigint_shift:
+  big_sign A,K
+  cmp A,0
+  eq 1f
+  mov A,K
+  invoke(Lbigint_negate)
+  xorq(R,1)
+1:
+  ld(D,S,BIG_N)
+  mov F,D
+  shlq(F,2)
+  ld(C,K,0)
+  ld(E,K,8)
+  shlq(E,32)
+  bits(C,E)
+  mov A,K
+  plus(A,16)
+2:
+  cmp A,J
+  hs 3f
+  ld(E,A,0)
+  plus(A,8)
+  cmp E,0
+  eq 2b
+  mov C,F
+3:
+  cmp C,F
+  ls 3f
+  mov C,F
+3:
+  mov E,C
+  shrq(E,5)
+  shlq(E,3)
+  plus(D,J)
+  mov G,J
+  mov H,P
+  mask(C,31)
+  cmp R,RightShift
+  eq 6f
+  minus(H,E)
+  mov E,D
+  mov D,C
+4:
+  imm(A,0)
+  cmp H,P
+  lo 5f
+  ld(A,H,0)
+5:
+  shlq(A,32)
+  imm(F,0)
+  minus(H,8)
+  cmp H,P
+  lo 5f
+  ld(F,H,0)
+5:
+  plus(H,16)
+  bits(A,F)
+  shl_d A
+  shrq(A,32)
+  st(A,G,0)
+  plus(G,8)
+  cmp G,E
+  lo 4b
+  jump Lbigint_finish
+6:
+  plus(H,E)
+  big_sign T,P
+  mov E,D
+  mov D,C
+7:
+  mov A,T
+  cmp H,K
+  hs 8f
+  ld(A,H,0)
+8:
+  plus(H,8)
+  mov F,T
+  cmp H,K
+  hs 8f
+  ld(F,H,0)
+8:
+  shlq(F,32)
+  bits(A,F)
+  shr_d A
+  low32 A
+  st(A,G,0)
+  plus(G,8)
+  cmp G,E
+  lo 7b
+  jump Lbigint_finish
+
+// Divide the magnitudes in P by K. Leave the quotient in J and the
+// remainder in P.
+Lbigint_divide:
+  big_sign E,P
+  big_sign F,K
+  cmp R,37
+  eq 1f
+  xorq(E,F)
+1:
+  keep(E,R)
+  big_sign A,P
+  cmp A,0
+  eq 2f
+  mov A,P
+  invoke(Lbigint_negate)
+2:
+  big_sign A,K
+  cmp A,0
+  eq 3f
+  mov A,K
+  invoke(Lbigint_negate)
+3:
+  mov A,K
+  invoke(Lbigint_len)
+  mov B,K
+  invoke(Llimbs_pack)
+  mov R,C
+  minus(R,K)
+  jz(R,Lthrow_range_error)
+  mov A,P
+  invoke(Lbigint_len)
+  mov B,P
+  invoke(Llimbs_pack)
+  minus(B,P)
+  mov E,R
+  // The end of the quotient goes to the stack.
+  mov C,J
+  cmp B,E
+  lo 5f
+  plus(C,B)
+  minus(C,E)
+  plus(C,8)
+  cmp B,8
+  ne 4f
+  ld(A,P,0)
+  ld(G,K,0)
+#ifdef __aarch64__
+  udiv D,A,G
+  msub F,D,G,A
+  mov A,D
+#else
+  mov F,C
+  xor edx,edx
+  div G
+  xchg F,C
+#endif
+  st(A,J,0)
+  st(F,P,0)
+  jump 5f
+4:
+  keep(C,E)
+  invoke(Llimbs_divide)
+  take(C,B)
+5:
+  take(E,R)
+  mov A,J
+  cmp R,37
+  ne 6f
+  // The remainder has the size of the divisor or of a smaller dividend.
+  mov J,P
+  mov A,P
+  plus(B,P)
+  mov C,B
+6:
+  keep(E,E)
+  invoke(Llimbs_unpack)
+  take(E,D)
+  jump Lbigint_signed

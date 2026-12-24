@@ -1,0 +1,678 @@
+Ltyped_sizes: .byte 2,1,8,8,1,1,1,2,2,4,4,4,8
+Ltyped_width: .asciz "BYTES_PER_ELEMENT"
+Ltyped_bytes: .asciz "byteLength"
+Ltyped_offset: .asciz "byteOffset"
+Ltyped_buffer: .asciz "buffer"
+Ltyped_sub: .asciz "subarray"
+Lbuffer_max: .asciz "maxByteLength"
+.p2align 2
+
+// Element size, in bytes, for a validated numeric constructor.
+Ltyped_size:
+  addr(B,Ltyped_sizes)
+  plus(B,A)
+  minus(B,Float16View)
+  byte(a,B,0)
+  ret
+
+// The byte length and element count can be updated by another agent.
+Ltyped_alloc:
+  ld(D,S,HEAP)
+  plus(D,7)
+  mask(D,-8)
+  st(D,S,HEAP)
+  jump Lallocate_object
+
+// Add view C to buffer B. A single view stays a plain strong link, so
+// most typed arrays never reach the collector's list.
+.macro add_view
+  imm(E,-1)
+  ld(D,B,TB_HEAD)
+  cmp D,0
+  negv 982f
+  eq 981f
+  st(E,D,TYPED_NEXT)
+  xorq(D,E)
+  st(D,B,TB_HEAD)
+  ld(F,S,REALM_ROOT)
+  ld(G,F,VIEW_BUFFERS)
+  st(G,B,TB_LINK)
+  mov G,B
+  xorq(G,E)
+  st(G,F,VIEW_BUFFERS)
+982:
+  st(D,C,TYPED_NEXT)
+  xorq(E,C)
+  st(E,B,TB_HEAD)
+  jump 983f
+981:
+  st(D,C,TYPED_NEXT)
+  st(C,B,TB_HEAD)
+983:
+.endm
+
+.macro tv_getter name,id
+  literal Tag+NativeRef+\id
+  addr(B,\name)
+  invoke(Ladd_property)
+  imm(E,ACCESSOR+CONFIG)
+  st(E,D,24)
+.endm
+
+Ltyped_proto:
+  entry
+  keep(C,G)
+  cmp R,NativeRef+SharedMarker
+  eq 8f
+  cmp R,NativeRef+BufferMarker
+  lo 1f
+8:
+  literal Tag+IteratorSymbol+2
+  mov B,A
+  literal Tag+CollectionSpecies
+  invoke(Ladd_property)
+  imm(E,ACCESSOR+CONFIG)
+  st(E,D,24)
+1:
+  invoke(Lnew_object)
+  keep(A,C)
+  imm(A,Tag)
+  plus(A,R)
+  addr(B,Lconstructor_key)
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+  cmp R,NativeRef+TypedBase
+  eq 3f
+  cmp R,NativeRef+SharedMarker
+  eq 1f
+  cmp R,NativeRef+BufferMarker
+  eq 1f
+  cmp R,NativeRef+ViewMarker
+  ne 2f
+1:
+  literal Tag+ToStringTagSymbol
+  mov B,A
+  ld(A,SP,24)
+  imm(E,StrTag)
+  bits(A,E)
+  invoke(Ladd_property)
+  imm(E,CONFIG)
+  st(E,D,24)
+  cmp R,NativeRef+SharedMarker
+  ne 1f
+  addr(G,Lshared_names)
+  invoke(Latomic_properties)
+  jump 6f
+1:
+  invoke(Lbuffer_proto)
+  jump 6f
+2:
+  mov A,R
+  minus(A,NativeRef)
+  invoke(Ltyped_size)
+  array_method_number A
+  addr(B,Ltyped_width)
+  invoke(Ladd_property)
+  imm(E,0)
+  st(E,D,24)
+  ld(C,SP,16)
+  invoke(Ladd_property)
+  imm(E,0)
+  st(E,D,24)
+  literal Tag+NativeRef+TypedBase
+  ld(C,SP,16)
+  st(A,C,PROTO)
+  imm(A,TypedBase)
+  invoke(Ltyped_prototype)
+  ld(C,SP,8)
+  st(A,C,PROTO)
+  cmp R,NativeRef+Uint8View
+  ne 6f
+  proto_method Lbytes_from64,NativeRef+BytesSet64
+  proto_method Lbytes_from16,NativeRef+BytesSetHex
+  proto_method Lbytes_to64,NativeRef+BytesTo64
+  proto_method Lbytes_to16,NativeRef+BytesToHex
+  jump 6f
+3:
+  literal Tag+ToStringTagSymbol
+  mov B,A
+  literal Tag+NativeRef+TypedTag
+  invoke(Ladd_property)
+  imm(E,ACCESSOR+CONFIG)
+  st(E,D,24)
+  tv_getter Ltyped_bytes,361
+  tv_getter Ltyped_offset,362
+  tv_getter Ltyped_buffer,363
+  tv_getter Llength_name,364
+  literal Tag+IteratorSymbol
+  mov B,A
+  literal Tag+NativeRef+TypedMethods+34
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+  proto_method Lset_key,NativeRef+TypedSet
+  proto_method Ltyped_sub,NativeRef+TypedSubarray
+  addr(G,Larray_names)
+7:
+  byte(h,G,0)
+  cmp H,255
+  eq 6f
+  plus(G,2)
+  cmp H,1
+  eq 5f
+  cmp H,5
+  lo 4f
+  cmp H,24
+  eq 4f
+  cmp H,25
+  eq 4f
+  cmp H,28
+  lo 5f
+  cmp H,31
+  lo 4f
+5:
+  tagged A,NativeRef+TypedMethods
+  plus(A,H)
+  cmp H,33
+  ne 5f
+  literal Tag+ARRAY_METHOD_toString
+5:
+  cmp H,37
+  ne 5f
+  literal Tag+NativeRef+TypedLocale
+5:
+  mov B,G
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+4:
+  invoke(Lskip_name)
+  jump 7b
+6:
+  take(A,B)
+  take(C,G)
+  leave
+
+Ltyped_prototype:
+  tagged C,NativeRef
+  plus(C,A)
+  string_key Lproto_key
+  jump Llookup
+
+// A is the requested byte count.
+Ltyped_buffer_new:
+  mov B,A
+  imm(C,0)
+  jump Lbuffer_create
+
+// Lconstruct enters with A = argc, R = callee slot, C = constructor.
+Ltyped_construct:
+  mov F,A
+  mov D,R
+  tagged E,NativeRef
+  minus(C,E)
+  invoke(Ltyped_create)
+  mov D,R
+  leave
+
+// C is the constructor ID. F counts arguments below D.
+Ltyped_create:
+  imm(G,0)
+Ltyped_create_target:
+  entry
+  check_stack
+  keep(D,F)
+  imm(A,Tag)
+  cmp F,0
+  eq 1f
+  ld(A,D,-16)
+1:
+  imm(B,0)
+  keep(A,G)
+  keep(C,B)
+  keep(B,B)
+  mov R,SP
+  cmp C,SharedMarker
+  eq 8f
+  cmp C,BufferMarker
+  ne 1f
+8:
+  invoke(Lbuffer_index)
+  ld(F,R,56)
+  cmp F,2
+  lo 2f
+  ld(D,R,48)
+  ld(B,D,-32)
+  keep(A,D)
+  mov A,B
+  invoke(Lis_object)
+  take(A,D)
+  lo 2f
+  st(A,R,0)
+  addr(A,Lbuffer_max)
+  imm(C,StrTag)
+  bits(A,C)
+  imm(C,At)
+  invoke(Lbinary)
+  imm(B,Tag)
+  cmp A,B
+  eq 3f
+  invoke(Lbuffer_index)
+  mov B,A
+  ld(A,R,0)
+  imm(C,1)
+  jump 4f
+3:
+  ld(A,R,0)
+2:
+  mov B,A
+  imm(C,0)
+4:
+  ld(E,R,16)
+  ld(G,R,40)
+  invoke(Lbuffer_target)
+  jump Ltyped_created
+1:
+  cmp C,ViewMarker
+  ne 1f
+  imm(B,ObjTag)
+  cmp A,B
+  lo Lthrow_type_error
+  mov B,A
+  untag B
+  ld(B,B,8)
+  cmp B,SharedMarker
+  eq 2f
+  cmp B,BufferMarker
+  ne Lthrow_type_error
+2:
+  imm(B,1)
+  st(B,R,24)
+  jump Ltyped_view
+1:
+  mov A,C
+  invoke(Ltyped_size)
+  st(A,R,24)
+  ld(A,R,32)
+  invoke(Lis_object)
+  hs 2f
+  invoke(Larray_integer)
+  imm(B,0)
+  st(B,R,32)
+  jump 3f
+2:
+  imm(B,ObjTag)
+  cmp A,B
+  lo 4f
+  mov B,A
+  untag B
+  ld(C,B,8)
+  cmp C,SharedMarker
+  eq Ltyped_view
+  cmp C,BufferMarker
+  eq Ltyped_view
+  cmp C,TypedMarker
+  ne 4f
+  byte(c,B,TYPED_BAD)
+  cmp C,0
+  ne Lthrow_type_error
+  ld(C,B,TYPED_KIND)
+  ld(D,R,16)
+  minus(C,BigIntView)
+  minus(D,BigIntView)
+  cmp C,1
+  ls 5f
+  cmp D,1
+  ls Lthrow_type_error
+  jump 2f
+5:
+  cmp D,1
+  hi Lthrow_type_error
+2:
+  ld(A,B,TYPED_COUNT)
+  jump 3f
+4:
+  invoke(Ltyped_prepare)
+  st(A,R,32)
+  mov A,B
+3:
+  st(A,R,0)
+  ld(B,R,24)
+#ifdef __aarch64__
+  mul A,A,B
+#else
+  imul A,B
+#endif
+  invoke(Ltyped_buffer_new)
+  st(A,R,8)
+  jump Ltyped_init
+
+Ltyped_view:
+  st(A,R,8)
+  imm(A,0)
+  st(A,R,32)
+  ld(F,R,56)
+  cmp F,2
+  lo 1f
+  ld(D,R,48)
+  ld(A,D,-32)
+  invoke(Lbuffer_index)
+1:
+  st(A,R,40)
+  ld(C,R,24)
+  minus(C,1)
+  mask(A,C)
+  cmp A,0
+  ne Lthrow_range_error
+  imm(A,-1)
+  st(A,R,0)
+  ld(F,R,56)
+  cmp F,3
+  lo 1f
+  ld(D,R,48)
+  ld(A,D,-48)
+  imm(C,Tag)
+  cmp A,C
+  eq 1f
+  invoke(Lbuffer_index)
+  st(A,R,0)
+1:
+  ld(B,R,8)
+  untag B
+  ld(C,B,TB_FLAGS)
+  mask(C,2)
+  cmp C,0
+  ne Lthrow_type_error
+  ld(B,B,TB_SIZE)
+  ld(A,R,40)
+  cmp A,B
+  hi Lthrow_range_error
+  minus(B,A)
+  ld(C,R,24)
+  minus(C,1)
+  mask(C,B)
+  mov E,C
+  ld(C,R,24)
+1:
+  cmp C,1
+  eq 2f
+  shrq(B,1)
+  shrq(C,1)
+  jump 1b
+2:
+  ld(A,R,0)
+  cmp A,-1
+  eq 3f
+  cmp A,B
+  hi Lthrow_range_error
+  jump Ltyped_init
+3:
+  ld(C,R,8)
+  untag C
+  ld(D,C,TB_FLAGS)
+  cmp D,1
+  ne 4f
+  imm(A,-1)
+  st(A,R,24)
+  jump 5f
+4:
+  cmp E,0
+  ne Lthrow_range_error
+5:
+  st(B,R,0)
+Ltyped_init:
+  ld(A,R,16)
+  invoke(Ltyped_prototype)
+  keep(A,A)
+  imm(B,96)
+  invoke(Ltyped_alloc)
+  take(D,E)
+  st(D,C,PROTO)
+  imm(D,TypedMarker)
+  ld(E,R,16)
+  cmp E,ViewMarker
+  ne 1f
+  mov D,E
+1:
+  st(D,C,8)
+  ld(D,R,16)
+  st(D,C,TYPED_KIND)
+  ld(D,R,0)
+  st(D,C,TYPED_COUNT)
+  ld(B,R,8)
+  st(B,C,TYPED_BUFFER)
+  untag B
+  ld(E,R,24)
+  cmp E,-1
+  ne 1f
+  mov D,E
+1:
+  st(D,C,TYPED_LIMIT)
+  ld(D,B,TB_FLAGS)
+  mask(D,TB_IMMUTABLE)
+  st(D,C,TYPED_FLAGS)
+  ld(E,B,TB_DATA)
+  ld(D,R,40)
+  st(D,C,TYPED_OFFSET)
+  plus(E,D)
+  st(E,C,TYPED_DATA)
+  ld(E,B,8)
+  cmp E,SharedMarker
+  ne 2f
+  ld(E,C,TYPED_LIMIT)
+  cmp E,-1
+  ne 3f
+  // An agent may have grown the backing store during argument conversion.
+  keep(A,C)
+  keep(B,C)
+  mov A,S
+  system(js_shared_lock)
+  ld(A,SP,8)
+  ld(A,A,TYPED_KIND)
+  cmp A,ViewMarker
+  ne 1f
+  imm(A,1)
+  jump 4f
+1:
+  invoke(Ltyped_size)
+4:
+  take(B,C)
+  ld(D,B,TB_SIZE)
+  ld(E,C,TYPED_OFFSET)
+  minus(D,E)
+4:
+  cmp A,1
+  eq 5f
+  shrq(A,1)
+  shrq(D,1)
+  jump 4b
+5:
+  st(D,C,TYPED_COUNT)
+  add_view
+  mov A,S
+  system(js_shared_unlock)
+  take(A,C)
+  jump 3f
+2:
+  add_view
+3:
+  st(A,R,8)
+  ld(B,R,32)
+  cmp B,0
+  eq Ltyped_created
+  imm(D,0)
+  ld(G,R,0)
+  cmp G,0
+  eq Ltyped_init_done
+  ld(F,R,16)
+  // A same-kind private view copies its bits, including NaN payloads.
+  imm(H,ObjTag)
+  cmp B,H
+  lo 1f
+  mov H,B
+  untag H
+  ld(A,H,8)
+  cmp A,TypedMarker
+  ne 1f
+  ld(A,H,TYPED_KIND)
+  cmp A,F
+  ne Ltyped_copy_convert
+  ld(A,H,TYPED_COUNT)
+  cmp A,G
+  lo Ltyped_copy_generic
+  ld(A,H,TYPED_BUFFER)
+  untag A
+  ld(A,A,8)
+  cmp A,BufferMarker
+  ne Ltyped_copy_generic
+  ld(A,C,TYPED_DATA)
+  ld(B,H,TYPED_DATA)
+  ld(C,R,24)
+  product C,G
+  system(memcpy)
+  jump Ltyped_init_done
+1:
+  cmp F,TypedMarker
+  lo Ltyped_copy_generic
+  cmp F,TypedMarker+2
+  eq Ltyped_copy_generic
+  ld(E,C,TYPED_DATA)
+  imm(C,ObjTag)
+  cmp B,C
+  hs 3f
+  imm(C,ArrTag)
+  cmp B,C
+  lo Ltyped_copy_generic
+  imm(C,ErrorTag)
+  cmp B,C
+  hs Ltyped_copy_generic
+  untag B
+  ld(C,B,24)
+  cmp C,0
+  ne Ltyped_copy_generic
+  ld(H,B,0)
+  cmp H,G
+  lo Ltyped_copy_generic
+  ld(H,B,16)
+  jump 4f
+3:
+  untag B
+  ld(C,S,INDEX_OWNER)
+  cmp B,C
+  ne Ltyped_copy_generic
+  ld(H,S,INDEX_COUNT)
+  cmp H,G
+  lo Ltyped_copy_generic
+  ld(H,S,INDEX_HEAD)
+  ld(B,C,0)
+  cmp B,H
+  ne Ltyped_copy_generic
+  ld(H,S,INDEX_BASE)
+  // Copy a numeric prefix. Resume at the first getter, hole or value
+  // requiring coercion, since it can change the rest of the source.
+4:
+  ld(A,H,0)
+  plus(H,8)
+  cmp C,0
+  ne 1f
+  array_value A
+  jump 5f
+1:
+  ld(B,A,24)
+  cmp B,WRITABLE+ENUMERABLE+CONFIG
+  ne Ltyped_copy_generic
+  ld(A,A,16)
+5:
+  mov B,A
+  shlq(B,1)
+  imm(T,0x87c0000000000000)
+  cmp B,T
+  hs Ltyped_copy_generic
+  argfp(A)
+  cmp F,TypedMarker+7
+  hs 8f
+#ifdef __aarch64__
+  fcvtzs A,d0
+#else
+  cvttsd2si A,xmm0
+#endif
+  cmp F,TypedMarker+3
+  hs 6f
+  put(a,E,0)
+  plus(E,1)
+  jump 9f
+6:
+  cmp F,TypedMarker+5
+  hs 7f
+#ifdef __aarch64__
+  strh wa,[E]
+#else
+  mov word ptr [E],ax
+#endif
+  plus(E,2)
+  jump 9f
+8:
+  eq 8f
+  st(A,E,0)
+  plus(E,8)
+  jump 9f
+8:
+#ifdef __aarch64__
+  fcvt s0,d0
+  fmov wa,s0
+#else
+  cvtsd2ss xmm0,xmm0
+  movd eax,xmm0
+#endif
+7:
+#ifdef __aarch64__
+  str wa,[E]
+#else
+  mov dword ptr [E],eax
+#endif
+  plus(E,4)
+9:
+  plus(D,1)
+  cmp D,G
+  lo 4b
+  jump Ltyped_init_done
+Ltyped_copy_convert:
+  ld(A,H,TYPED_COUNT)
+  cmp A,G
+  lo Ltyped_copy_generic
+  mov E,H
+  mov D,C
+  imm(B,0)
+  mov A,G
+  invoke(Ltyped_convert_view)
+  ld(D,R,0)
+  minus(D,A)
+Ltyped_copy_generic:
+1:
+  ld(E,R,0)
+  cmp D,E
+  hs Ltyped_init_done
+  st(D,R,40)
+  mov A,D
+  array_method_number A
+  ld(B,R,32)
+  imm(C,At)
+  invoke(Lbinary)
+  ld(C,R,8)
+  untag C
+  ld(D,R,40)
+  invoke(Ltyped_write)
+  ld(D,R,40)
+  plus(D,1)
+  jump 1b
+Ltyped_init_done:
+  ld(A,R,8)
+Ltyped_created:
+  plus(SP,64)
+  leave
+
+#include "typed_array_elements.inc"
+#include "typed_array_methods.inc"
+#include "typed_array_copy.inc"
+#include "typed_array_native.inc"

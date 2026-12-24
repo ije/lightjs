@@ -1,0 +1,763 @@
+// Evaluate top to bottom. The runtime applies the function/receiver
+// pairs from the nearest decorator out.
+Lgen_decorators:
+  entry
+  mov R,A
+1:
+  invoke(Lgen_temp)
+  mov B,A
+  mov A,R
+  invoke(Lgen_callee)
+  invoke(Lgen_temp)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(R,R,AST_NEXT)
+  jnz(R,1b)
+  leave
+
+// Decorate the class or a member whose value is in the accumulator.
+// B = class register, C = kind, D = first decorator register, E = the
+// register after the last one.
+Lgen_decorate:
+  minus(E,D)
+  // Five bits for the member kind and eleven for the pair count.
+  cmp E,4094
+  hi Lcompile_limit
+  shlq(E,4)
+  bits(C,E)
+// B = class register, C = member kind, D = key register.
+Lgen_member:
+  entry
+  imm(A,OP_ClassMember)
+  invoke(Lgen_op_reg)
+  imm(A,-1)
+  minus(A,D)
+  st16(a,J,0)
+  st16(c,J,2)
+  plus(J,4)
+  leave
+
+// Decorators run after all keys were evaluated: first on methods and
+// accessors, then on fields, and in both groups on static members first.
+// In: A = member list with evaluated keys, B = class register
+Lgen_decorate_members:
+  entry
+  keep(A,B)
+  imm(B,0)
+  keep(B,B)
+1:
+  ld(R,SP,16)
+2:
+  jz(R,4f)
+  // D = decorators, then the registers of the key and the value.
+  ld(D,R,AST_D)
+  jz(D,3f)
+  ld(C,R,AST_C)
+  imm(B,1)
+  cmp C,8
+  lo 21f
+  imm(B,0)
+21:
+  mov E,C
+  mask(E,7)
+  cmp E,3
+  ne 22f
+  plus(B,2)
+22:
+  ld(E,SP,0)
+  cmp B,E
+  ne 3f
+  ld(B,R,AST_A)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  ld(B,SP,24)
+  plus(B,2)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(B,R,AST_A)
+  plus(B,1)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  ld(B,SP,24)
+  ld(E,R,AST_A)
+  invoke(Lgen_decorate)
+  ld(B,R,AST_A)
+  plus(B,1)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+3:
+  ld(R,R,AST_NEXT)
+  jump 2b
+4:
+  ld(B,SP,0)
+  plus(B,1)
+  st(B,SP,0)
+  cmp B,4
+  ne 1b
+  take(B,C)
+  // Then define all members in source order.
+  ld(R,SP,0)
+5:
+  jz(R,6f)
+  ld(B,R,AST_A)
+  plus(B,1)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  ld(B,SP,8)
+  ld(C,R,AST_C)
+  ld(D,R,AST_A)
+  invoke(Lgen_member)
+  ld(R,R,AST_NEXT)
+  jump 5b
+6:
+  take(A,B)
+  leave
+
+// Keep the constructor, prototype and member key in consecutive registers.
+Lgen_class:
+  ld(A,S,PARSE_FN)
+  ld(B,A,FUNC_FLAGS)
+  keep(A,B)
+  ld(A,S,GEN_TEMP)
+  keep(A,R)
+  invoke(Lgen_temp)
+  invoke(Lgen_temp)
+  invoke(Lgen_temp)
+  ld(A,R,AST_CLASS_DECORATORS)
+  jz(A,9f)
+  invoke(Lgen_decorators)
+9:
+  ld(A,SP,16)
+  ld(B,SP,24)
+  mov C,B
+  mask(C,FUNC_FLAG_STRICT)
+  jnz(C,10f)
+  bits(B,FUNC_FLAG_CLASS_CONTEXT)
+  bits(B,FUNC_FLAG_STRICT)
+  st(B,A,FUNC_FLAGS)
+10:
+  ld(A,R,AST_CLASS_PRIVATE)
+  imm(B,0)
+  invoke(Lgen_iteration)
+  ld(A,R,AST_C)
+  jz(A,1f)
+  imm(B,3)
+  invoke(Lgen_iteration)
+  tagged A,ArrayHole
+  invoke(Lgen_load_const)
+  ld(A,R,AST_C)
+  invoke(Lgen_store_var)
+1:
+  ld(A,R,AST_A)
+  ld(A,A,FUNC_DESC)
+  invoke(Lgen_closure)
+  ld(B,SP,0)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  gen_op OP_ClassStart
+  plus(B,1)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_CLASS_HERITAGE)
+  jz(A,11f)
+  invoke(Lgen_expr)
+  ld(B,SP,0)
+  mov D,B
+  plus(D,1)
+  imm(C,16)
+  invoke(Lgen_member)
+11:
+  // One fresh symbol per private name, shared by every instance.
+  keep(R,R)
+  ld(R,R,AST_CLASS_PRIVATE)
+12:
+  jz(R,13f)
+  ld(A,R,VAR_NAME)
+  ld(A,A,NAME_KEY)
+  imm(B,StrTag)
+  bits(A,B)
+  invoke(Lgen_load_const)
+  gen_op OP_PrivateBrand
+  mov A,R
+  invoke(Lgen_store_var)
+  ld(R,R,VAR_NEXT)
+  jump 12b
+13:
+  take(R,A)
+  ld(A,R,AST_B)
+  keep(A,A)
+  ld(R,R,AST_B)
+  // Any decorated member delays the definition of all of them.
+14:
+  jz(A,15f)
+  ld(B,A,AST_D)
+  jnz(B,15f)
+  ld(A,A,AST_NEXT)
+  jump 14b
+15:
+  st(A,SP,8)
+2:
+  jz(R,6f)
+  ld(A,R,AST_D)
+  jz(A,21f)
+  ld(B,S,GEN_TEMP)
+  st(B,R,AST_D)
+  invoke(Lgen_decorators)
+21:
+  ld(A,R,AST_A)
+  ld32(b,R,AST_KIND)
+  cmp B,AST_COMPUTED
+  ne 3f
+  invoke(Lgen_expr)
+  ld(B,SP,16)
+  imm(A,OP_KeyPrimitive)
+  invoke(Lgen_op_reg)
+  jump 4f
+3:
+  invoke(Lgen_load_const)
+4:
+  ld(B,SP,16)
+  plus(B,2)
+  ld(D,SP,8)
+  jz(D,41f)
+  invoke(Lgen_temp)
+  st(A,R,AST_A)
+  mov B,A
+41:
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_B)
+  invoke(Lgen_expr)
+  ld(D,SP,8)
+  jz(D,42f)
+  invoke(Lgen_temp)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  jump 5f
+42:
+  ld(B,SP,16)
+  mov D,B
+  plus(D,2)
+  ld(C,R,AST_C)
+  invoke(Lgen_member)
+5:
+  ld(R,R,AST_NEXT)
+  jump 2b
+6:
+  take(A,D)
+  ld(B,SP,0)
+  jz(D,61f)
+  invoke(Lgen_decorate_members)
+61:
+  ld(B,SP,0)
+  ld(R,SP,8)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  // The inner name and the static elements see the replaced class.
+  ld(A,R,AST_CLASS_DECORATORS)
+  jz(A,63f)
+  mov D,B
+  plus(D,3)
+  mov E,D
+62:
+  plus(E,2)
+  ld(A,A,AST_NEXT)
+  jnz(A,62b)
+  imm(C,16)
+  invoke(Lgen_decorate)
+63:
+  ld(A,R,AST_C)
+  jz(A,7f)
+  invoke(Lgen_store_var)
+7:
+  ld(B,SP,0)
+  imm(A,OP_ClassFinish)
+  invoke(Lgen_op_reg)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  take(A,B)
+  st(B,A,FUNC_FLAGS)
+  leave
+
+// Encode literal arrays in a single constant. A child array points to
+// another payload, so every execution still creates a fresh object.
+Lgen_array_payload:
+  entry
+  check_stack 0,Lcompile_limit
+  mov R,A
+  ld(A,R,AST_B)
+  cmp A,0
+  negv 9f
+  shlq(A,3)
+  plus(A,16)
+  invoke(Lgen_heap)
+  addr(B,Lclone_array)
+  st(B,A,0)
+  ld(B,R,AST_B)
+  st(B,A,8)
+  mov D,A
+  plus(D,16)
+  ld(R,R,AST_A)
+1:
+  jz(R,8f)
+  ld32(b,R,AST_KIND)
+  cmp B,AST_STRING
+  hi 2f
+  ld(B,R,AST_A)
+  ne 11f
+  keep(A,D)
+  mov A,B
+  imm(B,1)
+  invoke(Lstring_node)
+  mov B,A
+  take(A,D)
+11:
+  st(B,D,0)
+  plus(D,8)
+  ld(R,R,AST_NEXT)
+  jump 1b
+2:
+  cmp B,AST_ARRAY
+  ne 3f
+  ld(B,R,AST_B)
+  cmp B,1
+  ne 21f
+  ld(B,R,AST_A)
+  ld32(b,B,AST_KIND)
+  cmp B,AST_ARRAY
+  eq 9f
+21:
+  keep(A,D)
+  mov A,R
+  invoke(Lgen_array_payload)
+  mov B,A
+  take(A,D)
+  jz(B,9f)
+  addr(C,Larray_clone_tree)
+  st(C,A,0)
+  imm(C,ArrTag)
+  bits(B,C)
+  jump 11b
+3:
+  cmp B,AST_HOLE
+  ne 4f
+  tagged B,ArrayHole
+  jump 11b
+4:
+  cmp B,AST_NULL
+  ne 5f
+  tagged B,1
+  jump 11b
+5:
+  cmp B,AST_TRUE
+  ne 6f
+  tagged B,3
+  jump 11b
+6:
+  cmp B,AST_FALSE
+  ne 9f
+  tagged B,2
+  jump 11b
+9:
+  imm(A,0)
+8:
+  leave
+
+Lgen_array:
+  // Emit a run of singleton arrays in one instruction.
+  imm(C,0)
+1:
+  ld(A,R,AST_B)
+  cmp A,1
+  ne 2f
+  ld(A,R,AST_A)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_ARRAY
+  ne 2f
+  mov R,A
+  plus(C,1)
+  jump 1b
+2:
+  jz(C,3f)
+  keep(C,C)
+  mov A,R
+  invoke(Lgen_expr)
+  gen_op OP_WrapArray
+  take(A,B)
+  st32(a,J,0)
+  plus(J,4)
+  leave
+3:
+  ld(B,S,HEAP)
+  keep(B,B)
+  imm(A,0)
+  ld(C,S,GEN_NCONSTS)
+  imm(D,SHORT_CONSTS)
+  cmp C,D
+  hs 4f
+  mov A,R
+  invoke(Lgen_array_payload)
+4:
+  take(B,C)
+  jz(A,1f)
+  invoke(Lgen_const)
+  imm(A,OP_CloneArray)
+  invoke(Lgen_op_u16)
+  leave
+1:
+  // Discard partial payloads. Expressions must run in source order.
+  ld(C,S,EVAL_BLOCK)
+  jnz(C,11f)
+  st(B,S,HEAP)
+11:
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+  ld(B,R,AST_B)
+  cmp B,0
+  negv 2f
+  // A suspended frame keeps its registers. Append a long list instead.
+  cmp B,64
+  ls 12f
+  ld(C,S,PARSE_FN)
+  ld(C,C,FUNC_FLAGS)
+  imm(D,FUNC_FLAG_GENERATOR+FUNC_FLAG_ASYNC)
+  mask(C,D)
+  jnz(C,2f)
+12:
+  plus(B,A)
+  cmp B,MAX_REGISTERS
+  lo 3f
+2:
+  ld(A,R,AST_A)
+  invoke(Lgen_spread_array)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave
+3:
+  keep(R,R)
+  ld(R,R,AST_A)
+1:
+  jz(R,4f)
+  ld32(b,R,AST_KIND)
+  cmp B,AST_HOLE
+  ne 2f
+  tagged A,ArrayHole
+  invoke(Lgen_load_const)
+  jump 3f
+2:
+  mov A,R
+  invoke(Lgen_expr)
+3:
+  invoke(Lgen_temp)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(R,R,AST_NEXT)
+  jump 1b
+4:
+  take(R,A)
+  ld(B,SP,0)
+  imm(A,OP_Array)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_B)
+  st16(a,J,0)
+  plus(J,2)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave
+
+Lgen_object:
+  ld(A,R,AST_C)
+  jnz(A,Lcompile_reject)
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+  // The leading plain data properties with distinct names become the
+  // fields of a shape. E counts them.
+  imm(E,0)
+  ld(D,R,AST_A)
+1:
+  jz(D,5f)
+  cmp E,16
+  hs 5f
+  ld(C,D,AST_C)
+  jnz(C,5f)
+  ld(A,D,AST_A)
+  mov B,A
+  shrq(B,48)
+  imm(C,0xfffa)
+  cmp B,C
+  ne 5f
+  untag A
+  // A name that starts with a digit can be an index.
+  byte(b,A,0)
+  minus(B,48)
+  cmp B,10
+  lo 5f
+  ld(F,R,AST_A)
+2:
+  cmp F,D
+  eq 4f
+  ld(G,F,AST_A)
+  untag G
+  mov H,A
+3:
+  byte(b,G,0)
+  byte(c,H,0)
+  cmp B,C
+  ne 31f
+  plus(G,1)
+  plus(H,1)
+  jnz(B,3b)
+  jump 5f
+31:
+  ld(F,F,AST_NEXT)
+  jump 2b
+4:
+  plus(E,1)
+  ld(D,D,AST_NEXT)
+  jump 1b
+5:
+  // A shape needs a constant with a 16-bit index.
+  ld(C,S,GEN_NCONSTS)
+  imm(D,SHORT_CONSTS)
+  cmp C,D
+  lo 51f
+  imm(E,0)
+  keep(E,D)
+  gen_op OP_Object
+  jump 7f
+51:
+  // [SP,0] = fields left, [SP,8] = offset of the next field.
+  imm(D,32)
+  keep(E,D)
+  jnz(E,6f)
+  ld(A,R,AST_A)
+  jz(A,6f)
+#ifdef __aarch64__
+  // A leading spread mostly replaces the object, so leave out its slots.
+  ldr A,[A,AST_C]
+  cmp A,OwnSpread
+  eq 6f
+#endif
+  gen_op OP_Object
+  jump 7f
+6:
+  // The shape: 0, the bytes of the names, the names.
+  mov A,E
+  shlq(A,3)
+  plus(A,16)
+  invoke(Lgen_heap)
+  ld(E,SP,0)
+  mov B,E
+  shlq(B,3)
+  st(B,A,8)
+  mov F,A
+  plus(F,16)
+  ld(D,R,AST_A)
+61:
+  jz(E,62f)
+  ld(C,D,AST_A)
+  untag C
+  st(C,F,0)
+  plus(F,8)
+  ld(D,D,AST_NEXT)
+  minus(E,1)
+  jump 61b
+62:
+#ifdef __aarch64__
+  // Runs of the same eval code share the shape of a literal, so its caches
+  // stay valid and objects can add fields. The site is part of the key,
+  // because each site learns its own capacity.
+  ldr C,[S,EVAL_BLOCK]
+  cbz C,68f
+  ldr C,[S,ARENA]
+  sub C,J,C
+  mov D,C
+  ldr G,[S,HEAP_START]
+  add T,S,COMPACT_SIZE
+  sub G,G,T
+  mov E,0
+64:
+  cmp E,B
+  hs 65f
+  add F,A,E
+  ldr F,[F,16]
+  sub H,F,T
+  cmp H,G
+  hs 68f
+  add D,D,D,lsl 5
+  eor D,D,F
+  add E,E,8
+  b 64b
+65:
+  eor D,D,D,lsr 10
+  and D,D,SITE_SHAPES-1
+  ldr T,[S,NAME_AREA]
+  add T,T,D,lsl 3
+  ldr D,[T]
+  cbz D,67f
+  ldur F,[D,-16]
+  cmp F,C
+  ne 68f
+  sub D,D,8
+  mov E,B
+66:
+  add F,A,E
+  ldr F,[F,8]
+  add G,D,E
+  ldr G,[G,8]
+  cmp F,G
+  ne 68f
+  subs E,E,8
+  b.PL 66b
+  mov A,D
+  b 68f
+67:
+  ldr H,[S,NAME_AREA]
+  ldr D,[H,NAME_AREA_NEXT]
+  add D,D,15
+  and D,D,-8
+  add F,D,B
+  add F,F,16
+  ldr G,[S,HEAP_START]
+  cmp F,G
+  hi 68f
+  str F,[H,NAME_AREA_NEXT]
+  str C,[D,-8]
+  add E,D,8
+  str E,[T]
+  mov E,B
+  str xzr,[D]
+69:
+  add F,A,E
+  ldr F,[F,8]
+  add G,D,E
+  str F,[G,8]
+  subs E,E,8
+  b.PL 69b
+  mov A,D
+68:
+#endif
+  plus(A,8)
+  imm(D,SHAPE_TAG)
+  jnz(B,63f)
+  imm(D,EMPTY_KIND)
+63:
+  bits(A,D)
+  invoke(Lgen_const)
+  imm(A,OP_NewObject)
+  invoke(Lgen_op_u16)
+7:
+  ld(A,R,AST_A)
+  jz(A,Lgen_object_done)
+  invoke(Lgen_temp)
+  keep(A,A)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  keep(R,R)
+  ld(R,R,AST_A)
+Lgen_object_next:
+  ld(B,R,AST_C)
+  cmp B,0
+  negv Lcompile_reject
+  ld32(b,R,AST_KIND)
+  cmp B,AST_COMPUTED
+  ne 10f
+  ld(A,R,AST_A)
+  invoke(Lgen_expr)
+  ld(B,SP,16)
+  imm(A,OP_KeyPrimitive)
+  invoke(Lgen_op_reg)
+  invoke(Lgen_temp)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_B)
+  invoke(Lgen_expr)
+  ld(B,SP,16)
+  imm(A,OP_DefineKeyed)
+  invoke(Lgen_op_reg)
+  ld(B,S,GEN_TEMP)
+  minus(B,1)
+  st(B,S,GEN_TEMP)
+  imm(A,-1)
+  minus(A,B)
+  st16(a,J,0)
+  ld(C,R,AST_C)
+  jnz(C,12f)
+  imm(C,OwnData)
+12:
+  st16(c,J,2)
+  plus(J,4)
+  jump 8f
+10:
+  ld(A,R,AST_B)
+  invoke(Lgen_expr)
+  ld(B,SP,16)
+  ld(C,SP,32)
+  jz(C,11f)
+  minus(C,1)
+  st(C,SP,32)
+  imm(A,OP_InitField)
+  invoke(Lgen_op_reg)
+  ld(C,SP,40)
+  st16(c,J,0)
+  plus(J,2)
+  plus(C,8)
+  st(C,SP,40)
+  jump 8f
+11:
+  imm(A,OP_DefineNamed)
+  ld(C,R,AST_C)
+  jz(C,2f)
+  cmp C,OwnSpread
+  ne 111f
+  mov A,C
+  invoke(Lgen_emit_binary)
+  // The spread helper may have cloned the source's shape.
+  ld(B,SP,16)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  jump 8f
+111:
+  imm(A,OP_DefineOwn)
+2:
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_A)
+  invoke(Lgen_const_any)
+  cmp B,WIDE_START
+  hs 3f
+  st16(b,J,0)
+  plus(J,2)
+  ld(C,R,AST_C)
+  jz(C,8f)
+  st16(c,J,0)
+  plus(J,2)
+  jump 8f
+3:
+  invoke(Lgen_wide_key)
+  st16(a,J,2)
+  st16(b,J,4)
+  imm(A,OP_DefineKeyed)
+  st16(a,J,0)
+  ld(C,R,AST_C)
+  jnz(C,4f)
+  imm(C,OwnData)
+4:
+  st16(c,J,6)
+  plus(J,8)
+8:
+  ld(R,R,AST_NEXT)
+  jnz(R,Lgen_object_next)
+  take(R,A)
+  take(B,C)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+Lgen_object_done:
+  take(A,B)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave

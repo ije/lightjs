@@ -1,0 +1,547 @@
+// Shared slow paths and cache checks of machine code. J = opcode address.
+// K, P, S and R hold the frame, globals, state and accumulator. Other
+// registers are scratch unless a contract says otherwise.
+
+// Run the binary operation at J. In: R = right operand. Out: R = result.
+Ljit_operate:
+  push R
+  movzx eax,word ptr [J]
+  add J,2
+  mov [S+INTERP_PC],J
+  movsx T,word ptr [J]
+  mov B,[K+T*8]
+  lea C,[rip+Linterp_tokens]
+  movzx edx,byte ptr [C+A-OP_Add]
+  mov A,R
+  call Lbinary
+  mov R,A
+  add SP,8
+  ret
+
+// Compare operands that are not both numbers.
+Ljit_equal:
+  movsx T,word ptr [J+2]
+  mov B,[K+T*8]
+  mov T,[S+JIT_AT_TAG]
+  cmp B,R
+  je Ljit_same
+  mov D,B
+  sub D,T
+  mov E,R
+  sub E,T
+  cmp word ptr [J],OP_TestSeq
+  jae 1f
+  // Loose: null and undefined are equal to each other and to HostDDA.
+  mov A,R
+  cmp D,1
+  jbe 2f
+  mov A,B
+  cmp E,1
+  ja 1f
+2:
+  // A = the operand that may not be nullish.
+  mov C,A
+  sub C,T
+  cmp C,1
+  jbe Ljit_same
+  // The object can belong to another realm.
+  mov C,A
+  shr C,48
+  cmp C,(ObjTag>>48)&65535
+  jne Ljit_differ
+  untag A
+  cmp qword ptr [A+OBJ_KIND],HostDDA
+  je Ljit_same
+  jmp Ljit_differ
+1:
+  mov A,ArrTag
+  cmp B,A
+  jae 3f
+  cmp R,A
+  jae 4f
+  mov C,StrTag
+  mov G,B
+  sub G,C
+  mov H,R
+  sub H,C
+  mov C,G
+  or C,H
+  shr C,47
+  jnz 5f
+  // Flat text. A difference between ASCII bytes decides.
+  mov C,16
+1:
+  movzx eax,byte ptr [G]
+  movzx de,byte ptr [H]
+  cmp al,we
+  jne 2f
+  test al,al
+  jz Ljit_same
+  inc G
+  inc H
+  dec C
+  jnz 1b
+  jmp Ljit_operate
+2:
+  or eax,de
+  test al,al
+  jns Ljit_differ
+  jmp Ljit_operate
+3:
+  // An object equals a primitive only after a loose conversion.
+  cmp R,A
+  jae Ljit_differ
+4:
+  cmp word ptr [J],OP_TestSeq
+  jb Ljit_operate
+  jmp Ljit_differ
+5:
+  cmp word ptr [J],OP_TestSeq
+  jb Ljit_operate
+  cmp D,3
+  jbe Ljit_differ
+  cmp E,3
+  ja Ljit_operate
+Ljit_differ:
+  movzx eax,word ptr [J]
+  not eax
+  jmp 1f
+Ljit_same:
+  movzx eax,word ptr [J]
+1:
+  // Odd opcodes test for equality.
+  and eax,1
+  mov R,[S+JIT_AT_FALSE]
+  add R,A
+  ret
+#if !(OP_TestEq & 1) || OP_TestSeq != OP_TestEq+2
+#error "Equality results depend on opcode parity"
+#endif
+
+// In: R = value. Out: A = 1 if truthy, else 0.
+Ljit_truthy:
+  mov A,R
+  jmp Lis_truthy
+
+#ifndef LJS_VM_NOOPT
+// Leave an optimized loop. B = its slot, H = the baseline. The baseline
+// enters the slot again after a few iterations. When no retry is left, it
+// runs until the optimizer has a new profile.
+Ljit_loop_exit:
+  mov dword ptr [B-4],LOOP_RETRY
+  cmp dword ptr [B+8],1
+  jne 1f
+  mov [B],H
+  push H
+  call Ljit_start_profile
+  pop H
+1:
+  jmp H
+
+// Count the branches of a loop for the next OPT_LOOP_THRESHOLD iterations.
+// Counts from any other time would not match that number. The optimizer
+// rejects outer loops, so leave the counts of their inner loops alone.
+// In: B = slot of the loop
+// Out: nothing
+// Clobbers: A, C, D, F, T, flags
+// Preserves: B, E, G, H, P, K, J, S, R
+Ljit_start_profile:
+  mov dword ptr [B-4],OPT_LOOP_THRESHOLD
+  mov dword ptr [B+8],0
+  movsxd F,dword ptr [B-8]
+  lea F,[B+F*2-4]
+  lea C,[rip+Lop_length]
+  mov T,F
+1:
+  movzx ecx,word ptr [T]
+  cmp D,OP_JmpLoop
+  je 2f
+  movzx ecx,byte ptr [C+D]
+  lea T,[T+D+2]
+  jmp 1b
+2:
+  lea A,[B-10]
+  cmp T,A
+  jne 4f
+1:
+  cmp F,A
+  jae 4f
+  movzx ecx,word ptr [F]
+  cmp D,OP_JmpIfTrue
+  jb 3f
+  cmp D,OP_JmpIfFalse
+  ja 3f
+  mov dword ptr [F+6],0
+3:
+  movzx ecx,byte ptr [C+D]
+  lea F,[F+D+2]
+  jmp 1b
+4:
+  ret
+#endif
+
+// Load the global name at J.
+Ljit_load_late:
+  movzx eax,word ptr [J+2]
+  mov B,[K+FRAME_CONSTS]
+  mov A,[B+A*8]
+  test qword ptr [A+32],~STRICT_FN
+  jnz Ljit_step
+  cmp qword ptr [A],0
+  jne Ljit_step
+  interp_late Ljit_step
+  ret
+
+// Named access at J with the receiver in C. A miss runs the bytecode, which
+// teaches the cache.
+Ljit_get_other:
+  movsx T,word ptr [J+2]
+  mov C,[K+T*8]
+Ljit_get_field:
+  lea B,[J+2]
+  interp_field 2f,1,1f
+  ret
+2:
+  mov F,[K+FRAME_CONSTS]
+  call Lfield_other
+  jne Ljit_step
+  mov D,ObjTag
+  or C,D
+  interp_field Ljit_step,1,Ljit_step
+  ret
+1:
+  xor C,D
+  interp_other_field Ljit_step
+  ret
+Ljit_set_field:
+  lea B,[J+2]
+  interp_field 1f,0
+  ret
+1:
+  movsx T,word ptr [B]
+  mov C,[K+T*8]
+  interp_add 2f
+  ret
+2:
+  movsx T,word ptr [B]
+  mov C,[K+T*8]
+  mov D,ObjTag
+  xor C,D
+  mov T,C
+  sub T,S
+  cmp T,SCRIPT_SIZE
+  jae Ljit_step
+  mov F,[K+FRAME_CONSTS]
+  call Lfield_other
+  jne 3f
+  mov eax,[B+4]
+  test eax,eax
+  jle 4f
+  interp_inline_key 4f
+  mov [C+A],R
+  ret
+4:
+  lea B,[J+2]
+3:
+  call Ladd_other
+  jne Ljit_step
+  movsx T,word ptr [J+2]
+  mov C,[K+T*8]
+  interp_add Ljit_step
+  ret
+
+// The same for stores that add a property to objects of several prototypes.
+// Entries hold IC_ADD_* fields behind the key, MEMBER_EPOCH and the hits.
+// In: B = operands of the site, C = raw object
+// Out: ZF = 1 and B = operands to use, or ZF = 0
+// Clobbers: A, D-H, T. Preserves: C, P, K, J, S, R
+#define ADD_KEY     0
+#define ADD_EPOCH   8
+#define ADD_HITS    16
+#define FIELD_HITS  16      // hits before a site takes over an entry
+#define ADD_OFFSET  (INHERIT_OFFSET-0x40000)
+.macro add_entry dst,kind,proto
+  mov \dst,\kind
+  shr \dst,3
+  xor \dst,F
+  mov T,\proto
+  shr T,4
+  xor \dst,T
+  mov T,\dst
+  shr T,12
+  xor \dst,T
+  and \dst,4095
+  shl \dst,6
+  lea \dst,[G+\dst-ADD_OFFSET]
+.endm
+Ladd_other:
+  mov G,[S+MEMBER_TABLE]
+  test G,G
+  jz 9f
+  movzx eax,word ptr [B+2]
+  mov F,[K+FRAME_CONSTS]
+  mov F,[F+A*8]
+  untag F
+  cmp F,[S+HEAP_START]
+  jae 9f
+  mov H,[S+MEMBER_EPOCH]
+  add_entry E,[C+OBJ_KIND],[C+PROTO]
+  cmp F,[E+ADD_KEY]
+  jne 1f
+  cmp H,[E+ADD_EPOCH]
+  jne 1f
+  inc dword ptr [E+ADD_HITS]
+  test byte ptr [E+ADD_HITS],FIELD_HITS-1
+  jz 2f
+  mov B,E
+  cmp E,E
+  ret
+1:
+  mov A,[B+IC_ADD_FROM]
+  test A,A
+  jz 9f
+  cmp [B+IC_ADD_EPOCH],r11d
+  jne 9f
+  add_entry E,A,[B+IC_ADD_PROTO]
+  mov [E+ADD_KEY],F
+  mov [E+ADD_EPOCH],H
+  mov D,B
+  call 3f
+9:
+  test SP,SP
+  ret
+2:
+  // The site takes over the entry, and the table keeps what it had.
+  push E
+  call 1b
+  pop D
+  mov E,B
+  call 3f
+  cmp E,E
+  ret
+3:
+  movdqu xmm0,[D+IC_ADD_FROM]
+  movdqu xmm1,[D+IC_ADD_PROTO]
+  mov A,[D+IC_ADD_EPOCH]
+  movdqu [E+IC_ADD_FROM],xmm0
+  movdqu [E+IC_ADD_PROTO],xmm1
+  mov [E+IC_ADD_EPOCH],A
+  ret
+
+// Run the InstanceOf at J. The site keeps a constructor without its own
+// @@hasInstance, MEMBER_EPOCH and the property with its prototype.
+// In and Out: R = accumulator. Clobbers: A-H, T, flags
+#define INSTANCE_CALLEE 8
+#define INSTANCE_EPOCH  16
+#define INSTANCE_PROTO  24
+Ljit_instance:
+  mov D,[S+MEMBER_EPOCH]
+  cmp R,[J+INSTANCE_CALLEE]
+  jne 5f
+  cmp D,[J+INSTANCE_EPOCH]
+  jne 5f
+  movsx T,word ptr [J+2]
+  mov B,[K+T*8]
+  mov E,[J+INSTANCE_PROTO]
+  mov E,[E+PROP_VALUE]
+  mov F,ObjTag
+  cmp E,F
+  jb Ljit_step
+  lea H,[rip+Lproxy_marker]
+  mov D,B
+  sub D,F
+1:
+  mov T,D
+  sub T,S
+  cmp T,SCRIPT_SIZE
+  jae 3f
+  cmp H,[D+OBJ_KIND]
+  je Ljit_step
+  mov D,[D+PROTO]
+  cmp D,E
+  je 2f
+  sub D,F
+  jmp 1b
+2:
+  mov R,Tag+3
+  ret
+3:
+  // The end of a chain is null. The value itself can be a primitive.
+  add D,F
+  mov T,Tag+3
+  cmp D,T
+  jbe 4f
+  mov T,StrTag
+  sub D,T
+  shr D,48
+  jnz Ljit_step
+4:
+  mov R,Tag+2
+  ret
+5:
+  push D
+  mov A,R
+  mov B,R
+  call Lordinary_constructor
+  pop D
+  test G,G
+  jz Ljit_step
+  // An own prototype property cannot be hidden or deleted.
+  mov C,FnTag
+  mov E,R
+  sub E,C
+  jb Ljit_step
+6:
+  mov E,[E]
+  test E,E
+  jz Ljit_step
+  cmp E,G
+  jne 6b
+  mov [J+INSTANCE_CALLEE],R
+  mov [J+INSTANCE_EPOCH],D
+  mov [J+INSTANCE_PROTO],G
+  jmp Ljit_step
+
+// A site caches one layout. Find what any site learned for this key and the
+// layout of the receiver. If nothing did, share what this site is about to
+// forget. Entries hold the operands of GetNamed, the key and MEMBER_EPOCH.
+// A site takes over an entry after some hits.
+// In: B = operands of the site, C = raw object, F = constants of its function
+// Out: ZF = 1 and B = operands to use, or ZF = 0
+// Clobbers: A, D, E, F, G, H, T. Preserves: C, P, K, J, S, R
+#define FIELD_KEY    48
+#define FIELD_EPOCH  56
+.macro field_entry dst,kind
+  mov \dst,\kind
+  shr \dst,3
+  xor \dst,F
+  mov T,\dst
+  shr T,12
+  xor \dst,T
+  and \dst,4095
+  shl \dst,6
+  lea \dst,[G+\dst-INHERIT_OFFSET]
+.endm
+Lfield_other:
+  mov G,[S+MEMBER_TABLE]
+  test G,G
+  jz 9f
+  movzx eax,word ptr [B+2]
+  mov F,[F+A*8]
+  untag F
+  mov H,[S+MEMBER_EPOCH]
+  mov A,[C+OBJ_KIND]
+  field_entry E,A
+  cmp F,[E+FIELD_KEY]
+  jne 1f
+  cmp H,[E+FIELD_EPOCH]
+  jne 1f
+  cmp A,[E+8]
+  jne 1f
+  inc dword ptr [E]
+  test byte ptr [E],FIELD_HITS-1
+  jnz 2f
+  // Stores cannot use what a prototype has.
+  cmp dword ptr [E+4],0
+  jg 3f
+  cmp word ptr [B-2],OP_GetNamed
+  je 3f
+2:
+  mov B,E
+  cmp E,E
+  ret
+3:
+  // The site may never see its own layout again.
+  push E
+  call 1f
+  pop E
+  mov eax,[E+4]
+  mov [B+4],eax
+  movdqu xmm0,[E+8]
+  movdqu [B+8],xmm0
+  test eax,eax
+  jg 4f
+  movdqu xmm0,[E+24]
+  movdqu [B+24],xmm0
+  mov A,[E+40]
+  mov [B+40],A
+4:
+  cmp A,A
+  ret
+1:
+  mov A,[B+8]
+  test A,A
+  jz 9f
+  cmp F,[S+HEAP_START]
+  jae 9f
+  field_entry E,A
+  cmp dword ptr [B+4],0
+  jg 2f
+  cmp word ptr [B-2],OP_GetNamed
+  jne 9f
+2:
+  movdqu xmm0,[B]
+  movdqu xmm1,[B+16]
+  movdqu xmm2,[B+32]
+  movdqu [E],xmm0
+  movdqu [E+16],xmm1
+  movdqu [E+32],xmm2
+  mov [E+FIELD_KEY],F
+  mov [E+FIELD_EPOCH],H
+9:
+  test SP,SP
+  ret
+
+// The length of a string for GetArrayLength. Out: R = result.
+Ljit_text_length:
+  movsx T,word ptr [J+2]
+  mov A,[K+T*8]
+  mov T,A
+  shr T,48
+  cmp edi,(StrTag>>48)&65535
+  jne Ljit_step
+  call Linterp_text_length
+  mov R,A
+  ret
+
+// Advance the iterator of IterNext. Out: R = value, ZF set at the end.
+Ljit_iterate:
+  push R
+  movsx T,word ptr [J+2]
+  lea B,[K+T*8]
+  cmp qword ptr [B+24],0
+  jne 1f
+  mov C,[B+16]
+  untag C
+  mov A,[B]
+  cmp A,[C+ARR_LENGTH]
+  jae 1f
+  mov D,[C+ARR_ELEMENTS]
+  mov R,[D+A*8]
+  cmp R,[S+JIT_AT_HOLE]
+  je 1f
+  array_value R
+  inc qword ptr [B]
+  add SP,8
+  ret
+1:
+  add J,2
+  mov [S+INTERP_PC],J
+  call Literation_next
+  mov R,A
+  add SP,8
+  test B,B
+  ret
+
+// Advance ForIn. Out: R = key, ZF set at the end.
+Ljit_enumerate:
+  push R
+  add J,2
+  mov [S+INTERP_PC],J
+  movsx T,word ptr [J]
+  lea A,[K+T*8]
+  call Lfor_in_next
+  mov R,A
+  add SP,8
+  cmp A,[S+JIT_AT_TAG]
+  ret

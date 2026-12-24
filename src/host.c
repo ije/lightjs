@@ -1,0 +1,1239 @@
+#include "lightjs.h"
+#include "engine.h"
+#include "threads.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#if defined(__APPLE__) && defined(__aarch64__)
+#include <libkern/OSCacheControl.h>
+#define JIT_THREAD_PROTECTION 1
+#endif
+// Most reserved pages stay unused. Do not count them against the RAM.
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
+#define MAP_FLAGS (MAP_PRIVATE | MAP_ANON | MAP_NORESERVE)
+
+struct ljs_script {
+  const char *source, *start;
+};
+_Static_assert(offsetof(ljs_script, source) == SOURCE && offsetof(ljs_script, start) == START, "script layout");
+
+extern int js_compile(ljs_script *);
+extern int js_compile_import(ljs_script *, const ljs_module *);
+extern int js_run(ljs_script *, const char **);
+extern int js_resume(ljs_script *, const char **);
+extern int js_wasm_parse(void *, const void *, size_t, const void *);
+
+#ifdef LJS_PERF
+extern void js_perf_native(const char *kind, const char *code, size_t size);
+#else
+#define js_perf_native(kind, code, size) ((void)0)
+#endif
+
+#ifdef JIT_THREAD_PROTECTION
+static inline void jit_write_begin(void) {
+  pthread_jit_write_protect_np(0);
+}
+#endif
+
+static inline char *jit_begin(size_t capacity) {
+  int prot = PROT_READ | PROT_WRITE;
+  int flags = MAP_FLAGS;
+#ifdef JIT_THREAD_PROTECTION
+  flags |= MAP_JIT;
+  prot |= PROT_EXEC;
+#endif
+  char *code = mmap(NULL, capacity, prot, flags, -1, 0);
+  if (code == MAP_FAILED) return NULL;
+#ifdef JIT_THREAD_PROTECTION
+  jit_write_begin();
+#endif
+  return code;
+}
+
+// Make [code, end) writable. Any page in it can hold published code.
+// Publish from the returned page with jit_end.
+static inline char *jit_append(char *code, char *end) {
+#ifdef JIT_THREAD_PROTECTION
+  (void)end;
+  jit_write_begin();
+  return code;
+#else
+  size_t page = sysconf(_SC_PAGESIZE);
+  char *base = (char *)((uintptr_t)code & ~(page - 1));
+  if (mprotect(base, end - base, PROT_READ | PROT_WRITE)) return NULL;
+  return base;
+#endif
+}
+
+static inline int jit_end(char *code, char *end, int status) {
+#ifdef JIT_THREAD_PROTECTION
+  pthread_jit_write_protect_np(1);
+  if (!status && end > code) sys_icache_invalidate(code, end - code);
+#else
+  if (!status && end > code) {
+    if (mprotect(code, end - code, PROT_READ | PROT_EXEC)) return LJS_LIMIT;
+    __builtin___clear_cache(code, end);
+  }
+#endif
+  return status;
+}
+
+// Compiled regular expressions. The high half of used is the generation. It is
+// unique in the process, so a word from an old area or another realm never
+// matches. No attempt runs during a publication, so a full area starts again
+// and patterns that are still in use compile again.
+struct regexp_code {
+  char *base;
+  uint64_t used;
+};
+
+// Return the generation and the offset of the code, or zero.
+#ifdef __x86_64__
+__attribute__((force_align_arg_pointer))
+#endif
+uint64_t js_publish_regexp(ljs_script *s, const char *bytes, size_t size) {
+  static uint32_t generation;
+  struct regexp_code *m = (void *)((char *)s + REGEXP_CODE);
+  char *page = m->base;
+  if (!page && !(page = jit_begin(REGEXP_BYTES))) return 0;
+  int fresh = !m->base;
+  m->base = page;
+  if (fresh || size > REGEXP_BYTES - (uint32_t)m->used)
+    m->used = (uint64_t)__atomic_add_fetch(&generation, 1, __ATOMIC_RELAXED) << 32;
+  char *start = page + (uint32_t)m->used;
+  if (!fresh && !(page = jit_append(start, start + size))) return 0;
+  memcpy(start, bytes, size);
+  if (jit_end(page, start + size, LJS_OK)) return 0;
+  js_perf_native("regexp", start, size);
+  uint64_t code = m->used;
+  m->used += size;
+  return code;
+}
+
+struct vm_user {
+  struct vm_user *next;
+  struct vm_block *code;
+};
+
+struct vm_cell {
+  struct vm_cell *next;
+  uintptr_t object;  // raw prototype, tagged function literal or Tag if it was freed
+  struct vm_user *users;
+  struct vm_cell *chain;  // next in the hash bucket
+};
+
+struct vm_table {
+  uint32_t shift, count;
+  struct vm_cell *buckets[];  // 1 << (32 - shift)
+};
+
+struct vm_plan {
+  size_t valid, count;
+  uintptr_t objects[JIT_MAX_DEPS];
+};
+
+// Use byte copies for the slot and counter. JmpLoop can leave both unaligned.
+// On ARM64 Linterp_retire_block can restore a valid fallback in the same slot.
+struct vm_block {
+  struct vm_block *next, *fallback;
+  char *start, *slot;  // slot is NULL after the collector freed the function
+  unsigned size, live;
+  char *counter;
+  unsigned valid, count;
+  unsigned exits, resume;  // resume keeps FNDESC_RESUME while newer code is installed
+  uint64_t stamp;
+  struct vm_user users[];
+};
+
+_Static_assert(offsetof(struct vm_cell, object) == 8 && offsetof(struct vm_cell, users) == 16 &&
+  offsetof(struct vm_cell, chain) == 24 && offsetof(struct vm_table, buckets) == 8 &&
+  offsetof(struct vm_user, code) == 8 && offsetof(struct vm_block, fallback) == 8 &&
+  offsetof(struct vm_block, start) == JIT_BLOCK_START &&
+  offsetof(struct vm_block, slot) == JIT_BLOCK_SLOT &&
+  offsetof(struct vm_block, live) == JIT_BLOCK_LIVE &&
+  offsetof(struct vm_block, counter) == JIT_BLOCK_COUNTER &&
+  offsetof(struct vm_block, exits) == JIT_BLOCK_EXITS && offsetof(struct vm_block, resume) == JIT_BLOCK_RESUME &&
+  offsetof(struct vm_block, stamp) == JIT_BLOCK_STAMP &&
+  offsetof(struct vm_block, valid) == JIT_BLOCK_VALID, "VM code layout");
+_Static_assert(sizeof(((struct vm_block *)0)->valid) == 4,
+  "VM block validity uses a 32-bit word");
+
+struct vm_chunk {
+  struct vm_chunk *next;
+  struct vm_block *blocks;  // in descending address order
+  char *base;
+  size_t gap;  // upper bound on reusable space between live blocks
+};
+
+struct vm_code {
+  struct vm_chunk *chunks;
+  size_t published;
+};
+
+_Static_assert(offsetof(struct vm_code, chunks) == 0 && offsetof(struct vm_chunk, next) == 0 &&
+  offsetof(struct vm_chunk, blocks) == 8 && offsetof(struct vm_block, next) == 0, "VM code roots");
+_Static_assert(ARENA_CACHE + sizeof(void *) <= JIT_PROTO_CELLS &&
+  JIT_PROTO_CELLS + sizeof(void *) <= JIT_CHUNKS &&
+  JIT_CHUNKS + sizeof(struct vm_code) <= JIT_PROTO_TABLE &&
+  JIT_PROTO_TABLE + sizeof(void *) <= REGEXP_CODE &&
+  REGEXP_CODE + sizeof(struct regexp_code) <= THREAD_GROUP, "overlapping code caches");
+
+static struct vm_cell **vm_bucket(struct vm_table *t, uintptr_t object) {
+  return t->buckets + ((uint32_t)(object >> 4) * PROTO_HASH >> t->shift);
+}
+
+// Enter all cells of the list into an empty table.
+static void vm_index(struct vm_table *t, struct vm_cell *cell) {
+  for (t->count = 0; cell; cell = cell->next) {
+    struct vm_cell **bucket = vm_bucket(t, cell->object);
+    cell->chain = *bucket;
+    *bucket = cell;
+    t->count++;
+  }
+}
+
+static struct vm_block *vm_find(struct vm_code *m, uintptr_t pc) {
+  for (struct vm_chunk *c = m->chunks; c; c = c->next) {
+    if (pc - (uintptr_t)c->base >= JIT_CHUNK_SIZE) continue;
+    for (struct vm_block *b = c->blocks; b; b = b->next)
+      if (pc - (uintptr_t)b->start < b->size) return b;
+    break;
+  }
+  return NULL;
+}
+
+static void vm_mark(struct vm_block *b) {
+  for (; b && !b->live; b = b->fallback) {
+    b->live = 1;
+    if (b->fallback && !b->fallback->valid) b->fallback = NULL;
+  }
+}
+
+// At publication, return addresses (including FRAME_RETURN with bit 0 set)
+// keep invalidated code live. At run end we skip the stack and exclude
+// eval slots at or above HEAP_START.
+static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
+  struct vm_code *m = (void *)((char *)s + JIT_CHUNKS);
+  if (sp) {
+    // A new realm runs its setup on its own stack. Later calls into it stay
+    // on the stack of the caller.
+    const uintptr_t *top;
+    ljs_script *r = *(ljs_script **)((char *)s + REALM_ROOT);
+    do {
+      if (!r) return;
+      top = *(const uintptr_t **)((char *)r + STACK_TOP);
+      r = *(ljs_script **)((char *)r + REALM_NEXT);
+    } while ((uintptr_t)top - (uintptr_t)sp > STACK_SPACE);
+    for (; sp < top; sp++) vm_mark(vm_find(m, *sp));
+  }
+  for (struct vm_chunk *c = m->chunks; c; c = c->next) {
+    for (struct vm_block *b = c->blocks; b; b = b->next) {
+      if (!b->slot || (uintptr_t)b->slot >= slot_limit || memcmp(b->slot, &b->start, sizeof b->start)) continue;
+      // A new run creates new prototype objects, even at the same address.
+      if (!sp && (b->count || (b->fallback && b->fallback->count))) {
+        unsigned reset = 2;
+        memset(b->slot, 0, sizeof b->start);
+        memcpy(b->counter, &reset, sizeof reset);
+      } else vm_mark(b);
+    }
+  }
+  // Remove users before freeing code. An invalid frame may still return.
+  struct vm_cell **cp = (void *)((char *)s + JIT_PROTO_CELLS);
+  while (*cp) {
+    struct vm_cell *cell = *cp;
+    int literal = cell->object >> 48;
+    struct vm_user **u = &cell->users;
+    while (*u) {
+      struct vm_block *b = (*u)->code;
+      if (!sp) b->valid = 0;
+      if (b->live && (b->valid || literal)) u = &(*u)->next;
+      else *u = (*u)->next;
+    }
+    if (cell->users) cp = &cell->next;
+    else {
+      if (!literal) *(uintptr_t *)(cell->object + NONEXT) &= ~(uintptr_t)PROTO_CELL;
+      *cp = cell->next;
+      free(cell);
+    }
+  }
+  struct vm_table **tp = (void *)((char *)s + JIT_PROTO_TABLE), *t = *tp;
+  cp = (void *)((char *)s + JIT_PROTO_CELLS);
+  if (t && *cp) {
+    memset(t->buckets, 0, sizeof *t->buckets << (32 - t->shift));
+    vm_index(t, *cp);
+  } else {
+    free(t);
+    *tp = NULL;
+  }
+  struct vm_chunk **link = &m->chunks;
+  while (*link) {
+    struct vm_chunk *c = *link;
+    struct vm_block **at = &c->blocks;
+    char *end = c->base + JIT_CHUNK_SIZE;
+    c->gap = 0;
+    while (*at) {
+      struct vm_block *b = *at;
+      if (!b->live) {
+        *at = b->next;
+        free(b);
+        continue;
+      }
+      size_t gap = end - (b->start + b->size);
+      if (gap > c->gap) c->gap = gap;
+      end = b->start;
+      b->live = 0;
+      at = &b->next;
+    }
+    if (c->blocks) {
+      if ((size_t)(end - c->base) > c->gap) c->gap = end - c->base;
+      link = &c->next;
+    } else {
+      *link = c->next;
+      munmap(c->base, JIT_CHUNK_SIZE);
+      free(c);
+    }
+  }
+  m->published = 0;
+}
+
+char *js_vm_publish(ljs_script *s, const char *bytes, size_t size, char *slot, const uintptr_t *sp,
+                    const struct vm_plan *plan, char *counter) {
+  if (!size || size > JIT_CHUNK_SIZE || plan->count > JIT_MAX_DEPS ||
+      (plan->count && !plan->valid) || plan->valid > size || size - plan->valid < sizeof(void *)) return NULL;
+  struct vm_code *m = (void *)((char *)s + JIT_CHUNKS);
+  // Start each block at a fetch boundary, so its speed does not depend on its neighbors.
+  size_t room = (size + 63) & ~(size_t)63;
+  if (m->published > JIT_CHUNK_SIZE - room) vm_sweep(s, sp, UINTPTR_MAX);
+  char *previous;
+  memcpy(&previous, slot, sizeof previous);
+  struct vm_block *fallback = previous ? vm_find(m, (uintptr_t)previous) : NULL;
+  if (previous && (!fallback || fallback->start != previous)) return NULL;
+  struct vm_cell *cells[JIT_MAX_DEPS];
+  struct vm_cell **head = (void *)((char *)s + JIT_PROTO_CELLS);
+  struct vm_table **tp = (void *)((char *)s + JIT_PROTO_TABLE), *t = *tp;
+  if (plan->count && (!t || t->count >> (32 - t->shift))) {
+    uint32_t shift = t ? t->shift - 1 : 26;
+    if (!(t = calloc(1, sizeof *t + (sizeof *t->buckets << (32 - shift))))) return NULL;
+    t->shift = shift;
+    vm_index(t, *head);
+    free(*tp);
+    *tp = t;
+  }
+  for (size_t i = 0; i < plan->count; i++) {
+    uintptr_t object = plan->objects[i];
+    struct vm_cell **bucket = vm_bucket(t, object), *cell = *bucket;
+    while (cell && cell->object != object) cell = cell->chain;
+    if (!cell) {
+      cell = malloc(sizeof *cell);
+      if (!cell) return NULL;
+      *cell = (struct vm_cell){*head, object, NULL, *bucket};
+      *head = *bucket = cell;
+      t->count++;
+    }
+    cells[i] = cell;
+  }
+  struct vm_block *b = malloc(sizeof *b + plan->count * sizeof(struct vm_user));
+  if (!b) return NULL;
+  struct vm_block **at;
+  struct vm_chunk *c;
+  char *page, *start;
+  for (c = m->chunks; c; c = c->next) {
+    char *end = c->base + JIT_CHUNK_SIZE;
+    for (at = &c->blocks; ; at = &(*at)->next) {
+      start = *at ? (*at)->start + (*at)->size : c->base;
+      if (room <= (size_t)(end - start)) {
+        page = jit_append(start, start + room);
+        goto publish;
+      }
+      if (!*at || room > c->gap) break;
+      end = (*at)->start;
+    }
+    if (room <= c->gap) c->gap = room - 1;
+  }
+  c = calloc(1, sizeof *c);
+  if (!c || !(page = jit_begin(JIT_CHUNK_SIZE))) {
+    free(c);
+    free(b);
+    return NULL;
+  }
+  start = c->base = page;
+  at = &c->blocks;
+  c->next = m->chunks;
+  m->chunks = c;
+publish:
+  if (!page) {
+    free(b);
+    return NULL;
+  }
+  memcpy(start, bytes, size);
+  if (plan->valid) {
+    unsigned *valid = &b->valid;
+    memcpy(start + plan->valid, &valid, sizeof valid);
+  }
+  if (jit_end(page, start + room, LJS_OK)) {
+    free(b);
+    return NULL;
+  }
+  *b = (struct vm_block){*at, fallback, start, slot, room, 0, counter, 1, plan->count, 1, 0, 0};
+#ifdef __aarch64__
+  if (fallback && slot - counter == FNDESC_JIT - FNDESC_COUNTER)
+    memcpy(&fallback->resume, counter + FNDESC_RESUME - FNDESC_COUNTER, sizeof fallback->resume);
+#endif
+  for (size_t i = 0; i < plan->count; i++) {
+    b->users[i] = (struct vm_user){cells[i]->users, b};
+    cells[i]->users = b->users + i;
+    if (!(cells[i]->object >> 48)) *(uintptr_t *)(cells[i]->object + NONEXT) |= PROTO_CELL;
+  }
+  // The JIT caller installs start in the slot after we link the block.
+  *at = b;
+  m->published += room;
+  return start;
+}
+
+intptr_t js_import_code(ljs_script *s, const ljs_module *module) {
+  if (strlen(module->source) > LJS_MAX_SOURCE) return LJS_LIMIT;
+  return js_compile_import(s, module);
+}
+
+// Mappings of Wasm modules, instances, memories, tables and globals. The JS
+// collector marks the ones in use (wasm_js_gc.inc) and frees the others.
+struct wasm_map {
+  size_t size, code_size;
+  char *code;
+  struct wasm_map *link;
+  size_t charge;
+  unsigned kind, live;
+  _Alignas(16) unsigned char data[];
+};
+
+struct wasm_group {
+  struct wasm_group *next;
+  size_t id;
+  struct wasm_group *more;
+  size_t bucket;
+  unsigned count, size;
+};
+
+struct wasm_state {
+  struct wasm_map **maps;
+  size_t count, capacity;
+  uintptr_t low, high;
+  size_t charge, budget;
+  struct wasm_group *groups;
+  ljs_script *script;
+};
+
+_Static_assert(offsetof(struct wasm_map, data) == WASM_MAP_DATA &&
+  offsetof(struct wasm_map, link) == WASM_MAP_DATA + MAP_LINK &&
+  offsetof(struct wasm_map, kind) == WASM_MAP_DATA + MAP_KIND &&
+  offsetof(struct wasm_map, live) == WASM_MAP_DATA + MAP_LIVE, "Wasm mapping layout");
+_Static_assert(offsetof(struct wasm_state, maps) == MapItems && offsetof(struct wasm_state, count) == MapCount &&
+  offsetof(struct wasm_state, low) == MapLow && offsetof(struct wasm_state, high) == MapHigh &&
+  offsetof(struct wasm_state, charge) == MapCharge && offsetof(struct wasm_state, budget) == MapBudget &&
+  offsetof(struct wasm_state, script) == WASM_POOL, "Wasm state layout");
+
+#define WASM_BUDGET ((size_t)64 << 20)
+
+static void *wasm_reserve(size_t size) {
+  void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  return p == MAP_FAILED ? NULL : p;
+}
+
+// SCRATCH bytes come before the mapping.
+static struct wasm_map *wasm_map(size_t size, size_t scratch) {
+  char *p = wasm_reserve((size += sizeof(struct wasm_map)) + scratch);
+  if (!p) return NULL;
+  struct wasm_map *map = (void *)(p + scratch);
+  map->size = size;
+  return map;
+}
+
+static void wasm_release(struct wasm_map *map) {
+  if (map->code_size) munmap(map->code, map->code_size);
+  munmap(map, map->size);
+}
+
+static struct wasm_state *wasm_state(ljs_script *s) {
+  struct wasm_state **state = (void *)((char *)s + WASM_STATE);
+  if (!*state && (*state = wasm_reserve(WASM_STATE_SIZE))) {
+    (*state)->script = s;
+    (*state)->budget = WASM_BUDGET;
+  }
+  return *state;
+}
+
+static void wasm_bounds(struct wasm_state *w) {
+  struct wasm_map *last = w->count ? w->maps[w->count - 1] : NULL;
+  w->low = last ? (uintptr_t)w->maps[0] : 0;
+  w->high = last ? (uintptr_t)last + last->size : 0;
+}
+
+// Give the mapping to the script. BYTES is the memory it is likely to touch.
+static void *wasm_own(struct wasm_state *w, struct wasm_map *map, unsigned kind, size_t bytes) {
+  if (w->count == w->capacity) {
+    size_t capacity = w->capacity ? w->capacity * 2 : 64;
+    struct wasm_map **maps = realloc(w->maps, capacity * sizeof *maps);
+    if (!maps) {
+      wasm_release(map);
+      return NULL;
+    }
+    w->maps = maps;
+    w->capacity = capacity;
+  }
+  size_t low = 0, high = w->count;
+  while (low < high) {
+    size_t middle = (low + high) / 2;
+    if (w->maps[middle] < map) low = middle + 1;
+    else high = middle;
+  }
+  memmove(w->maps + low + 1, w->maps + low, (w->count++ - low) * sizeof *w->maps);
+  w->maps[low] = map;
+  wasm_bounds(w);
+  map->kind = kind;
+  // Address space is limited too, so count a small part of it.
+  map->charge = bytes + (map->size >> 12);
+  w->charge += map->charge;
+  return map->data;
+}
+
+// Keep the module's new type groups. They outlive it because the ids in
+// other modules depend on them.
+static int wasm_publish(struct wasm_state *w, unsigned char *module) {
+  char *root = (char *)w;
+  for (struct wasm_group *g = *(struct wasm_group **)(module + TypeNew); g; g = g->more) {
+    struct wasm_group *copy = malloc(g->size);
+    if (!copy) return LJS_LIMIT;
+    memcpy(copy, g, g->size);
+    struct wasm_group **bucket = (void *)(root + g->bucket);
+    copy->next = *bucket;
+    *bucket = copy;
+    copy->more = w->groups;
+    w->groups = copy;
+  }
+  return LJS_OK;
+}
+
+__attribute__((visibility("hidden")))
+int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out, const void *options) {
+  if (length < 8) return LJS_INVALID;
+  // Guest references can cross realms, so all realms share one type table.
+  struct wasm_state *w = wasm_state(s), *types = wasm_state(*(ljs_script **)((char *)s + REALM_ROOT));
+  // Each function or element item takes at least one byte. Type groups and constant
+  // expressions expand into aligned records.
+  size_t items = WASM_FUNCTIONS + 32 * (length < MaxFuncs ? length : MaxFuncs), pool = (items + 8 * length + 15) & -16;
+  struct wasm_map *map = w && types ? wasm_map(pool + 33 * length, WASM_SCRATCH) : NULL;
+  if (!map) return LJS_LIMIT;
+  unsigned char *module = map->data;
+  *(unsigned char **)(module + ElementPool) = module + items;
+  *(unsigned char **)(module + TypePool) = module + pool;
+  void *copy = memcpy(module + pool + 32 * length, bytes, length);
+  if (out) *(void **)(module + WASM_PREVIOUS) = types;
+  char *code = map->code = jit_begin(WASM_CODE_SIZE);
+  int status = LJS_LIMIT;
+  if (code) {
+    map->code_size = WASM_CODE_SIZE;
+    *(char **)(module + WASM_POOL) = code;
+    *(char **)(module + WASM_CODE_END) = code;
+    status = js_wasm_parse(module, copy, length, options);
+    char *end = *(char **)(module + WASM_CODE_END);
+    status = jit_end(code, end, status);
+    if (!status) js_perf_native("wasm", code, end - code);
+    // Only parsing writes code. Return the unused address space.
+    size_t page = (size_t)sysconf(_SC_PAGESIZE), used = (end - code + page - 1) & ~(page - 1);
+    if (!status && used < WASM_CODE_SIZE && !munmap(code + used, WASM_CODE_SIZE - used)) map->code_size = used;
+  }
+  if (status || !out) {
+    if (code) munmap(code, map->code_size);
+    munmap((char *)map - WASM_SCRATCH, WASM_SCRATCH + map->size);
+    return status;
+  }
+  munmap((char *)map - WASM_SCRATCH, WASM_SCRATCH);
+  status = wasm_publish(types, module);
+  if (status) wasm_release(map);
+  else if (!(*out = wasm_own(w, map, MAP_PLAIN, map->code_size + 8 * length + 0x40000))) status = LJS_LIMIT;
+  return status;
+}
+
+__attribute__((visibility("hidden")))
+void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes) {
+  struct wasm_state *w = wasm_state(s);
+  struct wasm_map *map = w ? wasm_map(size, 0) : NULL;
+  return map ? wasm_own(w, map, kind, bytes + 0x10000) : NULL;
+}
+
+// Free the mappings that the last mark did not reach.
+#ifdef __x86_64__
+__attribute__((force_align_arg_pointer))
+#endif
+__attribute__((visibility("hidden")))
+void js_wasm_release(struct wasm_state *w) {
+  char **at = (void *)((char *)w + VmPrevious);
+  while (*at) {
+    struct wasm_map *map = (void *)(*at - WASM_MAP_DATA);
+    if (map->live) at = (void *)(*at + VmPrevious);
+    else *at = *(char **)(*at + VmPrevious);
+  }
+  size_t count = 0, charge = 0;
+  for (size_t i = 0; i < w->count; i++) {
+    struct wasm_map *map = w->maps[i];
+    if (map->live || map->kind == MAP_HEAP) {
+      map->live = 0;
+      charge += map->charge;
+      w->maps[count++] = map;
+    } else wasm_release(map);
+  }
+  w->count = count;
+  wasm_bounds(w);
+  w->charge = 0;
+  w->budget = charge < WASM_BUDGET ? WASM_BUDGET : charge > WASM_BUDGET * 64 ? WASM_BUDGET * 64 : charge;
+}
+
+static void free_code(ljs_script *s) {
+  void **workspace = (void *)((char *)s + ARENA_CACHE);
+  if (*workspace) {
+    munmap(*workspace, ARENA_SIZE);
+    *workspace = NULL;
+  }
+  struct wasm_state **state = (void *)((char *)s + WASM_STATE), *w = *state;
+  if (!w) return;
+  for (size_t i = 0; i < w->count; i++) wasm_release(w->maps[i]);
+  for (struct wasm_group *g = w->groups; g; ) {
+    struct wasm_group *more = g->more;
+    free(g);
+    g = more;
+  }
+  free(w->maps);
+  munmap(w, WASM_STATE_SIZE);
+  *state = NULL;
+}
+
+#define REALM_SPAN SCRIPT_MAPPING
+#define REALM_WORD(s, offset) (*(uintptr_t *)((char *)(s) + (offset)))
+
+// A major mark does not scan the shadow realms up front. It scans one when it
+// finds a word that points into it, and frees the ones that it never reached.
+struct realm_trace {
+  uintptr_t low, high;
+  ljs_script *found;  // reached but not scanned, through REALM_LINK
+  // Waiting realms by address in GiB. Two realms cannot start in the same GiB.
+  ljs_script *map[1 << 17];
+  unsigned char seen[POOL_TAGS / 8];  // one bit for each block that was scanned
+};
+
+_Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)2 << 30, "realm map");
+_Static_assert(REALM_TRACER + 8 <= ARENA_CACHE, "realm state");
+
+static void realm_words(struct realm_trace *t, const char *p, const char *end, size_t step) {
+  uintptr_t low = t->low, span = t->high - low;
+  for (; p + 8 <= end; p += step) {
+    uintptr_t word;
+    memcpy(&word, p, sizeof word);
+    word &= 0x7fffffffffff;
+    if (word - low >= span) continue;
+    for (size_t i = word >> 30, n = 0; n < 3 && n <= i; n++) {
+      ljs_script *r = t->map[i - n];
+      if (!r || word - (uintptr_t)r >= REALM_SPAN) continue;
+      t->map[i - n] = NULL;
+      REALM_WORD(r, REALM_STATE) = REALM_LIVE;
+      REALM_WORD(r, REALM_LINK) = (uintptr_t)t->found;
+      t->found = r;
+      break;
+    }
+  }
+}
+
+// The same areas as Lpool_roots and Lrealm_roots.
+static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
+  char *p = (char *)s, *start = (char *)REALM_WORD(s, POOL_START);
+  // Skip the realm list, compiler state that can refer to an unmapped arena,
+  // and POOL_TAG_BASE, which only looks like an address.
+  static const unsigned spans[][2] = {
+    {0, REALM_NEXT}, {REALM_NEXT + 8, ARENA}, {RT_DISPATCH, GEN_WITH}, {LAZY_CACHE, ARENA_TOP},
+    {ARENA_TOP + 8, PARSE_ARROWS}, {PARSE_ARROWS + 16, POOL_TAG_BASE}, {POOL_TAG_BASE + 8, HEADER_BYTES},
+  };
+  for (size_t i = 0; i < sizeof spans / sizeof *spans; i++) realm_words(t, p + spans[i][0], p + spans[i][1], 8);
+  realm_words(t, p + SYMBOLS, (char *)REALM_WORD(s, NEXT_NAME), 8);
+  realm_words(t, p + GLOBALS, p + GLOBALS + REALM_WORD(s, SLOTS) + 8, 8);
+  // The first two words of the string area are its own bounds.
+  realm_words(t, p + STRINGS + 16, (char *)REALM_WORD(s, STRINGS), 1);
+  if (REALM_WORD(s, MODULE_HOST)) realm_words(t, p + COMPILED_START, (char *)REALM_WORD(s, COMPILED_END), 1);
+  realm_words(t, start + POOL_SPACE, (char *)REALM_WORD(s, HEAP), 1);
+  if (!pool || REALM_WORD(s, POOL_FREE) == UINTPTR_MAX) return;
+  size_t end = REALM_WORD(s, REALM_WORD(s, POOL_END) == REALM_WORD(s, POOL_FRESH) ? POOL_TOP : POOL_FRESH);
+  realm_words(t, start, (char *)end, 8);
+}
+
+// Scan the blocks that the mark of S reached since the last call.
+static void realm_blocks(struct realm_trace *t, ljs_script *s) {
+  char *start = (char *)REALM_WORD(s, POOL_START);
+  const unsigned char *tags = (void *)REALM_WORD(s, POOL_MARK);
+  size_t count = (REALM_WORD(s, POOL_FRESH) - (uintptr_t)start) / 8;
+  for (size_t i = 0; i < count; i += 8) {
+    uint64_t marks;
+    memcpy(&marks, tags + i, sizeof marks);
+    marks &= 0x8080808080808080;
+    if (!marks) continue;
+    unsigned bits = marks * 0x0002040810204081 >> 56 & ~t->seen[i / 8];
+    t->seen[i / 8] |= bits;
+    for (; bits; bits &= bits - 1) {
+      size_t block = i + __builtin_ctz(bits), size = tags[block] & 127;
+      char *p = start + block * 8;
+      if (size == 127) size = *(uint32_t *)p;
+      realm_words(t, p, p + size * 8, 8);
+    }
+  }
+}
+
+#ifdef __x86_64__
+#define REALM_CALL __attribute__((visibility("hidden"), force_align_arg_pointer))
+#else
+#define REALM_CALL __attribute__((visibility("hidden")))
+#endif
+
+// Start to look for dead shadow realms in the major mark of S.
+REALM_CALL void js_realm_begin(ljs_script *s, const char *sp, const char *top) {
+  ljs_script *root = (void *)REALM_WORD(s, REALM_ROOT);
+  struct realm_trace *t = (void *)REALM_WORD(root, REALM_TRACER);
+  // The setup of a new realm has its own stack. The callers' frames are not on it.
+  if (!t || REALM_WORD(root, STACK_TOP) - (uintptr_t)top > 64) return;
+  t->low = UINTPTR_MAX;
+  t->high = 0;
+  t->found = NULL;
+  for (ljs_script *r = root; r; r = (void *)REALM_WORD(r, REALM_NEXT)) {
+    if (r == s || !REALM_WORD(r, REALM_STATE)) continue;
+    REALM_WORD(r, REALM_STATE) = REALM_WAITING;
+    t->map[(uintptr_t)r >> 30] = r;
+    if ((uintptr_t)r < t->low) t->low = (uintptr_t)r;
+    if ((uintptr_t)r + REALM_SPAN > t->high) t->high = (uintptr_t)r + REALM_SPAN;
+  }
+  if (!t->high) return;
+  REALM_WORD(s, REALM_TRACE) = (uintptr_t)t;
+  memset(t->seen, 0, (REALM_WORD(s, POOL_FRESH) - REALM_WORD(s, POOL_START)) / 64 + 1);
+  realm_words(t, sp, top, 8);
+  // Realms that already wait are scanned when they are reached.
+  for (ljs_script *r = root; r; r = (void *)REALM_WORD(r, REALM_NEXT))
+    if (r == s || !REALM_WORD(r, REALM_STATE)) realm_scan(t, r, r != s);
+}
+
+REALM_CALL void js_realm_words(ljs_script *s, const char *p, const char *end) {
+  realm_words((void *)REALM_WORD(s, REALM_TRACE), p, end, 8);
+}
+
+// Return the next shadow realm that the mark must scan, or NULL.
+REALM_CALL ljs_script *js_realm_next(ljs_script *s) {
+  struct realm_trace *t = (void *)REALM_WORD(s, REALM_TRACE);
+  if (!t->found) realm_blocks(t, s);
+  ljs_script *r = t->found;
+  if (r) {
+    t->found = (void *)REALM_WORD(r, REALM_LINK);
+    realm_scan(t, r, 1);
+  }
+  return r;
+}
+
+// Free the shadow realms that still wait. Return the charge of the others.
+REALM_CALL size_t js_realm_end(ljs_script *s) {
+  struct realm_trace *t = (void *)REALM_WORD(s, REALM_TRACE);
+  REALM_WORD(s, REALM_TRACE) = 0;
+  // Take their buffers off the list of buffers with several views.
+  uintptr_t *link = &REALM_WORD(REALM_WORD(s, REALM_ROOT), VIEW_BUFFERS), next;
+  if (*link) {
+    js_shared_lock(s);
+    while ((next = (intptr_t)*link < 0 ? ~*link : *link)) {
+      ljs_script *r = NULL;
+      for (size_t i = next >> 30, n = 0; n < 3 && !r; n++)
+        if (t->map[i - n] && next - (uintptr_t)t->map[i - n] < REALM_SPAN) r = t->map[i - n];
+      if (r) *link = REALM_WORD(next, TB_LINK);
+      else link = &REALM_WORD(next, TB_LINK);
+    }
+    js_shared_unlock(s);
+  }
+  size_t live = 0;
+  uintptr_t *at = &REALM_WORD(REALM_WORD(s, REALM_ROOT), REALM_NEXT);
+  while (*at) {
+    ljs_script *r = (void *)*at;
+    if (REALM_WORD(r, REALM_STATE) == REALM_WAITING) {
+      t->map[(uintptr_t)r >> 30] = NULL;
+      *at = REALM_WORD(r, REALM_NEXT);
+      ljs_free(r);
+      continue;
+    }
+    if (REALM_WORD(r, REALM_STATE)) live += REALM_CHARGE;
+    at = &REALM_WORD(r, REALM_NEXT);
+  }
+  return live;
+}
+
+static void free_realms(ljs_script *s) {
+  ljs_script **head = (void *)((char *)s + REALM_NEXT);
+  while (*head) {
+    ljs_script *child = *head;
+    *head = *(ljs_script **)((char *)child + REALM_NEXT);
+    ljs_free(child);
+  }
+  void **trace = (void *)((char *)s + REALM_TRACER);
+  if (*trace) munmap(*trace, sizeof(struct realm_trace));
+  *trace = NULL;
+}
+
+void ljs_free(ljs_script *s) {
+  if (!s) return;
+  if (*(void **)((char *)s + THREAD_GROUP)) js_threads_close(s, 1);
+  int child = *(ljs_script **)((char *)s + REALM_ROOT) != s;
+  if (!child) free_realms(s);
+  free_code(s);
+  free(*(void **)((char *)s + MODULE_HOST));
+  struct regexp_code *m = (void *)((char *)s + REGEXP_CODE);
+  if (m->base) munmap(m->base, REGEXP_BYTES);
+  vm_sweep(s, NULL, 0);
+  size_t guard = (size_t)sysconf(_SC_PAGESIZE);
+  munmap((char *)s - guard, SCRIPT_MAPPING + STACK_SPACE + 2 * guard);
+}
+
+struct module_host {
+  const ljs_module *root;
+  ljs_loader load;
+  void *context;
+  size_t as_module;
+  void *first, *last;
+  size_t slots;
+  ljs_module input;
+  const char *prelude;
+  char name[];
+};
+
+// The compile arena of the bytecode pipeline. Pages are committed on use.
+void *js_vm_arena(size_t size) {
+  void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  return p == MAP_FAILED ? NULL : p;
+}
+
+void js_vm_release(void *p, size_t size) {
+  munmap(p, size);
+}
+
+// Clear a range and give its whole pages back to the system. macOS only
+// takes them back at once if a new mapping replaces them.
+#ifdef __x86_64__
+__attribute__((force_align_arg_pointer))
+#endif
+void js_release_pages(ljs_script *s, char *from, char *to) {
+  (void)s;
+  uintptr_t page = sysconf(_SC_PAGESIZE);
+  char *start = (char *)(((uintptr_t)from + page - 1) & ~(page - 1));
+  char *end = (char *)((uintptr_t)to & ~(page - 1));
+#ifdef __APPLE__
+  if (start < end && mmap(start, end - start, PROT_READ | PROT_WRITE, MAP_FLAGS | MAP_FIXED, -1, 0) != MAP_FAILED) {
+#else
+  if (start < end && !madvise(start, end - start, MADV_DONTNEED)) {
+#endif
+    memset(from, 0, start - from);
+    memset(end, 0, to - end);
+    return;
+  }
+  memset(from, 0, to - from);
+}
+
+// Larger arenas go back to the system instead of staying committed.
+#define ARENA_KEEP (4 << 20)
+
+// Only names, AST nodes and bytecode rely on zeroed storage.
+void js_vm_recycle(ljs_script *s, char *p, char *end) {
+  char **cache = (void *)(REALM_WORD(s, REALM_ROOT) + ARENA_CACHE);
+  if (*cache || end - p > ARENA_KEEP) {
+    munmap(p, ARENA_SIZE);
+    return;
+  }
+  memset(p + ARENA_HEAD, 0, end - p - ARENA_HEAD);
+  *cache = p;
+}
+
+// The work area of the bytecode JIT. A thread keeps one mapping and clears
+// what a compile used: a fresh mapping would fault on every page again.
+#ifdef __aarch64__
+#define JIT_ARENA_SIZE 0x10000000
+#else
+#define JIT_ARENA_SIZE 0x1000000
+#endif
+
+static pthread_key_t jit_key;
+static int jit_key_error;
+
+static void jit_release(void *p) {
+  munmap(p, JIT_ARENA_SIZE);
+}
+
+static void jit_init(void) {
+  jit_key_error = pthread_key_create(&jit_key, jit_release);
+}
+
+void *js_jit_arena(void) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, jit_init);
+  void *p = jit_key_error ? NULL : pthread_getspecific(jit_key);
+  if (p && !pthread_setspecific(jit_key, NULL)) return p;
+  return js_vm_arena(JIT_ARENA_SIZE);
+}
+
+void js_jit_recycle(char *p, size_t head, char *values, char *values_end, char *arena, char *arena_end) {
+  if (values_end - values + (arena_end - arena) > ARENA_KEEP || jit_key_error ||
+      pthread_getspecific(jit_key) || pthread_setspecific(jit_key, p)) {
+    jit_release(p);
+    return;
+  }
+  memset(p, 0, head);
+  memset(values, 0, values_end - values);
+  memset(arena, 0, arena_end - arena);
+}
+
+const ljs_module *js_module_load(struct module_host *host, const ljs_module *from, const char *specifier) {
+  const ljs_module *m = host->load ? host->load(from->name, specifier, host->context) : NULL;
+  return m && m->name ? m : NULL;
+}
+
+static int compile(ljs_script **out, const char *source, struct module_host *host,
+                   ljs_script *owner, size_t *offset) {
+  if (offset) *offset = 0;
+  if (!out) return LJS_INVALID;
+  *out = NULL;
+  if (!source || (host && !host->root->name)) return LJS_INVALID;
+  size_t length = strlen(source);
+  if (length > LJS_MAX_SOURCE) return LJS_LIMIT;
+  if (host && host->prelude) {
+    size_t extra = strlen(host->prelude);
+    if (extra > LJS_MAX_SOURCE) return LJS_LIMIT;
+  }
+  if (host && host->as_module) {
+    source = "";
+  }
+  // The stack follows the script. A guard page comes before each of them.
+  size_t guard = (size_t)sysconf(_SC_PAGESIZE);
+  size_t size = SCRIPT_MAPPING + STACK_SPACE + 2 * guard;
+  char *base = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  if (base == MAP_FAILED) return LJS_LIMIT;
+  ljs_script *s = (void *)(base + guard);
+  if (mprotect(base, guard, PROT_NONE) || mprotect((char *)s + SCRIPT_MAPPING, guard, PROT_NONE)) {
+    munmap(base, size);
+    return LJS_LIMIT;
+  }
+  *(ljs_script **)((char *)s + REALM_ROOT) = owner ? owner : s;
+  *(char **)((char *)s + STACK_TOP) = base + size;
+  s->source = s->start = source;
+  if (host) {
+    struct module_host *copy = malloc(sizeof(*host) + strlen(host->root->name) + 1);
+    if (!copy) {
+      ljs_free(s);
+      return LJS_LIMIT;
+    }
+    *copy = *host;
+    strcpy(copy->name, host->root->name);
+    copy->input = (ljs_module){copy->name, host->root->source, 0};
+    copy->root = &copy->input;
+    *(struct module_host **)((char *)s + MODULE_HOST) = copy;
+  }
+  int status = js_compile(s);
+  if (status) {
+    if (offset) {
+      // Modules parse a copy. Report syntax errors only in the requested source.
+      void *root = *(void **)((char *)s + MODULE_ROOT);
+      void *current = *(void **)((char *)s + MODULE_CURRENT);
+      if (s->source == source || (status == LJS_INVALID && root && current == root))
+        *offset = s->start - s->source;
+    }
+    ljs_free(s);
+    return status;
+  }
+  s->source = s->start = NULL;
+  *out = s;
+  return LJS_OK;
+}
+
+int ljs_compile(ljs_script **out, const char *source, size_t *offset) {
+  return compile(out, source, NULL, NULL, offset);
+}
+
+int ljs_compile_script(ljs_script **out, const ljs_module *source, ljs_loader load,
+                       void *context, size_t *offset) {
+  return ljs_compile_script_with_prelude(out, source, NULL, load, context, offset);
+}
+
+int ljs_compile_script_with_prelude(ljs_script **out, const ljs_module *source, const char *prelude,
+                                    ljs_loader load, void *context, size_t *offset) {
+  struct module_host host = { .root = source, .load = load, .context = context, .prelude = prelude };
+  return compile(out, source ? source->source : NULL, &host, NULL, offset);
+}
+
+int ljs_compile_module(ljs_script **out, const ljs_module *module, const char *prelude,
+                       ljs_loader load, void *context, size_t *offset) {
+  struct module_host host = { .root = module, .load = load, .context = context,
+                              .as_module = 1, .prelude = prelude };
+  return compile(out, module ? module->source : NULL, &host, NULL, offset);
+}
+
+void ljs_set_realm_host(ljs_script *s, const char *setup) {
+  if (s) *(const char **)((char *)s + REALM_SETUP) = setup;
+}
+
+void ljs_set_async_op(ljs_script *s, ljs_async_op callback, void *context) {
+  if (!s || *(void **)((char *)s + RUN_NAMES)) return;
+  *(ljs_async_op *)((char *)s + ASYNC_HANDLER) = callback;
+  *(void **)((char *)s + ASYNC_CONTEXT) = context;
+}
+
+ljs_script *js_new_realm(ljs_script *s, int shadow) {
+  ljs_script *owner = *(ljs_script **)((char *)s + REALM_ROOT);
+  const char *setup = *(const char **)((char *)s + REALM_SETUP);
+  struct module_host *parent = *(struct module_host **)((char *)s + MODULE_HOST);
+  struct module_host host = {0};
+  if (shadow && parent) {
+    host.root = parent->root;
+    host.load = parent->load;
+    host.context = parent->context;
+  }
+  void **trace = (void *)((char *)owner + REALM_TRACER);
+  if (shadow && !*trace && !(*trace = js_vm_arena(sizeof(struct realm_trace)))) return NULL;
+  ljs_script *child;
+  if (compile(&child, shadow ? "" : setup, host.root ? &host : NULL, owner, NULL)) return NULL;
+  if (shadow) *(size_t *)((char *)child + REALM_STATE) = REALM_LIVE;
+  else ljs_set_realm_host(child, setup);
+  ljs_script **head = (void *)((char *)owner + REALM_NEXT);
+  *(ljs_script **)((char *)child + REALM_NEXT) = *head;
+  *head = child;
+  return js_run(child, NULL) ? NULL : child;
+}
+
+static int run(ljs_script *s, const char **result, size_t mode) {
+  if (result) *result = NULL;
+  if (!s) return LJS_INVALID;
+  size_t *active = (void *)((char *)s + RUN_MODE);
+  if (*active) return LJS_INVALID;
+  *active = mode;
+  void **names = (void *)((char *)s + RUN_NAMES);
+  size_t *slots = (void *)((char *)s + RUN_SLOTS);
+  int status;
+  if (*names) {
+    status = js_resume(s, result);
+  } else {
+    free_realms(s);
+    *names = *(void **)((char *)s + NEXT_NAME);
+    *slots = *(size_t *)((char *)s + SLOTS);
+    status = js_run(s, result);
+  }
+  *active = 0;
+  if (status == LJS_PENDING) return status;
+  if (*(void **)((char *)s + THREAD_GROUP)) js_threads_close(s, 0);
+  if (*(void **)((char *)s + NEXT_NAME) != *names && *(size_t *)((char *)s + NAMES_INDEXED)) {
+    // The next run gets other names in the same records.
+    *(size_t *)((char *)s + NAMES_INDEXED) = 0;
+    memset((char *)s + NAME_HEADS, 0, NAME_BUCKETS * 4);
+  }
+  *(void **)((char *)s + NEXT_NAME) = *names;
+  *(size_t *)((char *)s + SLOTS) = *slots;
+  *names = NULL;
+  vm_sweep(s, NULL, *(uintptr_t *)((char *)s + HEAP_START));
+  free_code(s);
+  return status;
+}
+
+int ljs_poll(ljs_script *s, const char **result) {
+  return run(s, result, RUN_POLL);
+}
+
+int ljs_run(ljs_script *s, const char **result) {
+  return run(s, result, RUN_BLOCK);
+}
+
+void ljs_set_print(ljs_script *s, ljs_print print, void *context) {
+  if (!s) return;
+  *(ljs_print *)((char *)s + PRINT_HANDLER) = print;
+  *(void **)((char *)s + PRINT_CONTEXT) = context;
+}
+
+void js_print(const char *text, int last, ljs_script *s) {
+  char *root = *(char **)((char *)s + REALM_ROOT);
+  ljs_print print = *(ljs_print *)(root + PRINT_HANDLER);
+  if (print) {
+    print(text, last, *(void **)(root + PRINT_CONTEXT));
+    return;
+  }
+  for (const char *p; (p = strstr(text, "\xc0\x80")); text = p + 2) {
+    fwrite(text, 1, p - text, stdout);
+    putchar(0);
+  }
+  fputs(text, stdout);
+  putchar(last ? '\n' : ' ');
+}
+
+long long js_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+static uint32_t zone_word(const unsigned char *p) {
+  return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+// POSIX offsets and transition times use signed hh[:mm[:ss]].
+static int64_t zone_time(char **p) {
+  int sign = **p == '-' ? -1 : 1;
+  if (**p == '-' || **p == '+') (*p)++;
+  int64_t ms = 0;
+  for (int unit = 3600000; unit >= 1000; unit /= 60) {
+    char *start = *p;
+    long value = strtol(start, p, 10);
+    if (*p == start || value < 0 || value > (unit == 3600000 ? 167 : 59)) return INT64_MAX;
+    ms += value * unit;
+    if (**p != ':' || unit == 1000) break;
+    (*p)++;
+  }
+  return sign * ms;
+}
+
+// Decode the system TZif table into millisecond transition/offset pairs.
+size_t js_zone_file(int64_t *out, const char *name) {
+  char path[256];
+  if (!name) {
+    // As in libc, a colon may come first and an empty TZ means UTC.
+    name = getenv("TZ");
+    if (!name) name = "/etc/localtime";
+    if (*name == ':') name++;
+    if (!*name) name = "UTC";
+    if (*name == '/') {
+      if (!strstr(name, "/zoneinfo/")) {
+        ssize_t n = readlink(name, path, sizeof(path) - 1);
+        if (n < 0) return 0;
+        path[n] = 0;
+        name = path;
+      }
+      name = strstr(name, "/zoneinfo/");
+      if (!name) return 0;
+      name += 10;
+    }
+  }
+  if (!*name || *name == '/' || strlen(name) >= 56 || strstr(name, "..") ||
+      name[strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-./")])
+    return 0;
+  char *id = (char *)(out + 2);
+  strcpy(id, name);
+  snprintf(path, sizeof path, "/usr/share/zoneinfo/%s", id);
+  FILE *fp = fopen(path, "rb");
+  if (!fp) return 0;
+  unsigned char data[32769];
+  size_t length = fread(data, 1, sizeof data - 1, fp);
+  fclose(fp);
+  data[length] = 0;
+  if (length < 44 || memcmp(data, "TZif", 4)) return 0;
+  size_t width = 4;
+  unsigned char *header = data;
+  if (data[4]) {
+    size_t skip = 44 + zone_word(data+20) + (size_t)zone_word(data+24)
+      + 8UL*zone_word(data+28) + 5UL*zone_word(data+32)
+      + 6UL*zone_word(data+36) + zone_word(data+40);
+    if (skip + 44 > length || memcmp(data + skip, "TZif", 4)) return 0;
+    header += skip;
+    width = 8;
+  }
+  size_t count = zone_word(header + 32), types = zone_word(header + 36);
+  size_t end = (header - data) + 44 + count*(width + 1) + types*6;
+  if (!types || count > ZONE_TRANSITIONS || end > length) return 0;
+  unsigned char *stamp = header + 44, *index = stamp + width*count, *info = index + count;
+  size_t changes = 0;
+  int64_t offset = (int32_t)zone_word(info) * 1000LL;
+  out[1] = offset;
+  for (size_t i = 0; i < count; i++, stamp += width) {
+    if (index[i] >= types) return 0;
+    int64_t sec = (int32_t)zone_word(stamp);
+    if (width == 8) sec = sec * 4294967296LL + zone_word(stamp + 4);
+    if (sec > INT64_MAX / 1000) sec = INT64_MAX / 1000;
+    if (sec < INT64_MIN / 1000) sec = INT64_MIN / 1000;
+    int64_t next = (int32_t)zone_word(info + 6*index[i]) * 1000LL;
+    if (next == offset) continue;
+    out[10 + 2*changes] = sec * 1000;
+    out[11 + 2*changes] = offset = next;
+    changes++;
+  }
+  out[0] = changes;
+  // Keep recurring rules after the explicit transitions. The assembly
+  // builds a small window around the requested year on first use.
+  size_t tail = end + (width + 4) * zone_word(header + 28) + zone_word(header + 20)
+                + zone_word(header + 24) + zone_word(header + 40);
+  size_t size = 80 + 16*changes;
+  out[9] = INT64_MAX;
+  if (tail >= length || data[tail] != '\n' || !strchr((char *)data + tail, ',')) return size;
+  char *p = (char *)data + tail + 1;
+  int64_t offsets[2];
+  for (int i = 0; i < 2; i++) {
+    if (*p == '<') {
+      p = strchr(p, '>');
+      if (!p) return size;
+      p++;
+    } else {
+      p += strspn(p, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    }
+    offsets[i] = i && *p == ',' ? offsets[0] + 3600000 : -zone_time(&p);
+    if (offsets[i] == -INT64_MAX) return size;
+  }
+  int64_t *rules = out + 10 + 2*changes;
+  for (int i = 0; i < 2; i++) {
+    int month, week, day, n;
+    if (sscanf(p, ",M%2d.%1d.%1d%n", &month, &week, &day, &n) != 3 ||
+        month < 1 || month > 12 || week < 1 || week > 5 || day > 6) return size;
+    p += n;
+    int64_t time = 7200000;
+    if (*p == '/') {
+      p++;
+      time = zone_time(&p);
+      if (time == INT64_MAX) return size;
+    }
+    int64_t *rule = rules + 5*i;
+    if (i && month < rules[0]) {
+      memcpy(rule, rules, 5 * sizeof(*rule));
+      rule = rules;
+    }
+    // Week five means the last occurrence, starting seven days before next month.
+    rule[0] = month + (week == 5);
+    rule[1] = week == 5 ? -6 : 1 + 7*(week - 1);
+    rule[2] = day;
+    rule[3] = time - offsets[i];
+    rule[4] = offsets[1-i];
+  }
+  out[9] = changes ? out[8 + 2*changes] : INT64_MIN;
+  int64_t *window = rules + 10;
+  window[1] = offset;
+  window[2] = INT64_MIN;
+  window[10] = out[9];
+  window[11] = offset;
+  return size + ZONE_RULE_BYTES;
+}
+
+// For wall times, use the earlier offset in a repeated or skipped hour.
+long long js_timezone(long long ms, int wall) {
+  time_t t = ms / 1000 - (ms % 1000 < 0);
+  struct tm local;
+  if (!localtime_r(&t, &local)) return 0;
+  long offset = local.tm_gmtoff;
+  if (wall) {
+    time_t prior = t - 86400;
+    if (localtime_r(&prior, &local)) {
+      long first = local.tm_gmtoff;
+      time_t candidate = t - first;
+      if (localtime_r(&candidate, &local)) {
+        offset = local.tm_gmtoff;
+        if (first < offset) {
+          candidate = t - offset;
+          if (localtime_r(&candidate, &local) && local.tm_gmtoff == first) offset = first;
+        }
+      }
+    }
+  }
+  return offset * 1000LL;
+}

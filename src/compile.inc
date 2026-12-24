@@ -1,0 +1,395 @@
+// Compile the script at [S,SOURCE] to bytecode.
+// In: [S,SOURCE] = source text
+// Out: [S,SCRIPT_DESC] = function descriptor (FNDESC_*)
+// Clobbers: A, B, C, D, E, F, G, H, T, P
+// Preserves: K, J, S, R
+Lcompile_script:
+  entry
+  // BigInt literals use the compact allocation cursor.
+  mov A,S
+  plus(A,STRINGS)
+  ld(B,A,0)
+  keep(A,B)
+  keep(P,K)
+  ld(A,S,SOURCE_COPY)
+  keep(J,A)
+  imm(A,0)
+  st(A,S,ARENA)
+  mov A,SP
+  st(A,S,COMPILE_FAIL_SP)
+  ld(A,S,HEAP)
+  st(A,S,SAVED_HEAP)
+  ld(A,S,NEXT_NAME)
+  st(A,S,SAVED_NAME)
+  ld(A,S,SLOTS)
+  st(A,S,SAVED_SLOTS)
+  imm(A,0)
+  st(A,S,EVAL_SITE)
+  st(A,S,EVAL_PENDING)
+  st(A,S,EVAL_BLOCK)
+  st(A,S,EVAL_TARGET)
+  st(A,S,EVAL_VARS)
+  mov A,S
+  imm(B,SCRIPT_BYTES-POOL_SPACE-0x100000)
+  ld(C,S,HEAP_START)
+  jz(C,1f)
+  imm(B,SCRIPT_BYTES-0x100000)
+1:
+  plus(A,B)
+  st(A,S,COMPILE_HEAP_LIMIT)
+#ifdef __aarch64__
+  adr x9,Linterp_ops_size
+  ldp w10,w11,[x9]
+  cmp w10,w11
+  eq 1f
+  brk 2
+1:
+#endif
+  ld(A,S,MODULE_CURRENT)
+  jnz(A,1f)
+  ld(A,S,MODULE_HOST)
+  jz(A,1f)
+  ld(B,A,80)
+  jz(B,1f)
+  // Compile the prelude in its own scope and keep its source for toString.
+  ld(P,S,HEAP)
+  mov D,P
+  ld(H,S,COMPILE_HEAP_LIMIT)
+  invoke(Lsource_part)
+  cmp D,H
+  hs Lcompile_limit
+  put(a,D,0)
+  plus(D,8)
+  mask(D,-8)
+  st(D,S,HEAP)
+  st(P,S,SOURCE)
+  invoke(Lcompile_functions)
+  ld(A,S,SCRIPT_DESC)
+  st(A,S,PRELUDE_DESC)
+  ld(A,S,NEXT_NAME)
+  st(A,S,PRELUDE_END)
+  ld(A,SP,16)
+  st(A,S,SOURCE)
+  st(A,S,START)
+  imm(A,0)
+  st(A,S,SOURCE_COPY)
+1:
+  invoke(Lcompile_functions)
+  ld(A,S,MODULE_HOST)
+  jz(A,1f)
+  imm(B,0)
+  st(B,A,80)
+1:
+  // The source copy for Function.prototype.toString ends with the script.
+  st(P,SP,16)
+  take(J,B)
+  take(P,K)
+  plus(SP,16)
+  leave
+
+Lcompile_functions:
+  entry
+  imm(A,ARENA_SIZE)
+  system(js_vm_arena)
+  jz(A,Lcompile_limit)
+  st(A,S,ARENA)
+  mov J,A
+  imm(B,NAME_SLOTS)
+  invoke(Lcompile_arena_setup)
+  ld(P,S,SOURCE)
+  invoke(Lparse_program)
+  invoke(Lgen_functions)
+  ld(A,S,PARSE_FUNCTIONS)
+  ld(P,A,FUNC_END)
+  ld(A,S,ARENA)
+  imm(B,ARENA_SIZE)
+  system(js_vm_release)
+  imm(A,0)
+  st(A,S,ARENA)
+  // Compile a literal eval once and share its bytecode across calls.
+  ld(R,S,EVAL_PENDING)
+  jz(R,2f)
+1:
+  ld(A,R,-8)
+  mov B,R
+  invoke(Lcompile_eval)
+  ld(B,R,-8)
+  jz(B,11f)
+  st(A,R,0)
+11:
+  ld(R,R,-16)
+  st(R,S,EVAL_PENDING)
+  jnz(R,1b)
+2:
+  leave
+Lcompile_eval_conflict:
+Lcompile_reject:
+  imm(R,-1)
+  jump Lcompile_abort
+Lcompile_limit:
+  imm(R,RangeErr)
+Lcompile_abort:
+  ld(A,S,EVAL_SITE)
+  jz(A,1f)
+  ld(A,S,EVAL_PENDING)
+  jz(A,Lcompile_eval_fail)
+  cmp R,-1
+  eq Lcompile_eval_early
+  ld(B,S,COMPILE_FAIL_SP)
+  ld(B,B,16)
+  st(B,S,SOURCE)
+  st(B,S,START)
+  ld(C,A,-24)
+  plus(B,C)
+  st(B,S,TOK_START)
+  imm(A,0)
+  st(A,S,EVAL_SITE)
+  st(A,S,EVAL_TARGET)
+  st(A,S,EVAL_VARS)
+1:
+  imm(A,0)
+  st(A,S,EVAL_PENDING)
+#ifdef LJS_VM_DEBUG
+  cmp R,-1
+  eq 1f
+  // Stop where the bytecode pipeline gave up.
+#ifdef __aarch64__
+  brk 3
+#else
+  ud2
+#endif
+1:
+#endif
+  ld(A,S,COMPILE_FAIL_SP)
+  mov SP,A
+  ld(A,S,MODULE_CURRENT)
+  jnz(A,2f)
+  ld(A,SP,16)
+  ld(B,S,SOURCE)
+  cmp A,B
+  eq 1f
+  st(A,S,TOK_START)
+1:
+  st(A,S,SOURCE)
+  st(A,S,START)
+  imm(A,0)
+  st(A,S,PRELUDE_END)
+  st(A,S,PRELUDE_DESC)
+  st(A,S,SCRIPT_DESC)
+2:
+  // The heap is rewound, so forget the keys interned since the start.
+  ld(B,S,SAVED_HEAP)
+  ld(D,S,HEAP)
+  .macro forget_keys table,slots
+    mov C,S
+    imm(E,\table)
+    plus(C,E)
+    imm(E,\slots)
+1:
+    ld(A,C,0)
+    cmp A,B
+    lo 2f
+    cmp A,D
+    hs 2f
+    imm(A,0)
+    st(A,C,0)
+2:
+    plus(C,8)
+    minus(E,1)
+    jnz(E,1b)
+  .endm
+  forget_keys KEY_CACHE,KEY_SLOTS
+#ifdef __aarch64__
+  forget_keys KEY_MORE,KEY_MORE_SLOTS
+#endif
+  st(B,S,HEAP)
+  ld(A,S,SAVED_NAME)
+  st(A,S,NEXT_NAME)
+  ld(A,S,SAVED_SLOTS)
+  st(A,S,SLOTS)
+  ld(A,S,ARENA)
+  jz(A,1f)
+  imm(B,ARENA_SIZE)
+  system(js_vm_release)
+1:
+  imm(A,0)
+  st(A,S,ARENA)
+  take(J,B)
+  st(B,S,SOURCE_COPY)
+  take(P,K)
+  take(B,C)
+  st(C,B,0)
+  ld(A,S,TOK_START)
+  st(A,S,START)
+  cmp R,-1
+  eq Lreport_syntax_error
+#ifdef LJS_VM_AUDIT
+  imm(A,-7)
+  jump Lexit
+#else
+  jump Lthrow_limit
+#endif
+
+// J = the new arena, B = name table capacity.
+Lcompile_arena_setup:
+  entry
+  mov A,B
+  minus(A,1)
+  st32(a,S,NAME_MASK)
+  mov A,B
+  shrq(A,1)
+  st32(a,S,NAME_LEFT)
+  mov A,J
+  imm(C,ARENA_SIZE-ARENA_SCRATCH-ARENA_WIDE-ARENA_RANGES)
+  plus(A,C)
+  st(A,S,ARENA_END)
+  imm(C,ARENA_SCRATCH+ARENA_WIDE)
+  plus(A,C)
+  st(A,S,GEN_HANDLERS)
+  mov A,J
+  plus(A,2048)
+  st(A,S,GEN_CONSTS)
+  plus(J,ARENA_HEAD)
+  st(J,S,PARSE_NAMES)
+  shlq(B,3)
+  plus(J,B)
+  imm(A,0)
+  st(A,S,PARSE_FN)
+  st(A,S,PARSE_SCOPE)
+  st(A,S,PARSE_NO_IN)
+  st(A,S,PARSE_ARROWS)
+  invoke(Llex_keywords)
+  leave
+
+// Restore the state of the script after an eval compilation.
+.macro compile_eval_restore
+  imm(A,0)
+  st(A,S,ARENA)
+  st(A,S,EVAL_BLOCK)
+  st(A,S,EVAL_POS)
+  st(A,S,EVAL_END)
+  st(A,S,EVAL_SITE)
+  st(A,S,EVAL_TARGET)
+  st(A,S,EVAL_VARS)
+  take(C,D)
+  st(C,S,SOURCE)
+  st(D,S,SCRIPT_DESC)
+  take(J,C)
+  st(C,S,SOURCE_COPY)
+.endm
+
+#include "compile_global.inc"
+#include "compile_lazy.inc"
+#include "compile_eval.inc"
+
+// A syntax error found by a runtime helper while compiling.
+Lcompile_syntax_error:
+  ld(B,S,ARENA)
+  jnz(B,Lcompile_reject)
+  jump Lreport_syntax_error
+
+// A = bytes, a multiple of 8. Returns cleared compile heap memory in A.
+Lgen_heap:
+  ld(D,S,EVAL_BLOCK)
+  jnz(D,Lgen_eval_heap)
+  mov C,A
+  ld(A,S,HEAP)
+  plus(A,7)
+  mask(A,-8)
+  mov B,A
+  plus(B,C)
+  ld(D,S,COMPILE_HEAP_LIMIT)
+  cmp B,D
+  hs Lcompile_limit
+  st(B,S,HEAP)
+  imm(D,0)
+  mov E,A
+1:
+  st(D,E,0)
+  plus(E,8)
+  cmp E,B
+  lo 1b
+  ret
+
+// Keep a cell that only the syntax tree refers to. The collector doesn't
+// scan the arena. Cells of a compiled script are in the linear heap.
+// In: A = tagged or raw cell
+// Out: A unchanged
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_keep:
+  ld(B,S,EVAL_BLOCK)
+  jz(B,1f)
+  entry
+  keep(A,A)
+  imm(A,8)
+  invoke(Lgen_heap)
+  mov B,A
+  take(A,C)
+  st(A,B,0)
+  leave
+1:
+  ret
+
+// Link a compilation's closure blocks both ways. A frame or JIT slot can
+// keep any one of them alive, and unaligned bytecode operands are missed
+// by the collector's aligned scan.
+Lgen_eval_heap:
+  ld(B,S,EVAL_POS)
+  mov C,B
+  plus(C,A)
+  ld(D,S,EVAL_END)
+  cmp C,D
+  hi 1f
+  st(C,S,EVAL_POS)
+  mov A,B
+  ret
+1:
+  entry
+  mov B,A
+  plus(B,16)
+  cmp B,4096
+  hs 2f
+  // A short expression and its descriptor usually fit in 512 bytes.
+  ld(C,S,EVAL_BLOCK)
+  cmp C,-1
+  ne 11f
+  cmp B,128
+  hi 11f
+  imm(B,512)
+  jump 2f
+11:
+  imm(B,4096)
+2:
+  mov C,B
+  invoke(Lallocate_cell)
+  plus(B,C)
+  st(B,S,EVAL_END)
+  // If the pool is full, the linear heap may still hold old run data.
+  ld(D,S,POOL_START)
+  cmp C,D
+  lo 21f
+  ld(D,S,POOL_MARK)
+  cmp C,D
+  lo 22f
+21:
+  mov D,C
+  imm(E,0)
+211:
+  st(E,D,0)
+  plus(D,8)
+  cmp D,B
+  lo 211b
+22:
+  ld(D,S,EVAL_BLOCK)
+  st(C,S,EVAL_BLOCK)
+  cmp D,-1
+  eq 3f
+  st(C,D,8)
+  st(D,C,0)
+3:
+  plus(C,16)
+  plus(A,C)
+  st(A,S,EVAL_POS)
+  mov A,C
+  leave

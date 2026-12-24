@@ -1,0 +1,808 @@
+Lsize_key: .asciz "size"
+Ladd_key: .asciz "add"
+Lkeys_key: .asciz "keys"
+Lmap_iter_tag: .asciz "Map Iterator"
+Lset_iter_tag: .asciz "Set Iterator"
+.p2align 2
+
+// The owner field of a method is the raw collection type.
+Lcollection_proto:
+  entry
+  keep(C,R)
+  minus(R,NativeRef)
+  cmp R,PromiseCtor
+  eq 8f
+  cmp R,MapCtor
+  hi 1f
+8:
+  literal Tag+IteratorSymbol+2
+  mov B,A
+  literal Tag+CollectionSpecies
+  invoke(Ladd_property)
+  imm(E,ACCESSOR+CONFIG)
+  st(E,D,24)
+1:
+  invoke(Lnew_object)
+  tagged A,NativeRef
+  plus(A,R)
+  addr(B,Lconstructor_key)
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+  literal Tag+ToStringTagSymbol
+  mov B,A
+  imm(A,StrTag)
+  bits(A,G)
+  invoke(Ladd_property)
+  imm(E,CONFIG)
+  st(E,D,24)
+  addr(G,Lbuiltins)
+2:
+  ld(A,G,0)
+  mov H,A
+  mask(H,65535)
+  cmp H,0
+  eq 6f
+  shrq(A,16)
+  mask(A,65535)
+  plus(G,5)
+  cmp A,R
+  ne 5f
+  imm(A,Tag)
+  plus(A,H)
+  mov B,G
+  cmp H,CollectionMethods+4
+  eq 9f
+  cmp H,CollectionMethods+20
+  ne 3f
+9:
+  addr(B,Lsize_key)
+  invoke(Ladd_property)
+  imm(E,ACCESSOR+CONFIG)
+  st(E,D,24)
+  jump 5f
+3:
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+  cmp H,CollectionMethods+6
+  ne 4f
+  addr(B,Lkeys_key)
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+  jump 7f
+4:
+  cmp H,CollectionMethods+23
+  ne 5f
+7:
+  mov H,A
+  literal Tag+IteratorSymbol
+  mov B,A
+  mov A,H
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,24)
+5:
+  invoke(Lskip_name)
+  jump 2b
+6:
+  tag_object A,C
+  take(C,R)
+  leave
+
+// Move to the next live entry. A deleted entry keeps its previous link, so
+// an iterator stopped there can return to the live part of the list.
+.macro collection_step item,key,hole
+  imm(\hole,Tag)
+  plus(\hole,ArrayHole)
+991:
+  ld(\key,\item,COLLECTION_KEY)
+  cmp \key,\hole
+  ne 992f
+  ld(\item,\item,COLLECTION_PREV)
+  jump 991b
+992:
+  ld(\item,\item,COLLECTION_NEXT)
+.endm
+
+.macro collection_init
+  imm(B,0)
+  st(B,C,COLLECTION_SIZE)
+  st(B,C,COLLECTION_HEAD)
+  st(B,C,COLLECTION_TABLE)
+  st(B,C,COLLECTION_MASK)
+  mov B,C
+  plus(B,COLLECTION_HEAD)
+  st(B,C,COLLECTION_TAIL)
+.endm
+
+Lcollection_new:
+  keep(A,C)
+  string_key Lproto_key
+  invoke(Llookup)
+Lcollection_create:
+  keep(A,R)
+  // Weak containers get a flagged size word and a link for the collector.
+  ld(D,SP,24)
+  imm(E,Tag)
+  minus(D,E)
+  minus(D,NativeRef)
+  imm(B,72)
+  cmp D,FinalCtor
+  eq 1f
+  cmp D,WeakSetCtor
+  lo 2f
+  cmp D,WeakRefCtor
+  hi 2f
+1:
+  invoke(Lweak_object)
+  jump 3f
+2:
+  invoke(Lallocate_object)
+3:
+  take(B,R)
+  st(B,C,PROTO)
+  take(F,D)
+  imm(E,Tag)
+  minus(D,E)
+  minus(D,NativeRef)
+  st(D,C,8)
+  cmp D,ShadowCtor
+  eq Lshadow_new
+  cmp D,FinalCtor
+  ne 1f
+  cmp F,0
+  eq Lthrow_type_error
+  ld(A,R,-16)
+  invoke(Lcallable)
+  ne Lthrow_type_error
+  st(A,C,32)
+  imm(E,0)
+  st(E,C,40)
+  st(E,C,64)
+  // The cleanup job record: next, state, registry and queued flag.
+  record_cell E,32
+  st(E,C,48)
+  imm(F,0)
+  st(F,E,0)
+  st(F,E,24)
+  imm(F,JOB_FINAL)
+  st(F,E,8)
+  tag_object F,C
+  st(F,E,16)
+  tag_object E,C
+  jump Lcollection_finish
+1:
+  cmp D,WeakRefCtor
+  ne 1f
+  cmp F,0
+  eq Lthrow_type_error
+  ld(E,R,-16)
+  invoke(Lweak_key)
+  ne Lthrow_type_error
+  st(E,C,32)
+  ld(E,S,REALM_ROOT)
+  ld(E,E,WEAK_EPOCH)
+  st(E,C,40)
+  tag_object E,C
+  jump Lcollection_finish
+1:
+  collection_init
+  mov E,A
+  cmp F,0
+  eq Lcollection_finish
+  ld(A,R,-16)
+  mov B,A
+  imm(F,Tag)
+  minus(B,F)
+  cmp B,1
+  ls Lcollection_finish
+  keep(E,A)
+  mask(D,1)
+  addr(B,Ladd_key)
+  cmp D,0
+  eq 1f
+  addr(B,Lset_key)
+1:
+  imm(F,StrTag)
+  bits(B,F)
+  keep(D,E)
+  mov C,E
+  invoke(Llookup)
+  invoke(Lcallable)
+  ne Lthrow_type_error
+  ld(B,SP,8)
+  keep(A,B)
+  ld(A,SP,40)
+  imm(F,0)
+  keep(A,F)
+  keep(F,F)
+  mov B,SP
+  invoke(Literation_open)
+2:
+  mov B,SP
+  invoke(Literation_next)
+  cmp B,0
+  eq 5f
+  keep(A,A)
+  addr(A,Lcollection_close)
+  protect
+  ld(E,SP,96)
+  ld(D,SP,104)
+  keep(E,D)
+  ld(A,SP,64)
+  ld(B,SP,128)
+  cmp B,0
+  ne 3f
+  keep(A,A)
+  imm(A,1)
+  jump 4f
+3:
+  invoke(Lis_object)
+  lo Lthrow_type_error
+  mov B,A
+  imm(A,0)
+  imm(C,At)
+  invoke(Lbinary)
+  keep(A,A)
+  ld(B,SP,80)
+  imm(A,One)
+  imm(C,At)
+  invoke(Lbinary)
+  keep(A,A)
+  imm(A,2)
+4:
+  mov B,SP
+  invoke(Ldispatch)
+  mov SP,D
+  plus(SP,16)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,48)
+  jump 2b
+5:
+  ld(E,SP,64)
+  plus(SP,80)
+Lcollection_finish:
+  mov A,E
+  mov D,R
+  leave
+Lcollection_close:
+  plus(SP,16)
+  jump Literation_throw
+
+#include "collection_weak.inc"
+
+Lcollection_method:
+  imm(B,ObjTag)
+  cmp A,B
+  lo Lthrow_type_error
+  mov B,A
+  untag B
+  minus(C,CollectionMethods)
+  mov H,C
+  shrq(H,4)
+  plus(H,SetCtor)
+  ld(E,B,8)
+  cmp E,H
+  ne Lthrow_type_error
+  mask(C,15)
+  // Map.get and Map.set already have a checked receiver and raw arguments.
+  cmp H,MapCtor
+  ne 2f
+  cmp C,8
+  eq 3f
+  cmp C,0
+  ne 2f
+3:
+  cmp F,0
+  eq 2f
+  ld(E,D,-16)
+  imm(G,Tag)
+  cmp F,1
+  eq Lcollection_key
+  ld(G,D,-32)
+  jump Lcollection_key
+2:
+  cmp H,SetCtor
+  ne 1f
+  cmp C,8
+  hs Lset_operation
+  cmp C,2
+  hi 1f
+  cmp F,0
+  eq 1f
+  ld(E,D,-16)
+  mov G,E
+  jump Lcollection_key
+1:
+  cmp C,4
+  ne 1f
+  ld(A,B,COLLECTION_SIZE)
+  invoke(Llength_number_value)
+  jump Ldispatch_done
+1:
+  cmp C,3
+  eq Lcollection_clear
+  cmp C,8
+  eq 1f
+  cmp C,10
+  hs 1f
+  cmp C,5
+  hi Lcollection_iterator
+  eq Lcollection_each
+1:
+  imm(E,Tag)
+  mov G,E
+  cmp F,0
+  eq 2f
+  ld(E,D,-16)
+  cmp F,1
+  eq 2f
+  ld(G,D,-32)
+2:
+  cmp C,11
+  ne 1f
+  mov A,G
+  invoke(Lcallable)
+  ne Lthrow_type_error
+1:
+  cmp H,WeakSetCtor
+  lo 3f
+  invoke(Lweak_key)
+  eq 3f
+  cmp C,0
+  eq Lthrow_type_error
+  cmp C,10
+  hs Lthrow_type_error
+  jump Lcollection_miss
+3:
+  mask(H,1)
+  cmp H,0
+  ne 1f
+  mov G,E
+1:
+Lcollection_key:
+  mov A,E
+  flat_leaf
+  mov E,A
+  // Canonicalize both signs of zero and all NaN payloads before hashing.
+  mov D,E
+  shlq(D,1)
+  cmp D,0
+  eq 2f
+  imm(A,0xffe0000000000000)
+  cmp D,A
+  ls 1f
+  imm(A,Tag)
+  cmp E,A
+  hs 1f
+  imm(E,NaNValue)
+  jump 3f
+2:
+  imm(E,0)
+3:
+  ld(H,B,8)
+  cmp H,SetCtor
+  ne 1f
+  mov G,E
+1:
+  mov D,E
+  imm(H,Tag)
+  cmp E,H
+  hs 5f
+  // Preserve the low bits of consecutive integers for power-of-two tables.
+#ifdef __aarch64__
+  fmov d0,E
+  fcvtzs w3,d0
+  scvtf d1,w3
+  fcmp d0,d1
+  ne 6f
+  eor w3,w3,w3,lsr 13
+#else
+  movq xmm0,E
+  cvttsd2si ecx,xmm0
+  cvtsi2sd xmm1,ecx
+  ucomisd xmm0,xmm1
+  jp 6f
+  jne 6f
+  mov eax,ecx
+  shr eax,13
+  xor ecx,eax
+#endif
+  jump 2f
+6:
+  mov D,E
+  mov F,D
+  shrq(F,32)
+  xorq(D,F)
+  literal 0xff51afd7ed558ccd
+  product D,A
+  mov F,D
+  shrq(F,32)
+  xorq(D,F)
+  jump 2f
+5:
+  imm(H,StrTag)
+  cmp E,H
+  lo 3f
+  imm(H,ArrTag)
+  cmp E,H
+  hs 4f
+  untag D
+  mov T,D
+  shrq(T,3)
+  mask(T,TEXT_HASH_COUNT-1)
+  shlq(T,4)
+  plus(T,S)
+  imm(F,TEXT_HASHES)
+  plus(T,F)
+  ld(A,T,0)
+  mov H,D
+  cmp A,D
+  ld(D,T,8)
+  eq 4f
+  hash_text
+  // Only sealed pooled text keeps its contents.
+  ld(A,S,APPEND_OPEN)
+  cmp A,E
+  eq 4f
+  mov A,E
+  untag A
+  ld(F,S,POOL_FRESH)
+  cmp A,F
+  hs 4f
+  ld(F,S,POOL_START)
+  cmp A,F
+  lo 4f
+  st(A,T,0)
+  st(D,T,8)
+  jump 4f
+3:
+  big_test E,F
+  ne 4f
+  cell_ptr D
+  ld(A,D,0)
+  cmp A,0
+  eq 3f
+  ld(D,D,16)
+  jump 4f
+3:
+  ld(D,D,8)
+4:
+  mov F,D
+  shrq(F,32)
+  xorq(D,F)
+  mov F,D
+  shrq(F,16)
+  xorq(D,F)
+  mov F,D
+  shrq(F,8)
+  xorq(D,F)
+  mov F,D
+  shrq(F,3)
+  xorq(D,F)
+2:
+  ld(H,B,COLLECTION_MASK)
+  cmp H,0
+  eq Lcollection_miss
+  mask(H,D)
+  shlq(H,3)
+  ld(F,B,COLLECTION_TABLE)
+  plus(F,H)
+1:
+  ld(H,F,0)
+  cmp H,0
+  eq Lcollection_miss
+  ld(A,H,COLLECTION_KEY)
+  cmp A,E
+  eq Lcollection_hit
+  ld(A,H,COLLECTION_HASH)
+  cmp A,D
+  ne 2f
+  keep(B,C)
+  keep(D,E)
+  keep(F,G)
+  keep(H,H)
+  ld(A,H,COLLECTION_KEY)
+  mov B,E
+  imm(C,StrictEq)
+  invoke(Lbinary)
+  tagged B,3
+  cmp A,B
+  take(H,T)
+  take(F,G)
+  take(D,E)
+  take(B,C)
+  eq Lcollection_hit
+2:
+  mov F,H
+  plus(F,COLLECTION_CHAIN)
+  jump 1b
+
+Lcollection_hit:
+  cmp C,0
+  ne 1f
+  ld(A,B,8)
+  cmp A,SetCtor
+  eq Lcollection_self
+  st(G,H,COLLECTION_VALUE)
+  jump Lcollection_self
+1:
+  cmp C,8
+  lo 1f
+  ld(A,H,COLLECTION_VALUE)
+  jump Ldispatch_done
+1:
+  cmp C,2
+  ne Lcollection_true
+  ld(A,H,COLLECTION_CHAIN)
+  st(A,F,0)
+  literal Tag+ArrayHole
+  st(A,H,COLLECTION_KEY)
+  ld(D,B,8)
+  cmp D,SetCtor
+  eq 2f
+  st(A,H,COLLECTION_VALUE)
+2:
+  ld(D,H,COLLECTION_PREV)
+  ld(E,H,COLLECTION_NEXT)
+  // An iterator may keep this entry. Drop its links to later entries.
+  imm(A,0)
+  st(A,H,COLLECTION_NEXT)
+  st(A,H,COLLECTION_CHAIN)
+  st(E,D,COLLECTION_NEXT)
+  cmp E,0
+  ne 1f
+  st(D,B,COLLECTION_TAIL)
+  jump 2f
+1:
+  st(D,E,COLLECTION_PREV)
+2:
+  ld(A,B,COLLECTION_SIZE)
+  minus(A,1)
+  st(A,B,COLLECTION_SIZE)
+Lcollection_true:
+  literal Tag+3
+  jump Ldispatch_done
+
+Lcollection_miss:
+  cmp C,0
+  eq Lcollection_insert
+  cmp C,10
+  lo 1f
+  eq 2f
+  keep(B,E)
+  imm(A,Tag)
+  keep(G,A)
+  keep(E,E)
+  mov B,SP
+  imm(A,1)
+  invoke(Ldispatch)
+  plus(SP,32)
+  mov G,A
+  take(B,E)
+2:
+  invoke(Lcollection_put)
+  jump Ldispatch_done
+1:
+  imm(A,Tag)
+  cmp C,8
+  eq Ldispatch_done
+  plus(A,2)
+  jump Ldispatch_done
+
+// Recheck the key after user code, which may have changed the map.
+Lcollection_put:
+  entry
+  ld(A,B,8)
+  minus(A,SetCtor)
+  shlq(A,4)
+  tagged C,CollectionMethods
+  plus(A,C)
+  imm(C,ObjTag)
+  bits(B,C)
+  keep(A,B)
+  keep(E,E)
+  keep(G,G)
+  mov B,SP
+  imm(A,2)
+  invoke(Ldispatch)
+  take(A,B)
+  plus(SP,32)
+  leave
+
+// Buckets and a doubly linked insertion list hold the live entries.
+Lcollection_insert:
+  ld(C,B,COLLECTION_SIZE)
+  ld(F,B,COLLECTION_MASK)
+  cmp C,F
+  lo 5f
+  keep(D,E)
+  keep(G,R)
+  plus(F,1)
+  shlq(F,1)
+  cmp F,4
+  hs 1f
+  imm(F,4)
+1:
+  // Store the mask with the table. A collection can run in record_cell.
+  mov E,F
+  minus(E,1)
+  shlq(F,3)
+  record_cell D,F
+  st(E,B,COLLECTION_MASK)
+  st(D,B,COLLECTION_TABLE)
+  plus(F,D)
+  mov G,D
+  imm(A,0)
+1:
+#ifdef __aarch64__
+  stp xzr,xzr,[G],16
+  stp xzr,xzr,[G],16
+#else
+  st(A,G,0)
+  plus(G,8)
+#endif
+  cmp G,F
+  lo 1b
+  mov H,B
+  plus(H,COLLECTION_HEAD)
+2:
+  ld(H,H,COLLECTION_NEXT)
+  cmp H,0
+  eq 4f
+  ld(F,H,COLLECTION_HASH)
+  mask(F,E)
+  shlq(F,3)
+  plus(F,D)
+  ld(G,F,0)
+  st(G,H,COLLECTION_CHAIN)
+  st(H,F,0)
+  jump 2b
+4:
+  mov F,E
+  take(G,R)
+  take(D,E)
+5:
+  imm(H,COLLECTION_ENTRY)
+  ld(A,B,8)
+  cmp A,WeakSetCtor
+  lo 6f
+  imm(H,-COLLECTION_WEAK_ENTRY)
+6:
+  cmp A,SetCtor
+  ne 6f
+  imm(H,COLLECTION_VALUE)
+6:
+  record_cell H,H
+  st(E,H,COLLECTION_KEY)
+  ld(A,B,8)
+  cmp A,SetCtor
+  eq 6f
+  st(G,H,COLLECTION_VALUE)
+6:
+  st(D,H,COLLECTION_HASH)
+  mask(F,D)
+  shlq(F,3)
+  ld(A,B,COLLECTION_TABLE)
+  plus(F,A)
+  ld(A,F,0)
+  st(A,H,COLLECTION_CHAIN)
+  st(H,F,0)
+  imm(A,0)
+  st(A,H,COLLECTION_NEXT)
+  ld(A,B,COLLECTION_TAIL)
+  st(A,H,COLLECTION_PREV)
+  st(H,A,COLLECTION_NEXT)
+  st(H,B,COLLECTION_TAIL)
+  ld(C,B,COLLECTION_SIZE)
+  plus(C,1)
+  st(C,B,COLLECTION_SIZE)
+
+// Fall through to Lcollection_self.
+#include "collection_iterator.inc"
+#include "collection_set.inc"
+
+Lgroup_by:
+  entry
+  cmp F,2
+  lo Lthrow_type_error
+  ld(A,D,-32)
+  invoke(Lcallable)
+  ne Lthrow_type_error
+  ld(B,D,-16)
+  imm(E,0)
+  keep(E,E)
+  keep(E,E)
+  keep(A,C)
+  keep(B,E)
+  keep(E,E)
+  mov R,SP
+  cmp C,MapGroupBy
+  eq 1f
+  invoke(Lnew_object)
+  tagged E,1
+  st(E,C,PROTO)
+  jump 2f
+1:
+  literal Tag+NativeRef+MapCtor
+  keep(A,A)
+  mov B,SP
+  imm(A,0)
+  invoke(Lconstruct)
+  plus(SP,16)
+2:
+  st(A,R,48)
+  mov B,R
+  invoke(Literation_open)
+3:
+  mov B,R
+  invoke(Literation_next)
+  cmp B,0
+  eq 8f
+  st(A,R,64)
+  addr(A,Literation_throw)
+  protect
+  ld(A,R,56)
+  mov B,A
+  plus(B,1)
+  st(B,R,56)
+  invoke(Llength_number_value)
+  ld(B,R,32)
+  imm(C,Tag)
+  keep(B,C)
+  ld(B,R,64)
+  keep(B,B)
+  keep(A,A)
+  mov B,SP
+  imm(A,2)
+  invoke(Ldispatch)
+  plus(SP,48)
+  ld(C,R,40)
+  cmp C,MapGroupBy
+  eq 5f
+  mov B,A
+  ld(C,R,48)
+  invoke(Lfind_own)
+  cmp D,0
+  eq 4f
+  ld(A,D,16)
+  jump 7f
+4:
+  keep(B,C)
+  imm(C,91)
+  invoke(Lunary)
+  take(B,C)
+  invoke(Ladd_property)
+  jump 7f
+5:
+  st(A,R,72)
+  mov E,A
+  ld(B,R,48)
+  imm(A,24)
+  invoke(Lset_intrinsic)
+  imm(D,Tag)
+  cmp A,D
+  ne 7f
+  imm(C,91)
+  invoke(Lunary)
+  ld(B,R,48)
+  untag B
+  ld(E,R,72)
+  mov G,A
+  invoke(Lcollection_put)
+7:
+  mov B,A
+  ld(A,R,64)
+  imm(C,91)
+  invoke(Lbinary)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,32)
+  jump 3b
+8:
+  ld(A,R,48)
+  plus(SP,80)
+  leave

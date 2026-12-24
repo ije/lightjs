@@ -1,0 +1,736 @@
+#define REPLACE_SHORT 4096
+// Append C bytes at B to the output at J.
+Lreplace_copy:
+  mov A,J
+  plus(J,C)
+  mov D,S
+  plus(D,SCRIPT_SIZE)
+  cmp J,D
+  hs Lthrow_limit
+  entry
+  system(memcpy)
+  leave
+
+// Return the size of the text at A in C. B is 0 for a lone surrogate,
+// which can join a new neighbor, and for a dollar sign.
+Lreplace_size:
+  mov C,A
+1:
+  byte(b,C,0)
+  jz(B,3f)
+  plus(C,1)
+  cmp B,36
+  eq 2f
+  cmp B,237
+  ne 1b
+  byte(b,C,0)
+  cmp B,160
+  lo 1b
+2:
+  imm(B,0)
+  ret
+3:
+  minus(C,A)
+  imm(B,1)
+  ret
+
+// Copy short text around the first match of a string. Other calls quote
+// the pattern once and use the same substitution and callback path as
+// RegExp.prototype[Symbol.replace].
+Lregexp_replace_string:
+  ld(A,SP,0)
+  imm(C,Template)
+  invoke(Lunary)
+  st(A,SP,0)
+  cmp R,STRING_METHOD_replace
+  ne Lregexp_quote
+  ld(B,SP,8)
+  imm(C,StrTag)
+  xorq(C,B)
+  shrq(C,48)
+  jnz(C,Lregexp_quote)
+  keep(P,K)
+  keep(J,R)
+  mov K,A
+  untag K
+  mov A,B
+  imm(C,Template)
+  invoke(Lunary)
+  untag A
+  mov R,A
+  ld(A,SP,48)
+  untag A
+  mov P,A
+  system(strlen)
+  cmp A,REPLACE_SHORT
+  hi 9f
+  mov A,R
+  invoke(Lreplace_size)
+  jz(B,9f)
+  mov D,C
+  mov A,K
+  invoke(Lreplace_size)
+  jz(B,9f)
+  jz(C,9f)
+  // Stack: the sizes of the pattern and the replacement.
+  keep(C,D)
+  ld(J,S,HEAP)
+  mov A,P
+  mov B,K
+  invoke(Lbytes_find)
+  jz(A,4f)
+  mov B,P
+  mov P,A
+  mov C,A
+  minus(C,B)
+  invoke(Lreplace_copy)
+  ld(C,SP,0)
+  plus(P,C)
+  ld(C,SP,8)
+  jz(C,2f)
+  mov B,R
+  invoke(Lreplace_copy)
+  jump 4f
+2:
+  // Removed text can join the halves of a pair.
+  byte(a,P,0)
+  cmp A,237
+  eq 8f
+4:
+  ld(A,SP,64)
+  mov B,A
+  untag B
+  cmp B,P
+  eq 5f
+  mov A,P
+  system(strlen)
+  mov C,A
+  plus(C,1)
+  mov B,P
+  invoke(Lreplace_copy)
+  ld(A,S,HEAP)
+  st(J,S,HEAP)
+5:
+  plus(SP,16)
+  take(J,R)
+  take(P,K)
+  plus(SP,32)
+  ld(B,S,HEAP)
+  cmp A,B
+  lo Lreturn_pooled_result
+  leave
+8:
+  plus(SP,16)
+9:
+  take(J,R)
+  take(P,K)
+Lregexp_quote:
+  ld(A,SP,0)
+  imm(C,Template)
+  invoke(Lunary)
+  untag A
+  ld(B,S,HEAP)
+  mov D,B
+  mov E,S
+  plus(E,SCRIPT_SIZE)
+  minus(E,2)
+1:
+  cmp D,E
+  hi Lthrow_limit
+  byte(c,A,0)
+  plus(A,1)
+  cmp C,0
+  eq 4f
+  addr(F,Lregexp_syntax_chars)
+2:
+  byte(g,F,0)
+  cmp G,0
+  eq 3f
+  plus(F,1)
+  cmp G,C
+  ne 2b
+  imm(G,92)
+  put(g,D,0)
+  plus(D,1)
+3:
+  put(c,D,0)
+  plus(D,1)
+  jump 1b
+4:
+  put(c,D,0)
+  plus(D,1)
+  st(D,S,HEAP)
+  mov A,B
+  invoke(Lpool_string)
+  imm(B,StrTag)
+  bits(A,B)
+  addr(B,Lempty)
+  cmp R,STRING_METHOD_replaceAll
+  ne 1f
+  addr(B,Lregexp_global)
+1:
+  imm(C,StrTag)
+  bits(B,C)
+  imm(C,0)
+  invoke(Lregexp_compile)
+  ld(B,A,8)
+  bits(B,REGEXP_QUOTED)
+  st(B,A,8)
+  invoke(Lregexp_new)
+  mov B,A
+  take(C,E)
+  take(A,F)
+  jump Lregexp_replace_start
+
+Lregexp_replace_start:
+  keep(A,B)
+  mov A,E
+  invoke(Lcallable)
+  eq 1f
+  imm(C,Template)
+  invoke(Lunary)
+1:
+  mov E,A
+  take(A,B)
+  imm(C,RegExpReplace)
+  invoke(Lregexp_run)
+  leave
+
+Lregexp_global: .asciz "g"
+.p2align 2
+
+// A native string substitution cannot call user code. Keep its immutable
+// result and final match spans in a weak row, just like a cached exec.
+Lregexp_reuse_result:
+  ld(G,K,32)
+  cmp G,2
+  hi Lregexp_reuse_failed
+  imm(G,REGEXP_Y+REGEXP_QUOTED)
+  mask(G,E)
+  jnz(G,Lregexp_reuse_failed)
+  xorq(B,E)
+  mask(B,REGEXP_G)
+  jnz(B,Lregexp_reuse_failed)
+  ld(B,S,REGEXP_STATE)
+  jz(B,Lregexp_reuse_failed)
+  ld(H,R,8)
+  imm(F,StrTag)
+  xorq(F,H)
+  shrq(F,47)
+  jnz(F,Lregexp_reuse_failed)
+  ld(F,S,APPEND_OPEN)
+  cmp F,H
+  eq Lregexp_reuse_failed
+  cmp F,A
+  eq Lregexp_reuse_failed
+  mov F,A
+  untag F
+  ld(G,S,POOL_MARK)
+  cmp F,S
+  lo Lregexp_reuse_failed
+  cmp F,G
+  hs Lregexp_reuse_failed
+  cmp D,S
+  lo Lregexp_reuse_failed
+  cmp D,G
+  hs Lregexp_reuse_failed
+  mov T,H
+  untag T
+  byte(b,T,0)
+  jz(B,1f)
+  cmp T,S
+  lo Lregexp_reuse_failed
+  cmp T,G
+  hs Lregexp_reuse_failed
+1:
+  mov T,D
+  shrq(T,3)
+  xorq(F,T)
+  imm(G,0x9e37)
+  product F,G
+  mov T,F
+  shrq(T,6)
+  mask(T,8191)
+  shrq(F,19)
+  mask(F,8191)
+1:
+  shlq(F,6)
+  ld(G,S,MEMBER_TABLE)
+  minus(G,REGEXP_REPLACE_OFFSET)
+  plus(F,G)
+  ld(B,S,REGEXP_EPOCH)
+  ld(G,F,16)
+  cmp G,B
+  ne 2f
+  ld(B,F,8)
+  cmp B,D
+  ne 3f
+  ld(B,F,0)
+  cmp B,A
+  ne 3f
+  ld(B,F,24)
+  cmp B,H
+  ne 3f
+  imm(A,0)
+  invoke(Lregexp_set_last)
+  ld(A,F,32)
+  ld(B,F,40)
+  cmp B,-1
+  eq Lregexp_result
+  ld(H,S,REGEXP_STATE)
+  ld(B,K,48)
+  st(B,H,0)
+  st(B,H,8)
+  ld(B,K,32)
+  st(B,H,16)
+  plus(H,24)
+  plus(F,40)
+4:
+  ld32(c,F,0)
+  ld32(d,F,4)
+  st(C,H,0)
+  st(D,H,8)
+  plus(F,8)
+  plus(H,16)
+  minus(B,1)
+  cmp B,0
+  negv Lregexp_result
+  jump 4b
+3:
+  jz(T,2f)
+  mov F,T
+  imm(T,0)
+  jump 1b
+2:
+  st(F,R,40)
+  jump Lregexp_reuse_failed
+
+Lregexp_save_result:
+  mov B,A
+  shlq(B,17)
+  shrq(B,17)
+  ld(C,S,POOL_MARK)
+  cmp B,C
+  hs Lregexp_result
+  mov C,H
+  mask(C,1)
+  mask(H,-2)
+  ld(B,K,48)
+  st(B,H,0)
+  ld(B,K,40)
+  st(B,H,8)
+  ld(B,S,REGEXP_EPOCH)
+  st(B,H,16)
+  ld(B,R,32)
+  st(B,H,24)
+  st(A,H,32)
+  jnz(C,1f)
+  imm(B,-1)
+  st(B,H,40)
+  jump Lregexp_result
+1:
+  ld(F,S,REGEXP_STATE)
+  plus(F,24)
+  plus(H,40)
+  ld(B,K,32)
+1:
+  ld32(c,F,0)
+  ld32(d,F,8)
+  st32(c,H,0)
+  st32(d,H,4)
+  plus(F,16)
+  plus(H,8)
+  minus(B,1)
+  cmp B,0
+  negv Lregexp_result
+  jump 1b
+
+#include "regexp_replace_ascii.inc"
+
+Lregexp_replace_hit:
+  ld(H,R,40)
+  bits(H,1)
+  st(H,R,40)
+  ld(A,K,56)
+  ld(B,K,80)
+  invoke(Lregexp_join_slice)
+  st(P,K,56)
+  ld(A,R,0)
+  invoke(Lcallable)
+  eq Lregexp_replacer
+  untag A
+  mov E,A
+  mov F,E
+
+// Fall through to Lregexp_repl_scan.
+#include "regexp_replace_template.inc"
+
+Lregexp_replacer:
+  imm(B,Tag)
+  keep(A,B)
+  imm(E,0)
+1:
+  check_stack
+  mov D,E
+  shlq(D,4)
+  plus(D,K)
+  ld(A,D,80)
+  ld(B,D,88)
+  cmp A,0
+  ne 2f
+  imm(A,Tag)
+  jump 3f
+2:
+  keep(E,R)
+  minus(B,A)
+  shrq(B,1)
+  invoke(Lstring_text)
+  take(E,R)
+3:
+  keep(A,A)
+  plus(E,1)
+  ld(B,K,32)
+  cmp E,B
+  ls 1b
+  ld(B,K,80)
+  ld(D,K,0)
+  minus(B,D)
+  shrq(B,1)
+  regexp_number B
+  keep(A,A)
+  ld(A,K,48)
+  keep(A,A)
+  mov A,E
+  plus(A,2)
+  ld(B,K,40)
+  ld(B,B,72)
+  cmp B,0
+  eq 5f
+  keep(B,A)
+  invoke(Lnew_object)
+  take(B,G)
+  tagged E,1
+  st(E,C,PROTO)
+4:
+  mov A,B
+  invoke(Lregexp_named_index)
+  mov D,A
+  mov E,G
+  minus(E,1)
+  minus(E,D)
+  shlq(E,4)
+  mov D,SP
+  plus(D,E)
+  ld(A,D,0)
+  ld(H,B,0)
+  ld(B,B,8)
+  untag B
+  invoke(Ladd_property)
+  mov B,H
+  cmp B,0
+  ne 4b
+  tag_object A,C
+  keep(A,A)
+  mov A,G
+  plus(A,1)
+5:
+  mov B,SP
+  keep(P,K)
+  ld(P,R,48)
+  ld(K,R,56)
+  invoke(Ldispatch)
+  imm(C,Template)
+  invoke(Lunary)
+  take(P,K)
+  ld(B,K,32)
+  cmp B,REGEXP_STACK_CAPTURES
+  hi 1f
+  mov SP,K
+  jump 2f
+1:
+  mov SP,R
+2:
+  invoke(Lregexp_join_piece)
+Lregexp_replaced:
+  ld(A,R,24)
+  mask(A,REGEXP_G)
+  cmp A,0
+  eq Lregexp_replace_end
+  ld(A,K,80)
+  cmp A,P
+  eq Lregexp_step_input
+  jump Lregexp_attempt
+Lregexp_replace_end:
+  ld(A,K,56)
+#ifdef __aarch64__
+  // A string replacement that consumed and emitted nothing leaves
+  // the original input intact.
+  ldr B,[K]
+  cmp A,B
+  ne 1f
+  ldp B,C,[R]
+  lsr B,B,48
+  mov D,0xfffa
+  cmp B,D
+  ne 1f
+  and C,C,0xffffffffffff
+  adr D,Lempty
+  cmp C,D
+  ne 1f
+  ldr A,[K,48]
+  b Lregexp_reclaim
+1:
+#endif
+  ld(B,K,8)
+  mov C,B
+  minus(C,A)
+  cmp C,REGEXP_TAIL_BYTES
+  lo 1f
+  // Refer to a long rest of the input instead of copying it.
+  ld(A,K,48)
+  untag A
+  invoke(Lshared_units)
+  ld(D,K,0)
+  cmp A,D
+  ne 1f
+  ld(D,K,56)
+  minus(D,A)
+  shrq(D,1)
+  mov A,T
+  plus(A,D)
+  mov E,C
+  minus(E,T)
+  cmp E,B
+  eq 2f
+  mov A,T
+  keep(B,C)
+  mov C,D
+  invoke(Lstring_seek)
+  take(B,C)
+  cmp H,D
+  eq 2f
+1:
+  ld(A,K,56)
+  ld(B,K,8)
+  invoke(Lregexp_join_slice)
+  jump 5f
+2:
+  mov G,A
+  minus(C,A)
+  minus(B,D)
+  mov H,B
+  shlq(H,32)
+  bits(H,C)
+  mov B,C
+  invoke(Lstring_edges)
+  shlq(C,61)
+  bits(H,C)
+  imm(C,32)
+  invoke(Lallocate_cell)
+  imm(D,0)
+  st(D,C,0)
+  st(D,C,8)
+  st(H,C,16)
+  st(G,C,24)
+  imm(A,StrTag)
+  imm(B,0x800000000000)
+  bits(A,B)
+  bits(A,C)
+  keep(R,A)
+  ld(A,R,8)
+  ld(B,R,0)
+  shrq(B,48)
+  imm(C,0xfffa)
+  cmp B,C
+  ne 3f
+  mov B,A
+  untag B
+  addr(C,Lempty)
+  cmp B,C
+  eq 4f
+  ld(D,S,CONCAT_TOP)
+  invoke(Lconcat_result)
+  jump 4f
+3:
+  // Seal the result of a callback before it is visible.
+  imm(B,0)
+  st(B,S,APPEND_OPEN)
+4:
+  if_rope A,4f
+  untag A
+4:
+  ld(R,SP,8)
+  ld(E,S,HEAP)
+  invoke(Lconcat_pair)
+  take(R,B)
+  jump Lregexp_return
+5:
+  ld(A,R,8)
+  ld(B,R,0)
+  shrq(B,48)
+  imm(C,0xfffa)
+  cmp B,C
+  eq 1f
+  // Seal the result of a callback before it is visible.
+  imm(B,0)
+  st(B,S,APPEND_OPEN)
+  jump Lregexp_return
+1:
+  mov B,A
+  untag B
+  addr(C,Lempty)
+  cmp B,C
+  eq Lregexp_reclaim
+  ld(C,K,0)
+  release_units C,D
+  ld(D,S,CONCAT_TOP)
+  invoke(Lconcat_result)
+  jump Lregexp_done
+
+Lregexp_join_bytes:
+  cmp A,B
+  hs 3f
+  entry
+  invoke(Lregexp_bytes)
+  invoke(Lregexp_join_piece)
+  leave
+3:
+  ret
+Lregexp_bytes:
+  entry
+  ld(C,S,HEAP)
+  mov D,C
+  mov E,S
+  plus(E,SCRIPT_SIZE)
+1:
+  cmp D,E
+  hs Lthrow_limit
+  cmp A,B
+  eq 2f
+  byte(f,A,0)
+  put(f,D,0)
+  plus(A,1)
+  plus(D,1)
+  jump 1b
+2:
+  imm(F,0)
+  put(f,D,0)
+  plus(D,1)
+  st(D,S,HEAP)
+  mov A,C
+  jump Lreturn_pooled_string
+
+Lregexp_join_slice:
+  cmp A,B
+  hs 1f
+  entry
+  minus(B,A)
+  shrq(B,1)
+  // Write a short ASCII piece straight to the result of Lregexp_join_piece.
+  cmp B,32
+  hi 5f
+  ld(C,R,24)
+  cmp C,RegExpReplace
+  eq 5f
+  ld(C,R,0)
+  shrq(C,48)
+  imm(D,0xfffa)
+  cmp C,D
+  ne 5f
+  ld(D,S,CONCAT_TOP)
+  imm(C,SCRIPT_MAPPING)
+  plus(C,S)
+  minus(C,64)
+  cmp D,C
+  hi 5f
+  ld(C,R,8)
+  untag C
+  addr(E,Lempty)
+  cmp C,E
+  eq 2f
+  minus(D,1)
+2:
+  mov G,D
+  mov T,A
+  mov H,B
+3:
+  read16(e,T)
+  mov F,E
+  minus(F,1)
+  cmp F,127
+  hs 4f
+  put(e,D,0)
+  plus(T,2)
+  plus(D,1)
+  minus(H,1)
+  cmp H,0
+  ne 3b
+  put(h,D,0)
+  plus(D,1)
+  ld(C,S,CONCAT_TOP)
+  st(D,S,CONCAT_TOP)
+  cmp G,C
+  ne 2f
+  imm(A,StrTag)
+  bits(A,G)
+  st(A,R,8)
+2:
+  leave
+4:
+  imm(E,0)
+  put(e,G,0)
+5:
+  invoke(Lstring_text)
+  invoke(Lregexp_join_piece)
+  leave
+1:
+  ret
+
+Lregexp_join_piece:
+  entry
+  ld(B,R,8)
+  // A native string replacement runs without callbacks. Append each
+  // piece to the same private result and release the decoded input at exit.
+  ld(C,R,24)
+  cmp C,RegExpReplace
+  eq 4f
+  ld(C,R,0)
+  shrq(C,48)
+  imm(D,0xfffa)
+  cmp C,D
+  ne 2f
+  keep(R,R)
+  mov R,A
+  untag R
+  addr(A,Lempty)
+  untag B
+  ld(D,S,CONCAT_TOP)
+  cmp B,A
+  ne 1f
+  mov B,D
+  jump 3f
+1:
+  minus(D,1)
+3:
+  imm(C,SCRIPT_MAPPING)
+  plus(C,S)
+  invoke(Lconcat_copy)
+  st(D,S,CONCAT_TOP)
+  take(R,A)
+  imm(A,StrTag)
+  bits(A,B)
+  st(A,R,8)
+  leave
+4:
+  // A custom result before the last position is not part of the output.
+  ld(C,R,104)
+  ld(D,R,56)
+  cmp C,D
+  lo 1f
+2:
+  invoke(Lappend_string)
+  st(A,R,8)
+1:
+  leave
+
+#include "regexp_replace_custom.inc"

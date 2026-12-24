@@ -1,0 +1,730 @@
+// Named properties through the generic helpers.
+Ljit_op_GetNamed:
+  str x30,[sp,-16]!
+  bl Ljit_save
+  ldrsh x0,[BCP]
+  jit_idx x0
+  mov w1,0
+  bl Ljit_argslot
+  mov w1,1
+  mov x2,BCP
+  bl Ljit_imm
+  jit_emit ldr x16,[x22,RT_GET]
+  jit_emit blr x16
+  bl Ljit_restore
+  mov w0,0
+  bl Ljit_result16
+  ldr x30,[sp],16
+  ret
+Ljit_op_GetNamedMega:
+  str x30,[sp,-16]!
+  bl Ljit_get_begin
+  bl Ljit_mega_slot
+  jit_ins ldr x0,[x16,x23]
+  orr w0,w0,w24
+  str w0,[J],4
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// Resolve a load or store through the shared Lshape_find cache. Restore
+// the frame base in x21 before taking the slow path.
+Ljit_mega_slot:
+  mov x8,x30
+  bl Ljit_key
+  mov x30,x8
+// The same for the tagged key in x2.
+Ljit_mega_probe:
+  str x30,[sp,-16]!
+  and x2,x2,0xffffffffffff
+  mov w1,23
+  bl Ljit_imm
+  jit_emit ldr x21,[x22,MEMBER_TABLE]
+  jit_emit eor x30,x23,x17,lsr 3
+  jit_emit eor x30,x30,x30,lsr 12
+  jit_emit and x30,x30,4095
+  jit_emit add x30,x21,x30,lsl 5
+  jit_emit sub x30,x30,SHAPE_CACHE_OFFSET
+  jit_emit ldr x21,[x30]
+  jit_emit cmp x23,x21
+  jit_emit ldr x21,[x30,8]
+  jit_emit ccmp x17,x21,0,EQ
+  jit_emit ldp x23,x30,[x30,16]
+  jit_emit ldr x21,[x22,MEMBER_EPOCH]
+  jit_emit ccmp x21,x30,0,EQ
+  jit_emit ccmp x23,0,4,EQ
+  bl Ljit_base
+  mov w0,0x54000000
+  bl Ljit_bcold
+  jit_emit and x30,x17,0xffffffffffff
+  jit_emit lsr x17,x17,48
+  jit_emit cmp x17,OUTLINE_KIND
+  jit_emit b.NE .+12
+  jit_emit ldr x16,[x16,32]
+  jit_emit sub x16,x16,32
+  jit_emit ldr x17,[x30]
+  jit_emit cmp x17,MAX_SHAPE_FIELDS*8
+  jit_emit b.LS .+8
+  jit_emit ldr x30,[x30,8]
+  jit_emit sub x23,x23,x30
+  jit_emit add x16,x16,24
+  ldr x30,[sp],16
+  ret
+Ljit_op_GetArrayLength:
+  str x30,[sp,-16]!
+  bl Ljit_nospec
+  cbnz w0,Ljit_string_length
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  mov w2,w0
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x26
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  mov w0,2
+  bl Ljit_guard
+  output_begin
+    array_length x17,x16,x30
+  output_end
+  bl Ljit_allocf
+  mov w24,w0
+  jit_ins ucvtf d0,x17
+  orr w0,w0,w24
+  str w0,[J],4
+  bl Ljit_def_f
+  ldr x30,[sp],16
+  ret
+// A failed array guard may indicate a string length read.
+Ljit_string_length:
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x3,[sp,8]
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  bl Ljit_text_size
+  jit_emit ucvtf d31,x17
+  jit_ins fmov x0,d31
+  orr w0,w0,w24
+  str w0,[J],4
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// Both tiers take a tagged x16 and get the unit count in x17.
+Ljit_text_size:
+  str x30,[sp,-16]!
+  jit_emit mov x17,StrTag
+  jit_emit eor x16,x16,x17
+  jit_emit tst x16,0xffff000000000000
+  jit_ins b.NE .
+  bl Ljit_bcold
+  b 9f
+Ljit_raw_text_size:
+  str x30,[sp,-16]!
+9:
+  output_begin
+    tbz x16,47,1f
+    and x16,x16,0x7fffffffffff
+    ldr x17,[x16,16]
+    ubfx x17,x17,32,29
+    b 2f
+1:
+    ldr x17,[x22,LENGTH_SOURCE]
+    and x17,x17,0xffffffffffff
+    cmp x16,x17
+    ldr x17,[x22,LENGTH_UNITS]
+    b.EQ 2f
+    and x17,x16,4095
+    cmp x17,4064
+    b.HI 5f
+    mov x30,0
+3:
+    ldr q31,[x16,x30]
+    cmle v31.16b,v31.16b,0
+    shrn v31.8b,v31.8h,4
+    fmov x17,d31
+    cbnz x17,4f
+    add x30,x30,16
+    cmp x30,31
+    b.LO 3b
+    b 5f
+4:
+    rbit x17,x17
+    clz x17,x17
+    add x17,x30,x17,lsr 2
+    ldrb w30,[x16,x17]
+    cbnz w30,5f
+2:
+    b .
+5:
+  output_end
+  sub x0,J,4
+  str x0,[sp,8]
+  mov w1,17
+  far_addr x2,Linterp_text_size
+  bl Ljit_imm
+  jit_emit blr x17
+  ldr x0,[sp,8]
+  bl Ljit_patch
+  ldr x30,[sp],16
+  ret
+// Check the live cache as the interpreter can renew the prototype, epoch
+// and getter after a mutation.
+Ljit_typed_field:
+  str x30,[sp,-16]!
+  jit_emit ldr x30,[x16]
+  jit_emit cmp x17,TypedMarker
+  jit_emit ccmp x30,0,0,EQ
+  jit_ins b.NE .
+  bl Ljit_bcold
+  mov w1,17
+  mov x2,BCP
+  bl Ljit_imm
+  jit_emit ldurh w30,[x17,-2]
+  jit_emit cmp w30,OP_GetTypedField
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr w30,[x17,8]
+  ldr w2,[BCP,8]
+  jit_ins cmp w30,0
+  orr w0,w0,w2,lsl 10
+  str w0,[J],4
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x30,[x17,16]
+  jit_emit ldr x17,[x16,PROTO]
+  jit_emit cmp x17,x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  mov w1,17
+  mov x2,BCP
+  bl Ljit_imm
+  jit_emit ldr w30,[x17,4]
+  jit_emit ldr w17,[x22,MEMBER_EPOCH]
+  jit_emit cmp w17,w30
+  ldr x30,[sp],16
+  ret
+Ljit_op_GetTypedField:
+  str x30,[sp,-16]!
+  bl Ljit_get_begin
+  bl Ljit_typed_field
+  jit_ins b.NE .
+  bl Ljit_bcold
+  ldr w2,[BCP,8]
+  cmp w2,363
+  b.EQ 3f
+  b.LO 1f
+  jit_emit ldr x17,[x16,TYPED_COUNT]
+  b 2f
+1:
+  cmp w2,362
+  b.EQ 11f
+  far_addr x2,Ltyped_sizes
+  sub x2,x2,Float16View
+  mov w1,30
+  bl Ljit_imm
+  jit_emit ldr x17,[x16,TYPED_KIND]
+  jit_emit ldrb w17,[x30,x17]
+  jit_emit ldr x30,[x16,TYPED_COUNT]
+  jit_emit mul x17,x17,x30
+  b 2f
+11:
+  jit_emit ldrb w30,[x16,TYPED_BAD]
+  jit_emit ldr x17,[x16,TYPED_OFFSET]
+  jit_emit cmp w30,0
+  jit_emit csel x17,x17,xzr,EQ
+2:
+  jit_emit ucvtf d31,x17
+  jit_ins fmov x0,d31
+  orr w0,w0,w24
+  str w0,[J],4
+  b 4f
+3:
+  jit_ins ldr x0,[x16,TYPED_BUFFER]
+  orr w0,w0,w24
+  str w0,[J],4
+4:
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// A data property of a prototype. Any failed check takes the cold path,
+// which reads the property and teaches the cache again.
+Ljit_op_GetNamedChain:
+  str x30,[sp,-32]!
+  bl Ljit_nospec
+  cbnz w0,7f
+  // The receiver is checked once: later loads from it start at the record.
+  ldrsh x0,[BCP]
+  jit_idx x0
+  str x0,[sp,8]
+  bl Ljit_greg
+  ldr x1,[sp,8]
+  ldr x2,[BCP,8]
+  bl Ljit_shape_check
+  ldr x1,[sp,8]
+  mov x3,SLOT_SIZE
+  madd x1,x1,x3,STA
+  add x1,x1,STATE_SLOTS
+  ldr w3,[x1,SLOT_FLAGS]
+  ldr x5,[x1,SLOT_PROTO]
+  ldr x6,[BCP,16]
+  tbz w3,4,1f
+  cmp x5,x6
+  b.EQ 4f
+1:
+  jit_emit ldr x17,[x16,16]
+  ldr x2,[BCP,16]
+  bl Ljit_cmp_imm
+  jit_emit ldr x17,[x16]
+  jit_emit cmp x17,0
+  bl Ljit_guard_ne
+  ldr x1,[sp,8]
+  mov x3,SLOT_SIZE
+  madd x1,x1,x3,STA
+  ldr w0,[x1,STATE_SLOTS+SLOT_VALUE]
+  ldr x6,[BCP,16]
+  add x1,STA,STATE_SLOTS
+  ldr x5,[CTX,JIT_NSLOTS]
+2:
+  ldr w3,[x1,SLOT_VALUE]
+  cmp w3,w0
+  b.NE 3f
+  str x6,[x1,SLOT_PROTO]
+  ldr w3,[x1,SLOT_FLAGS]
+  orr w3,w3,SLOT_FLAG_PLAIN
+  str w3,[x1,SLOT_FLAGS]
+3:
+  add x1,x1,SLOT_SIZE
+  subs x5,x5,1
+  b.NE 2b
+4:
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  bl Ljit_get_guards
+  cbz w0,5f
+  ldr w0,[STA,STATE_EPOCH]
+  ldr w1,[CTX,JIT_WATCH]
+  cmp w0,w1
+  b.EQ 6f
+  str w0,[CTX,JIT_WATCH]
+  // A failed validity check means that the code is already retired.
+  // Resume at the load. The hot path keeps the proven receiver and fields.
+  bl Ljit_cold_begin
+  mov w0,1
+  str x0,[CTX,JIT_LEAVE]
+  bl Ljit_exit_body
+  bl Ljit_cold_end
+6:
+  mov w0,JIT_VAL_FLAG_METHOD
+  bl Ljit_def_g
+  ldr x9,[BCP,32]
+  ldr x9,[x9]
+  ldr x9,[x9]
+  ldr x10,[CTX,JIT_VALUES]
+  add x10,x10,x0,lsl 4
+  str x9,[x10,JIT_VAL_BITS]
+  ldr x30,[sp],32
+  ret
+5:
+  bl Ljit_get_end
+  ldr x30,[sp],32
+  ret
+7:
+  ldr x30,[sp],32
+  str x30,[sp,-16]!
+  bl Ljit_get_begin
+  ldr x2,[BCP,8]
+  bl Ljit_chain_cmp
+  bl Ljit_get_chain
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// An own property of one dictionary or function.
+// w2 is the receiver. The slot address in x17 is valid only after
+// checking the current opcode, epoch and owner together.
+.macro jit_same owner,epoch
+  jit_emit ldurh w17,[x16,-2]
+  jit_emit ldr \epoch,[x16,4]
+  jit_emit cmp w17,OP_GetNamedSame
+  jit_emit ldr w17,[x22,MEMBER_EPOCH]
+  jit_emit ccmp \epoch,w17,0,EQ
+  jit_emit ldp \owner,x17,[x16,16]
+  mov w1,0
+  mov w3,0
+  jit_rrr ccmp x0,\owner,0,EQ
+  jit_ins b.NE .
+  bl Ljit_bcold
+.endm
+// A dictionary or closure keeps its own slot until code invalidation.
+// Compare the receiver and load the current value from that descriptor.
+// w8 = receiver register, x9 = operands.
+Ljit_watch_same:
+  ldurh w0,[x9,-2]
+  cmp w0,OP_GetNamedSame
+  b.NE 9f
+  ldr w0,[x9,4]
+  ldr w1,[S,MEMBER_EPOCH]
+  cmp w0,w1
+  b.NE 9f
+  ldp x2,x1,[x9,8]
+  mov x10,ObjTag
+  cbz x2,2f
+  // A native function stores its properties in a separate dictionary.
+  cmp x1,x2
+  b.NE 1f
+  ldr x10,[S,NATIVE_CACHE]
+10:
+  cbz x10,9f
+  ldr x0,[x10,8]
+  cmp x0,x1
+  b.EQ 3f
+  ldr x10,[x10,32]
+  b 10b
+1:
+  // Math's header is a native ID, but its receiver is an object.
+  add x0,JS_TAG,MathObject
+  cmp x0,x2
+  b.EQ 2f
+  mov x10,FnTag
+2:
+  eor x10,x1,x10
+3:
+  sub x0,x10,S
+  cmp x0,COMPACT_SIZE
+  b.LO 9f
+  mov x1,SCRIPT_BYTES
+  cmp x0,x1
+  b.HS 9f
+  ldp x0,x11,[x10]
+  cbz x0,9f
+  cmp x11,x2
+  b.NE 9f
+  mov x11,0
+  stp x30,x9,[sp,-16]!
+  bl Ljit_depend
+  cbz x0,8f
+  bl Ljit_watch_guard
+  ldr x9,[sp,8]
+  mov w1,16
+  ldr x2,[x9,16]
+  bl Ljit_imm
+  mov w1,0
+  mov w2,w8
+  mov w3,0
+  jit_rrr cmp x0,x16
+  jit_ins b.NE .
+  bl Ljit_bcold
+  mov w1,17
+  ldr x2,[x9,24]
+  bl Ljit_imm
+  mov w0,1
+8:
+  ldp x30,x9,[sp],16
+  ret
+9:
+  mov w0,0
+  ret
+Ljit_op_GetNamedSame:
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr w8,[sp,8]
+  ldrh w0,[BCP,IC_GET]
+  cmp w0,OP_Star
+  b.NE 5f
+  ldrh w0,[BCP,IC_GET+4]
+  cmp w0,OP_GetNamedFn
+  b.EQ 3f
+  cmp w0,OP_GetNamedSame
+  b.NE 5f
+3:
+  mov x9,BCP
+  bl Ljit_watch_same
+  cbz x0,2f
+  bl Ljit_nospec
+  cbnz w0,1f
+  // An owner miss exits here. The remaining straight-line code can
+  // reuse the validity word until the next effect or control-flow join.
+  ldr w0,[STA,STATE_EPOCH]
+  str w0,[CTX,JIT_WATCH]
+  bl Ljit_cold_begin
+  bl Ljit_exit_body
+  bl Ljit_cold_end
+  mov w1,w24
+  mov w2,0
+  mov w3,0
+  jit_rrr ldr x0,[x17]
+  mov w0,JIT_VAL_FLAG_METHOD
+  bl Ljit_def_g
+  ldr x9,[BCP,24]
+  ldr x9,[x9]
+  ldr x10,[CTX,JIT_VALUES]
+  add x10,x10,x0,lsl 4
+  str x9,[x10,JIT_VAL_BITS]
+  ldr x30,[sp],16
+  ret
+5:
+  // Share a watch across a property chain. A standalone dictionary
+  // read follows the current owner without pinning the first receiver.
+  ldr x0,[BCP,8]
+  cbnz x0,6f
+  ldr w0,[STA,STATE_EPOCH]
+  ldr w1,[CTX,JIT_WATCH]
+  cmp w0,w1
+  b.NE 2f
+6:
+  mov x9,BCP
+  bl Ljit_watch_same
+  cbnz x0,1f
+2:
+  // The interpreter may renew the owner and address.
+  mov w1,16
+  mov x2,BCP
+  bl Ljit_imm
+  ldr x2,[sp,8]
+  jit_same x30,w30
+1:
+  mov w1,w24
+  mov w2,0
+  mov w3,0
+  jit_rrr ldr x0,[x17]
+  bl Ljit_get_end
+  ldr w9,[BCP,4]
+  ldr w10,[S,MEMBER_EPOCH]
+  cmp w9,w10
+  b.NE 4f
+  ldr x9,[BCP,24]
+  ldr x9,[x9]
+  sub x9,x9,JS_TAG
+  cmp x9,NativeRef+FromChar
+  b.EQ Ljit_predict_native
+4:
+  ldr x30,[sp],16
+  ret
+// A property that an array without own properties inherits.
+Ljit_op_GetNamedArray:
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x2,[sp,8]
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x26
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  mov w0,0x54000000
+  add w0,w0,2
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16,24]
+  mov x2,0
+  bl Ljit_chain_cmp
+  bl Ljit_get_guards
+  bl Ljit_get_end
+  ldr w9,[BCP,4]
+  ldr w10,[S,MEMBER_EPOCH]
+  cmp w9,w10
+  b.NE 1f
+  ldr x9,[BCP,32]
+  ldr x9,[x9]
+  ldr x9,[x9]
+  sub x9,x9,JS_TAG
+  sub x10,x9,ArrayMethods+2
+  sub x11,x9,ArrayMethods+11
+  cmp x9,ArrayMethods
+  ccmp x10,0,4,NE
+  ccmp x11,0,4,NE
+  b.NE 1f
+Ljit_predict_native:
+  ldr x10,[CTX,JIT_VALUES]
+  add x10,x10,x0,lsl 4
+  str x9,[x10,JIT_VAL_BITS]
+  mov w9,JIT_VAL_FLAG_NATIVE
+  str w9,[x10,JIT_VAL_FLAGS]
+1:
+  ldr x30,[sp],16
+  ret
+// A property that a string inherits.
+Ljit_op_GetNamedStr:
+  str x30,[sp,-32]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  str xzr,[sp,16]
+  ldr x0,[BCP,8]
+  cmp x0,JS_TAG
+  b.NE 1f
+  // A number lacks this key while neither dictionary changes.
+  ldr x0,[S,REALM_ROOT]
+  cmp x0,S
+  b.NE 1f
+  ldr x10,[S,NUMBER_PROTO]
+  cbz x10,1f
+  and x10,x10,0xffffffffffff
+  ldr x2,[x10,PROTO]
+  root_proto x3,x4
+  cmp x2,x3
+  b.NE 1f
+  ldr x1,[CTX,JIT_DESC]
+  ldr x1,[x1,FNDESC_CONSTS]
+  ldrh w2,[BCP,2]
+  ldr x1,[x1,x2,lsl 3]
+  and x1,x1,0xffffffffffff
+  mov x2,x10
+  bl Lscan_linear
+  cbnz x3,1f
+  add x2,S,OBJECT_PROTO
+  bl Lscan_linear
+  cbnz x3,1f
+  ldr x0,[CTX,JIT_NDEPS]
+  cmp x0,JIT_MAX_DEPS-2
+  b.HI 1f
+  mov x11,0
+  bl Ljit_depend
+  add x10,S,OBJECT_PROTO
+  bl Ljit_depend
+  bl Ljit_watch_guard
+  ldr w2,[sp,8]
+  mov w1,0
+  mov w3,0
+  jit_rrr cmp x0,x25
+  jit_emit b.HS .+12
+  mov w1,w24
+  mov w2,0
+  jit_rrr mov x0,x25
+  str J,[sp,16]
+  jit_emit b .
+1:
+  ldr x2,[sp,8]
+  jit_ins lsr x17,x0,48
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+  jit_emit mov w30,0xfffa
+  jit_emit cmp w17,w30
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Ljit_bcold
+  bl Ljit_get_guards
+  ldr x0,[sp,16]
+  cbz x0,2f
+  bl Ljit_patch
+2:
+  bl Ljit_get_end
+  ldr x30,[sp],32
+  ret
+// The same for objects of one built-in kind.
+Ljit_op_GetNamedKind:
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x2,[sp,8]
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x27
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  mov w0,0x54000000
+  add w0,w0,2
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16]
+  ldr x2,[BCP,8]
+  cbz x2,1f
+  jit_emit sub x17,x17,x16
+1:
+  bl Ljit_chain_cmp
+  jit_emit ldr x17,[x16,16]
+  ldr x2,[BCP,16]
+  bl Ljit_chain_cmp
+  jit_emit ldr x17,[x16,8]
+  ldr x2,[BCP,24]
+  bl Ljit_chain_cmp
+  bl Ljit_get_guards
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// A property that functions with only their first own properties inherit.
+Ljit_op_GetNamedFn:
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x2,[sp,8]
+  bl Ljit_get_fn
+  bl Ljit_get_guards
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+Ljit_get_fn:
+  str x30,[sp,-16]!
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x28
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  mov w0,0x54000000
+  add w0,w0,2
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16]
+  jit_ins cbz x17,.
+  bl Ljit_bcold
+  jit_emit ldr x17,[x17,PROP_SETTER]
+  mov x2,FIRST_OWN
+  bl Ljit_chain_cmp
+  jit_emit ldr x17,[x16,16]
+  ldr x2,[BCP,16]
+  bl Ljit_chain_cmp
+  ldr x30,[sp],16
+  ret
+// A property that one dictionary or function inherits.
+Ljit_op_GetNamedOne:
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  mov w1,30
+  ldr x2,[BCP,16]
+  bl Ljit_imm
+  ldr x2,[sp,8]
+  mov w1,0
+  mov w3,0
+  jit_rrr cmp x0,x30
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Ljit_bcold
+  bl Ljit_get_guards
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
