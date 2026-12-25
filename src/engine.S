@@ -1,5 +1,9 @@
 #ifdef __aarch64__
 #include "asm_arm64.inc"
+#ifndef __ARM_FEATURE_JCVT
+// Machine code uses fjcvtzs where CPU_JCVT allows it.
+.arch armv8.3-a
+#endif
 #else
 #include "asm_x64.inc"
 #endif

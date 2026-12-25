@@ -12,6 +12,10 @@
 #include <stddef.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#if defined(__linux__) && defined(__aarch64__)
+#include <sys/auxv.h>
+#include <asm/hwcap.h>
+#endif
 #if defined(__APPLE__) && defined(__aarch64__)
 #include <libkern/OSCacheControl.h>
 #define JIT_THREAD_PROTECTION 1
@@ -65,6 +69,22 @@ static inline void jit_write_begin(void) {
 }
 #endif
 
+// ARM64 cores predict indirect branches between generated code and the runtime
+// best within 512 MiB, and often not at all between regions of 4 GiB. So walk
+// hints up from the engine, first in small steps.
+static void *map_code(size_t size, int prot, int flags) {
+  const uintptr_t engine = (uintptr_t)js_compile, step = 1 << 24, near = 1 << 29;
+  for (uintptr_t offset = step; offset >> 32 == 0; offset += offset < near ? step : offset / 4) {
+    uintptr_t hint = (engine + offset) & ~(step - 1);
+    if ((hint + size) >> 32 != engine >> 32) break;
+    char *p = mmap((void *)hint, size, prot, flags, -1, 0);
+    if (p == MAP_FAILED) break;
+    if ((uintptr_t)p >> 32 == engine >> 32) return p;
+    munmap(p, size);
+  }
+  return map_pages(size, prot, flags);
+}
+
 static inline char *jit_begin(size_t capacity) {
   int prot = PROT_READ | PROT_WRITE;
   int flags = MAP_FLAGS;
@@ -72,7 +92,7 @@ static inline char *jit_begin(size_t capacity) {
   flags |= MAP_JIT;
   prot |= PROT_EXEC;
 #endif
-  char *code = map_pages(capacity, prot, flags);
+  char *code = map_code(capacity, prot, flags);
   if (code == MAP_FAILED) return NULL;
 #ifdef JIT_THREAD_PROTECTION
   jit_write_begin();
@@ -1341,6 +1361,9 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   }
   *(ljs_script **)((char *)s + REALM_ROOT) = owner ? owner : s;
   *(char **)((char *)s + STACK_TOP) = base + size;
+#if defined(__linux__) && defined(__aarch64__)
+  *(uint32_t *)((char *)s + CPU_JCVT) = getauxval(AT_HWCAP) & HWCAP_JSCVT;
+#endif
   s->source = s->start = source;
   if (!js_debug_begin(s, owner)) {
     free_script(s);

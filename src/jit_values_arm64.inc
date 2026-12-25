@@ -584,17 +584,29 @@ Ljit_isrc:
 9:
   ldr x30,[sp],16
   ret
+// Go to LABEL if the CPU has no fjcvtzs. A build can require it.
+.macro jit_no_jcvt tmp,label
+#ifndef __ARM_FEATURE_JCVT
+  ldr \tmp,[S,CPU_JCVT]
+  cbz \tmp,\label
+#endif
+.endm
+.macro jit_jcvt dest
+  jit_ins fjcvtzs w0,d0
+  orr w0,w0,\dest
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+.endm
 // Convert d[w2] modulo 2^32 and clear the high half, as fjcvtzs does. On
 // older ARM64 a value of 2^63 or more saturates: the fraction of
 // value / 2^32 then holds its low bits. d[w2] can be d30 or d31 itself, so
 // it takes the quotient while the other one takes the fraction.
 .macro jit_to_int dest
-#ifdef __ARM_FEATURE_JCVT
-  jit_ins fjcvtzs w0,d0
-  orr w0,w0,\dest
-  orr w0,w0,w2,lsl 5
-  str w0,[J],4
-#else
+  jit_no_jcvt w0,968f
+  jit_jcvt \dest
+#ifndef __ARM_FEATURE_JCVT
+  b 969f
+968:
   jit_ins fcvtzs x0,d0
   orr w0,w0,\dest
   orr w0,w0,w2,lsl 5
@@ -654,13 +666,16 @@ Ljit_isrc:
   orr w0,w0,\dest
   orr w0,w0,\dest,lsl 16
   str w0,[J],4
+969:
 #endif
 .endm
 // EQ for exact int32. A caller handling -0 can skip the sign check.
 .macro jit_exact_int dest,check_sign=1
-#ifdef __ARM_FEATURE_JCVT
-  jit_to_int \dest
-#else
+  jit_no_jcvt w0,968f
+  jit_jcvt \dest
+#ifndef __ARM_FEATURE_JCVT
+  b 969f
+968:
   jit_ins fcvtzs w0,d0
   orr w0,w0,\dest
   orr w0,w0,w2,lsl 5
@@ -679,6 +694,7 @@ Ljit_isrc:
   orr w0,w0,w2,lsl 5
   str w0,[J],4
   .endif
+969:
 #endif
 .endm
 // x0 = what Ljit_isrc returned, w1 = scratch register: emit what brings

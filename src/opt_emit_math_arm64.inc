@@ -59,10 +59,11 @@ Lopt_fp_math:
   mov w0,0
   mov w1,2
   bl Lopt_exit
-#ifdef __ARM_FEATURE_JCVT
+  jit_no_jcvt w0,5f
   mov w10,REP_INT
   b Lopt_from_double
-#else
+#ifndef __ARM_FEATURE_JCVT
+5:
   opt_emit fmov x16,d31
   b Lopt_tagged
 #endif

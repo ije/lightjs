@@ -76,19 +76,14 @@ Lopt_at:
   bl Lopt_src
   mov w10,w0
   cmp w1,REP_INT
-#ifdef __ARM_FEATURE_JCVT
   b.EQ 0f
   cmp w1,REP_FP
   b.NE Lopt_fail
   mov w1,13
   mov w2,w10
-  mov w3,0
-  opt_rrr fjcvtzs w0,d0
+  jit_exact_int w1,0
   opt_guard NE
   mov w10,13
-#else
-  b.NE Lopt_fail
-#endif
 0:
   ldr w0,[STA,NODE_A]
   mov w1,12
@@ -195,7 +190,6 @@ Lopt_at:
   b 23f
 22:
   opt_emit orr x17,x15,x15,lsr 3
-#ifdef __ARM_FEATURE_JCVT
   opt_emit tst x17,FROZEN_FLAG
   opt_guard NE
   opt_emit ldr x12,[x16,16]
@@ -223,10 +217,27 @@ Lopt_at:
   mov w1,14
   bl Lopt_double
   mov w14,w0
+  jit_no_jcvt w0,224f
   opt_emit tbz w15,30,.+20
   opt_ins fjcvtzs w17,d0
   orr w0,w0,w14,lsl 5
   str w0,[J],4
+#ifndef __ARM_FEATURE_JCVT
+  b 225f
+224:
+  // Compare all bits, because an int32 cannot hold -0. x16 has the address.
+  opt_emit tbz w15,30,.+36
+  opt_ins fcvtzs w17,d0
+  orr w0,w0,w14,lsl 5
+  str w0,[J],4
+  opt_emit scvtf d31,w17
+  opt_ins cmeq d31,d31,d0
+  orr w0,w0,w14,lsl 16
+  str w0,[J],4
+  opt_emit fmov x12,d31
+  opt_emit cmn x12,1
+225:
+#endif
   opt_guard NE
   opt_emit str w17,[x16]
   str J,[sp,-16]!
@@ -250,9 +261,6 @@ Lopt_at:
   ldr x0,[sp],16
   bl Ljit_patch
   b Lopt_advance
-#else
-  opt_emit tst x17,FROZEN_FLAG+INT_ELEMENTS
-#endif
 23:
   opt_guard NE
   opt_emit ldr x12,[x16,16]
@@ -267,8 +275,13 @@ Lopt_at:
   mov w3,w10
   opt_rrr ldr x0,[x0,w0,uxtw 3]
 Lopt_at_value:
-#ifdef __ARM_FEATURE_JCVT
+  // w11 = REP_INT if the loaded word becomes an int32 without a tag.
   ldrb w11,[STA,NODE_REP]
+#ifndef __ARM_FEATURE_JCVT
+  ldr w0,[S,CPU_JCVT]
+  cmp w0,0
+  csel w11,w11,wzr,NE
+#endif
   cmp w11,REP_INT
   b.NE 5f
   // Packed elements already carry an int32. For other arrays, the
@@ -279,7 +292,6 @@ Lopt_at_value:
   opt_guard NE
   b 6f
 5:
-#endif
   // For a numeric read, convert a packed word straight into its FP
   // register. The ordinary number check rejects holes and other tags.
   ldr w0,[STA,NODE_IMM]
@@ -389,17 +401,14 @@ Lopt_checked_view:
   mov w2,16
   mov w3,w10
   bl Ljit_put
-#ifdef __ARM_FEATURE_JCVT
   cmp w11,REP_INT
   b.EQ 7f
-#endif
   opt_emit scvtf d31,w16
   opt_emit fmov x16,d31
 7:
   ldr x0,[sp],16
   bl Ljit_patch
 8:
-#ifdef __ARM_FEATURE_JCVT
   cmp w11,REP_INT
   b.NE Lopt_tagged
   mov w1,w24
@@ -408,9 +417,6 @@ Lopt_checked_view:
   opt_rrr mov w0,w0
   mov w10,REP_INT
   b Lopt_check_factor
-#else
-  b Lopt_tagged
-#endif
 
 Lopt_element:
   ldrb w0,[STA,NODE_FLAGS]
@@ -528,16 +534,15 @@ Lopt_element:
   opt_rrr ldr d0,[x0,w0,uxtw 3]
   b Lopt_done
 14:
-#ifdef __ARM_FEATURE_JCVT
   ldrb w0,[STA,NODE_REP]
   cmp w0,REP_INT
   b.NE 0f
+  jit_no_jcvt w0,0f
   mov w1,31
   opt_rrr ldr d0,[x0,w0,uxtw 3]
   mov w10,REP_INT
   b Lopt_from_double
 0:
-#endif
   ldrb w0,[STA,NODE_REP]
   cmp w0,REP_FP
   b.NE 12f

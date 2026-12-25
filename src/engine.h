@@ -418,6 +418,7 @@
 // Every realm writes to both.
 #ifdef __aarch64__
 #define CACHE_PAGE       0x14000
+#define CPU_JCVT         0x3f98  // nonzero if the CPU has fjcvtzs
 #else
 #define CACHE_PAGE       0x3000
 #endif

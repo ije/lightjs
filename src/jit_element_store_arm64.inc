@@ -105,11 +105,13 @@ Ljit_store_element:
   str w0,[J],4
   mov w2,31
 5:
-#ifdef __ARM_FEATURE_JCVT
+  jit_no_jcvt w0,51f
   jit_ins fjcvtzs w17,d0
   orr w0,w0,w2,lsl 5
   str w0,[J],4
-#else
+#ifndef __ARM_FEATURE_JCVT
+  b 52f
+51:
   jit_ins fcvtzs w17,d0
   orr w0,w0,w2,lsl 5
   str w0,[J],4
@@ -119,6 +121,7 @@ Ljit_store_element:
   jit_emit scvtf d31,w17
   jit_emit fmov x23,d31
   jit_emit cmp x16,x23
+52:
 #endif
   mov w0,1
   bl Ljit_element_guard

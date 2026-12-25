@@ -203,16 +203,15 @@ Lopt_load:
   opt_mem ldr d0,[x0]
   b Lopt_checked_double
 3:
-#ifdef __ARM_FEATURE_JCVT
   cmp w0,REP_INT
   ccmp w0,REP_WIDE,4,NE
   b.NE 2f
+  jit_no_jcvt w1,2f
   mov w10,w0
   mov w1,31
   opt_mem ldr d0,[x0]
   b Lopt_from_double
 2:
-#endif
   cbnz w0,1f
   mov w1,w24
   opt_mem ldr x0,[x0]
@@ -234,10 +233,10 @@ Lopt_tagged:
   opt_rrr mov x0,x0
   b Lopt_done
 1:
-#ifdef __ARM_FEATURE_JCVT
   cmp w10,REP_INT
   ccmp w10,REP_WIDE,4,NE
   b.NE 11f
+  jit_no_jcvt w0,11f
   opt_emit fmov d31,x16
 Lopt_from_double:
   mov w1,w24
@@ -247,7 +246,6 @@ Lopt_from_double:
   opt_guard NE
   b Lopt_check_factor
 11:
-#endif
   opt_emit cmp x16,x25
   opt_guard HS
   cmp w10,REP_INT
