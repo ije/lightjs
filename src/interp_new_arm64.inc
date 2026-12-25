@@ -821,8 +821,15 @@ Linterp_default_parent:
 // Clobbers: x0-x8, x12, x16, x17. Preserves: x9-x11, x15 and x18-x29
 Linterp_new_instance:
   ldr x16,[x14,FLAGS]
+  mov x8,DERIVED+HAS_FIELDS
+  tst x16,x8
+  b.EQ Linterp_new_shape
+  // The attempt to fuse a base class is over: run its initializers.
+  ldr x8,[x14,FNDESC_FUSED]
+  cmn x8,1
+  b.NE 2f
   tbnz x16,HAS_FIELDS_BIT,1f
-  tbz x16,DERIVED_BIT,Linterp_new_shape
+2:
   stp x9,x10,[sp,-64]!
   stp x11,x12,[sp,16]
   stp x13,x15,[sp,32]
@@ -837,6 +844,8 @@ Linterp_new_instance:
   add sp,sp,64
   ldr x14,[x13,8]
   cbnz x16,Linterp_new_shape
+  ldr x16,[x14,FLAGS]
+  tbnz x16,HAS_FIELDS_BIT,1f
   stp x30,x0,[sp,-16]!
   mov x7,x13
   bl Linterp_default_parent

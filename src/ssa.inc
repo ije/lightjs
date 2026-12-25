@@ -85,7 +85,7 @@
 #define SSAOP_FRESH_PROTO 252 // check the prototype of a virtual instance
 #define SSAOP_FSELECT 253   // compare A and B, select B or C
 #define SSAOP_SCOPE   254   // context at a depth from closure A or the frame
-#if OP_COUNT > SSAOP_SLOT
+#if OP_UNOPTIMIZED > SSAOP_SLOT
 #error "VM bytecodes overlap optimizer operations"
 #endif
 

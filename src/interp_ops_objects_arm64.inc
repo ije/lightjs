@@ -528,12 +528,6 @@ interp_op IsType,OP_IsType
   cmp x17,x9
   interp_bool EQ
   interp_next
-interp_op Require,OP_Require
-  interp_save
-  b Linterp_require
-interp_op Suppress,OP_Suppress
-  interp_save
-  b Linterp_suppress
 interp_op DefinePrivate,OP_DefinePrivate
   interp_const x5
   ldrh w10,[PC],2
@@ -561,6 +555,47 @@ interp_op SuperBase,OP_SuperBase
   interp_next
 interp_op GetSuper,OP_GetSuper
   b Linterp_get_super
+interp_op NewContext,OP_NewContext
+  ldrh w9,[PC],2
+  ldrh w0,[PC],2
+  ldr x10,[K,FRAME_CONSTS]
+  ldr ACC,[x10,x9,lsl 3]
+  cbz w0,2f
+  interp_save
+  add x2,x0,1
+  lsl x2,x2,3
+  bl Lallocate_cell
+  str ACC,[x2]
+  add x11,x2,8
+1:
+  str JS_TAG,[x11],8
+  subs x0,x0,1
+  b.NE 1b
+  mov ACC,x2
+2:
+  interp_next
+interp_op LdaIn,OP_LdaIn
+  ldrsh x9,[PC],2
+  ldrh w10,[PC],2
+  ldr x11,[K,x9,lsl 3]
+  add x11,x11,x10,lsl 3
+  ldr ACC,[x11,8]
+  interp_next
+interp_op StaIn,OP_StaIn
+  ldrsh x9,[PC],2
+  ldrh w10,[PC],2
+  ldr x11,[K,x9,lsl 3]
+  add x11,x11,x10,lsl 3
+  str ACC,[x11,8]
+  interp_next
+interp_op ClosureIn,OP_ClosureIn
+  ldur A,[PC,2]
+  interp_save
+  bl Lclosure
+  ldrsh x10,[PC],10
+  and x9,A,0xffffffffffff
+  ldr x10,[K,x10,lsl 3]
+  b Linterp_closure_context
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:
@@ -600,6 +635,12 @@ interp_op StaOuter,OP_StaOuter
   ldrh w0,[PC],2
   bl Linterp_outer_context
   b Linterp_store_from
+interp_op Require,OP_Require
+  interp_save
+  b Linterp_require
+interp_op Suppress,OP_Suppress
+  interp_save
+  b Linterp_suppress
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

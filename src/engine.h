@@ -1710,25 +1710,31 @@ _\name:
 #define OP_HasPrivate 189     // r name, object in acc
 #define OP_Debug 190          // u32 site: start of a statement in debug code
 #define OP_IsType 191         // u16 TYPE_*: typeof acc == that name
-#define OP_Require 192        // i: throw a TypeError unless acc is an object (0) or callable (1)
-#define OP_Suppress 193       // r value, r completion token: error in acc, wrapped if the token is a throw
-#define OP_DefinePrivate 194  // k name, i offset, i size of the record: give this a private field in fused code
-#define OP_SpreadGuard 195    // acc = array spread runs a script; then the callee is no longer fused
-#define OP_JmpFused 196       // j: jump if no class of this fused code got another parent
-#define OP_SuperBase 197      // prototype of the home object of a method
-#define OP_GetSuper 198       // r base, k name: read it for this. On ARM64 a site with plain data becomes
+#define OP_DefinePrivate 192  // k name, i offset, i size of the record: give this a private field in fused code
+#define OP_SpreadGuard 193    // acc = array spread runs a script; then the callee is no longer fused
+#define OP_JmpFused 194       // j: jump if no class of this fused code got another parent
+#define OP_SuperBase 195      // prototype of the home object of a method
+#define OP_GetSuper 196       // r base, k name: read it for this. On ARM64 a site with plain data becomes
                               // a GetNamedSame with IC_GET_SUPER
+// A context of an inlined function is a raw pointer in a register.
+#define OP_NewContext 197     // k raw parent, i slots: make a context, or load the parent itself for no slots
+#define OP_LdaIn 198          // r context, i slot
+#define OP_StaIn 199          // r context, i slot
+#define OP_ClosureIn 200      // r context, function descriptor
 #ifdef __aarch64__
-#define OP_ApplyArgs 199      // r receiver, resolved method in acc
-#define OP_LocalClosure 200   // function descriptor
-#define OP_IsMethod 201       // r receiver, u16 native id: acc is that array method and can run in place
-#define OP_Unfuse 202         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
-#define OP_LdaOuter 203       // k closure, i depth, i slot: LdaContext from the context of another closure
-#define OP_StaOuter 204
-#define OP_COUNT 205
+#define OP_ApplyArgs 201      // r receiver, resolved method in acc
+#define OP_LocalClosure 202   // function descriptor
+#define OP_IsMethod 203       // r receiver, u16 native id: acc is that array method and can run in place
+#define OP_Unfuse 204         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
+#define OP_LdaOuter 205       // k closure, i depth, i slot: LdaContext from the context of another closure
+#define OP_StaOuter 206
+#define OP_UNOPTIMIZED 207    // the following ones never become nodes of the optimizer
 #else
-#define OP_COUNT 199
+#define OP_UNOPTIMIZED 201
 #endif
+#define OP_Require (OP_UNOPTIMIZED)         // i: throw a TypeError unless acc is an object (0) or callable (1)
+#define OP_Suppress (OP_UNOPTIMIZED+1)      // r value, r completion token: error in acc, wrapped if the token is a throw
+#define OP_COUNT (OP_UNOPTIMIZED+2)
 
 // Results of typeof, in the order of Ltype_names.
 #define TYPE_UNDEFINED 0

@@ -143,6 +143,10 @@ Ljit_baseline:
   je Ljit_generic
   cmp A,OP_GetSuper
   je Ljit_generic
+  .irp op,OP_NewContext,OP_LdaIn,OP_StaIn,OP_ClosureIn
+    cmp A,\op
+    je Ljit_generic
+  .endr
   cmp A,OP_SpreadCall
   je Ljit_exit
   cmp A,OP_SpreadNew

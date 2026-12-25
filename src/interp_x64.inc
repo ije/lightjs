@@ -341,13 +341,17 @@ Linterp_ops:
   interp_case OP_HasPrivate,Linterp_op_HasPrivate
   interp_case OP_Debug,Linterp_debug
   interp_case OP_IsType,Linterp_op_IsType
-  interp_case OP_Require,Linterp_require
-  interp_case OP_Suppress,Linterp_suppress
   interp_case OP_DefinePrivate,Linterp_op_DefinePrivate
   interp_case OP_SpreadGuard,Linterp_op_SpreadGuard
   interp_case OP_JmpFused,Linterp_op_JmpFused
   interp_case OP_SuperBase,Linterp_op_SuperBase
   interp_case OP_GetSuper,Linterp_op_GetSuper
+  interp_case OP_NewContext,Linterp_op_NewContext
+  interp_case OP_LdaIn,Linterp_op_LdaIn
+  interp_case OP_StaIn,Linterp_op_StaIn
+  interp_case OP_ClosureIn,Linterp_op_ClosureIn
+  interp_case OP_Require,Linterp_require
+  interp_case OP_Suppress,Linterp_suppress
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

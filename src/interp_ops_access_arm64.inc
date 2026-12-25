@@ -47,6 +47,7 @@ interp_op Closure,OP_Closure
   bl Lclosure
   and x9,A,0xffffffffffff
   ldr x10,[K,FRAME_CONTEXT]
+Linterp_closure_context:
   ldr x11,[x9,8]
   ldr x11,[x11,FNDESC_SKIP]
   cbz x11,2f

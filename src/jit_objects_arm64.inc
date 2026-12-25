@@ -125,6 +125,9 @@ Ljit_op_Closure:
 Ljit_make_closure:
   str x30,[sp,-16]!
 9:
+  mov w24,-1
+// w24 = register of the context, or -1 for the one of the frame
+Ljit_closure_in:
   mov x9,48
   tst x11,METHOD
   b.EQ 1f
@@ -143,7 +146,15 @@ Ljit_make_closure:
   jit_emit orr x17,x17,x27
   jit_ins stp x17,xzr,[x23,PROTO]
   bl Ljit_heap_store
+  tbnz w24,31,4f
+  mov w1,17
+  mov w2,0
+  mov w3,w24
+  jit_rrr mov x0,x0
+  b 5f
+4:
   jit_emit ldr x17,[x20,FRAME_CONTEXT]
+5:
   ldr x9,[x10,FNDESC_SKIP]
   cbz x9,2f
 1:
@@ -163,6 +174,102 @@ Ljit_make_closure:
   ldr x30,[sp],16
   b Ljit_result16
 
+// A closure in a context that a register has.
+Ljit_op_ClosureIn:
+  ldr x9,[CTX,JIT_TRY]
+  cbnz x9,Ljit_op_interp
+  ldur x10,[BCP,2]
+  ldr x11,[x10,FLAGS]
+  mov w0,IS_CLASS+GENERATOR
+  tst x11,x0
+  b.NE Ljit_op_interp
+  tst x11,ASYNC_BODY+ASYNC_GEN
+  b.NE Ljit_op_interp
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  mov w24,w0
+  ldur x10,[BCP,2]
+  ldr x11,[x10,FLAGS]
+  b Ljit_closure_in
+Ljit_op_NewContext:
+  ldr x9,[CTX,JIT_TRY]
+  cbnz x9,Ljit_op_interp
+  ldrh w10,[BCP,2]
+  cmp x10,32
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  cbz x10,3f
+  add x9,x10,1
+  lsl x9,x9,3
+  mov x11,32
+  cmp x9,x11
+  csel x9,x9,x11,HS
+  bl Ljit_bump
+  mov w1,17
+  bl Ljit_context_parent
+  jit_ins str x17,[x16]
+  bl Ljit_heap_store
+  mov x12,1
+1:
+  jit_ins str x25,[x16]
+  orr w0,w0,w12,lsl 10
+  bl Ljit_heap_store
+  add x12,x12,1
+  cmp x12,x10
+  b.LS 1b
+2:
+  mov w0,0
+  ldr x30,[sp],16
+  b Ljit_result16
+3:
+  mov w1,16
+  bl Ljit_context_parent
+  b 2b
+// Load the constant of a NewContext into register w1.
+Ljit_context_parent:
+  ldr x2,[CTX,JIT_DESC]
+  ldr x2,[x2,FNDESC_CONSTS]
+  ldrh w0,[BCP]
+  ldr x2,[x2,x0,lsl 3]
+  b Ljit_imm
+Ljit_op_LdaIn:
+  str x30,[sp,-16]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  ldr x2,[sp,8]
+  mov w1,w24
+  ldrh w3,[BCP,2]
+  add w3,w3,1
+  lsl w3,w3,3
+  jit_mem ldr x0,[x0]
+  mov w0,0
+  bl Ljit_def_g
+  ldr x30,[sp],16
+  ret
+Ljit_op_StaIn:
+  str x30,[sp,-16]!
+  // Inlined code can reach the same context.
+  jit_epoch
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w24,w0
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  mov w2,w0
+  mov w1,w24
+  ldrh w3,[BCP,2]
+  add w3,w3,1
+  lsl w3,w3,3
+  bl Ljit_heap_field
+  ldr x30,[sp],16
+  ret
 Ljit_op_PushContext:
   ldr x9,[CTX,JIT_TRY]
   cbnz x9,Ljit_op_interp

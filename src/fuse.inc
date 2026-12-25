@@ -96,6 +96,9 @@
 #define FUSE_AFTER       2
 #define FUSE_CHANGES_EARLY 1      // before super reads the parent
 #define FUSE_CHANGES_LATE 2       // in the arguments
+#define FUSE_CONTEXT_REGS 2       // registers for the context of an inlined function, behind its parameters
+#define FUSE_MISMATCH    1        // the high half of FU_KIND: its closure has another context
+#define FUSE_PUSHED      2        // it has made its own context
 #define FUSE_SLOW_CALL   12       // from the first register of the slow paths to their call
 #define FUSE_SLOW_ARGS   (FUSE_SLOW_CALL+1)
 #define FUSE_SLOW_REGS   20       // registers of Lfuse_recheck besides the arguments
@@ -133,6 +136,16 @@
 .macro native_value dst,id
   imm(\dst,Tag)
   plus(\dst,NativeRef+\id)
+.endm
+
+// Continue at \other unless the function of kind \reg runs in place of a call
+// by the constructor.
+.macro if_inlined reg,other
+  jz(\reg,\other)
+  cmp \reg,FUSE_SITES
+  eq \other
+  cmp \reg,FUSE_CALLBACK
+  eq \other
 .endm
 
 .macro fuse_row id,len,fmt,acc,token,handler,inline
@@ -225,6 +238,14 @@
     .set Lfuse_flags,FT_OK+FT_ENV
   .elseif (\id) == OP_PushContext || (\id) == OP_ResetIteration || (\id) == OP_CopyRest || (\id) == OP_SpreadAppend || (\id) == OP_SpreadCall
     .set Lfuse_flags,FT_SITE
+  .elseif (\id) == OP_NewContext
+    .set Lfuse_flags,FT_OK+FT_K1
+#ifdef __aarch64__
+  .elseif (\id) == OP_LdaOuter || (\id) == OP_StaOuter
+    .set Lfuse_flags,FT_OK+FT_K1
+#endif
+  .elseif (\id) == OP_LdaIn || (\id) == OP_StaIn || (\id) == OP_ClosureIn
+    .set Lfuse_flags,FT_OK+FT_R1
   .elseif (\id) == OP_NewTarget || (\id) == OP_SpreadGuard
     .set Lfuse_flags,FT_OK
   .elseif (\id) == OP_DefinePrivate
@@ -274,13 +295,9 @@ Lfuse_warm:
   imm(F,DERIVED+NEED_TARGET)
   mask(E,F)
   jnz(E,3f)
-  // Private fields also keep a base class from making its objects directly.
+  // The optimizer inlines a base class only if it has no initializers.
   ld(E,A,INSTANCE_LIST)
-2:
   jz(E,1f)
-  ld(F,E,8)
-  ld(E,E,0)
-  jz(F,2b)
 3:
   ld(E,D,FNDESC_FUSED)
   plus(E,1)
@@ -1124,7 +1141,7 @@ Lfuse_function:
   imm(E,0)
 #ifndef __aarch64__
   jz(D,2f)
-  imm(E,1)
+  imm(E,FUSE_MISMATCH)
   shlq(E,32)
 2:
 #endif
@@ -1134,6 +1151,7 @@ Lfuse_function:
   ld(A,P,FNDESC_FRAME)
   shrq(A,3)
   plus(A,B)
+  plus(A,FUSE_CONTEXT_REGS)
   ld(B,R,FU_REGISTERS)
   cmp A,B
   ls 3f
@@ -1225,7 +1243,12 @@ Lfuse_next:
 #endif
   mov C,G
   mask(C,FT_OWN+FT_SITE)
-  jnz(C,Lfuse_fail)
+  jz(C,22f)
+  cmp A,OP_PushContext
+  ne Lfuse_fail
+  cmp B,FUSE_CALLBACK
+  eq Lfuse_fail
+22:
   cmp A,OP_Return
   eq Lfuse_leave
 3:
@@ -1740,6 +1763,10 @@ Lfuse_copy:
 #ifdef __aarch64__
   invoke(Lsite_context)
   jz(A,99f)
+#endif
+  invoke(Lfuse_context)
+  jz(A,99f)
+#ifdef __aarch64__
   invoke(Lfuse_outer)
   jz(A,99f)
 #endif
@@ -1873,6 +1900,135 @@ Lfuse_copy:
 99:
   leave
 
+// The context of an inlined function stays in a register, so the frame keeps
+// its own. Its parent is a constant.
+// In: A = opcode, P = source, J = output, R = state
+// Out: A = 0 if the instruction is done, or unchanged
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, K, S, R
+Lfuse_context:
+  ld32(b,R,FU_KIND)
+  if_inlined B,9f
+  ld32(b,R,FU_KIND+4)
+  cmp A,OP_PushContext
+  eq 2f
+  cmp A,OP_Closure
+  eq 3f
+  mask(B,FUSE_PUSHED)
+  jz(B,9f)
+  imm(C,OP_LdaIn)
+  cmp A,OP_LdaContext
+  eq 1f
+  imm(C,OP_StaIn)
+  cmp A,OP_StaContext
+  ne 9f
+1:
+  entry
+  ld16(d,P,2)
+  jnz(D,11f)
+  st16(c,J,0)
+  invoke(Lfuse_context_register)
+  st16(b,J,2)
+  ld16(b,P,4)
+  st16(b,J,4)
+  plus(J,6)
+  jump 12f
+11:
+  // The frame or the closure has the outer contexts.
+  ld32(d,P,2)
+  minus(D,1)
+  ld(B,R,FU_CLOSURE)
+#ifdef __aarch64__
+  jz(B,13f)
+  invoke(Lfuse_outer_access)
+  jump 12f
+13:
+#else
+  jnz(B,Lfuse_fail)
+#endif
+  st16(a,J,0)
+  st32(d,J,2)
+  plus(J,6)
+12:
+  plus(P,6)
+  jump 82f
+2:
+  entry
+  mask(B,FUSE_PUSHED)
+  jnz(B,Lfuse_fail)
+  ld16(c,P,2)
+  invoke(Lfuse_new_context)
+  ld32(b,R,FU_KIND+4)
+  imm(C,FUSE_PUSHED)
+  bits(B,C)
+  st32(b,R,FU_KIND+4)
+  plus(P,4)
+  jump 82f
+3:
+  mask(B,FUSE_PUSHED)
+  jnz(B,4f)
+  ld(B,R,FU_CLOSURE)
+  jz(B,9f)
+  entry
+  imm(C,0)
+  invoke(Lfuse_new_context)
+  jump 5f
+4:
+  entry
+5:
+  imm(A,OP_ClosureIn)
+  st16(a,J,0)
+  invoke(Lfuse_context_register)
+  st16(b,J,2)
+  ld(A,P,2)
+  st(A,J,4)
+  plus(J,12)
+  plus(P,10)
+82:
+  imm(A,0)
+  leave
+9:
+  ret
+
+// The register of the context of an inlined function.
+// In: R = state
+// Out: B = operand
+// Clobbers: D
+// Preserves: all others
+Lfuse_context_register:
+  imm(B,65535)
+  ld(D,R,FU_BASE)
+  minus(B,D)
+  ld(D,R,FU_DESC)
+  ld(D,D,FNDESC_NPARAMS)
+  minus(B,D)
+  ret
+
+// Make a context for an inlined function, or load the one of its closure.
+// In: C = slots or 0, J = output, R = state
+// Out: J behind the code
+// Clobbers: A, B, C, D, E
+// Preserves: F, G, H, T, P, K, S, R
+Lfuse_new_context:
+  entry
+  keep(C,C)
+  ld(A,R,FU_CLOSURE)
+  jnz(A,1f)
+  ld(A,R,FU_SELF)
+1:
+  ld(B,A,32)
+  invoke(Lfuse_live_constant)
+  take(C,D)
+  imm(B,OP_NewContext)
+  st16(b,J,0)
+  st16(a,J,2)
+  st16(c,J,4)
+  plus(J,6)
+  invoke(Lfuse_context_register)
+  imm(A,OP_Star)
+  invoke(Lfuse_emit)
+  leave
+
 #ifdef __aarch64__
 // Copy an instruction that uses the context of a parent.
 // In: A = opcode, G = flags, P = source, J = output
@@ -1883,6 +2039,21 @@ Lfuse_outer:
   tbz w6,5,9f                // FT_ENV
   ldr x1,[R,FU_CLOSURE]
   cbz x1,9f
+  entry
+  ldur w3,[P,2]
+  bl Lfuse_outer_access
+  add P,P,6
+  mov x0,0
+  leave
+9:
+  ret
+
+// In: A = OP_LdaContext or OP_StaContext, B = raw closure,
+//     w3 = depth from its context and slot, J = output, R = state
+// Out: J behind the instruction
+// Clobbers: A, B, C, D, E, x9
+// Preserves: F, G, H, T, P, K, S, R
+Lfuse_outer_access:
   mov w9,OP_LdaOuter
   cmp w0,OP_LdaContext
   b.EQ 1f
@@ -1892,16 +2063,13 @@ Lfuse_outer:
 1:
   strh w9,[J],2
   entry
+  keep(D,D)
   orr x1,x1,FUNCTION_TAG
   bl Lfuse_live_constant
+  take(D,E)
   strh w0,[J],2
-  ldur w3,[P,2]
   str w3,[J],4
-  add P,P,6
-  mov x0,0
   leave
-9:
-  ret
 #endif
 
 // In: A = register operand, G = flags
@@ -1965,6 +2133,16 @@ Lfuse_register:
   ret
 2:
   ld(B,R,FU_BASE)
+  if_inlined D,3f
+  // The context is behind the parameters.
+  ld(C,R,FU_DESC)
+  ld(C,C,FNDESC_NPARAMS)
+  imm(E,65536)
+  minus(E,A)
+  cmp E,C
+  ls 3f
+  plus(B,FUSE_CONTEXT_REGS)
+3:
   minus(A,B)
   ret
 

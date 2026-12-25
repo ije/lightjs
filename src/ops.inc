@@ -205,13 +205,15 @@
   \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
   \row OP_Debug,4,0,0,0,0,0
   \row OP_IsType,2,0,1,0,Ljit_op_IsType,3
-  \row OP_Require,2,0,1,0,Ljit_op_Require,0
-  \row OP_Suppress,4,2,1,0,Ljit_op_interp,0
   \row OP_DefinePrivate,6,0,1,0,Ljit_op_interp,0
   \row OP_SpreadGuard,0,0,2,0,Ljit_op_interp,0
   \row OP_JmpFused,4,5,0,0,Ljit_op_JmpFused,2
   \row OP_SuperBase,0,0,2,0,Ljit_op_SuperBase,3
   \row OP_GetSuper,IC_GET,1,2,0,Ljit_op_GetNamedSame,0
+  \row OP_NewContext,4,0,2,0,Ljit_op_NewContext,0
+  \row OP_LdaIn,4,1,2,0,Ljit_op_LdaIn,0
+  \row OP_StaIn,4,1,1,0,Ljit_op_StaIn,0
+  \row OP_ClosureIn,10,1,2,0,Ljit_op_ClosureIn,0
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2
@@ -220,6 +222,8 @@
   \row OP_LdaOuter,6,0,2,0,Ljit_op_LdaOuter,2
   \row OP_StaOuter,6,0,1,0,Ljit_op_StaOuter,2
 #endif
+  \row OP_Require,2,0,1,0,Ljit_op_Require,0
+  \row OP_Suppress,4,2,1,0,Ljit_op_interp,0
   .if Lop_row != OP_COUNT
   .error "opcode count"
   .endif

@@ -7,6 +7,7 @@ Linterp_op_Closure:
   mov B,A
   untag B
   mov C,[K+FRAME_CONTEXT]
+Linterp_closure_context:
   mov D,[B+8]
   mov D,[D+FNDESC_SKIP]
 1:
@@ -48,6 +49,43 @@ Linterp_op_ClassFinish:
   mov A,R
   call Lclass_fields
   jmp Linterp_result
+Linterp_op_ClosureIn:
+  mov A,[J+2]
+  call Lclosure
+  mov B,A
+  untag B
+  movsx T,word ptr [J]
+  mov C,[K+T*8]
+  add J,10
+  jmp Linterp_closure_context
+Linterp_op_NewContext:
+  interp_const R
+  movzx eax,word ptr [J]
+  add J,2
+  test A,A
+  jz Linterp_dispatch
+  lea C,[A*8+8]
+  call Lallocate_cell
+  mov [C],R
+  mov B,Tag
+1:
+  mov [C+A*8],B
+  dec A
+  jnz 1b
+  mov R,C
+  jmp Linterp_dispatch
+Linterp_op_LdaIn:
+  interp_reg C
+  movzx eax,word ptr [J]
+  add J,2
+  mov R,[C+A*8+8]
+  jmp Linterp_dispatch
+Linterp_op_StaIn:
+  interp_reg C
+  movzx eax,word ptr [J]
+  add J,2
+  mov [C+A*8+8],R
+  jmp Linterp_dispatch
 Linterp_op_SuperBase:
   call Linterp_super_load
   mov R,C
