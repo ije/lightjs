@@ -323,7 +323,16 @@ Lresolve:
   take(C,D)
   ld(B,C,0)
   cmp B,D
-  eq 5f
-  imm(A,0)
+  ne 5f
+  // An import has a stub for direct calls, not a body. Hand over its index
+  // so the host makes the call and returns results as a guest callee would.
+  ld(B,C,8)
+  ld(E,D,Module)
+  ld32(e,E,Imports)
+  cmp B,E
+  hs 6f
+  mov C,B
 5:
+  imm(A,0)
+6:
   ret

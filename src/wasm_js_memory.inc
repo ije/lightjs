@@ -107,9 +107,12 @@ wasm_entry js_wasm_memory
   ne 2f
   mov A,E
   mov B,G
-  keep(F,F)
+  // Guest code keeps its own value in S. Growing a memory that JS has seen
+  // detaches the buffer, which reads the realms from the script.
+  keep(F,S)
+  ld(S,D,VmScript)
   invoke(Lwasm_grow)
-  take(F,B)
+  take(F,S)
   cmp F,0
   ne Lwasm_mem_result
   low32 A
