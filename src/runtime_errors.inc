@@ -32,8 +32,9 @@ Lthrow_limit:
   cmp A,0
   ne 1f
   ld(A,S,HANDLER)
-  cmp A,0
-  eq 1f
+  jnz(A,2f)
+  entry_frame A,B,1f
+2:
   st(S,S,LIMIT_RAISED)
   addr(A,Lempty)
   imm(B,RangeErr)
@@ -53,17 +54,24 @@ Lthrow_type_error:
   imm(A,-5)
 Lhost_error:
   ld(C,S,HANDLER)
-  cmp C,0
-  eq Lexit
+  jnz(C,1f)
+  entry_frame C,D,Lexit
+1:
   // A VM entry installs a handler even if the script has no catch block.
   keep(A,A)
   addr(A,Lempty)
   invoke(Lmake_error)
+  invoke(Ldebug_throw)
   take(T,C)
   jump Lraise_status
 Lexit:
+  entry_frame B,C,1f
+  mov SP,B
+  jump Lentry_exit
+1:
   ld(T,BP,0)
   mov SP,T
+Lexit_registers:
 #ifdef __aarch64__
   ldp d14,d15,[sp,144]
   ldp d12,d13,[sp,128]

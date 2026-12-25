@@ -247,6 +247,7 @@ Lflow_start:
   flow_done
   mov A,[R+FT_G]
   mov [R+FL_AREA_AT],A
+  jit_poll
   // A frame that lives long would keep alive what its unused words refer to:
   // those of the inlined frames and of slots that are never written.
   cmp qword ptr [R+FL_LOOPS],0

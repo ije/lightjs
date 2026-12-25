@@ -99,6 +99,7 @@ Lthrow_type_error_hop:
 .set JIT_FAR,1
 #include "opt.inc"
 #endif
+#include "embed.inc"
 #include "intl_words_data.inc"
 
 #ifndef __APPLE__

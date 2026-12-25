@@ -398,6 +398,9 @@ Lmodule_run:
   ld(B,R,MODREC_SEEN)
   cmp B,MODREC_WAIT_DEPS
   lo Lrun_jobs
+  entry_frame B,C,1f
+  jump Lpending
+1:
   invoke(Ldrain_jobs)
 Lmodule_check:
   ld(B,R,MODREC_SEEN)

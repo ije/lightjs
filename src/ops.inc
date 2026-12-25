@@ -203,6 +203,7 @@
   \row OP_GetPrivate,4,1,1,0,Ljit_op_GetPrivate,3
   \row OP_SetPrivate,6,2,1,0,Ljit_op_SetPrivate,0
   \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
+  \row OP_Debug,4,0,0,0,0,0
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2
@@ -250,6 +251,7 @@
   op_check \id
   .byte \len
 .endm
+wasm_entry js_op_length
 Lop_length:
   op_list op_length_row
 .purgem op_length_row

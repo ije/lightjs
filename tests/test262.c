@@ -258,6 +258,7 @@ static int read_text(char *data, size_t size, size_t capacity) {
 int main(int argc, char **argv) {
   enum { COMPILE_ONLY = 1, ASYNC = 2, MODULE = 4, NO_BLOCK = 8 };
   if (argc != 3) return 2;
+  ljs_set_debug(getenv("TEST262_DEBUG") != NULL);
   static char source[LJS_MAX_SOURCE + 1], prelude[LJS_MAX_SOURCE + 1], path[PATH_MAX];
   size_t size, prefix, path_length;
   int flags;

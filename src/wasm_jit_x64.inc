@@ -367,7 +367,22 @@ LTreturn:
   pop rbx
   ret
 LTreturn_end:
+// The host can stop a loop. It then leaves like an overflow.
+LTstop:
+  jmp 1f
+2:
+  jmp qword ptr [rbp+Overflow]
+1:
+LTstop_end:
+LTpoll:
+  mov rax,[rdi+VmScript]
+  cmp dword ptr [rax+INTERRUPT],0
+  jne 2b
+LTpoll_end:
 LTentry:
+  mov rax,[rdi+VmScript]
+  cmp dword ptr [rax+INTERRUPT],0
+  jne 1f
   cmp rsi,[rdi+AtStackLimit]
   ja 1f
   cmp rsp,[rbp+StackFloor]

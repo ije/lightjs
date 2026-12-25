@@ -534,7 +534,7 @@ Lopt_loop_body:
   opt_node x0,x0
   ldrb w0,[x0,NODE_OP]
   cmp w0,SSAOP_JUMP
-  b.NE Lopt_advance
+  b.NE 2f
   ldr w0,[STA,NODE_NEXT]
   opt_node x1,x0
   ldr x2,[CTX,OPT_DEC]
@@ -543,16 +543,18 @@ Lopt_loop_body:
   b.NE Lopt_fail
   ldrb w2,[x1,NODE_REG]
   cmp w2,NODE_REG_SPILL
-  b.EQ Lopt_advance
+  b.EQ 2f
   ldr w0,[x1,NODE_NEXT]
   opt_node x1,x0
 1:
   ldrb w2,[x1,NODE_OP]
   sub w2,w2,OP_TestLt
   cmp w2,OP_TestSne-OP_TestLt
-  b.HI Lopt_advance
+  b.HI 2f
   str x1,[CTX,OPT_TEST]
   str xzr,[CTX,OPT_TAIL]
   opt_emit b .
   mov STA,x1
+2:
+  bl Ljit_poll
   b Lopt_advance

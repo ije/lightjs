@@ -1,6 +1,8 @@
 #include "lightjs.h"
 #include "engine.h"
 #include "threads.h"
+#include "embed.h"
+#include "debug.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -740,12 +742,22 @@ void js_wasm_release(struct wasm_state *w) {
       map->live = 0;
       charge += map->charge;
       w->maps[count++] = map;
-    } else wasm_release(map);
+    } else {
+      if (map->kind == MAP_EXTERNAL) js_host_release(w->script, *(void **)(map->data + 8));
+      wasm_release(map);
+    }
   }
   w->count = count;
   wasm_bounds(w);
   w->charge = 0;
   w->budget = charge < WASM_BUDGET ? WASM_BUDGET : charge > WASM_BUDGET * 64 ? WASM_BUDGET * 64 : charge;
+}
+
+size_t js_wasm_bytes(ljs_script *s) {
+  struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
+  size_t bytes = 0;
+  for (size_t i = 0; w && i < w->count; i++) bytes += w->maps[i]->charge;
+  return bytes;
 }
 
 static void free_code(ljs_script *s) {
@@ -756,7 +768,10 @@ static void free_code(ljs_script *s) {
   }
   struct wasm_state **state = (void *)((char *)s + WASM_STATE), *w = *state;
   if (!w) return;
-  for (size_t i = 0; i < w->count; i++) wasm_release(w->maps[i]);
+  for (size_t i = 0; i < w->count; i++) {
+    if (w->maps[i]->kind == MAP_EXTERNAL) js_host_release(s, *(void **)(w->maps[i]->data + 8));
+    wasm_release(w->maps[i]);
+  }
   for (struct wasm_group *g = w->groups; g; ) {
     struct wasm_group *more = g->more;
     free(g);
@@ -850,12 +865,14 @@ static void realm_blocks(struct realm_trace *t, ljs_script *s) {
 #define REALM_CALL __attribute__((visibility("hidden")))
 #endif
 
+static void free_script(ljs_script *s);
+
 // Start to look for dead shadow realms in the major mark of S.
 REALM_CALL void js_realm_begin(ljs_script *s, const char *sp, const char *top) {
   ljs_script *root = (void *)REALM_WORD(s, REALM_ROOT);
   struct realm_trace *t = (void *)REALM_WORD(root, REALM_TRACER);
   // The setup of a new realm has its own stack. The callers' frames are not on it.
-  if (!t || REALM_WORD(root, STACK_TOP) - (uintptr_t)top > 64) return;
+  if (!t || REALM_WORD(root, STACK_TOP) - (uintptr_t)top > LAUNCH_SPACE) return;
   t->low = UINTPTR_MAX;
   t->high = 0;
   t->found = NULL;
@@ -909,19 +926,30 @@ REALM_CALL size_t js_realm_end(ljs_script *s) {
     js_shared_unlock(s);
   }
   size_t live = 0;
-  uintptr_t *at = &REALM_WORD(REALM_WORD(s, REALM_ROOT), REALM_NEXT);
+  ljs_script *root = (void *)REALM_WORD(s, REALM_ROOT);
+  uintptr_t *at = &REALM_WORD(root, REALM_NEXT);
+  js_host_lock(root);
   while (*at) {
     ljs_script *r = (void *)*at;
     if (REALM_WORD(r, REALM_STATE) == REALM_WAITING) {
       t->map[(uintptr_t)r >> 30] = NULL;
       *at = REALM_WORD(r, REALM_NEXT);
-      ljs_free(r);
+      free_script(r);
       continue;
     }
     if (REALM_WORD(r, REALM_STATE)) live += REALM_CHARGE;
     at = &REALM_WORD(r, REALM_NEXT);
   }
+  js_host_unlock(root);
   return live;
+}
+
+void *js_vm_arena(size_t size);
+
+static int realm_tracer(ljs_script *root) {
+  uintptr_t *trace = &REALM_WORD(root, REALM_TRACER);
+  if (!*trace) *trace = (uintptr_t)js_vm_arena(sizeof(struct realm_trace));
+  return *trace != 0;
 }
 
 static void free_realms(ljs_script *s) {
@@ -929,25 +957,48 @@ static void free_realms(ljs_script *s) {
   while (*head) {
     ljs_script *child = *head;
     *head = *(ljs_script **)((char *)child + REALM_NEXT);
-    ljs_free(child);
+    free_script(child);
   }
   void **trace = (void *)((char *)s + REALM_TRACER);
   if (*trace) munmap(*trace, sizeof(struct realm_trace));
   *trace = NULL;
 }
 
-void ljs_free(ljs_script *s) {
-  if (!s) return;
+static void free_script(ljs_script *s) {
   if (*(void **)((char *)s + THREAD_GROUP)) js_threads_close(s, 1);
   int child = *(ljs_script **)((char *)s + REALM_ROOT) != s;
-  if (!child) free_realms(s);
+  if (!child) {
+    js_profile_free(s);
+    free_realms(s);
+  }
+  free((void *)REALM_WORD(s, HOST_NAME));
+  free((void *)REALM_WORD(s, HOST_REFS));
   free_code(s);
+  if (child) js_debug_forget(s);
+  else {
+    js_debug_free(s);
+    js_host_free(s);
+  }
   free(*(void **)((char *)s + MODULE_HOST));
   struct regexp_code *m = (void *)((char *)s + REGEXP_CODE);
   if (m->base) munmap(m->base, REGEXP_BYTES);
   vm_sweep(s, NULL, 0);
   size_t guard = (size_t)sysconf(_SC_PAGESIZE);
   munmap((char *)s - guard, SCRIPT_MAPPING + STACK_SPACE + 2 * guard);
+}
+
+void ljs_free(ljs_script *s) {
+  if (!s) return;
+  ljs_script *root = (void *)REALM_WORD(s, REALM_ROOT);
+  if (root == s) free_script(s);
+  else if (realm_tracer(root)) {
+    // From now on it is collected like a shadow realm.
+    js_host_cancel(s);
+    REALM_WORD(s, HOST_HELD) = 0;
+    free((void *)REALM_WORD(s, HOST_REFS));
+    REALM_WORD(s, HOST_REFS) = 0;
+    REALM_WORD(s, REALM_STATE) = REALM_LIVE;
+  }
 }
 
 struct module_host {
@@ -961,6 +1012,7 @@ struct module_host {
   const char *prelude;
   char name[];
 };
+_Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE, "module host layout");
 
 // The compile arena of the bytecode pipeline. Pages are committed on use.
 void *js_vm_arena(size_t size) {
@@ -1083,10 +1135,14 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   *(ljs_script **)((char *)s + REALM_ROOT) = owner ? owner : s;
   *(char **)((char *)s + STACK_TOP) = base + size;
   s->source = s->start = source;
+  if (!js_debug_begin(s, owner)) {
+    free_script(s);
+    return LJS_LIMIT;
+  }
   if (host) {
     struct module_host *copy = malloc(sizeof(*host) + strlen(host->root->name) + 1);
     if (!copy) {
-      ljs_free(s);
+      free_script(s);
       return LJS_LIMIT;
     }
     *copy = *host;
@@ -1104,7 +1160,7 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
       if (s->source == source || (status == LJS_INVALID && root && current == root))
         *offset = s->start - s->source;
     }
-    ljs_free(s);
+    free_script(s);
     return status;
   }
   s->source = s->start = NULL;
@@ -1144,31 +1200,43 @@ void ljs_set_async_op(ljs_script *s, ljs_async_op callback, void *context) {
   *(void **)((char *)s + ASYNC_CONTEXT) = context;
 }
 
-ljs_script *js_new_realm(ljs_script *s, int shadow) {
+// Compile the first script of a new realm in the group of S. LOADER also
+// gives it the module loader of S.
+ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
   ljs_script *owner = *(ljs_script **)((char *)s + REALM_ROOT);
-  const char *setup = *(const char **)((char *)s + REALM_SETUP);
   struct module_host *parent = *(struct module_host **)((char *)s + MODULE_HOST);
   struct module_host host = {0};
-  if (shadow && parent) {
+  if (loader && parent) {
     host.root = parent->root;
     host.load = parent->load;
     host.context = parent->context;
   }
-  void **trace = (void *)((char *)owner + REALM_TRACER);
-  if (shadow && !*trace && !(*trace = js_vm_arena(sizeof(struct realm_trace)))) return NULL;
   ljs_script *child;
-  if (compile(&child, shadow ? "" : setup, host.root ? &host : NULL, owner, NULL)) return NULL;
-  if (shadow) *(size_t *)((char *)child + REALM_STATE) = REALM_LIVE;
-  else ljs_set_realm_host(child, setup);
+  if (compile(&child, source, host.root ? &host : NULL, owner, NULL)) return NULL;
+  js_host_lock(owner);
+  *(uint32_t *)((char *)child + INTERRUPT) = *(uint32_t *)((char *)owner + INTERRUPT);
   ljs_script **head = (void *)((char *)owner + REALM_NEXT);
   *(ljs_script **)((char *)child + REALM_NEXT) = *head;
   *head = child;
+  js_host_unlock(owner);
+  return child;
+}
+
+ljs_script *js_new_realm(ljs_script *s, int shadow) {
+  ljs_script *owner = *(ljs_script **)((char *)s + REALM_ROOT);
+  const char *setup = *(const char **)((char *)s + REALM_SETUP);
+  if (shadow && !realm_tracer(owner)) return NULL;
+  ljs_script *child = js_make_realm(s, shadow ? "" : setup, shadow);
+  if (!child) return NULL;
+  if (shadow) *(size_t *)((char *)child + REALM_STATE) = REALM_LIVE;
+  else ljs_set_realm_host(child, setup);
   return js_run(child, NULL) ? NULL : child;
 }
 
 static int run(ljs_script *s, const char **result, size_t mode) {
   if (result) *result = NULL;
   if (!s) return LJS_INVALID;
+  if (js_host_started(s)) return js_host_poll(s, result, mode);
   size_t *active = (void *)((char *)s + RUN_MODE);
   if (*active) return LJS_INVALID;
   *active = mode;

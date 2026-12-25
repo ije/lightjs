@@ -256,7 +256,12 @@ Lwasm_exception_new:
   plus(SP,112)
   leave
 
+Lwasm_stopped:
+  imm(C,0)
+  st(C,A,Thrown)
+  jump Linterrupted
 Lwasm_thrown:
+  interrupted Lwasm_stopped
   mov R,A
   ld(B,A,Thrown)
   cmp B,0

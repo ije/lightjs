@@ -239,6 +239,8 @@ interp_op JmpLoop,OP_JmpLoop
   mov x12,PC
   add PC,PC,4
   add PC,PC,x9,lsl 1
+  ldr w13,[S,INTERRUPT]
+  cbnz w13,Linterp_stop
   cbnz x11,1f
   subs w10,w10,1
   str w10,[x12,4]

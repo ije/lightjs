@@ -7,6 +7,7 @@ Lraise_error:
 // In: A = thrown value, [S,HANDLER] = handler record
 // Out: does not return; restores P, K, J and R from the record
 Lraise:
+  invoke(Ldebug_throw)
   mov T,0
 Lraise_status:
   ld(B,S,HANDLER)
@@ -24,6 +25,10 @@ Lraise_status:
 #endif
 
 Luncaught:
+  entry_frame B,C,2f
+  mov SP,B
+  jump Lentry_caught
+2:
   jz(T,1f)
   mov A,T
   jump Lexit

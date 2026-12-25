@@ -896,6 +896,10 @@ Lflow_op_nullish:
   call Lflow_jump
   jmp Lflow_advance
 Lflow_op_jump:
+  cmp word ptr [K],OP_JmpLoop
+  jne 1f
+  jit_poll
+1:
   movsxd A,dword ptr [K+2]
   lea A,[K+A*2+6]
   call Lflow_target

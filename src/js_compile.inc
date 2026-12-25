@@ -43,6 +43,8 @@ ext(js_compile):
   str A,[S,RT_DEOPT]
   adr A,Linterp_loop_end
   str A,[S,RT_LEAVE]
+  adr A,Linterp_stop
+  str A,[S,RT_STOP]
   adr A,Linterp_opt_tier
   str A,[S,RT_OPT]
   adr A,Linterp_blame

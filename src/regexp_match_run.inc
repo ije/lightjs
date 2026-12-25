@@ -714,16 +714,34 @@ Lregexp_overflow:
   take(A,B)
   jump Lregexp_tried
 Lregexp_limit:
+  invoke(Lregexp_leave_stack)
+  jump Lthrow_limit
+Lregexp_stopped:
+  invoke(Lregexp_leave_stack)
+  jump Linterrupted
+// Go back to the native stack if the attempt runs on the large one.
+Lregexp_leave_stack:
   ld(A,S,REGEXP_STACK)
   cmp A,0
-  eq Lthrow_limit
+  eq 1f
+#ifdef __aarch64__
+  mov R,x30
+#else
+  pop R
+#endif
   imm(B,REGEXP_STACK_BYTES-16)
   plus(A,B)
   ld(BP,A,8)
   ld(B,A,0)
   mov SP,B
   invoke(Lregexp_release_stack)
-  jump Lthrow_limit
+#ifdef __aarch64__
+  br R
+#else
+  jmp R
+#endif
+1:
+  ret
 Lregexp_release_stack:
   entry
   ld(A,S,REGEXP_STACK)

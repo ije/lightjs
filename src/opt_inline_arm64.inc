@@ -758,6 +758,7 @@ Lopt_invoke:
   cbnz x1,Lopt_fail
   ldr x1,[CTX,OPT_MUTABLE]
   cbz x1,Lopt_mutate
+  b 71f
 7:
   // Only calls and method reads count as such in the first graph.
   cmp w28,OP_GetNamed
@@ -765,6 +766,12 @@ Lopt_invoke:
   ldr x1,[CTX,OPT_MUTABLE]
   cbz x1,Lopt_mutate
 70:
+  // An arm or a branch can get here with the position of an earlier
+  // instruction. Exits after the call resume behind this one.
+  ldr x1,[CTX,JIT_CODE]
+  sub x1,BCP,x1
+  stp x1,x1,[CTX,JIT_POS]
+71:
   ldr x1,[CTX,OPT_AREA]
   ldrh w9,[BCP,4]
   cmp w28,OP_Call

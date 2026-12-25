@@ -1,0 +1,402 @@
+// Entries from C on the engine stack. embed.c owns the policy.
+
+// In: T = saved host registers, BP = new stack, S = script
+// Out: SP = entry frame, BP = base of the outermost entry on this stack
+// Clobbers: C, D, E, F
+.macro entry_open
+  ld(D,S,INTERP_TOP)
+  ld(E,S,INTERP_PC)
+  keep(D,E)
+  ld(F,S,HANDLER)
+  keep(F,F)
+  ld(D,S,REALM_ROOT)
+  ld(E,D,ENTRY_FRAME)
+  keep(E,S)
+  jz(E,981f)
+  ld(BP,E,ENTRY_BP)
+981:
+  mov F,BP
+  keep(T,F)
+  mov F,SP
+  st(F,D,ENTRY_FRAME)
+.endm
+
+// long js_enter(script, long (*body)(script, data), data)
+// In: arg0 = script, B = body, C = data
+// Out: A = result of the body, LJS_THROWN with HOST_ERROR, or an engine status
+.globl ext(js_enter)
+ext(js_enter):
+  start_engine 1,1
+  mov R,B
+  mov J,C
+  entry_open
+  mov P,S
+  plus(P,GLOBALS)
+  mov K,S
+  plus(K,ROOT_ENV)
+  addr(A,Lentry_caught)
+  protect
+  mov B,J
+#ifdef __aarch64__
+  mov A,S
+#else
+  mov T,S
+#endif
+  indirect(R)
+  plus(SP,48)
+  jump Lentry_exit
+
+// SP is the entry frame, A the error. S can be another realm.
+Lentry_caught:
+  ld(S,SP,ENTRY_SCRIPT)
+  st(A,S,HOST_ERROR)
+  imm(A,ENTRY_THROWN)
+Lentry_exit:
+  ld(S,SP,ENTRY_SCRIPT)
+  ld(B,SP,ENTRY_HANDLER)
+  st(B,S,HANDLER)
+  ld(B,SP,ENTRY_TOP)
+  ld(C,SP,ENTRY_PC_SAVED)
+  st(B,S,INTERP_TOP)
+  st(C,S,INTERP_PC)
+  imm(B,0)
+  st(B,S,LIMIT_RAISED)
+  ld(B,SP,ENTRY_PREVIOUS)
+  ld(C,S,REALM_ROOT)
+  st(B,C,ENTRY_FRAME)
+  ld(T,SP,ENTRY_SP)
+  mov SP,T
+  jump Lexit_registers
+
+// Run the main script on the current stack. The realm stays alive.
+.globl ext(js_begin)
+ext(js_begin):
+  start_engine 0,1
+  entry_open
+  imm(B,0)
+  jump Lrun_script
+
+// uint64_t js_engine(script, routine, a, b, c)
+// Call one of the routines below from a body or a host call. It can throw
+// through the C frames.
+// In: arg0 = script, B = routine, C, D, E = arguments
+// Out: A = result
+.globl ext(js_engine)
+ext(js_engine):
+  start_engine 1,1
+  ld(R,S,REALM_ROOT)
+  ld(R,R,ENTRY_FRAME)
+  ld(BP,R,ENTRY_BP)
+  mov P,S
+  plus(P,GLOBALS)
+  mov K,S
+  plus(K,ROOT_ENV)
+  mov R,B
+  mov A,C
+  indirect(R)
+  ld(T,SP,0)
+  mov SP,T
+  jump Lexit_registers
+
+// void js_switch(void **save, void *stack, void (*start)(void *), void *data)
+// Leave the current stack. Continue on the other one where it called
+// js_switch, or call START, which never returns.
+.globl ext(js_switch)
+ext(js_switch):
+#ifdef __aarch64__
+  stp x29,x30,[sp,-160]!
+  stp x19,x20,[sp,16]
+  stp x21,x22,[sp,32]
+  stp x23,x24,[sp,48]
+  stp x25,x26,[sp,64]
+  stp x27,x28,[sp,80]
+  stp d8,d9,[sp,96]
+  stp d10,d11,[sp,112]
+  stp d12,d13,[sp,128]
+  stp d14,d15,[sp,144]
+  mov x9,sp
+  str x9,[x0]
+  mov sp,x1
+  cbz x2,1f
+  mov x0,x3
+  mov x29,0
+  mov x30,0
+  br x2
+1:
+  b Lexit_registers
+#else
+  push rbp
+  push rbx
+  push r12
+  push r13
+  push r14
+  push r15
+  sub rsp,8
+  mov [rdi],rsp
+  mov rsp,rsi
+  test rdx,rdx
+  jz Lexit_registers
+  mov rdi,rcx
+  xor ebp,ebp
+  push 0
+  jmp rdx
+#endif
+
+// The routines of js_engine. A, D and E hold the arguments.
+
+// A = string. Return it flat.
+wasm_entry js_op_flat
+  jump Lflatten
+
+// A = bytes. Return a raw cell.
+wasm_entry js_op_alloc
+  entry
+  mov B,A
+  // Smaller cells come from the linear heap, which is never collected.
+  cmp B,32
+  hs 1f
+  imm(B,32)
+1:
+  ld(C,S,HEAP)
+  plus(C,7)
+  mask(C,-8)
+  st(C,S,HEAP)
+  invoke(Lreserve)
+  mov A,C
+  leave
+
+// A = argument count, D = last argument, before the function and receiver.
+wasm_entry js_op_call
+  mov B,D
+  jump Ldispatch
+
+// A = raw source of a later script.
+wasm_entry js_op_eval
+  imm(C,0)
+  st(C,S,APPEND_OPEN)
+  imm(B,-3)
+  jump Lcompile_global_eval
+
+// A = raw source, D = record of a direct eval, E = frame that runs it.
+wasm_entry js_op_frame
+  entry
+  keep(E,E)
+  mov B,D
+  invoke(Lcompile_eval)
+  take(K,E)
+  imm(D,0)
+#ifdef __aarch64__
+  mov x9,A
+#else
+  mov E,A
+#endif
+  imm(A,0)
+  invoke(Linterp_run)
+  leave
+
+// A = tagged key, D = object.
+wasm_entry js_op_get
+  mov B,D
+  imm(C,At)
+  jump Lbinary
+
+// A = raw JSON text.
+wasm_entry js_op_json
+  entry
+  imm(R,JsonParse)
+  imm(B,Tag)
+  jump Ljson_parse
+
+// A = tagged message, D = error constructor, E = caller's environment or 0.
+wasm_entry js_op_raise
+Lop_raise:
+  jz(E,1f)
+  mov K,E
+1:
+  mov C,D
+  mov D,SP
+  keep(A,A)
+  imm(F,1)
+  invoke(Lerror_new)
+  jump Lraise
+
+// The host wants to stop. Unwind through all handlers. Those of script code
+// pass the error on while INTERRUPT is set.
+// In: S, BP and SP. Other registers can have any value.
+Linterrupted:
+wasm_entry js_op_stop
+#ifdef __aarch64__
+  js_registers
+#endif
+  // A promise job can swallow the error, so tell the entry too.
+  ld(B,S,REALM_ROOT)
+  imm(A,INTERRUPTED)
+  st32(a,B,INTERRUPT)
+  mov P,S
+  plus(P,GLOBALS)
+  mov K,S
+  plus(K,ROOT_ENV)
+  addr(A,Linterrupted_text)
+  imm(C,StrTag)
+  bits(A,C)
+  imm(D,Error)
+  imm(E,0)
+  jump Lop_raise
+Linterrupted_text: .asciz "The host stopped the script"
+.p2align 2
+
+// A = any value. Return String(A).
+wasm_entry js_op_string
+  entry
+  invoke(Lis_symbol)
+  eq 1f
+  invoke(Lerror_string)
+  leave
+1:
+  invoke(Lsymbol_string)
+  leave
+
+// Return a new array.
+wasm_entry js_op_array
+  imm(C,91)
+  jump Lunary
+
+// A = value, D = array.
+wasm_entry js_op_push
+  mov B,D
+  imm(C,91)
+  jump Lbinary
+
+// A = length as a binary64 value. Return a new Uint8Array.
+wasm_entry js_op_bytes
+  entry
+  mov D,SP
+  keep(A,A)
+  imm(F,1)
+  imm(C,Uint8View)
+  invoke(Ltyped_create)
+  plus(SP,16)
+  leave
+
+// Return a new empty ArrayBuffer.
+wasm_entry js_op_buffer
+  entry
+  // The host waits for its external memory, so that counts too.
+  invoke(Lwasm_collect)
+  imm(A,0)
+  imm(B,0)
+  imm(C,0)
+  invoke(Lbuffer_create)
+  leave
+
+// Return 1 if A is callable.
+wasm_entry js_op_callable
+  entry
+  invoke(Lcallable)
+  imm(A,1)
+  eq 1f
+  imm(A,0)
+1:
+  leave
+
+wasm_entry js_op_drain
+  jump Ldrain_jobs
+
+// Process one event. Return zero if nothing can happen any more.
+wasm_entry js_op_event
+  ld(R,S,RUN_MODULE)
+  jump Lhost_event
+
+// Return 1 while the main module waits. Throw its error once.
+wasm_entry js_op_module
+  ld(R,S,RUN_MODULE)
+  ld(B,R,MODREC_SEEN)
+  imm(A,1)
+  cmp B,MODREC_WAIT_DEPS
+  hs 1f
+  imm(A,0)
+  st(A,S,RUN_MODULE)
+  cmp B,MODREC_FAILED
+  ne 1f
+  ld(A,R,MODREC_ERROR)
+  jump Lraise
+1:
+  ret
+
+wasm_entry js_op_collect
+  imm(A,POOL_IDLE)
+  st(A,S,POOL_KEEP)
+  jump Lcollect
+
+// A = first address of a released realm. Drop its timers.
+wasm_entry js_op_cancel
+  entry
+  keep(P,K)
+  mov P,A
+1:
+  imm(R,0)
+2:
+  ld(D,S,REALM_ROOT)
+  ld(B,D,TIMERS_TAIL)
+  cmp R,B
+  hs 4f
+  ld(C,D,TIMERS_HEAD)
+  mov B,R
+  shlq(B,3)
+  plus(C,B)
+  ld(C,C,16)
+  plus(R,1)
+  mov B,C
+  minus(B,P)
+  cmp B,SCRIPT_SIZE
+  hs 2b
+  mov K,C
+  ld(A,C,TIMER_HANDLE)
+  invoke(Ltimer_probe)
+  imm(E,1)
+  st(E,B,0)
+  mov C,K
+  invoke(Ltimer_remove)
+  jump 1b
+4:
+  take(P,K)
+  leave
+
+wasm_entry js_op_install
+// Define the host function of the realm, if it has one.
+Lhost_install:
+  entry
+  ld(A,S,HOST_NAME)
+  jz(A,1f)
+  system(strlen)
+  mov R,A
+  plus(R,1)
+  mov B,R
+  invoke(Lreserve)
+  mov A,C
+  ld(B,S,HOST_NAME)
+  mov C,R
+  system(memcpy)
+  mov B,A
+  imm(C,StrTag)
+  bits(B,C)
+  mov C,S
+  plus(C,GLOBAL_THIS)
+  imm(D,ObjTag)
+  bits(C,D)
+  tagged A,HostCall
+  invoke(Lcreate_data_property)
+1:
+  leave
+
+// D points at the function, F counts the arguments before it.
+Lhost_call:
+  entry_frame A,B,1f
+  mov A,S
+  mov B,D
+  mov C,F
+  mov D,K
+  system(js_host_call)
+  jump Ldispatch_done
+1:
+  jump Lthrow_type_error

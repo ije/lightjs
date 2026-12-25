@@ -436,13 +436,20 @@ Lwasm_sweep:
   ld(A,A,B)
   plus(A,WASM_MAP_DATA)
   ld32(b,A,MAP_KIND)
+  ld(G,A,0)
+  cmp B,MAP_EXTERNAL
+  eq 6f
   cmp B,MAP_BUFFER
   ne 4b
-  ld(G,A,0)
   ld(B,G,TB_DATA)
   minus(B,A)
   cmp B,16
   ne 4b
+  jump 7f
+6:
+  ld(B,G,TB_DATA)
+  jz(B,4b)
+7:
   invoke(Lweak_block)
   cmp H,128
   lo 4b

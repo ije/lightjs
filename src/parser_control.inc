@@ -11,13 +11,13 @@ Lparse_stmt_if:
   st(A,R,AST_A)
   parse_expect 41
   imm(A,2)
-  invoke(Lparse_statement_as)
+  invoke(Lparse_single)
   st(A,R,AST_B)
   cmp K,TOK_ELSE
   ne 2f
   invoke(Llex_next)
   imm(A,2)
-  invoke(Lparse_statement_as)
+  invoke(Lparse_single)
   st(A,R,AST_C)
 2:
   mov A,R
@@ -424,7 +424,7 @@ Lparse_stmt_with:
   invoke(Lparse_scope_open)
   st(A,R,AST_WITH_SCOPE)
   imm(A,0)
-  invoke(Lparse_statement_as)
+  invoke(Lparse_single)
   st(A,R,AST_B)
   mov A,R
   invoke(Lparse_with_refs)
@@ -486,7 +486,8 @@ Lparse_stmt_switch:
   eq 2b
   cmp K,TOK_EOF
   eq Lcompile_reject
-  invoke(Lparse_statement)
+  imm(A,1)
+  invoke(Lparse_single)
   ld(B,SP,0)
   jz(B,51f)
   st(A,B,AST_NEXT)

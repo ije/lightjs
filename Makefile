@@ -11,7 +11,7 @@ CFLAGS ?= -O3 -Wall -Wextra
 LDLIBS += -lm -pthread
 
 LIB := $(OUT)/liblightjs.a
-HOST := $(addprefix $(OUT)/,host.o threads.o wasm_engine.o)
+HOST := $(addprefix $(OUT)/,host.o embed.o debug.o inspect.o threads.o wasm_engine.o)
 
 ifeq ($(OS),Darwin)
   TARGET := -arch $(CPU:x64=x86_64)
@@ -24,7 +24,7 @@ endif
 BUILD = $(CC) $(TARGET) $(CPPFLAGS)
 COMPILE = $(BUILD) -MMD -MP -c $< -o $@
 
-.PHONY: all test262 bench
+.PHONY: all test262 bench api
 all: $(LIB)
 
 $(OUT):
@@ -56,10 +56,16 @@ endif
 $(OUT)/bench: tests/bench.c $(LIB)
 	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(OUT)/api: tests/api.c $(LIB)
+	$(BUILD) $(CFLAGS) $^ $(LDLIBS) -o $@
+
 $(OUT)/test262: tests/test262.c $(OUT)/engine_test262.o $(HOST)
 	$(BUILD) -DLJS_TEST262 $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 bench test262: %: $(OUT)/%
 	@$(NODE) tests/$@.mjs
+
+api: $(OUT)/api
+	@$<
 
 -include $(wildcard $(OUT)/*.d)

@@ -244,6 +244,21 @@ Lpromise_settle:
   plus(F,1)
   st(F,E,UNHANDLED)
   st(E,C,PROMISE_TAIL)
+  ld(F,E,HOST_STATE)
+  jz(F,2f)
+  // Keep it until the jobs are done. The entry then looks for a handler.
+  mov R,E
+  keep(B,B)
+  keep(C,D)
+  imm(B,32)
+  invoke(Lreserve)
+  mov F,C
+  take(C,D)
+  take(B,E)
+  ld(D,R,REJECTIONS)
+  st(D,F,0)
+  st(C,F,8)
+  st(F,R,REJECTIONS)
   jump 2f
 1:
   ld(G,D,0)

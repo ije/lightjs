@@ -32,6 +32,7 @@ Ljit_loop_tick:
   add byte ptr [J-8],JIT_STEP_SIZE
   jit_leave K
 #endif
+  jit_poll
   jmp Ljit_unconditional
 Ljit_conditional:
   jit_boolean

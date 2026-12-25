@@ -277,6 +277,10 @@ Ljit_enter_ready:
   mov w0,0x54000000
   add w0,w0,3
   bl Ljit_bcold
+  // The generic call stops the script.
+  jit_emit ldr w17,[x22,INTERRUPT]
+  jit_ins cbnz w17,.
+  bl Ljit_bcold
   b 1f
 Ljit_enter_fit:
   str x30,[sp,-16]!

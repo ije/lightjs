@@ -229,6 +229,7 @@ rx_handler match
   imm(A,1)
   leave
 rx_handler fail,go_fail
+  interrupted Lregexp_stopped
   take(R,P)
   rx_next
 

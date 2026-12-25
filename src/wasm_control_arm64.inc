@@ -112,7 +112,18 @@ Lblock:
   ldr w0, [x21, #InitCount]
   stp w23, w0, [x25, #FrameHeight]
   stp w26, wzr, [x25, #FrameKind]
+  cmp w26, #OpLoop
+  b.ne 9f
+  emit b .+8
+  emit br x28
+9:
   stp xzr, x22, [x25, #FrameJumps]
+  b.ne 9f
+  // Leave like an overflow if the host stops the script.
+  emit ldr x0, [x21, #VmScript]
+  emit ldr w0, [x0, #INTERRUPT]
+  emit cbnz w0, .-12
+9:
   // An empty parameter vector leaves its pointer available for the loop IR.
   cmp w26, #OpLoop
   b.ne 9f
@@ -218,6 +229,9 @@ Lreturn_frame:
 
 // x1 is the incoming frame. Guard the value and native stacks.
 Lentry_check:
+  emit ldr x0, [x21, #VmScript]
+  emit ldr w0, [x0, #INTERRUPT]
+  emit cbnz w0, .+16
   emit cmp sp, x27
   emit ccmp x1, x26, #2, hi
   emit b.ls .+8

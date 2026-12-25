@@ -168,6 +168,8 @@ Lcompile_eval:
   lo 1b
 2:
   invoke(Lcompile_arena_setup)
+  mov A,S
+  system(js_debug_source)
   ld(B,S,EVAL_SITE)
   ld(B,B,-16)
   cmp B,-3

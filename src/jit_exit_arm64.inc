@@ -92,6 +92,22 @@ Ljit_valid:
   mov w0,0x34000000
   add w0,w0,16
   b Ljit_bcold
+// Emit a test that stops the script if the host asks for it.
+// Runtime clobbers: x17. Keeps the current stub.
+Ljit_poll:
+  ldr x0,[CTX,JIT_STUB]
+  stp x30,x0,[sp,-16]!
+  jit_emit ldr w17,[x22,INTERRUPT]
+  bl Ljit_next_stub
+  jit_ins cbnz w17,.
+  bl Ljit_bcold
+  bl Ljit_cold_begin
+  jit_emit ldr x16,[x22,RT_STOP]
+  jit_emit br x16
+  bl Ljit_cold_end
+  ldp x30,x0,[sp],16
+  str x0,[CTX,JIT_STUB]
+  ret
 // Position the next cold stub will have.
 Ljit_next_stub:
   ldp x0,x1,[CTX,JIT_COLD]

@@ -360,9 +360,16 @@ Lrxo_bound:
 // The shared exits and the entry of the code.
 Lrxo_start:
   entry
+  // Endless backtracking comes here again and again.
   str J,[R,RXJ_FAIL]
+  output ldr w8,[S,INTERRUPT]
+  output cbnz w8,.+12
   output ldp x8,P,[sp],16
   output br x8
+  adr B,Lregexp_stopped
+  mov A,16
+  bl Lrxo_imm
+  output br x16
   str J,[R,RXJ_OVER]
   adr B,Lregexp_overflow
   mov A,16

@@ -632,11 +632,18 @@ Lparse_parameters_done:
   parse_expect TOK_ARROW
   cmp K,123
   eq Lparse_function_block
+  invoke(Lparse_site)
+  keep(A,A)
   parse_node AST_RETURN,24
   keep(A,A)
   invoke(Lparse_assign)
   take(B,C)
   st(A,B,AST_A)
+  take(A,C)
+  jz(A,11f)
+  st(B,A,AST_NEXT)
+  mov B,A
+11:
   st(B,R,FUNC_BODY)
   ld(B,S,TOK_PREV_END)
   st(B,R,FUNC_END)
@@ -663,6 +670,8 @@ Lparse_function_block:
   cmp B,-5
   eq 621f
 620:
+  ld(B,S,DEBUG_STATE)
+  jnz(B,621f)
   invoke(Lparse_preparse_body)
   jnz(A,622f)
 621:

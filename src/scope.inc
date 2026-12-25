@@ -230,6 +230,22 @@ Leval_bindings:
 6:
   imm(G,EVAL_VAR)
   jump Llate_slot
+// In: B = name, C = global object
+// Out: A = nonzero if the object or its prototypes have the property
+// Preserves: P, K, J, S, R
+Lglobal_has:
+  entry
+  invoke(Lfind_property)
+  mov A,D
+  imm(F,ObjTag)
+  cmp E,F
+  lo 1f
+  mov A,E
+  imm(C,RefHas)
+  invoke(Lproxy_call)
+  mask(A,1)
+1:
+  leave
 Llate_object:
   cmp C,5
   ne 4f
@@ -259,14 +275,10 @@ Llate_object:
   cmp D,0
   eq Lset_property
   keep(A,B)
-  invoke(Lfind_property)
+  invoke(Lglobal_has)
+  cmp A,0
   take(A,B)
-  imm(C,ObjTag)
-  cmp E,C
-  hs 2f
-  cmp D,0
   eq Lthrow_reference_error
-2:
   ld(C,S,ROOT_ENV+RECEIVER)
   invoke(Lset_index_value)
   cmp D,-1
@@ -302,9 +314,28 @@ Llate_object:
   cbz H,Lreturn_value
 1:
 #endif
+  // A proxy in the prototype chain decides if the name exists.
+  mov E,C
+3:
+  if_proxy E,F,G,5f
+  imm(F,ObjTag)
+  cmp E,F
+  lo 6f
+  untag E
+  ld(E,E,PROTO)
+  jump 3b
+5:
+  invoke(Lglobal_has)
+  cmp A,0
+  imm(A,Tag)
+  eq 7f
+  ld(B,R,16)
+  ld(C,S,ROOT_ENV+RECEIVER)
+6:
   invoke(Llookup)
   cmp D,0
   ne 2f
+7:
   ld(D,R,32)
   mask(D,-32769)
   cmp D,Typeof

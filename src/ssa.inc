@@ -38,53 +38,53 @@
 #define NODE_CHECKED  64
 #define NODE_WRITTEN  128
 #define NODE_SMALL    128   // unsigned 15-bit factor on integer nodes
-#define SSAOP_SLOT     192
-#define SSAOP_CONST    193
-#define SSAOP_OBJECT   194
-#define SSAOP_ARRAY    195
-#define SSAOP_LENGTH   196
-#define SSAOP_DATA     197
-#define SSAOP_LABEL    198
-#define SSAOP_JUMP     199
-#define SSAOP_TARGET   200
-#define SSAOP_THIS     201
-#define SSAOP_CACHED   202
-#define SSAOP_SELECT   203
-#define SSAOP_CASE     204
-#define SSAOP_EDGE     205
-#define SSAOP_JOIN     206
-#define SSAOP_ARG      207
-#define SSAOP_UNBOX    208
-#define SSAOP_SUM3     209
-#define SSAOP_ELSE     210
-#define SSAOP_DYNOBJ   211
-#define SSAOP_BOOL     212   // numeric comparison used as a value
-#define SSAOP_PICK     213   // own field of two to four receiver shapes
-#define SSAOP_CHAIN    214
-#define SSAOP_NIL      215
-#define SSAOP_COND     216
-#define SSAOP_SKIP     217
-#define SSAOP_MEETUP   218
-#define SSAOP_DEFAULT  219   // falsy numeric argument becomes +0
-#define SSAOP_FILTER   220   // skip a conditional effect for equal objects
-#define SSAOP_DISJOINT 221   // resizing this array cannot change another's length
-#define SSAOP_CTOR     222   // check a learned constructor before the loop
-#define SSAOP_INIT     223   // store to a fresh object
-#define SSAOP_BUILTIN  224   // guard the resolved callee, including aliases
-#define SSAOP_INTRINSIC 225  // native operation without a call frame
-#define SSAOP_SHAPES   226   // guarded receiver for fields with a common offset
-#define SSAOP_DISPATCH 227   // polymorphic lookup with prototype guards
-#define SSAOP_AT       228   // checked element of a changing array
-#define SSAOP_LEAVE    229   // resume a cold arm in the interpreter
-#define SSAOP_APPEND   230   // indexed store at a dense array's current length
-#define SSAOP_INNER    231   // loop header in an inlinee
-#define SSAOP_REPEAT   232   // latch and continuation of that loop
-#define SSAOP_ROOT     233   // sloppy receiver of a direct call
-#define SSAOP_EQUAL    234   // strict comparison used as a value
-#define SSAOP_INT_BOOL 235   // numeric comparison masked with 1
-#define SSAOP_FRESH_PROTO 236 // check the prototype of a virtual instance
-#define SSAOP_FSELECT 237   // compare A and B, select B or C
-#define SSAOP_SCOPE   238   // context at a depth from closure A or the frame
+#define SSAOP_SLOT     200
+#define SSAOP_CONST    201
+#define SSAOP_OBJECT   202
+#define SSAOP_ARRAY    203
+#define SSAOP_LENGTH   204
+#define SSAOP_DATA     205
+#define SSAOP_LABEL    206
+#define SSAOP_JUMP     207
+#define SSAOP_TARGET   208
+#define SSAOP_THIS     209
+#define SSAOP_CACHED   210
+#define SSAOP_SELECT   211
+#define SSAOP_CASE     212
+#define SSAOP_EDGE     213
+#define SSAOP_JOIN     214
+#define SSAOP_ARG      215
+#define SSAOP_UNBOX    216
+#define SSAOP_SUM3     217
+#define SSAOP_ELSE     218
+#define SSAOP_DYNOBJ   219
+#define SSAOP_BOOL     220   // numeric comparison used as a value
+#define SSAOP_PICK     221   // own field of two to four receiver shapes
+#define SSAOP_CHAIN    222
+#define SSAOP_NIL      223
+#define SSAOP_COND     224
+#define SSAOP_SKIP     225
+#define SSAOP_MEETUP   226
+#define SSAOP_DEFAULT  227   // falsy numeric argument becomes +0
+#define SSAOP_FILTER   228   // skip a conditional effect for equal objects
+#define SSAOP_DISJOINT 229   // resizing this array cannot change another's length
+#define SSAOP_CTOR     230   // check a learned constructor before the loop
+#define SSAOP_INIT     231   // store to a fresh object
+#define SSAOP_BUILTIN  232   // guard the resolved callee, including aliases
+#define SSAOP_INTRINSIC 233  // native operation without a call frame
+#define SSAOP_SHAPES   234   // guarded receiver for fields with a common offset
+#define SSAOP_DISPATCH 235   // polymorphic lookup with prototype guards
+#define SSAOP_AT       236   // checked element of a changing array
+#define SSAOP_LEAVE    237   // resume a cold arm in the interpreter
+#define SSAOP_APPEND   238   // indexed store at a dense array's current length
+#define SSAOP_INNER    239   // loop header in an inlinee
+#define SSAOP_REPEAT   240   // latch and continuation of that loop
+#define SSAOP_ROOT     241   // sloppy receiver of a direct call
+#define SSAOP_EQUAL    242   // strict comparison used as a value
+#define SSAOP_INT_BOOL 243   // numeric comparison masked with 1
+#define SSAOP_FRESH_PROTO 244 // check the prototype of a virtual instance
+#define SSAOP_FSELECT 245   // compare A and B, select B or C
+#define SSAOP_SCOPE   246   // context at a depth from closure A or the frame
 #if OP_COUNT > SSAOP_SLOT
 #error "VM bytecodes overlap optimizer operations"
 #endif

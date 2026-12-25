@@ -226,6 +226,28 @@
 .endif
 .endm
 
+// Find the innermost entry frame if this code runs on its stack.
+.macro entry_frame reg,tmp,none
+  ld(\reg,S,REALM_ROOT)
+  ld(\reg,\reg,ENTRY_FRAME)
+  jz(\reg,\none)
+  ld(\tmp,\reg,ENTRY_BP)
+  cmp \tmp,BP
+  ne \none
+.endm
+
+// Go to LABEL if the host wants to stop the script. Clobbers: T, flags
+.macro interrupted label
+#ifdef __aarch64__
+  ldr w8,[S,INTERRUPT]
+  cbz w8,.+8
+  b \label
+#else
+  cmp dword ptr [S+INTERRUPT],0
+  jne \label
+#endif
+.endm
+
 .macro literal value
 #ifdef __aarch64__
 .if (\value) - Tag >= 0 && (\value) - Tag < 0x1000000

@@ -7,6 +7,7 @@ Lopt_ready:
   jit_template_end
 1:
   mov [R+OPT_BACK],J
+  jit_poll
   mov [R+OPT_HEAD],J
   lea K,[R+OPT_NODES+NODE_SIZE]
 // K = node with allocated operands. Advance J and keep R and P.

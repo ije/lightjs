@@ -1,0 +1,841 @@
+// The host API of a started script. Script code runs on the engine stack. A
+// host call switches back to the stack of the embedder and stays suspended
+// until ljs_resume. A nested entry runs above the suspended frames.
+#include "embed.h"
+#include "debug.h"
+#include "threads.h"
+#include <alloca.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_ARGS 4096
+#define MAX_DEPTH 16
+#define MAX_VALUES (1 << 22)
+#define AGAIN 3  // an event ran
+enum { IDLE, ACTIVE, STOPPING };  // the state of the outermost entry
+
+// Marshaled arrays.
+struct block {
+  struct block *next;
+  ljs_value values[];
+};
+
+struct frame {
+  struct frame *up;
+  ljs_script *realm;
+  const ljs_value *args;
+  size_t count;
+  int paused;  // by the debugger
+};
+
+// What an entry does. The host fills it, then the engine stack keeps a copy.
+struct command {
+  long (*body)(ljs_script *, void *);
+  ljs_script *script;
+  const char *text, *name;
+  size_t length;
+  const ljs_value *args;
+  uint64_t value;  // of ljs_hold, the function of ljs_call_ref, or the frame of ljs_frame_eval
+  uint64_t *record;  // of ljs_frame_eval
+  size_t mode;  // of the event loop
+  int quiet;    // no result and no microtasks
+};
+
+struct host {
+  void *outside, *inside;  // saved stack pointers
+  struct frame *top;       // innermost suspended host call
+  const struct command *command;
+  const ljs_value *result;
+  ljs_value *out;
+  struct block *blocks;    // of *out
+  void **released;         // external memory that the collector gave up
+  size_t release_count, release_capacity;
+  int status, running, started;
+  int state;               // atomic
+  pthread_mutex_t realms;  // guards the list of realms against ljs_interrupt
+};
+
+// The generation of a slot in HOST_HELD changes when its value is dropped.
+struct refs {
+  uint32_t count, capacity, free;  // free: index + 1 of the first free slot
+  struct { uint32_t generation, next; } slots[];
+};
+
+extern long js_enter(ljs_script *, long (*)(ljs_script *, void *), void *);
+extern long js_begin(ljs_script *);
+extern uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
+extern void js_switch(void **, void *, void (*)(void *), void *);
+
+#define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
+ROUTINE(flat);
+ROUTINE(alloc);
+ROUTINE(call);
+ROUTINE(eval);
+ROUTINE(frame);
+ROUTINE(get);
+ROUTINE(json);
+ROUTINE(raise);
+ROUTINE(stop);
+ROUTINE(string);
+ROUTINE(array);
+ROUTINE(push);
+ROUTINE(bytes);
+ROUTINE(buffer);
+ROUTINE(callable);
+ROUTINE(drain);
+ROUTINE(event);
+ROUTINE(module);
+ROUTINE(collect);
+ROUTINE(cancel);
+ROUTINE(install);
+#define ENGINE(s, name, a, b) js_engine(s, js_op_##name, a, b, 0)
+
+static struct host *host_of(ljs_script *s) {
+  return (struct host *)WORD(ROOT(s), HOST_STATE);
+}
+
+static int stopped(ljs_script *s) {
+  return __atomic_load_n((uint32_t *)((char *)s + INTERRUPT), __ATOMIC_RELAXED);
+}
+
+// Call this with the lock on the list.
+static void set_interrupt(ljs_script *root, uint32_t value) {
+  for (ljs_script *r = root; r; r = (void *)WORD(r, REALM_NEXT))
+    __atomic_store_n((uint32_t *)((char *)r + INTERRUPT), value, __ATOMIC_RELAXED);
+}
+
+static uint64_t number(double n) {
+  uint64_t word = NaNValue;
+  if (n == n) memcpy(&word, &n, sizeof word);
+  return word;
+}
+
+// The slot of a live reference, or NULL.
+static uint64_t *held(ljs_script *s, ljs_ref ref) {
+  struct refs *r = (struct refs *)WORD(s, HOST_REFS);
+  uint32_t index = (uint32_t)ref - 1;
+  if (!r || index >= r->count || r->slots[index].generation != ref >> 32) return NULL;
+  return (uint64_t *)WORD(POINTER(WORD(s, HOST_HELD)), ARR_ELEMENTS) + index;
+}
+
+static int is_string(uint64_t v) {
+  return v >= StrTag && v < ArrTag;
+}
+
+static struct block *new_block(struct block **list, size_t count) {
+  struct block *b = malloc(sizeof *b + count * sizeof(ljs_value));
+  if (!b) return NULL;
+  b->next = *list;
+  return *list = b;
+}
+
+static void free_blocks(struct block **list) {
+  while (*list) {
+    struct block *b = *list;
+    *list = b->next;
+    free(b);
+  }
+}
+
+static uint64_t text(ljs_script *s, const char *data, size_t length) {
+  size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length) : length;
+  if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+  char *out = (char *)ENGINE(s, alloc, size + 1, 0);
+  js_text_copy(out, data, length);
+  out[size] = 0;
+  return StrTag | (uintptr_t)out;
+}
+
+// Say if the host can pass these values to realm S.
+static int valid(ljs_script *s, const ljs_value *v, size_t count, int depth) {
+  if (count && !v) return 0;
+  for (; count; count--, v++) {
+    if (v->type > LJS_REF || v->type == LJS_OBJECT) return 0;
+    if (v->type < LJS_STRING) continue;
+    if (v->type == LJS_REF) {
+      if (!held(s, v->length)) return 0;
+      continue;
+    }
+    if (v->length && !v->data) return 0;
+    if (v->type == LJS_ARRAY && (depth == MAX_DEPTH || !valid(s, (const void *)v->data, v->length, depth + 1))) return 0;
+  }
+  return 1;
+}
+
+// Run a later script.
+static uint64_t evaluate(ljs_script *s, const char *name, const char *data, size_t length) {
+  debug_of(s)->name = name;
+  return ENGINE(s, eval, (uintptr_t)POINTER(text(s, data, length)), 0);
+}
+
+// These run below an entry, so they can throw through this frame. The
+// collector finds the values on the stack.
+static uint64_t to_script(ljs_script *s, const ljs_value *v) {
+  switch (v->type) {
+    case LJS_NULL: return Tag + 1;
+    case LJS_BOOLEAN: return Tag + 2 + (v->number != 0);
+    case LJS_NUMBER: return number(v->number);
+    case LJS_STRING: return text(s, v->data, v->length);
+    case LJS_JSON: return ENGINE(s, json, (uintptr_t)POINTER(text(s, v->data, v->length)), 0);
+    case LJS_ERROR: return ENGINE(s, raise, text(s, v->data, v->length), Error);
+    case LJS_BYTES: {
+      uint64_t array = ENGINE(s, bytes, number(v->length), 0);
+      if (v->length) memcpy((void *)WORD(POINTER(array), TYPED_DATA), v->data, v->length);
+      return array;
+    }
+    case LJS_ARRAY: {
+      uint64_t array = ENGINE(s, array, 0, 0);
+      const ljs_value *items = (const void *)v->data;
+      for (size_t i = 0; i < v->length; i++) ENGINE(s, push, to_script(s, items + i), array);
+      return array;
+    }
+    case LJS_EXTERNAL: {
+      uint64_t value = ENGINE(s, buffer, 0, 0);
+      char *buffer = POINTER(value);
+      if (v->length) {
+        uintptr_t *map = v->length > BUFFER_MAX ? NULL : js_wasm_alloc(s, 16, MAP_EXTERNAL, v->length);
+        if (!map) {
+          js_host_release(s, (void *)v->data);
+          ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+        }
+        map[0] = (uintptr_t)buffer;
+        map[1] = WORD(buffer, TB_DATA) = (uintptr_t)v->data;
+      }
+      WORD(buffer, TB_SIZE) = WORD(buffer, TB_MAX) = v->length;
+      return value;
+    }
+    case LJS_REF: return *held(s, v->length);
+    default: return Tag;
+  }
+}
+
+static ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_t *budget, int depth) {
+  ljs_value out = {.type = LJS_OBJECT, .data = (const char *)v};
+  char *p = POINTER(v);
+  if (v < Tag) {
+    out = (ljs_value){.type = LJS_NUMBER};
+    memcpy(&out.number, &v, sizeof v);
+  } else if (v >> 32 == IntTag >> 32) {
+    out = (ljs_value){.type = LJS_NUMBER, .number = (int32_t)v};
+  } else if (v < Tag + 4) {
+    out = (ljs_value){.type = v == Tag ? LJS_UNDEFINED : v == Tag + 1 ? LJS_NULL : LJS_BOOLEAN, .number = v == Tag + 3};
+  } else if (is_string(v)) {
+    out.type = LJS_STRING;
+    if (v >> 47 & 1) p = POINTER(ENGINE(s, flat, v, 0));
+    out.data = p;
+    out.length = strlen(p);
+  } else if (v >= ArrTag && v < ErrorTag) {
+    size_t length = WORD(p, ARR_LENGTH), backing = WORD(p, ARR_BACKING);
+    if (depth == MAX_DEPTH || length > *budget ||
+        (backing && WORD(POINTER(backing), SPARSE_LENGTH) > length)) return out;
+    const uint64_t *items = (const uint64_t *)WORD(p, ARR_ELEMENTS);
+    for (size_t i = 0; i < length; i++) if (items[i] == Tag + ArrayHole) return out;
+    struct block *b = new_block(blocks, length);
+    if (!b) return out;
+    *budget -= length;
+    for (size_t i = 0; i < length; i++) b->values[i] = to_host(s, items[i], blocks, budget, depth + 1);
+    out.type = LJS_ARRAY;
+    out.data = (const char *)b->values;
+    out.length = length;
+  } else if (v >= ObjTag && v < BoxTag) {
+    static const unsigned char sizes[] = {2, 1, 8, 8, 0, 1, 1, 2, 2, 4, 4, 4, 8};
+    uintptr_t kind = WORD(p, OBJ_KIND);
+    if (kind == BufferMarker || kind == SharedMarker) {
+      out.type = LJS_BYTES;
+      out.data = (const char *)WORD(p, TB_DATA);
+      out.length = WORD(p, TB_SIZE);
+    } else if (kind == TypedMarker || kind == ViewMarker) {
+      out = (ljs_value){.type = LJS_BYTES};
+      if (!p[TYPED_BAD]) {
+        out.data = (const char *)WORD(p, TYPED_DATA);
+        out.length = WORD(p, TYPED_COUNT) * sizes[WORD(p, TYPED_KIND) - Float16View];
+      }
+    }
+  }
+  return out;
+}
+
+// The bodies of js_enter.
+
+static long run_routine(ljs_script *s, void *routine) {
+  js_engine(s, *(void (**)(void))routine, 0, 0, 0);
+  return LJS_OK;
+}
+
+static long describe(ljs_script *s, void *error) {
+  uint64_t value = *(uint64_t *)error;
+  uint64_t message = ENGINE(s, flat, ENGINE(s, string, value, 0), 0);
+  WORD(s, HOST_VALUE) = message;
+  if (value < ArrTag) return LJS_OK;
+  uint64_t stack = ENGINE(s, get, StrTag | (uintptr_t)"stack", value);
+  if (!is_string(stack)) return LJS_OK;
+  stack = ENGINE(s, flat, stack, 0);
+  size_t length = strlen(POINTER(message));
+  // The engine's stack has the name of the error but not its message.
+  const char *lines = strstr(POINTER(stack), "\n    at ");
+  if (!strncmp(POINTER(stack), POINTER(message), length)) WORD(s, HOST_VALUE) = stack;
+  else if (lines) {
+    size_t size = strlen(lines) + 1;
+    char *out = (char *)ENGINE(s, alloc, length + size, 0);
+    memcpy(out, POINTER(message), length);
+    memcpy(out + length, lines, size);
+    WORD(s, HOST_VALUE) = StrTag | (uintptr_t)out;
+  }
+  return LJS_OK;
+}
+
+static long call(ljs_script *s, void *data) {
+  struct command *c = data;
+  uint64_t *slots = alloca((c->length + 1) * 16), *pair = slots + 2 * c->length;
+  memset(slots, 0, (c->length + 1) * 16);
+  for (size_t i = 0; i < c->length; i++) pair[-2 * (ptrdiff_t)i - 2] = to_script(s, c->args + i);
+  if (!c->text) {
+    pair[0] = c->value;
+    pair[1] = Tag;
+    if (!ENGINE(s, callable, c->value, 0)) ENGINE(s, raise, StrTag | (uintptr_t)"not a function", TypeErr);
+    WORD(s, HOST_VALUE) = ENGINE(s, call, c->length, (uintptr_t)slots);
+    return LJS_OK;
+  }
+  // A getter on the path can suspend, and then the text of the host is gone.
+  const char *path = POINTER(text(s, c->text, strlen(c->text))), *name = path, *end;
+  uint64_t f = ObjTag | ((uintptr_t)s + GLOBAL_THIS), receiver;
+  do {
+    receiver = f;
+    end = strchr(name, '.');
+    f = ENGINE(s, get, text(s, name, end ? (size_t)(end - name) : strlen(name)), receiver);
+    if (end) name = end + 1;
+  } while (end && f != Tag && f != Tag + 1);
+  if (end || !ENGINE(s, callable, f, 0)) {
+    char *message = (char *)ENGINE(s, alloc, strlen(path) + 20, 0);
+    strcat(strcpy(message, path), " is not a function");
+    ENGINE(s, raise, StrTag | (uintptr_t)message, TypeErr);
+  }
+  pair[0] = f;
+  pair[1] = strchr(path, '.') ? receiver : Tag;
+  WORD(s, HOST_VALUE) = ENGINE(s, call, c->length, (uintptr_t)slots);
+  return LJS_OK;
+}
+
+// Add the value to HOST_HELD.
+static long hold(ljs_script *s, void *data) {
+  if (!WORD(s, HOST_HELD)) WORD(s, HOST_HELD) = ENGINE(s, array, 0, 0);
+  ENGINE(s, push, ((struct command *)data)->value, WORD(s, HOST_HELD));
+  return LJS_OK;
+}
+
+static long eval(ljs_script *s, void *data) {
+  struct command *c = data;
+  WORD(s, HOST_VALUE) = evaluate(s, c->name, c->text, c->length);
+  return LJS_OK;
+}
+
+static long run_frame(ljs_script *s, void *data) {
+  struct command *c = data;
+  const char *source = POINTER(text(s, c->text, c->length));
+  WORD(s, HOST_VALUE) = js_engine(s, js_op_frame, (uintptr_t)source, (uintptr_t)c->record, c->value);
+  return LJS_OK;
+}
+
+// Code of the debugger does not stop.
+static long eval_frame(ljs_script *s, void *data) {
+  debug_of(s)->muted++;
+  long status = js_enter(s, run_frame, data);
+  debug_of(s)->muted--;
+  free((char *)((struct command *)data)->record - 56);
+  return status;
+}
+
+static long poll_event(ljs_script *s, void *data) {
+  (void)data;
+  return ENGINE(s, event, 0, 0) ? AGAIN : stopped(s) ? LJS_INTERRUPTED : LJS_OK;
+}
+
+// ljs_drain has no work of its own: `execute` settles after it, also inside a host call.
+static long drain(ljs_script *s, void *data) {
+  (void)s, (void)data;
+  return LJS_OK;
+}
+
+static long check_module(ljs_script *s, void *data) {
+  (void)data;
+  return ENGINE(s, module, 0, 0) ? LJS_PENDING : LJS_OK;
+}
+
+static long collect(ljs_script *s, void *data) {
+  (void)data;
+  ENGINE(s, collect, 0, 0);
+  return LJS_OK;
+}
+
+static long install(ljs_script *s, void *data) {
+  (void)data;
+  ENGINE(s, install, 0, 0);
+  return LJS_OK;
+}
+
+static long cancel(ljs_script *s, void *data) {
+  ENGINE(s, cancel, (uintptr_t)((struct command *)data)->text, 0);
+  return LJS_OK;
+}
+
+static long begin(ljs_script *s, void *data) {
+  (void)data;
+  WORD(s, HOST_VALUE) = Tag;
+  return js_begin(s);
+}
+
+static long reject(ljs_script *s, void *promise) {
+  uint64_t slots[6] = {0};
+  uintptr_t p = *(uintptr_t *)promise;
+  slots[4] = ENGINE(s, get, StrTag | (uintptr_t)"__ljsUnhandledRejection", ObjTag | ((uintptr_t)s + GLOBAL_THIS));
+  if (!ENGINE(s, callable, slots[4], 0)) return LJS_OK;
+  slots[5] = Tag;
+  slots[2] = WORD(p, PROMISE_VALUE);
+  slots[0] = ObjTag | p;
+  ENGINE(s, call, 2, (uintptr_t)slots);
+  return LJS_OK;
+}
+
+// Keep the first error of an entry and its text.
+static void note(ljs_script *s, long status, long *first, uint64_t *value) {
+  if (*first < 0) return;
+  *first = status;
+  if (status != LJS_THROWN) return;
+  uint64_t error = WORD(s, HOST_ERROR);
+  WORD(s, HOST_ERROR) = 0;
+  *value = js_enter(s, describe, &error) ? StrTag | (uintptr_t)"uncaught exception" : WORD(s, HOST_VALUE);
+}
+
+// Run microtasks and report rejections until there are none left.
+static void settle(ljs_script *root, long *status, uint64_t *value) {
+  void (*drain)(void) = js_op_drain;
+  // Objects that a WeakRef returned live until here.
+  WORD(root, WEAK_EPOCH)++;
+  for (;;) {
+    while (WORD(root, JOBS_HEAD)) {
+      long error = js_enter(root, run_routine, &drain);
+      if (error) note(root, error, status, value);
+      if (stopped(root)) break;
+    }
+    if (stopped(root)) return;
+    uintptr_t list = 0, next;
+    for (uintptr_t p = WORD(root, REJECTIONS); p; p = next) {
+      next = WORD(p, 0);
+      WORD(p, 0) = list;
+      list = p;
+    }
+    WORD(root, REJECTIONS) = 0;
+    if (!list) return;
+    for (; list; list = WORD(list, 0)) {
+      uintptr_t promise = WORD(list, 8);
+      if (!WORD(promise, PROMISE_TAIL)) continue;
+      ljs_script *s = root;
+      while (s && promise - (uintptr_t)s >= SCRIPT_BYTES) s = (void *)WORD(s, REALM_NEXT);
+      long error = s ? js_enter(s, reject, &promise) : LJS_OK;
+      if (error) note(s, error, status, value);
+    }
+  }
+}
+
+struct outcome {
+  struct command *command;
+  long status;
+};
+
+static long execute(ljs_script *s, void *data) {
+  struct outcome *o = data;
+  struct command *c = o->command;
+  ljs_script *root = ROOT(s);
+  struct host *h = host_of(s);
+  uint64_t value = Tag;
+  long status;
+  do {
+    WORD(s, HOST_VALUE) = Tag;
+    status = 0;
+    note(s, c->body == begin ? begin(s, NULL) : js_enter(s, c->body, c), &status, &value);
+    if (!status) value = WORD(s, HOST_VALUE);
+    if (h->top && c->body != drain) break;
+    settle(root, &status, &value);
+    if (c->mode && status >= 0 && WORD(root, RUN_MODULE)) {
+      long waits = js_enter(root, check_module, NULL);
+      if (waits < 0) note(root, waits, &status, &value);
+      else if (waits) status = status == AGAIN ? AGAIN : LJS_PENDING;
+      else if (c->body == begin) status = LJS_OK;
+      settle(root, &status, &value);
+    }
+  } while (status == AGAIN);
+  o->status = status;
+  if (h->out && (!status || status == LJS_THROWN)) {
+    size_t budget = MAX_VALUES;
+    WORD(s, HOST_VALUE) = value;
+    *h->out = to_host(s, value, &h->blocks, &budget, 0);
+  }
+  return LJS_OK;
+}
+
+// Run a command on the engine stack.
+static int perform(struct host *h) {
+  struct command c = *h->command;
+  ljs_script *root = ROOT(c.script);
+  uintptr_t joins = WORD(root, JOIN_ACTIVE);
+  struct outcome o = {&c, LJS_LIMIT};
+  if (!h->top) WORD(root, RUN_MODE) = c.mode ? c.mode : RUN_POLL;
+  long failed = c.quiet ? js_enter(c.script, c.body, &c) : js_enter(c.script, execute, &o);
+  if (!h->top) {
+    WORD(root, RUN_MODE) = 0;
+    // An exit without an exception leaves the handlers of other realms behind.
+    for (ljs_script *r = root; r; r = (void *)WORD(r, REALM_NEXT)) WORD(r, HANDLER) = 0;
+    js_debug_idle(root);
+  }
+  WORD(root, JOIN_ACTIVE) = joins;
+  int stop = stopped(root);
+  if (stop == INTERRUPTED || (stop && (failed || (!c.quiet && (o.status < 0 || WORD(root, JOBS_HEAD))))))
+    return LJS_INTERRUPTED;
+  return failed ? LJS_LIMIT : c.quiet ? LJS_OK : (int)o.status;
+}
+
+static void launch(void *data) {
+  struct host *h = data;
+  h->status = perform(h);
+  js_switch(&h->inside, h->outside, NULL, NULL);
+}
+
+// Leave the engine stack until the host resumes FRAME.
+static void suspend(struct host *h, struct frame *frame, int status) {
+  h->top = frame;
+  h->status = status;
+  for (;;) {
+    js_switch(&h->inside, h->outside, NULL, NULL);
+    if (!h->command) break;
+    h->status = perform(h);
+  }
+  h->top = frame->up;
+  if (stopped(frame->realm)) ENGINE(frame->realm, stop, 0, 0);
+}
+
+void js_host_pause(ljs_script *s, const uint64_t *error) {
+  struct host *h = host_of(s);
+  if (!h || !h->started) return;
+  struct block *blocks = NULL;
+  size_t budget = MAX_VALUES;
+  ljs_value value;
+  if (error) value = to_host(s, *error, &blocks, &budget, 0);
+  struct frame frame = {h->top, s, error ? &value : NULL, error != NULL, 1};
+  const ljs_value *result = h->result;
+  suspend(h, &frame, LJS_PAUSED);
+  h->result = result;
+  free_blocks(&blocks);
+}
+
+// The other direction of js_switch. PAIR points at the function and its
+// receiver. The arguments come before it, the first one last. ENVIRONMENT
+// names the caller in the stack of an error.
+#ifdef __x86_64__
+__attribute__((force_align_arg_pointer))
+#endif
+__attribute__((visibility("hidden")))
+uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t count, uintptr_t environment) {
+  struct host *h = host_of(s);
+  struct block *blocks = NULL;
+  ljs_value few[8], *args = few;
+  if (count > sizeof few / sizeof *few) {
+    struct block *b = new_block(&blocks, count);
+    if (!b) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+    args = b->values;
+  }
+  size_t budget = MAX_VALUES;
+  for (size_t i = 0; i < count; i++) args[i] = to_host(s, pair[-2 * (ptrdiff_t)i - 2], &blocks, &budget, 0);
+  struct frame frame = {h->top, s, args, count, 0};
+  suspend(h, &frame, LJS_HOST);
+  free_blocks(&blocks);
+  const ljs_value *result = h->result;
+  if (!result) return Tag;
+  if (result->type == LJS_ERROR)
+    js_engine(s, js_op_raise, text(s, result->data, result->length), Error, environment);
+  return result->type == LJS_SCRIPT ? evaluate(s, NULL, result->data, result->length) : to_script(s, result);
+}
+
+// From here on, the code runs on the stack of the embedder.
+
+static int transfer(ljs_script *s, const struct command *c) {
+  struct host *h = host_of(s);
+  if (!c || !c->quiet) {
+    if (!h->top) __atomic_store_n(&h->state, ACTIVE, __ATOMIC_SEQ_CST);
+    else if (c && stopped(s)) return LJS_INTERRUPTED;
+  }
+  h->command = c;
+  h->running = 1;
+  if (h->top) js_switch(&h->outside, h->inside, NULL, NULL);
+  else js_switch(&h->outside, (void *)(WORD(ROOT(s), STACK_TOP) - 64), launch, h);
+  h->running = 0;
+  if (!h->top && __atomic_exchange_n(&h->state, IDLE, __ATOMIC_SEQ_CST) == STOPPING) {
+    pthread_mutex_lock(&h->realms);
+    set_interrupt(ROOT(s), 0);
+    pthread_mutex_unlock(&h->realms);
+  }
+  return h->status;
+}
+
+void ljs_interrupt(ljs_script *s) {
+  struct host *h = s ? (struct host *)__atomic_load_n(&WORD(ROOT(s), HOST_STATE), __ATOMIC_ACQUIRE) : NULL;
+  if (!h) return;
+  pthread_mutex_lock(&h->realms);
+  int active = ACTIVE;
+  int stop = __atomic_compare_exchange_n(&h->state, &active, STOPPING, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+  if (stop) set_interrupt(ROOT(s), 1);
+  pthread_mutex_unlock(&h->realms);
+  if (stop) js_threads_wake(ROOT(s));
+}
+
+// Link a new realm, or keep the list stable while the collector frees realms.
+void js_host_lock(ljs_script *s) {
+  struct host *h = host_of(s);
+  if (h) pthread_mutex_lock(&h->realms);
+}
+
+void js_host_unlock(ljs_script *s) {
+  struct host *h = host_of(s);
+  if (h) pthread_mutex_unlock(&h->realms);
+}
+
+static int enter(ljs_script *s, ljs_value *out, const struct command *c) {
+  struct host *h = host_of(s);
+  if (out) *out = (ljs_value){0};
+  h->out = out;
+  free_blocks(&h->blocks);
+  return transfer(s, c);
+}
+
+static int ready(ljs_script *s) {
+  struct host *h = s ? host_of(s) : NULL;
+  return h && h->started && !h->running;
+}
+
+static struct host *host_create(ljs_script *s) {
+  uintptr_t *slot = &WORD(ROOT(s), HOST_STATE);
+  if (*slot) return (struct host *)*slot;
+  // ljs_interrupt needs the thread group to end a wait.
+  struct host *h = js_threads(s, 1) ? calloc(1, sizeof *h) : NULL;
+  if (!h) return NULL;
+  pthread_mutex_init(&h->realms, NULL);
+  __atomic_store_n(slot, (uintptr_t)h, __ATOMIC_RELEASE);
+  return h;
+}
+
+int js_host_started(ljs_script *s) {
+  struct host *h = host_of(s);
+  return h && h->started;
+}
+
+int js_host_poll(ljs_script *s, const char **result, size_t mode) {
+  struct host *h = host_of(s);
+  if (h->running || h->top || s != ROOT(s)) return LJS_INVALID;
+  ljs_value out;
+  int status = enter(s, &out, &(struct command){.body = poll_event, .script = s, .mode = mode});
+  h->out = NULL;
+  if (status == LJS_THROWN && result) *result = out.data;
+  return status;
+}
+
+void js_host_cancel(ljs_script *s) {
+  if (ready(s)) transfer(s, &(struct command){.body = cancel, .script = ROOT(s), .text = (const char *)s, .quiet = 1});
+}
+
+void js_host_free(ljs_script *s) {
+  struct host *h = host_of(s);
+  if (!h) return;
+  free_blocks(&h->blocks);
+  pthread_mutex_destroy(&h->realms);
+  free(h->released);
+  free(h);
+}
+
+// The collector calls this when nothing can reach external memory any more.
+void js_host_release(ljs_script *s, void *memory) {
+  struct host *h = host_of(s);
+  if (h->release_count == h->release_capacity) {
+    size_t capacity = h->release_capacity ? h->release_capacity * 2 : 16;
+    void **list = realloc(h->released, capacity * sizeof *list);
+    if (!list) return;
+    h->released = list;
+    h->release_capacity = capacity;
+  }
+  h->released[h->release_count++] = memory;
+}
+
+void *ljs_released(ljs_script *s) {
+  struct host *h = ready(s) ? host_of(s) : NULL;
+  return h && h->release_count ? h->released[--h->release_count] : NULL;
+}
+
+ljs_ref ljs_hold(ljs_script *s, const ljs_value *value) {
+  if (!ready(s) || !value || value->type != LJS_OBJECT || !value->data) return 0;
+  struct refs *r = (struct refs *)WORD(s, HOST_REFS);
+  uint64_t v = (uintptr_t)value->data;
+  uint32_t index;
+  if (r && r->free) {
+    index = r->free - 1;
+    r->free = r->slots[index].next;
+    *((uint64_t *)WORD(POINTER(WORD(s, HOST_HELD)), ARR_ELEMENTS) + index) = v;
+#ifdef __aarch64__
+    // This store has no barrier, so the next young collection scans the old pool.
+    WORD(s, YOUNG_CLEAN) = 0;
+#endif
+  } else {
+    if (!r || r->count == r->capacity) {
+      uint32_t capacity = r ? r->capacity * 2 : 16;
+      struct refs *next = realloc(r, sizeof *r + capacity * sizeof *r->slots);
+      if (!next) return 0;
+      if (!r) memset(next, 0, sizeof *next);
+      next->capacity = capacity;
+      WORD(s, HOST_REFS) = (uintptr_t)(r = next);
+    }
+    if (transfer(s, &(struct command){.body = hold, .script = s, .value = v, .quiet = 1})) return 0;
+    index = r->count++;
+    r->slots[index].generation = 0;
+  }
+  return (ljs_ref)r->slots[index].generation << 32 | (index + 1);
+}
+
+void ljs_drop(ljs_script *s, ljs_ref ref) {
+  uint64_t *slot = ready(s) ? held(s, ref) : NULL;
+  if (!slot) return;
+  struct refs *r = (struct refs *)WORD(s, HOST_REFS);
+  uint32_t index = (uint32_t)ref - 1;
+  *slot = Tag;
+  r->slots[index].generation++;
+  r->slots[index].next = r->free;
+  r->free = index + 1;
+}
+
+void ljs_set_host(ljs_script *s, const char *name) {
+  if (!s || !name || !*name || (s == ROOT(s) && js_host_started(s))) return;
+  char *copy = strdup(name);
+  if (!copy) return;
+  free((void *)WORD(s, HOST_NAME));
+  WORD(s, HOST_NAME) = (uintptr_t)copy;
+  if (ready(s)) transfer(s, &(struct command){.body = install, .script = s, .quiet = 1});
+}
+
+size_t ljs_host_args(ljs_script *s, const ljs_value **args) {
+  struct frame *f = ready(s) ? host_of(s)->top : NULL;
+  if (args) *args = f ? f->args : NULL;
+  return f ? f->count : 0;
+}
+
+ljs_script *ljs_host_realm(ljs_script *s) {
+  struct frame *f = ready(s) ? host_of(s)->top : NULL;
+  return f ? f->realm : NULL;
+}
+
+int ljs_start(ljs_script *s, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!s || s != ROOT(s) || WORD(s, RUN_MODE) || WORD(s, RUN_NAMES) || js_host_started(s)) return LJS_INVALID;
+  struct host *h = host_create(s);
+  if (!h) return LJS_LIMIT;
+  h->started = 1;
+  WORD(s, RUN_NAMES) = WORD(s, NEXT_NAME);
+  WORD(s, RUN_MODULE) = 0;
+  return enter(s, out, &(struct command){.body = begin, .script = s, .mode = RUN_POLL});
+}
+
+int ljs_resume(ljs_script *s, const ljs_value *result, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!ready(s) || !host_of(s)->top || host_of(s)->top->paused) return LJS_INVALID;
+  if (result && (result->type == LJS_SCRIPT ? result->length && !result->data : !valid(host_of(s)->top->realm, result, 1, 0))) return LJS_INVALID;
+  host_of(s)->result = result;
+  return enter(s, out, NULL);
+}
+
+int ljs_call(ljs_script *s, const char *function, const ljs_value *args, size_t count, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!ready(s) || !function || !valid(s, args, count, 0)) return LJS_INVALID;
+  if (count > MAX_ARGS) return LJS_LIMIT;
+  return enter(s, out, &(struct command){.body = call, .script = s, .text = function, .length = count, .args = args});
+}
+
+int ljs_call_ref(ljs_script *s, ljs_ref function, const ljs_value *args, size_t count, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  uint64_t *slot = ready(s) ? held(s, function) : NULL;
+  if (!slot || !valid(s, args, count, 0)) return LJS_INVALID;
+  if (count > MAX_ARGS) return LJS_LIMIT;
+  return enter(s, out, &(struct command){.body = call, .script = s, .length = count, .args = args, .value = *slot});
+}
+
+int ljs_eval(ljs_script *s, const char *name, const char *source, size_t length, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!ready(s) || (!source && length)) return LJS_INVALID;
+  if (length > LJS_MAX_SOURCE) return LJS_LIMIT;
+  return enter(s, out, &(struct command){.body = eval, .script = s, .text = source, .name = name, .length = length});
+}
+
+ljs_script *js_host_top(ljs_script *s, int *paused) {
+  struct frame *f = ready(s) ? host_of(s)->top : NULL;
+  if (f && paused) *paused = f->paused;
+  return f ? f->realm : NULL;
+}
+
+int js_host_running(ljs_script *s) {
+  return host_of(s)->running;
+}
+
+int js_host_collect(ljs_script *s) {
+  return !ready(s) || transfer(s, &(struct command){.body = collect, .script = s, .quiet = 1});
+}
+
+int ljs_continue(ljs_script *s, int step, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  int paused = 0;
+  js_host_top(s, &paused);
+  if (!paused || step < 0 || step > LJS_STEP_OUT) return LJS_INVALID;
+  js_debug_step(s, step);
+  return enter(s, out, NULL);
+}
+
+int ljs_frame_eval(ljs_script *s, size_t frame, const char *source, size_t length, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!ready(s) || (!source && length)) return LJS_INVALID;
+  if (length > LJS_MAX_SOURCE) return LJS_LIMIT;
+  uintptr_t k;
+  uint64_t *record = js_debug_record(s, frame, &k);
+  if (!record) return LJS_INVALID;
+  return enter(s, out, &(struct command){.body = eval_frame, .script = js_host_top(s, NULL), .text = source,
+                                         .length = length, .value = k, .record = record});
+}
+
+int ljs_drain(ljs_script *s, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!ready(s)) return LJS_INVALID;
+  return enter(s, out, &(struct command){.body = drain, .script = ROOT(s)});
+}
+
+ljs_script *ljs_new_realm(ljs_script *s, const char *prelude) {
+  if (!ready(s)) return NULL;
+  ljs_script *realm = js_make_realm(s, prelude ? prelude : "", 1);
+  if (!realm) return NULL;
+  struct host *h = host_of(s);
+  h->out = NULL;
+  int status = transfer(s, &(struct command){.body = begin, .script = realm});
+  if (!status) return realm;
+  ljs_free(realm);
+  return NULL;
+}
+
+void ljs_gc(ljs_script *s) {
+  if (!ready(s)) return;
+  // A collection can free other realms, so read the link after it.
+  for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT))
+    transfer(s, &(struct command){.body = collect, .script = r, .quiet = 1});
+}
+
+size_t ljs_heap_bytes(ljs_script *s) {
+  size_t bytes = 0;
+  for (ljs_script *r = s ? ROOT(s) : NULL; r; r = (void *)WORD(r, REALM_NEXT)) {
+    uintptr_t linear = WORD(r, POOL_START) + POOL_SPACE;
+    bytes += WORD(r, POOL_LIVE) + WORD(r, POOL_USED);
+    if (WORD(r, POOL_START) && WORD(r, HEAP) > linear) bytes += WORD(r, HEAP) - linear;
+    bytes += js_wasm_bytes(r);
+  }
+  return bytes;
+}

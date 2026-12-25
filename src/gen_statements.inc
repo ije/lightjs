@@ -530,5 +530,17 @@ Lgen_stmt_try:
 Lgen_stmt_empty:
   cmp B,AST_EMPTY
   ne Lcompile_limit
+  ld32(b,R,AST_POS)
+  plus(B,1)
+  shrq(B,32)
+  jz(B,Lgen_stmt_done)
+  // The statement starts here in debug code.
+  mov A,S
+  mov B,R
+  system(js_debug_site)
+  mov B,A
+  gen_op OP_Debug
+  st32(b,J,0)
+  plus(J,4)
 Lgen_stmt_done:
   leave

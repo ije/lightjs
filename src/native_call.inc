@@ -172,6 +172,8 @@ Lnative_method:
 2:
   cmp C,AsyncOp
   eq Lasync_op
+  cmp C,HostCall
+  eq Lhost_call
 #ifdef LJS_TEST262
   cmp C,AgentClock
   hi Lthrow_type_error

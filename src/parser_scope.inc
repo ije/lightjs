@@ -100,6 +100,8 @@ Lparse_global_binding:
 Lparse_scope_close:
   entry
   ld(T,S,PARSE_SCOPE)
+  imm(A,0)
+  st(A,T,SCOPE_CALLEE)
   ld(A,T,SCOPE_VARS)
   ld(H,T,SCOPE_FN)
   ld(H,H,FUNC_FLAGS)
@@ -1112,6 +1114,15 @@ Lparse_uses_arguments:
 // The call node in R is a direct eval. It sees the variables of every
 // enclosing function and the arguments object of its own.
 Lparse_direct_eval:
+  ld(C,S,PARSE_FN)
+  ld(D,C,FUNC_FLAGS)
+  mov E,D
+  mask(E,FUNC_FLAG_SCRIPT+FUNC_FLAG_STRICT)
+  jnz(E,Lparse_expose)
+  bits(D,FUNC_FLAG_EVAL_CALL)
+  st(D,C,FUNC_FLAGS)
+// Keep all that the code here can name for later code.
+Lparse_expose:
   entry
   invoke(Lparse_use_this)
   ld(C,S,PARSE_FN)
@@ -1140,12 +1151,6 @@ Lparse_direct_eval:
 6:
   ld(C,S,PARSE_FN)
   ld(D,C,FUNC_FLAGS)
-  mov E,D
-  mask(E,FUNC_FLAG_SCRIPT+FUNC_FLAG_STRICT)
-  jnz(E,1f)
-  bits(D,FUNC_FLAG_EVAL_CALL)
-  st(D,C,FUNC_FLAGS)
-1:
   mask(D,FUNC_FLAG_FIELD)
   jnz(D,11f)
   invoke(Lparse_uses_arguments)

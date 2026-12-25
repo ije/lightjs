@@ -96,6 +96,8 @@ Lcompile_functions:
   mov J,A
   imm(B,NAME_SLOTS)
   invoke(Lcompile_arena_setup)
+  mov A,S
+  system(js_debug_source)
   ld(P,S,SOURCE)
   invoke(Lparse_program)
   invoke(Lgen_functions)

@@ -1060,6 +1060,7 @@ Lpool_mark_done:
   // C and E stay in use. J is the most that the budget can be. Later A is
   // what the time of this mark asks for.
   mov P,J
+  st(J,S,POOL_LIVE)
   mov A,J
   plus(A,A)
   imm(B,GC_GROWTH)

@@ -144,7 +144,9 @@ Lblock:
 5:
   cmp byte ptr [r11+FrameKind],OpLoop
   jne Lparams
+  emit LTstop,LTstop_end
   mov [r11+FrameTarget],r15
+  emit LTpoll,LTpoll_end
 Lparams:
   lea r9,[r11+FrameParams]
   call Lpush_types

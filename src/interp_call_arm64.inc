@@ -32,6 +32,8 @@ Linterp_call_ready:
   add x1,x0,STACK_BUDGET
   cmp x1,BP
   b.LO Linterp_overflow
+  ldr w1,[S,INTERRUPT]
+  cbnz w1,Linterp_stop
   ldr x15,[x14,FNDESC_CONSTS]
   stp x0,x15,[x11,FRAME_SP]
   mov sp,x0
@@ -81,6 +83,8 @@ Linterp_call_size:
   b Linterp_call_ready
 // Compile the function that was just entered.
 Linterp_tier:
+  ldr x1,[S,DEBUG_STATE]
+  cbnz x1,1f
   // Numeric code needs no feedback from the baseline, but after too many
   // exits only the baseline can stop them.
   ldr w1,[x14,FNDESC_RECOMPILES]
@@ -125,6 +129,8 @@ Linterp_tier:
   interp_next
 // x12 = the operands of a hot JmpLoop. Compile from the loop header.
 Linterp_osr:
+  ldr x1,[S,DEBUG_STATE]
+  cbnz x1,1f
   ldr x10,[K,FRAME_CONSTS]
   str x12,[sp,-16]!
   ldr x0,[x10,CODE_HDR_DESC]
@@ -222,6 +228,8 @@ Linterp_opt_tier:
   br x9
 Linterp_dispatch:
   interp_next
+Linterp_stop:
+  b Linterrupted
 Linterp_overflow:
   interp_save
   b Lthrow_limit

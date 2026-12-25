@@ -321,6 +321,7 @@ Linterp_op_JmpArrays:
   add J,4
   jmp Linterp_dispatch
 Linterp_op_JmpLoop:
+  interrupted Linterrupted
 #ifndef LJS_VM_NOJIT
   lea C,[J+8]
   movsxd T,dword ptr [J]

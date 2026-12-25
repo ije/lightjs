@@ -1,0 +1,546 @@
+// The debugger. Code of a realm in debug mode has OP_Debug before each
+// statement and keeps its variables in contexts, as for a direct eval. A stop
+// suspends the entry like a host call.
+#include "debug.h"
+#include <stdlib.h>
+#include <string.h>
+
+enum { FRESH = 1, REQUEST = 2, STEP = 4 };     // struct debug, active
+enum { SITE_BREAK = 1, SITE_STATEMENT = 2 };   // struct debug, flags
+
+struct with { uint32_t position, slot, hops; };
+
+struct site {
+  struct scope *scope;
+  uint32_t source, position;
+  struct with *withs;
+  size_t with_count;
+};
+
+struct variable {
+  char *name;  // NULL for an eval object
+  uint32_t hops, slot;
+  uint16_t kind, where;
+};
+
+// The names of a scope as a direct eval in it needs them (Lgen_snapshot).
+struct scope {
+  struct scope *next, *parent;
+  const void *key, *own;    // this scope and that of the caller's variables, in the arena
+  uint32_t up;              // context hops to the function of the parent
+  uint32_t strict, target_hops, target_slot, flags;
+  uint64_t declarations;
+  uint32_t eval_count, count;
+  struct variable list[];   // the eval objects of the enclosing functions come last
+};
+
+struct point {
+  char *name;
+  uint32_t line, column;
+};
+
+static _Thread_local int debugging;
+
+extern const unsigned char js_op_length[] __attribute__((visibility("hidden")));
+extern __attribute__((visibility("hidden"))) void js_op_caught(void);
+
+void ljs_set_debug(int on) {
+  debugging = on;
+}
+
+int js_debug_begin(ljs_script *s, ljs_script *owner) {
+  if (owner) {
+    WORD(s, DEBUG_STATE) = WORD(owner, DEBUG_STATE);
+    return 1;
+  }
+  struct debug *d = calloc(1, sizeof *d);
+  WORD(s, DEBUG_ROOT) = (uintptr_t)d;
+  if (d && debugging) WORD(s, DEBUG_STATE) = (uintptr_t)d;
+  return d != NULL;
+}
+
+static void *grow(void *list, size_t count, size_t *capacity, size_t size) {
+  if (count < *capacity) return list;
+  size_t next = *capacity ? *capacity * 2 : 16;
+  list = realloc(list, next * size);
+  if (list) *capacity = next;
+  return list;
+}
+
+static void release(struct source *source) {
+  free((void *)source->info.name);
+  free((void *)source->info.text);
+}
+
+// The realm goes away. Debug code keeps the ids of its sources.
+void js_debug_forget(ljs_script *s) {
+  struct debug *d = debug_of(s);
+  size_t count = 0;
+  if (!d) return;
+  for (size_t i = 0; i < d->source_count; i++) {
+    struct source *source = d->sources + i;
+    if (source->info.realm != s) d->sources[count++] = *source;
+    else if (source->info.text) {
+      source->info.realm = NULL;
+      d->sources[count++] = *source;
+    } else release(source);
+  }
+  d->source_count = count;
+}
+
+void js_debug_free(ljs_script *s) {
+  struct debug *d = debug_of(s);
+  if (!d) return;
+  for (size_t i = 0; i < d->source_count; i++) release(d->sources + i);
+  for (size_t i = 0; i < d->site_count; i++) free(d->sites[i].withs);
+  for (size_t i = 0; i < d->point_count; i++) free(d->points[i].name);
+  for (struct scope *c = d->scopes, *next; c; c = next) {
+    next = c->next;
+    for (uint32_t i = 0; i < c->count; i++) free(c->list[i].name);
+    free(c);
+  }
+  free(d->flags), free(d->sources), free(d->sites), free(d->points);
+  free(d->list), free(d->frames), free(d->names), free(d);
+}
+
+// The compiler starts with the text at SOURCE. Without debug code only named
+// texts are recorded, for profiles, and a name keeps its last text.
+ENTRY void js_debug_source(ljs_script *s) {
+  struct debug *d = debug_of(s);
+  uintptr_t site = WORD(s, EVAL_SITE), module = WORD(s, MODULE_CURRENT), host = WORD(s, MODULE_HOST);
+  uintptr_t debug = WORD(s, DEBUG_STATE);
+  const char *text = (const char *)WORD(s, SOURCE), *name = "";
+  if (!d || !*text) return;
+  if (site) {
+    name = (intptr_t)WORD(site, -16) == -3 && d->name ? d->name : "";
+    if (!debug && !*name) return;
+  } else if (module) name = ((const ljs_module *)WORD(module, 8))->name;
+  else if (host && text != *(const char **)(host + HOST_PRELUDE)) name = (*(const ljs_module **)host)->name;
+  int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
+  struct source *source = NULL;
+  for (size_t i = 0; !debug && i < d->source_count && !source; i++)
+    if (d->sources[i].info.realm == s && !strcmp(d->sources[i].info.name, name)) source = d->sources + i;
+  if (!source) {
+    struct source *list = grow(d->sources, d->source_count, &d->source_capacity, sizeof *list);
+    char *copy = strdup(name), *whole = debug ? strdup(text) : NULL;
+    if (list) d->sources = list;
+    if (!list || !copy || (debug && !whole)) {
+      free(copy), free(whole);
+      return;
+    }
+    source = list + d->source_count++;
+    source->info = (ljs_source){copy, whole, 0, s};
+    if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
+  }
+  source->info.length = strlen(text);
+  source->base = main ? 0 : (uintptr_t)text;
+}
+
+// The source with the text of a function, newest first.
+struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text) {
+  for (size_t i = d->source_count; i--; ) {
+    struct source *source = d->sources + i;
+    if (source->info.realm != s) continue;  // S can be a freed realm of a profile
+    if (text - (source->base ? source->base : WORD(s, SOURCE_COPY)) <= source->info.length) return source;
+  }
+  return NULL;
+}
+
+void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column) {
+  const char *start = text, *end = text + offset;
+  *line = 1;
+  for (const char *p; (p = memchr(start, '\n', end - start)); start = p + 1) ++*line;
+  *column = end - start + 1;
+}
+
+// See Lgen_depth_fn. The target of eval declarations is not around the scopes
+// outside it, but those have no sites.
+static uint32_t depth(uintptr_t from, uintptr_t to) {
+  uint32_t hops = 0;
+  while (from) {
+    hops += HALF(from, FUNC_NITER) != 0;
+    if (from == to) return hops;
+    hops += WORD(from, FUNC_NCONTEXT) != 0;
+    from = WORD(from, FUNC_OUTER) & ~(uintptr_t)OUTER_ALL;
+  }
+  return 0;
+}
+
+// Write down the variables of the scope at KEY in the arena. The layout of
+// all contexts is final during code generation.
+static struct scope *scope_at(ljs_script *s, struct debug *d, uintptr_t key) {
+  if (!key || WORD(key, SCOPE_CALLEE)) return (struct scope *)(key ? WORD(key, SCOPE_CALLEE) : 0);
+  uintptr_t f = WORD(key, SCOPE_FN), parent = WORD(key, SCOPE_PARENT);
+  struct scope *up = scope_at(s, d, parent);
+  if (parent && !up) return NULL;
+  uint32_t count = 0;
+  for (uintptr_t v = WORD(key, SCOPE_VARS); v; v = WORD(v, VAR_NEXT)) count++;
+  for (uintptr_t p = f; p; p = WORD(p, FUNC_PARENT)) count++;
+  struct scope *c = calloc(1, sizeof *c + count * sizeof *c->list);
+  if (!c) return NULL;
+  size_t flags = WORD(f, FUNC_FLAGS), outer;
+  c->next = d->scopes;
+  d->scopes = c;
+  c->parent = up;
+  c->key = (void *)key;
+  if (parent) c->up = depth(f, WORD(parent, SCOPE_FN)) - (HALF(WORD(parent, SCOPE_FN), FUNC_NITER) != 0);
+  if (parent && WORD(parent, SCOPE_FN) == f) c->up = 0;
+  c->strict = flags & FUNC_FLAG_STRICT;
+  if (!c->strict) c->own = (void *)(flags & FUNC_FLAG_SCRIPT ? WORD(s, EVAL_VARS) : WORD(f, FUNC_SCOPE));
+  c->declarations = -1;
+  uintptr_t target = flags & FUNC_FLAG_EVAL_CALL ? f : WORD(s, EVAL_TARGET);
+  if (!c->strict && target) c->declarations = (uint64_t)depth(f, target) << 32 | WORD(target, FUNC_EVAL_SLOT);
+  uintptr_t owner = f;
+  while (WORD(owner, FUNC_FLAGS) & FUNC_FLAG_ARROW) owner = WORD(owner, FUNC_PARENT);
+  outer = WORD(owner, FUNC_FLAGS);
+  if (outer & FUNC_FLAG_TARGET) {
+    c->target_slot = WORD(owner, FUNC_NCONTEXT) - 1;
+    c->target_hops = depth(f, owner);
+  }
+  c->flags = outer & (FUNC_FLAG_METHOD | FUNC_FLAG_FIELD | FUNC_FLAG_DERIVED);
+  if (outer & FUNC_FLAG_CLASS) c->flags |= FUNC_FLAG_METHOD;
+  if (c->flags && flags & FUNC_FLAG_ARROW) c->flags |= FUNC_FLAG_SUPER_ARROW;
+  // The same choice as Lgen_snap_walk.
+  size_t scope_kind = WORD(key, SCOPE_KIND);
+  for (uintptr_t v = WORD(key, SCOPE_VARS); v; v = WORD(v, VAR_NEXT)) {
+    uint32_t where = HALF(v, VAR_WHERE), kind = HALF(v, VAR_KIND);
+    if (where == WHERE_REGISTER || where == WHERE_EVAL || kind == VAR_SHADOW) continue;
+    if (where == WHERE_GLOBAL && scope_kind == SCOPE_SCRIPT && !WORD(s, MODULE_CURRENT)) continue;
+    uintptr_t home = WORD(v, VAR_FN);
+    size_t slot = WORD(v, VAR_SLOT);
+    if (where == WHERE_CONTEXT) slot += WORD(home, FUNC_ARG_PREFIX);
+    else if (where != WHERE_ITER) slot >>= 3;
+    if (scope_kind == SCOPE_BLOCK) {
+      if (kind == TOK_FUNCTION) kind = TOK_LET;
+    } else if (scope_kind == SCOPE_PARAMS) {
+      if (kind != VAR_SELF) kind = TOK_LET;
+    } else if (WORD(home, FUNC_DEFAULTS) && (!kind || kind == VAR_PARAM || kind == VAR_ARGUMENTS)) kind = VAR_OUTER;
+    char *name = strdup((char *)WORD(WORD(v, VAR_NAME), NAME_KEY));
+    if (!name) return NULL;
+    c->list[c->count++] = (struct variable){name, depth(f, home), slot, kind, where};
+  }
+  for (uintptr_t p = f; p; p = WORD(p, FUNC_PARENT))
+    if (WORD(p, FUNC_FLAGS) & FUNC_FLAG_EVAL_CALL)
+      c->list[c->count + c->eval_count++] = (struct variable){NULL, depth(f, p), WORD(p, FUNC_EVAL_SLOT), 0, 0};
+  WORD(key, SCOPE_CALLEE) = (uintptr_t)c;
+  return c;
+}
+
+// Return the number of a new site. Site 0 takes the ones without memory.
+ENTRY size_t js_debug_site(ljs_script *s, uintptr_t node) {
+  struct debug *d = debug_of(s);
+  uintptr_t key = WORD(node, AST_B);
+  struct scope *scope = scope_at(s, d, key);
+  size_t capacity = d->site_capacity;
+  struct site *sites = grow(d->sites, d->site_count, &capacity, sizeof *sites);
+  if (sites) d->sites = sites;
+  if (sites && capacity != d->site_capacity) {
+    unsigned char *flags = realloc(d->flags, capacity);
+    if (flags) {
+      d->flags = flags;
+      d->site_capacity = capacity;
+    }
+  }
+  if (d->site_count >= d->site_capacity) return 0;
+  struct site *site = d->sites + d->site_count;
+  *site = (struct site){scope, d->source_count - 1, WORD(node, AST_A), NULL, 0};
+  d->flags[d->site_count] = WORD(node, AST_C) ? SITE_STATEMENT : 0;
+  // The object environments of `with`, inside out.
+  for (uintptr_t w = WORD(s, GEN_WITH); w; w = WORD(w, 0)) {
+    struct with *list = realloc(site->withs, (site->with_count + 1) * sizeof *list);
+    if (!list) break;
+    uint32_t position = 0;
+    for (uintptr_t c = key; c && c != WORD(w, 8); c = WORD(c, SCOPE_PARENT)) position += 2;
+    site->withs = list;
+    list[site->with_count++] = (struct with){position, WORD(w, 24) >> 3, -1 - WORD(w, 32)};
+  }
+  return d->site_count++;
+}
+
+// Frames
+
+int js_walk_valid(struct walk *w) {
+  uintptr_t k = w->frame, s = (uintptr_t)w->script;
+  if (k < w->low || k > w->high - 80 || k & 7) return 0;
+  uintptr_t consts = WORD(k, FRAME_CONSTS);
+  if (consts - s - 64 >= SCRIPT_BYTES - 64 || consts & 7) return 0;
+  uintptr_t f = WORD(consts, CODE_HDR_DESC);
+  return f - s < SCRIPT_BYTES - FNDESC_SIZE && !(f & 7) && WORD(f, FNDESC_CONSTS) == consts;
+}
+
+void js_walk(struct walk *w, ljs_script *s) {
+  w->script = s;
+  w->frame = WORD(s, INTERP_TOP);
+  w->pc = WORD(s, INTERP_PC);
+  w->handler = WORD(s, HANDLER);
+  w->high = WORD(ROOT(s), STACK_TOP);
+  w->low = w->high - STACK_SPACE;
+}
+
+void js_walk_next(struct walk *w) {
+#ifdef __aarch64__
+  if (WORD(w->frame, FRAME_RETURN)) {
+    w->pc = WORD(w->frame, FRAME_RETURN);
+    w->frame = WORD(w->frame, FRAME_CALLER);
+    return;
+  }
+#endif
+  // The exception record of its entry follows the caller's INTERP_TOP and INTERP_PC.
+  uintptr_t h = w->handler, below = w->frame;
+  w->frame = 0;
+  while (h > below && h >= w->low && h <= w->high - 64 && !(h & 7)) {
+    uintptr_t next = WORD(h, 0);
+    if (WORD(h, 8) == (uintptr_t)js_op_caught) {
+      w->frame = WORD(h, 48);
+      w->pc = WORD(h, 56);
+      w->handler = next;
+      return;
+    }
+    if (next <= h) return;
+    h = next;
+  }
+}
+
+// The last site before the pc of the frame.
+static struct site *site_of(struct debug *d, const struct walk *w) {
+  uintptr_t f = WORD(WORD(w->frame, FRAME_CONSTS), CODE_HDR_DESC);
+  const char *p = (const char *)WORD(f, FNDESC_CODE), *end = (const char *)WORD(f, FNDESC_CODE_END);
+  struct site *site = NULL;
+  if ((uintptr_t)end > w->pc) end = (const char *)w->pc;
+  while (p < end) {
+    uint16_t op;
+    uint32_t index;
+    memcpy(&op, p, 2);
+    memcpy(&index, p + 2, 4);
+    if (op == OP_Debug && index < d->site_count) site = d->sites + index;
+    p += 2 + js_op_length[op];
+  }
+  return site;
+}
+
+size_t ljs_frames(ljs_script *s, const ljs_frame **frames) {
+  ljs_script *realm = js_host_top(s, NULL);
+  if (frames) *frames = NULL;
+  if (!realm || !WORD(realm, DEBUG_STATE)) return 0;
+  struct debug *d = debug_of(s);
+  size_t count = 0;
+  struct walk w;
+  for (js_walk(&w, realm); js_walk_valid(&w); js_walk_next(&w)) count++;
+  ljs_frame *list = realloc(d->frames, (count + 1) * sizeof *list);
+  if (!list) return 0;
+  d->frames = list;
+  count = 0;
+  for (js_walk(&w, realm); js_walk_valid(&w); js_walk_next(&w)) {
+    struct site *site = site_of(d, &w);
+    ljs_frame *f = list + count++;
+    *f = (ljs_frame){.function = (char *)WORD(WORD(WORD(w.frame, FRAME_CONSTS), CODE_HDR_DESC), FN_NAME)};
+    if (!site) continue;
+    f->source = site->source;
+    js_line(d->sources[site->source].info.text, site->position, &f->line, &f->column);
+  }
+  if (frames) *frames = list;
+  return count;
+}
+
+static struct site *frame_site(ljs_script *s, size_t frame, uintptr_t *k) {
+  ljs_script *realm = js_host_top(s, NULL);
+  if (!realm || !WORD(realm, DEBUG_STATE)) return NULL;
+  struct walk w;
+  for (js_walk(&w, realm); js_walk_valid(&w); js_walk_next(&w)) {
+    if (frame--) continue;
+    if (k) *k = w.frame;
+    return site_of(debug_of(s), &w);
+  }
+  return NULL;
+}
+
+size_t ljs_frame_names(ljs_script *s, size_t frame, const ljs_name **names) {
+  struct site *site = frame_site(s, frame, NULL);
+  if (names) *names = NULL;
+  if (!site) return 0;
+  struct debug *d = debug_of(s);
+  size_t count = 0;
+  for (struct scope *c = site->scope; c; c = c->parent) count += c->count;
+  ljs_name *list = realloc(d->names, (count + 1) * sizeof *list);
+  if (!list) return 0;
+  d->names = list;
+  count = 0;
+  uint32_t level = 0;
+  for (struct scope *c = site->scope; c; c = c->parent, level++) {
+    for (uint32_t i = 0; i < c->count; i++) {
+      const struct variable *v = c->list + i;
+      if (v->kind != VAR_PRIVATE) list[count++] = (ljs_name){v->name, level};
+    }
+  }
+  if (names) *names = list;
+  return count;
+}
+
+// Make the record that Lgen_snapshot makes for a direct eval in this frame.
+uint64_t *js_debug_record(ljs_script *s, size_t frame, uintptr_t *k) {
+  struct site *site = frame_site(s, frame, k);
+  if (!site || !site->scope) return NULL;
+  struct scope *top = site->scope;
+  size_t count = top->eval_count;
+  for (struct scope *c = top; c; c = c->parent) count += c->count;
+  char *memory = calloc(1, 80 + count * 24 + site->with_count * 24);
+  if (!memory) return NULL;
+  char *r = memory + 56, *out = r + 24;
+  uint32_t hops = 0, number = 0;
+  for (struct scope *c = top; ; hops += c->up, number += 2, c = c->parent) {
+    // The eval objects come after the variables of all scopes.
+    uint32_t first = c ? 0 : top->count, n = c ? c->count : top->eval_count;
+    for (uint32_t i = first; i < first + n; i++, out += 24) {
+      const struct variable *v = (c ? c : top)->list + i;
+      WORD(out, 0) = (uintptr_t)v->name;
+      HALF(out, 8) = v->hops + (c ? hops : 0);
+      HALF(out, 12) = v->slot;
+      HALF(out, 16) = v->kind | (uint32_t)v->where << 16;
+      HALF(out, 20) = c ? number + (c->key == top->own) : 0;
+    }
+    if (!c) break;
+  }
+  WORD(r, 0) = top->strict;
+  WORD(r, 8) = count;
+  WORD(r, 16) = top->declarations;
+  HALF(r, -48) = top->target_hops;
+  HALF(r, -32) = top->target_slot;
+  HALF(r, -28) = top->flags;
+  for (size_t i = 0; i < site->with_count; i++, out += 24) {
+    WORD(out, 0) = WORD(r, -56);
+    WORD(r, -56) = (uintptr_t)out;
+    WORD(out, 8) = site->withs[i].position;
+    HALF(out, 16) = site->withs[i].slot;
+    HALF(out, 20) = HALF(r, -44) = site->withs[i].hops;
+  }
+  return (uint64_t *)r;
+}
+
+// Stops
+
+static void apply(struct debug *d) {
+  for (size_t i = 0; i < d->site_count; i++) d->flags[i] &= ~SITE_BREAK;
+  for (size_t i = 0; i < d->point_count; i++)
+    for (size_t j = 0; j < d->source_count; j++)
+      if (!strcmp(d->sources[j].info.name, d->points[i].name)) {
+        const char *text = d->sources[j].info.text, *p = text;
+        if (!text) continue;
+        for (uint32_t line = d->points[i].line; line > 1 && p; line--) if ((p = strchr(p, '\n'))) p++;
+        if (!p) continue;
+        size_t offset = p - text + (d->points[i].column ? d->points[i].column - 1 : 0), best = SIZE_MAX;
+        for (size_t n = 0; n < d->site_count; n++)
+          if (d->sites[n].source == j && d->sites[n].position >= offset && d->sites[n].position < best)
+            best = d->sites[n].position;
+        // A statement can have several copies, as in finally blocks.
+        for (size_t n = 0; n < d->site_count; n++)
+          if (d->sites[n].source == j && d->sites[n].position == best) d->flags[n] |= SITE_BREAK;
+      }
+}
+
+int ljs_set_breakpoint(ljs_script *s, const char *name, uint32_t line, uint32_t column, int on) {
+  struct debug *d = s && WORD(ROOT(s), DEBUG_STATE) ? debug_of(s) : NULL;
+  if (!d || !name || !line) return LJS_INVALID;
+  size_t i = 0;
+  while (i < d->point_count && (d->points[i].line != line || d->points[i].column != column || strcmp(d->points[i].name, name))) i++;
+  if (i < d->point_count && !on) {
+    free(d->points[i].name);
+    d->points[i] = d->points[--d->point_count];
+  } else if (i == d->point_count && on) {
+    struct point *points = realloc(d->points, (i + 1) * sizeof *points);
+    char *copy = strdup(name);
+    if (points) d->points = points;
+    if (!points || !copy) {
+      free(copy);
+      return LJS_LIMIT;
+    }
+    points[d->point_count++] = (struct point){copy, line, column};
+  }
+  apply(d);
+  return LJS_OK;
+}
+
+void ljs_pause_on_throw(ljs_script *s, int mode) {
+  if (s && debug_of(s)) debug_of(s)->throws = mode;
+}
+
+void ljs_pause(ljs_script *s) {
+  if (s && WORD(ROOT(s), DEBUG_STATE)) __atomic_or_fetch(&debug_of(s)->active, REQUEST, __ATOMIC_RELAXED);
+}
+
+size_t ljs_sources(ljs_script *s, const ljs_source **sources) {
+  struct debug *d = s ? debug_of(s) : NULL;
+  if (sources) *sources = NULL;
+  if (!d) return 0;
+  ljs_source *list = realloc(d->list, (d->source_count + 1) * sizeof *list);
+  if (!list) return 0;
+  d->list = list;
+  for (size_t i = 0; i < d->source_count; i++) list[i] = d->sources[i].info;
+  if (sources) *sources = list;
+  return d->source_count;
+}
+
+int ljs_pause_reason(ljs_script *s) {
+  int paused = 0;
+  js_host_top(s, &paused);
+  return paused ? debug_of(s)->reason : 0;
+}
+
+// The object of a generator or async function, whose frame moves.
+static uintptr_t generator(uintptr_t k) {
+  uintptr_t f = WORD(WORD(k, FRAME_CONSTS), CODE_HDR_DESC);
+  return WORD(f, FLAGS) & (GENERATOR | ASYNC_BODY) ? WORD(k, FRAME_CALLER) : 0;
+}
+
+static void stop(ljs_script *s, struct debug *d, int reason, const uint64_t *error, uintptr_t k) {
+  d->reason = reason;
+  d->step = 0;
+  d->base = k;
+  d->generator = generator(k);
+  __atomic_and_fetch(&d->active, ~(uint32_t)(REQUEST | STEP), __ATOMIC_RELAXED);
+  js_host_pause(s, error);
+}
+
+ENTRY void js_debug_stop(ljs_script *s, uint32_t site, uintptr_t k) {
+  struct debug *d = debug_of(s);
+  uint32_t active = __atomic_load_n(&d->active, __ATOMIC_RELAXED);
+  if (active & FRESH) {
+    apply(d);
+    __atomic_and_fetch(&d->active, ~(uint32_t)FRESH, __ATOMIC_RELAXED);
+  }
+  if (d->muted) return;
+  int stepped = d->step == LJS_STEP_INTO || (d->step == LJS_STEP_OUT ? k > d->base :
+    d->step == LJS_STEP_OVER && (k >= d->base || (d->generator && generator(k) == d->generator)));
+  int reason = d->flags[site] & SITE_STATEMENT ? LJS_PAUSE_STATEMENT : d->flags[site] ? LJS_PAUSE_BREAKPOINT :
+    active & REQUEST ? LJS_PAUSE_REQUEST : stepped ? LJS_PAUSE_STEP : 0;
+  if (reason) stop(s, d, reason, NULL, k);
+}
+
+ENTRY void js_debug_throw(ljs_script *s, uint64_t error) {
+  struct debug *d = debug_of(s);
+  struct walk w;
+  js_walk(&w, s);
+  uintptr_t k = w.frame;
+  if (d->muted || HALF(s, INTERRUPT) || !js_walk_valid(&w)) return;
+  for (; d->throws == LJS_THROWS_UNCAUGHT && js_walk_valid(&w); js_walk_next(&w)) {
+    uintptr_t consts = WORD(w.frame, FRAME_CONSTS);
+    const int32_t *range = (const int32_t *)WORD(consts, CODE_HDR_HANDLERS);
+    int64_t offset = w.pc - WORD(consts, CODE_HDR_CODE);
+    for (; range && *range != -1; range += RANGE_SIZE / 4) if (offset > range[0] && offset <= range[1]) return;
+  }
+  stop(s, d, LJS_PAUSE_THROW, &error, k);
+}
+
+// The next step starts when the host continues.
+void js_debug_step(ljs_script *s, int step) {
+  struct debug *d = debug_of(s);
+  d->step = step;
+  if (step) __atomic_or_fetch(&d->active, STEP, __ATOMIC_RELAXED);
+}
+
+// A step ends with the outermost entry.
+void js_debug_idle(ljs_script *s) {
+  if (WORD(ROOT(s), DEBUG_STATE)) {
+    debug_of(s)->step = 0;
+    __atomic_and_fetch(&debug_of(s)->active, ~(uint32_t)STEP, __ATOMIC_RELAXED);
+  }
+}

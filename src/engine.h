@@ -157,6 +157,32 @@
 #define LAZY_START 0x1538
 #define LAZY_NEXT (LAZY_START + 8)
 #define LAZY_END (LAZY_NEXT + 8) // during compilation, bytes to reserve
+// Host entries (embed.inc). The root realm has the state of embed.c, the
+// innermost entry frame and the promises that were rejected without a handler.
+#define HOST_STATE 0x1550
+#define ENTRY_FRAME (HOST_STATE + 8)
+#define REJECTIONS (ENTRY_FRAME + 8)
+#define HOST_ERROR (REJECTIONS + 8)  // what the last entry threw
+#define HOST_VALUE (HOST_ERROR + 8)  // completion value. Keeps the result of the last entry alive
+#define HOST_NAME (HOST_VALUE + 8)   // name of the host function, owned by the realm
+#define POOL_LIVE (HOST_NAME + 8)    // bytes that the last mark found
+#define HOST_HELD (POOL_LIVE + 8)    // array of the values that ljs_hold keeps
+#define HOST_REFS (HOST_HELD + 8)    // struct refs, owned by the realm
+#define DEBUG_ROOT (HOST_REFS + 8)   // struct debug of debug.c, in the root realm
+#define DEBUG_STATE (DEBUG_ROOT + 8) // the same in a realm with debug code, else 0
+#define DEBUG_FLAGS 0    // struct debug: a byte for each site, nonzero to stop there
+#define DEBUG_ACTIVE 8   // 32 bits, nonzero to stop at the next site
+#define DEBUG_THROWS 12  // 32 bits, nonzero to stop at exceptions
+// An entry frame. BP is the same for all entries on one stack.
+#define ENTRY_SP 0
+#define ENTRY_BP 8
+#define ENTRY_PREVIOUS 16
+#define ENTRY_SCRIPT 24
+#define ENTRY_HANDLER 32
+#define ENTRY_TOP 48
+#define ENTRY_PC_SAVED 56
+#define ENTRY_THROWN -7  // LJS_THROWN
+#define LAUNCH_SPACE 4096  // C frames between STACK_TOP and the first entry
 // The collector scans the compiled heap up to this field.
 #define COMPILED_END LAZY_START
 // Processor ticks at the last mark, then the ticks before that mark and the
@@ -363,6 +389,11 @@
 #else
 #define CACHE_PAGE       0x3000
 #endif
+// Another thread sets the 32-bit flag INTERRUPT to stop the script. Loops and
+// calls test it. The fields are outside the header that eval and import restore.
+#define RT_STOP          0x3f88  // ARM64: Linterp_stop
+#define INTERRUPT        0x3f90
+#define INTERRUPTED      2       // in the root realm once code has stopped
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
 #define REALM_STATE      (CACHE_PAGE + 0xfa8)  // zero, or one of these for a shadow realm
@@ -721,7 +752,40 @@
 #define MAP_GLOBAL 4
 #define MAP_HEAP 5      // kept until the run ends
 #define MAP_BUFFER 6    // starts with the ArrayBuffer that owns it
+#define MAP_EXTERNAL 7  // the ArrayBuffer over memory of the host, then that memory
 
+// Value tags, constructors and object kinds that embed.c also reads.
+#define Tag 0xfff9000000000000
+#define IntTag 0xfff9000100000000
+#define StrTag 0xfffa000000000000
+#define ArrTag 0xfffb000000000000
+#define NaNValue 0x7ff8000000000000
+#define ErrorTag 0xfffc000000000000
+#define ObjTag 0xfffd000000000000
+#define BoxTag 0xfffe000000000000
+#define FnTag 0xffff000000000000
+#define Error 199
+#define TypeErr 220
+#define RangeErr 222
+#define ArrayHole 248
+#define BufferMarker 585
+#define SharedMarker 400
+#define TypedMarker 576
+#define ViewMarker 573
+#define DateCtor 236
+#define MapCtor 461
+#define SetCtor 460
+#define WeakRefCtor 464
+#define PromiseCtor 465
+#define RegExpCtor 279
+#define Arguments 214
+#define ProxyCtor 273
+#define Float16View 572
+
+// Primitive cells set bit 47 above an aligned pointer. The low bits give
+// the kind: zero for a BigInt, SymbolCell, or SymbolCell+PrivateBase.
+#define CellBase 0x800000000000
+#define SymbolCell 1
 #ifdef __ASSEMBLER__
 .macro wasm_entry name
 #ifdef __APPLE__
@@ -1139,7 +1203,7 @@ _\name:
 #define AST_BLOCK      39   // A statements. In a catch: B binding pattern, C declarations
 #define AST_BREAK      40   // A label name entry or 0
 #define AST_CONTINUE   41   // A label name entry or 0
-#define AST_EMPTY      42
+#define AST_EMPTY      42   // with AST_POS -1 a debug site: A position, B scope, C debugger statement
 #define AST_THROW      43   // A expression
 #define AST_DECLARE    44   // A hoisted function or 0 for a lexical binding, B variable
 #define AST_TRY        45   // A block, B catch variable or 0, C catch block or 0, D finally block or 0
@@ -1181,7 +1245,7 @@ _\name:
 #define SCOPE_VARS_INDEX  80 // name indexes of long lists, or 0
 #define SCOPE_DECLS_INDEX 88
 #define SCOPE_ITER      96   // iteration slots used by the scopes inside
-#define SCOPE_CALLEE    104   // last bare callee in this scope
+#define SCOPE_CALLEE    104   // last bare callee in this scope. During code generation, its record for the debugger
 #define SCOPE_SIZE      112
 
 // Scope kinds. A block is the only zero kind.
@@ -1570,12 +1634,13 @@ _\name:
 #define OP_GetPrivate 187     // r object, u16 offset in its private record, name in acc
 #define OP_SetPrivate 188     // r object, r name, u16 offset
 #define OP_HasPrivate 189     // r name, object in acc
+#define OP_Debug 190          // u32 site: start of a statement in debug code
 #ifdef __aarch64__
-#define OP_ApplyArgs 190      // r receiver, resolved method in acc
-#define OP_LocalClosure 191   // function descriptor
-#define OP_COUNT 192
+#define OP_ApplyArgs 191      // r receiver, resolved method in acc
+#define OP_LocalClosure 192   // function descriptor
+#define OP_COUNT 193
 #else
-#define OP_COUNT 190
+#define OP_COUNT 191
 #endif
 
 #ifdef __ASSEMBLER__
@@ -1626,32 +1691,19 @@ _\name:
 #define Max 194
 #define At 195
 #define New 198
-#define Error 199
 #define GlobalNaN 200
 #define GlobalFinite 201
 #define Box 208
 #define Object 209
 #define NewTarget 212
 
-#define Tag 0xfff9000000000000
-#define IntTag 0xfff9000100000000
-#define StrTag 0xfffa000000000000
-#define ArrTag 0xfffb000000000000
-#define NaNValue 0x7ff8000000000000
 #define One 0x3ff0000000000000
 #define Inf 0x7ff0000000000000
-#define ErrorTag 0xfffc000000000000
-#define BoxTag 0xfffe000000000000
-#define ObjTag 0xfffd000000000000
-#define Arguments 214
 #define GlobalThis 215
 #define StringBox 216  // string wrapper whose own properties are not created yet
-#define FnTag 0xffff000000000000
 #define InstanceOf 218
 #define Throws 219
-#define TypeErr 220
 #define RefErr 221
-#define RangeErr 222
 #define SyntaxErr 223
 #define EvalErr 224
 #define UriErr 225
@@ -1666,7 +1718,6 @@ _\name:
 #define NativeValue 233
 #define NativePush 234
 #define NativeJoin 235
-#define DateCtor 236
 #define DateNow 620
 #define DateParse 621
 #define DateUTC 622
@@ -1704,13 +1755,8 @@ _\name:
 #define BytesToHex 684
 #define BytesTo64 685
 #define Delete 237
-// Primitive cells set bit 47 above an aligned pointer. The low bits give
-// the kind: zero for a BigInt, SymbolCell, or SymbolCell+PrivateBase.
-#define CellBase 0x800000000000
-#define SymbolCell 1
 #define ArrayCtor 238
 #define ArrayIs 247
-#define ArrayHole 248
 #define ArrayOf 249
 #define ToNumeric 240
 #define MathBase 512
@@ -1808,10 +1854,9 @@ _\name:
 #define AgentLeaving 4053
 #define AgentSleep 4054
 #define AgentClock 4055
-#define HostLast AgentClock
-#else
-#define HostLast DomCode
 #endif
+#define HostCall 4056
+#define HostLast HostCall
 #define NativeBind 768
 #define NativeApply 769
 #define NativeObjectText 770
@@ -1832,10 +1877,6 @@ _\name:
 #define NativeThrow 785
 #define NativeIterator 786
 #define NativeTypeThrow 787
-#define SetCtor 460
-#define MapCtor 461
-#define WeakRefCtor 464
-#define PromiseCtor 465
 #define AggregateCtor 466
 #define CollectionMethods 800
 #define CollectionNext 864
@@ -1882,16 +1923,13 @@ _\name:
 #define RefSetProto 604
 #define ReflectObj 611
 
-#define ProxyCtor 273
 #define ProxyRevocable 274
-#define TypedMarker 576
 #define Uint8View 577
 #define ModuleMarker 0x5b1
 #define DeferredMarker 0x5b2
 #define WasmGcMarker 0x5b3
 #define BigIntView 574
 #define BigUintView 575
-#define BufferMarker 585
 #define TypedBase 586
 #define TypedOf 587
 #define TypedFrom 588
@@ -2029,11 +2067,8 @@ _\name:
 #define WasmExports 1880
 #define WasmNamespace 1881
 #define OwnSpread 621
-#define ViewMarker 573
-#define Float16View 572
 #define ViewMethods 366
 #define BufferMethods 392
-#define SharedMarker 400
 #define AtomicAdd 406
 #define AtomicSub 407
 #define AtomicAnd 408
@@ -2060,7 +2095,6 @@ _\name:
 #define METHODS_SIZE 8
 #define METHODS_FIRST 16
 #define METHOD_ENTRY 24
-#define RegExpCtor 279
 #define RegExpExec 420
 #define RegExpTest 421
 #define RegExpText 422

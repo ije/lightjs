@@ -76,6 +76,7 @@ Lnum_emit:
   jit_emit cmp x17,x29
   mov w0,3
   bl Lnum_guard
+  bl Ljit_poll
 2:
   num_block x9,w28
   ldr w8,[x9,BK_VIEWS]
@@ -90,6 +91,16 @@ Lnum_emit_next:
   cmp w28,1
   b.EQ 1f
   bl Lnum_begin
+  ldr x12,[x24,NUM_BLOCK]
+  num_block x11,w12
+  ldr w9,[x11,BK_POS]
+  ldr x10,[CTX,JIT_TARGETS]
+  add x10,x10,x9,lsl 2
+  ldr x10,[x10]
+  cbz x10,1f
+  ldr x10,[x10,JIT_MARK_FLAGS]
+  tbz x10,JIT_MARK_HEADER_BIT,1f
+  bl Ljit_poll
 1:
   str xzr,[x24,NUM_STUB]
   // Conditional branches and literals reach 1 MiB.

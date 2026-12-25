@@ -49,6 +49,16 @@ Lparse_statements:
   eq 4f
   cmp K,TOK_EOF
   eq Lcompile_reject
+  invoke(Lparse_site)
+  jz(A,20f)
+  ld(B,SP,8)
+  st(A,SP,8)
+  jnz(B,19f)
+  mov B,SP
+  minus(B,AST_NEXT)
+19:
+  st(A,B,AST_NEXT)
+20:
   jz(R,21f)
   cmp K,TOK_STRING
   ne 21f
@@ -141,6 +151,62 @@ Lparse_statements:
 Lparse_statement:
   imm(A,1)
   jump Lparse_statement_as
+
+// In debug code, make a node that marks the next statement or expression.
+// Blocks, functions and empty statements need none.
+// In: K = its first token
+// Out: A = node or 0
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, P, K, S, R
+Lparse_site:
+  ld(A,S,DEBUG_STATE)
+  jz(A,9f)
+  imm(A,0)
+  cmp K,123
+  eq 9f
+  cmp K,59
+  eq 9f
+  cmp K,TOK_FUNCTION
+  eq 9f
+  entry
+  ld(E,S,PARSE_SCOPE)
+  ld(E,E,SCOPE_EVAL)
+  jnz(E,1f)
+  invoke(Lparse_expose)
+1:
+  parse_node AST_EMPTY,40
+  ld32(b,A,AST_POS)
+  st(B,A,AST_A)
+  imm(B,-1)
+  st32(b,A,AST_POS)
+  ld(B,S,PARSE_SCOPE)
+  st(B,A,AST_B)
+  imm(B,0)
+  cmp K,TOK_DEBUGGER
+  ne 2f
+  imm(B,1)
+2:
+  st(B,A,AST_C)
+  leave
+9:
+  ret
+
+// The same as Lparse_statement_as for a statement outside a list.
+Lparse_single:
+  entry
+  keep(A,A)
+  invoke(Lparse_site)
+  ld(B,SP,0)
+  st(A,SP,0)
+  mov A,B
+  invoke(Lparse_statement_as)
+  take(R,B)
+  jz(R,1f)
+  st(A,R,AST_NEXT)
+  parse_node AST_BLOCK,24
+  st(R,A,AST_A)
+1:
+  leave
 Lparse_loop_body:
   imm(B,0)
   jump 1f
@@ -154,7 +220,7 @@ Lparse_loop_expression:
   st32(a,R,FUNC_LOOP_DEPTH)
   jnz(B,2f)
   imm(A,0)
-  invoke(Lparse_statement_as)
+  invoke(Lparse_single)
   jump 3f
 2:
   invoke(Lparse_expression)

@@ -11,6 +11,8 @@ Ljit_entry:
   jz Linterp_dispatch
   jmp A
 Ljit_tier:
+  cmp qword ptr [S+DEBUG_STATE],0
+  jne Linterp_dispatch
   call Ljit_compile
   test A,A
   jz Linterp_dispatch
@@ -29,7 +31,7 @@ Ljit_tier:
   .irp name,step,operate,equal,truthy,text_length,get_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,enumerate,call
     \routine Ljit_\name
   .endr
-  .irp name,Linterp_dispatch,Linterp_return,Lnew_shape,Lnew_object
+  .irp name,Linterp_dispatch,Linterp_return,Lnew_shape,Lnew_object,Linterrupted
     \routine \name
   .endr
 #ifndef LJS_VM_NOOPT
@@ -254,6 +256,17 @@ Ljit_resume_found:
   mov dword ptr [J],\op
   mov dword ptr [J+3],JIT_AT_\target
   add J,JIT_RUNTIME_SIZE
+.endm
+// Stop the script if the host asks for it. Clobbers flags at run time.
+.macro jit_poll
+  jit_template_begin
+    cmp dword ptr [S+INTERRUPT],0
+    je 1f
+    .skip JIT_RUNTIME_SIZE
+1:
+  jit_template_end
+  sub J,JIT_RUNTIME_SIZE
+  jit_runtime Linterrupted,JIT_JUMP
 .endm
 .macro jit_leave pc
   jit_pc \pc

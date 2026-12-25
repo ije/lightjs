@@ -9,6 +9,8 @@ extern "C" {
 #endif
 
 enum {
+  LJS_PAUSED = 4,
+  LJS_HOST = 2,
   LJS_PENDING = 1,
   LJS_OK = 0,
   LJS_INVALID = -1,
@@ -16,7 +18,9 @@ enum {
   LJS_LIMIT = -3,
   LJS_REFERENCE = -4,
   LJS_TYPE = -5,
-  LJS_RESOLUTION = -6
+  LJS_RESOLUTION = -6,
+  LJS_THROWN = -7,
+  LJS_INTERRUPTED = -8
 };
 
 typedef struct ljs_script ljs_script;
@@ -87,8 +91,233 @@ int ljs_reject(ljs_script *script, uint64_t request_id, const char *error);
 int ljs_poll(ljs_script *script, const char **result);
 // Wait for pending events until idle. Clear intervals to finish.
 int ljs_run(ljs_script *script, const char **result);
-// Also cancels a pending run.
+// Also cancels a pending run. A realm from ljs_new_realm loses its timers here
+// and its memory in a later collection, once nothing refers to it.
 void ljs_free(ljs_script *script);
+
+// A long-lived realm. ljs_start replaces ljs_run and keeps the globals, heap
+// and compiled code until ljs_free. The entries are ljs_start, ljs_call,
+// ljs_eval, ljs_resume and, on a started script, ljs_poll and ljs_run.
+// While the host function runs, each entry returns LJS_HOST. The host then
+// reads the arguments and calls ljs_resume. No C callback is involved.
+
+enum {
+  LJS_UNDEFINED,
+  LJS_NULL,
+  LJS_BOOLEAN,
+  LJS_NUMBER,
+  LJS_STRING,   // data, length: text
+  LJS_BYTES,    // From script: the memory of an ArrayBuffer, SharedArrayBuffer, typed array or
+                // DataView. From the host: bytes to copy into a new Uint8Array.
+  LJS_ARRAY,    // data: ljs_value[length]. From script: a dense array, up to 16 levels.
+  LJS_OBJECT,   // From script only: any other object, function, symbol, BigInt or sparse array.
+                // Pass the value to ljs_hold to keep it.
+  LJS_JSON,     // From the host only: JSON text. The script gets the value of JSON.parse.
+  LJS_ERROR,    // From the host only: throw an Error with this message
+  LJS_EXTERNAL, // From the host only: an ArrayBuffer over this memory without a copy. The memory must
+                // stay valid and in place until ljs_released returns it or ljs_free of the main script.
+  LJS_REF,      // From the host only: the value that ljs_hold keeps. length: the ljs_ref
+  LJS_SCRIPT    // For ljs_resume only: a classic script. The host call runs it like
+                // ljs_eval, and gives its value or throws its error.
+};
+
+// Text from script is WTF-8 with U+0000 as C0 80, and NUL-terminated. Text
+// from the host is UTF-8 of any bytes. Invalid sequences become U+FFFD.
+typedef struct ljs_value {
+  uint32_t type, flags;  // flags are zero
+  double number;         // LJS_NUMBER, and 0 or 1 for LJS_BOOLEAN
+  const char *data;
+  size_t length;
+} ljs_value;
+
+// Install the global function NAME. Call this before ljs_start, or at any time
+// between entries for a realm from ljs_new_realm. Only a started script can
+// call the function. During ljs_new_realm a call throws a TypeError.
+void ljs_set_host(ljs_script *script, const char *name);
+
+// The arguments of the pending host call, or zero without one. They stay valid
+// until the next entry. The host may write to LJS_BYTES arguments.
+size_t ljs_host_args(ljs_script *script, const ljs_value **args);
+
+// The realm that made the pending host call, or NULL.
+ljs_script *ljs_host_realm(ljs_script *script);
+
+// Give the pending host call its result and continue the innermost suspended
+// entry. NULL means undefined. Returns what that entry returns:
+//   LJS_OK       finished, *out holds its value
+//   LJS_HOST     the next host call waits
+//   LJS_PENDING  only for ljs_start, ljs_poll and ljs_run, see there
+//   LJS_THROWN   uncaught exception, *out is the LJS_STRING String(error) and the stack
+//   LJS_INVALID  wrong state or value, nothing ran. A host call that waits still waits.
+//   LJS_LIMIT    engine limit that the script could not catch
+//   LJS_INTERRUPTED  ljs_interrupt stopped it, see there
+// The realm stays usable after every error. If live data fills the heap (1.4 GiB),
+// drop some of it and call ljs_gc. OUT may be NULL. *out stays valid
+// until the next entry. It is undefined for all other statuses.
+int ljs_resume(ljs_script *script, const ljs_value *result, ljs_value *out);
+
+// Run the main script or module graph and its microtasks once. LJS_PENDING
+// means that top-level await still waits. Poll until it settles. Timers do not
+// make ljs_start pending.
+int ljs_start(ljs_script *script, ljs_value *out);
+
+// Call a function by its property path from globalThis, such as "f" or "a.f".
+// The value before the last dot is the receiver. At most 4096 arguments.
+//
+// Allowed while idle and, nested, while a host call waits. Finish the nested
+// entry before you resume the outer host call. Only an outermost entry drains
+// microtasks at its end. A microtask that throws makes it return LJS_THROWN.
+int ljs_call(ljs_script *script, const char *function, const ljs_value *args, size_t count, ljs_value *out);
+
+// Keep an LJS_OBJECT that the script passed or returned, until ljs_drop. Use the
+// realm that gave the value. The reference belongs to it, and ljs_free of the
+// realm drops it. The value must still be valid: call this before the next
+// entry. Arguments and *out stay valid. Returns 0 on failure.
+typedef uint64_t ljs_ref;
+ljs_ref ljs_hold(ljs_script *script, const ljs_value *value);
+// Dropping 0 or an old reference does nothing.
+void ljs_drop(ljs_script *script, ljs_ref ref);
+
+// Like ljs_call, with a function from ljs_hold and an undefined receiver.
+// Returns LJS_INVALID if the reference is not from this realm or was dropped.
+int ljs_call_ref(ljs_script *script, ljs_ref function, const ljs_value *args, size_t count, ljs_value *out);
+
+// Run SOURCE as a later classic script in the global scope. The debugger and
+// profiles show NAME, which can be NULL. The same nesting rules apply.
+int ljs_eval(ljs_script *script, const char *name, const char *source, size_t length, ljs_value *out);
+
+// Stop the script that a started SCRIPT runs now. This is the only entry that any
+// thread may call at any time before ljs_free. Pass the main script. Script code
+// cannot catch the stop, and its finally blocks do not run. The outermost entry
+// and all nested ones return LJS_INTERRUPTED. If a host call waits, resume it as
+// usual: that returns LJS_INTERRUPTED too. Without a running or suspended entry,
+// this does nothing. The realm stays usable. Microtasks that did not run stay
+// queued for the next entry.
+//
+// Loops, calls, waits and regular expressions test for this. A long built-in
+// without callbacks, such as fill() on a huge array, ends first.
+void ljs_interrupt(ljs_script *script);
+
+// Run the microtasks of all realms and report unhandled rejections now. Unlike
+// the end of a nested entry, this also works while a host call waits, so a host
+// function can offer a microtask checkpoint to its script.
+int ljs_drain(ljs_script *script, ljs_value *out);
+
+// On a started script, ljs_poll and ljs_run are for the main script while it is
+// idle. They handle events of all its realms. ljs_poll handles at most one event
+// and its microtasks. It returns LJS_PENDING while events remain or the main
+// module still waits, else LJS_OK. ljs_run waits for all of them. Both can return
+// LJS_HOST and LJS_THROWN, and *result is then NULL or the error text. After
+// an error, call them again to go on. Atomics.wait throws in all entries but ljs_run.
+//
+// After the microtasks of an entry, a started script calls the function
+// globalThis.__ljsUnhandledRejection(reason, promise), if there is one, for each
+// promise that was rejected without a handler, in the realm of the promise.
+
+// Add a realm with its own globals to a started script while it is idle or a
+// host call waits. It shares the thread and event loop, and each entry above
+// except ljs_start takes it. PRELUDE is optional and runs first. To let it use the host
+// function, pass NULL, then use ljs_set_host and ljs_eval. NULL on failure.
+// op() works only in the main realm.
+ljs_script *ljs_new_realm(ljs_script *script, const char *prelude);
+
+// Collect garbage in all realms, while idle or while a host call waits. The
+// current arguments and *out stay valid.
+void ljs_gc(ljs_script *script);
+// Take one block of LJS_EXTERNAL memory that no script can reach any more, or
+// NULL if there is none. The host can then reuse or free it. Each buffer returns
+// its memory once, after a collection or after its script detached it. The engine
+// also collects on its own, so check this from time to time without ljs_gc too.
+void *ljs_released(ljs_script *script);
+// Live bytes at the last collection plus the memory opened since then, for all
+// realms. Wasm, external memory and buffers over 1 MiB are included. Compiled
+// code is not.
+size_t ljs_heap_bytes(ljs_script *script);
+
+// Debugger, for started scripts.
+
+// With ON, the main scripts that this thread compiles from now on have debug code,
+// also in their modules, realms and later scripts. Such code stops at statements,
+// runs without the JIT, and keeps its variables and source text until ljs_free.
+void ljs_set_debug(int on);
+
+// When debug code stops, the entry returns LJS_PAUSED. Until ljs_continue, the host
+// can use the functions below and nested entries, as during a host call. After an
+// exception, ljs_host_args gives the thrown value.
+enum {
+  LJS_PAUSE_BREAKPOINT = 1,
+  LJS_PAUSE_STATEMENT,   // debugger;
+  LJS_PAUSE_STEP,
+  LJS_PAUSE_REQUEST,     // ljs_pause
+  LJS_PAUSE_THROW
+};
+// One of these, or 0 if the script is not paused.
+int ljs_pause_reason(ljs_script *script);
+
+enum {
+  LJS_STEP_NONE,  // run to the next stop
+  LJS_STEP_INTO,  // stop at the next statement
+  LJS_STEP_OVER,  // the same, but not in functions that this one calls
+  LJS_STEP_OUT    // stop in the caller
+};
+// Leave the pause. Returns what ljs_resume returns, or LJS_PAUSED. A step ends
+// with the outermost entry.
+int ljs_continue(ljs_script *script, int step, ljs_value *out);
+
+// Stop at the first statement at or after a place in each script with this name,
+// now and later. Lines and columns start at 1, columns count bytes, and column 0 is
+// the start of the line. The names are those of modules and of ljs_eval.
+int ljs_set_breakpoint(ljs_script *script, const char *name, uint32_t line, uint32_t column, int on);
+
+// Stop at the next statement. Any thread may call this before ljs_free.
+void ljs_pause(ljs_script *script);
+
+enum { LJS_THROWS_NONE, LJS_THROWS_UNCAUGHT, LJS_THROWS_ALL };
+// Stop when an exception is thrown. Uncaught ones have no try statement around them
+// in the running functions. A finally block counts as one until it ends.
+void ljs_pause_on_throw(ljs_script *script, int mode);
+
+// The scripts with debug code. A frame has the index of its script here. This and
+// the lists below stay valid until the next call of the same function or entry.
+typedef struct {
+  const char *name, *text;
+  size_t length;
+  ljs_script *realm;  // NULL after ljs_free of the realm
+} ljs_source;
+size_t ljs_sources(ljs_script *script, const ljs_source **sources);
+
+typedef struct {
+  const char *function;
+  uint32_t source, line, column;  // line is 0 in code without a place
+} ljs_frame;
+// The functions of the realm that is paused or waits in a host call, innermost first.
+size_t ljs_frames(ljs_script *script, const ljs_frame **frames);
+
+typedef struct {
+  const char *name;
+  uint32_t scope;  // 0 is the innermost
+} ljs_name;
+// The variables that a frame can use, without globals. An inner one hides outer
+// ones with the same name. Read and write them with ljs_frame_eval.
+size_t ljs_frame_names(ljs_script *script, size_t frame, const ljs_name **names);
+
+// An entry that runs SOURCE like a direct eval at the place of the frame. It does
+// not stop. New var declarations of the code become globals.
+int ljs_frame_eval(ljs_script *script, size_t frame, const char *source, size_t length, ljs_value *out);
+
+// Profiles and snapshots are JSON for Chrome DevTools. Release them with free().
+
+// Sample the functions of a started main script each INTERVAL microseconds, or each
+// millisecond for 0. Call this on the thread that runs the script. Running code
+// does not get slower. A function that the JIT inlined counts as its caller.
+int ljs_profile_start(ljs_script *script, uint32_t interval);
+// The text of a .cpuprofile file, or NULL without a profile.
+char *ljs_profile_stop(ljs_script *script, size_t *length);
+
+// Collect garbage and describe the objects of one realm, while idle or while a host
+// call waits. The text of a .heapsnapshot file, or NULL on failure. Objects keep
+// their ids, so DevTools can compare two snapshots.
+char *ljs_heap_snapshot(ljs_script *script, size_t *length);
 
 #ifdef __cplusplus
 }

@@ -520,6 +520,7 @@ Ljit_local_frame:
   sub T,H
   cmp T,BP
   jb Lcall_overflow
+  interrupted Linterrupted
   mov C,[B+32]
   mov D,A
   keep(K,J)

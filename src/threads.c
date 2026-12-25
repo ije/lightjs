@@ -136,6 +136,18 @@ double js_monotonic_now(void) {
   return t.tv_sec * 1000.0 + t.tv_nsec * 1e-6;
 }
 
+static int interrupted(ljs_script *s) {
+  return __atomic_load_n((uint32_t *)((char *)s + INTERRUPT), __ATOMIC_RELAXED);
+}
+
+// End the waits of an interrupted script.
+void js_threads_wake(ljs_script *s) {
+  struct threads *g = js_threads(s, 0);
+  pthread_mutex_lock(&g->lock);
+  pthread_cond_broadcast(&g->signal);
+  pthread_mutex_unlock(&g->lock);
+}
+
 static void suspend(struct threads *g, double until) {
   double ms = until - js_monotonic_now();
   if (ms <= 0) return;
@@ -189,7 +201,7 @@ int js_thread_wait(ljs_script *s, void *address, size_t width, uint64_t expected
     status = 4;
     goto done;
   }
-  while (!g->stop && !w->status && w->until > js_monotonic_now()) suspend(g, w->until);
+  while (!g->stop && !interrupted(s) && !w->status && w->until > js_monotonic_now()) suspend(g, w->until);
   status = w->status ? w->status : 2;
   if (!w->status) unwait(g, w);
 done:
@@ -250,7 +262,8 @@ int js_async_request(ljs_script *s, const char *operation, const char *argument,
 
 // Copy host text into the internal form: U+0000 takes two bytes and each
 // invalid sequence becomes U+FFFD. Without OUT, only return the size.
-static size_t text_copy(char *out, const char *data, size_t length) {
+__attribute__((visibility("hidden")))
+size_t js_text_copy(char *out, const char *data, size_t length) {
   const unsigned char *p = (const void *)data, *end = p + length;
   size_t size = 0;
   while (p < end) {
@@ -280,11 +293,11 @@ static int complete(ljs_script *s, uint64_t id, const char *data, size_t length,
   if (!s || !id || (!data && length)) return LJS_INVALID;
   struct threads *g = *(struct threads **)((char *)s + THREAD_GROUP);
   if (!g) return LJS_INVALID;
-  size_t size = length >= SCRIPT_BYTES - POOL_SPACE ? length : text_copy(NULL, data, length);
+  size_t size = length >= SCRIPT_BYTES - POOL_SPACE ? length : js_text_copy(NULL, data, length);
   if (size >= SCRIPT_BYTES - POOL_SPACE) return LJS_LIMIT;
   struct response *value = malloc(sizeof *value + size + 1);
   if (!value) return LJS_LIMIT;
-  text_copy(value->text, data, length);
+  js_text_copy(value->text, data, length);
   value->text[size] = 0;
   value->size = size + 1;
 
@@ -349,7 +362,7 @@ int js_thread_event(ljs_script *s, uint64_t *target, double deadline) {
     free(g->delivery);
     g->delivery = NULL;
   }
-  while (!g->stop) {
+  while (!g->stop && !interrupted(s)) {
     if (s == g->main && g->ready) {
       if (mode == RUN_YIELD) {
         status = EVENT_PENDING;

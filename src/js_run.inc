@@ -14,6 +14,7 @@ ext(js_resume):
 .globl ext(js_run)
 ext(js_run):
   start_engine
+Lrun_script:
   st(B,S,OUTPUT)
   ld(A,S,MODULE_HOST)
   cmp A,0
@@ -279,6 +280,9 @@ ext(js_run):
   ne 4b
   invoke(Lglobal_init)
 1:
+  entry_frame A,B,1f
+  invoke(Lhost_install)
+1:
   invoke(Linterp_main)
   // A host that creates a child realm reads its script completion here.
   st(A,S,COMPLETION)
@@ -286,6 +290,11 @@ ext(js_run):
   cmp R,0
   ne Lmodule_run
 Lrun_jobs:
+  // An entry runs the jobs later and keeps the realm.
+  entry_frame B,C,1f
+  st(A,S,HOST_VALUE)
+  jump Lok
+1:
   ld(B,S,JOBS_HEAD)
   jnz(B,1f)
   // End the script's WeakRef lifetime before the first host event.

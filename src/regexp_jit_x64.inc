@@ -455,9 +455,19 @@ Lrxo_bound:
 
 Lrxo_start:
   mov [R+RXJ_FAIL],J
+  // Endless backtracking comes here again and again.
   rxo_code
+  cmp dword ptr [S+INTERRUPT],0
+  jne 1f
   pop rax
   pop P
+  jmp rax
+1:
+  rxo_end
+  lea B,[rip+Lregexp_stopped]
+  mov A,RR_A
+  call Lrxo_imm
+  rxo_code
   jmp rax
   rxo_end
   mov [R+RXJ_OVER],J

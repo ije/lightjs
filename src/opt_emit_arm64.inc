@@ -224,6 +224,7 @@ Lopt_emit:
   opt_emit mov sp,x16
   ldr x0,[CTX,OPT_AREA]
   cbz x0,1f
+  bl Ljit_poll
   opt_emit str x16,[x20,FRAME_SP]
   // Calls write neither all argument slots nor FRAME_BCP. An object that an
   // earlier frame left there would stay alive, with all that it refers to.
@@ -542,6 +543,7 @@ Lopt_lower:
   cmp w28,SSAOP_INNER
   b.NE 70f
   str J,[STA,NODE_IMM]
+  bl Ljit_poll
   b Lopt_advance
 70:
   cmp w28,SSAOP_REPEAT

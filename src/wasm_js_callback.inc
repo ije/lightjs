@@ -246,6 +246,8 @@ Lwasm_guest_trap:
   jump Lwasm_callback_restore
 
 Lwasm_callback_throw:
+  // Guest code must not catch the stop.
+  interrupted Lwasm_guest_trap
   ld(D,R,0)
   ld(G,R,8)
   imm(B,ObjTag)

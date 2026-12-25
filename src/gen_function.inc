@@ -126,6 +126,8 @@ Lgen_functions:
 // Clobbers: A, B
 // Preserves: C, D, E, F, G, H, T, P, K, J, S, R
 Lgen_choose_lazy:
+  ld(B,S,DEBUG_STATE)
+  jnz(B,9f)
   ld(B,R,FUNC_PARENT)
   jz(B,9f)
   ld(A,B,FUNC_LAZY)
@@ -239,6 +241,8 @@ Lgen_function:
   // In a dynamic script defer closed functions with ordinary parameters
   // even when their statements required the full parser. A -5 site is
   // already compiling the body for its first invocation.
+  ld(A,S,DEBUG_STATE)
+  jnz(A,90f)
   ld(A,S,EVAL_BLOCK)
   jz(A,90f)
   ld(A,R,FUNC_LAZY)

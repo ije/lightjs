@@ -334,6 +334,7 @@ Ljit_op_JmpLoop:
 #endif
   mov x0,x9
   bl Ljit_conform
+  bl Ljit_poll
   bl Ljit_here
   ldr x9,[sp,16]
   ldr x1,[x9,JIT_MARK_LABEL]

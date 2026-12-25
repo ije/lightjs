@@ -116,6 +116,8 @@ Linterp_invoke:
   add x10,x10,STACK_BUDGET
   cmp x10,BP
   b.LO Lthrow_limit
+  ldr w10,[S,INTERRUPT]
+  cbnz w10,Linterp_stop
   stp R,x30,[sp,-16]!
   stp K,J,[sp,-16]!
   ldr x10,[S,INTERP_TOP]
@@ -180,8 +182,11 @@ Linterp_leave:
 // exception. Look for a try range around the pc of each frame of this
 // entry, innermost first. The innermost pc is INTERP_PC, saved before the
 // call that threw. A caller's pc is its callee's return pc.
+wasm_entry js_op_caught
 Linterp_caught:
   sub sp,sp,48
+  ldr w9,[S,INTERRUPT]
+  cbnz w9,Linterp_caught_rethrow
   mov x9,sp
   str x9,[S,HANDLER]
   ldr x11,[S,INTERP_TOP]
@@ -264,6 +269,7 @@ Linterp_caught_rethrow:
 #include "interp_context.inc"
 #include "interp_class.inc"
 #include "interp_eval.inc"
+#include "interp_debug.inc"
 
 // A strict write that did nothing.
 Linterp_write_failed:

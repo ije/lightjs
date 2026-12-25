@@ -52,6 +52,7 @@ Linterp_run:
   lea T,[SP+STACK_BUDGET]
   cmp T,BP
   jb Lthrow_limit
+  interrupted Linterrupted
   mov B,[K+PARENT]
   test qword ptr [E+FLAGS],NEED_ARGS
   cmovnz B,K
@@ -120,8 +121,10 @@ Linterp_op_TDZ:
   jmp Linterp_dispatch
 
 // A runtime helper or nested call unwound to the saved exception record.
+wasm_entry js_op_caught
 Linterp_caught:
   sub SP,48
+  interrupted Linterp_caught_rethrow
   mov [S+HANDLER],SP
   mov K,[S+INTERP_TOP]
   mov J,[S+INTERP_PC]
@@ -175,6 +178,7 @@ Linterp_return:
 #include "interp_context.inc"
 #include "interp_class.inc"
 #include "interp_eval.inc"
+#include "interp_debug.inc"
 #undef interp_next
 
 #include "interp_ops_call_x64.inc"
@@ -325,6 +329,7 @@ Linterp_ops:
   interp_case OP_GetPrivate,Linterp_op_GetPrivate
   interp_case OP_SetPrivate,Linterp_op_SetPrivate
   interp_case OP_HasPrivate,Linterp_op_HasPrivate
+  interp_case OP_Debug,Linterp_debug
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr
