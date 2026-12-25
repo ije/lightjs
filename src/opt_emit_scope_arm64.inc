@@ -21,7 +21,18 @@ Lopt_emit_closure:
   opt_emit orr x17,x17,x13
   opt_ins stp x17,xzr,[x16,PROTO]
   bl Ljit_heap_store
+  ldr w0,[STA,NODE_A]
+  cbz w0,4f
+  mov w1,13
+  bl Lopt_src
+  mov w1,17
+  mov w2,0
+  mov w3,w0
+  opt_rrr mov x0,x0
+  b 5f
+4:
   opt_emit ldr x17,[x20,FRAME_CONTEXT]
+5:
   ldr x9,[x8,FNDESC_SKIP]
 1:
   cbz x9,2f
@@ -98,6 +109,98 @@ Lopt_emit_scope:
   mov w3,16
   opt_rrr mov x0,x0
   b Lopt_done
+
+// Slots that the next instructions write need no first value.
+Lopt_emit_new_context:
+  ldr x8,[STA,NODE_IMM]
+  and x2,x8,0xffffffffffff
+  lsr x8,x8,CONTEXT_SLOTS_SHIFT
+  mov w1,w24
+  cbnz x8,1f
+  bl Ljit_imm
+  b Lopt_done
+1:
+  add x9,x8,1
+  lsl x9,x9,3
+  mov x0,32
+  cmp x9,x0
+  csel x9,x9,x0,HS
+  opt_emit mov x12,x30
+  bl Ljit_bump
+  opt_emit mov x30,x12
+  ldr w0,[STA,NODE_A]
+  cbz w0,11f
+  mov w1,13
+  bl Lopt_src
+  mov w1,17
+  mov w2,0
+  mov w3,w0
+  opt_rrr mov x0,x0
+  b 12f
+11:
+  mov w1,17
+  ldr x2,[STA,NODE_IMM]
+  and x2,x2,0xffffffffffff
+  bl Ljit_imm
+12:
+  opt_ins str x17,[x16]
+  bl Ljit_heap_store
+  mov x11,0
+  mov x9,STA
+2:
+  ldr w0,[x9,NODE_NEXT]
+  cbz w0,3f
+  opt_node x9,x0
+  ldrb w0,[x9,NODE_OP]
+  cbz w0,2b
+  cmp w0,OP_StaIn
+  b.NE 3f
+  ldr w0,[x9,NODE_A]
+  cmp w0,w23
+  b.NE 3f
+  ldr x0,[x9,NODE_IMM]
+  lsr x0,x0,3
+  sub x0,x0,1
+  mov x1,1
+  lsl x1,x1,x0
+  orr x11,x11,x1
+  b 2b
+3:
+  mov x9,1
+4:
+  cmp x9,x8
+  b.HI 6f
+  tbnz x11,0,5f
+  opt_ins str x25,[x16]
+  orr w0,w0,w9,lsl 10
+  bl Ljit_heap_store
+5:
+  lsr x11,x11,1
+  add x9,x9,1
+  b 4b
+6:
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  opt_rrr mov x0,x0
+  b Lopt_done
+
+Lopt_emit_store_in:
+  ldr w0,[STA,NODE_B]
+  bl Lopt_store_value
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  mov w2,w0
+  ldr w3,[STA,NODE_IMM]
+  b Lopt_write_value
+Lopt_emit_load_in:
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  mov w2,w0
+  ldr w3,[STA,NODE_IMM]
+  b Lopt_memory_form
 
 // Load the prototype of the home object of the closure in node A.
 Lopt_emit_super:

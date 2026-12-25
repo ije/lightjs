@@ -210,10 +210,10 @@
   \row OP_JmpFused,4,5,0,0,Ljit_op_JmpFused,2
   \row OP_SuperBase,0,0,2,0,Ljit_op_SuperBase,3
   \row OP_GetSuper,IC_GET,1,2,0,Ljit_op_GetNamedSame,0
-  \row OP_NewContext,4,0,2,0,Ljit_op_NewContext,0
-  \row OP_LdaIn,4,1,2,0,Ljit_op_LdaIn,0
-  \row OP_StaIn,4,1,1,0,Ljit_op_StaIn,0
-  \row OP_ClosureIn,10,1,2,0,Ljit_op_ClosureIn,0
+  \row OP_NewContext,4,0,2,0,Ljit_op_NewContext,3
+  \row OP_LdaIn,4,1,2,0,Ljit_op_LdaIn,3
+  \row OP_StaIn,4,1,1,0,Ljit_op_StaIn,3
+  \row OP_ClosureIn,10,1,2,0,Ljit_op_ClosureIn,3
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2

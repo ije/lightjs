@@ -33,12 +33,19 @@ Lopt_map_size:
 1:
   ret
 
+#define DEFER_PUSHED 40  // bit of x13: the constructor has made its context
 // Look for anything that could show the object or have another effect.
 // In: x11 = descriptor
 // Out: x0 = 1 if the object can wait
 // Clobbers: x1-x3, x6-x10, x12
 // Preserves: x4, x5, x11, x13-x30
 Lopt_can_defer:
+  stp x30,x13,[sp,-16]!
+  mov x13,0                  // slots of contexts that can hold the object
+  bl 1f
+  ldp x30,x13,[sp],16
+  ret
+1:
   ldr x10,[x11,FNDESC_CODE]
   ldr x12,[x11,FNDESC_CODE_END]
   mov x9,0                   // registers that can hold the object
@@ -51,11 +58,16 @@ Lopt_can_defer:
   cmp w0,OP_LdaConst
   b.LS 20f
   // These replace the accumulator without a look at it.
-  opt_defer_ops 20f,OP_LdaGlobal,OP_LdaLate,OP_LdaContext,OP_NewObject,OP_GetNamedOwn,OP_GetNamedPoly
+  opt_defer_ops 13f,OP_LdaContext,OP_StaContext
+  opt_defer_ops 14f,OP_PushContext
+  opt_defer_ops 15f,OP_Closure,OP_LocalClosure,OP_ClosureIn
+  opt_defer_ops 20f,OP_NewContext,OP_LdaOuter,OP_LdaGlobal,OP_LdaLate,OP_NewObject,OP_GetNamedOwn,OP_GetNamedPoly
   opt_defer_ops 55f,OP_GetNamedSame,OP_GetArrayLength
   opt_defer_ops 8f,OP_Call,OP_New
   opt_defer_ops 3f,OP_Ldar
   opt_defer_ops 4f,OP_Star
+  opt_defer_ops 11f,OP_LdaIn
+  opt_defer_ops 12f,OP_StaIn
   // Other instructions must not see it in the accumulator.
   cbnz x8,9f
   sub w1,w0,OP_Add
@@ -105,6 +117,53 @@ Lopt_can_defer:
   cmp x10,x7
   b.LO 10b
   bic x9,x9,x1
+  b 10b
+13:
+  // Only the context of the constructor itself can hold the object.
+  ldrh w1,[x10,2]
+  cbnz w1,131f
+  tbz x13,DEFER_PUSHED,131f
+  cmp w0,OP_LdaContext
+  b.EQ 11f
+  b 12f
+131:
+  cmp w0,OP_LdaContext
+  b.EQ 20b
+  b 9f
+14:
+  tbnz x13,DEFER_PUSHED,9f
+  cmp x10,x7
+  b.LO 9f
+  ldrh w1,[x10,2]
+  cmp w1,CONTEXT_MAX_SLOTS
+  b.HI 9f
+  orr x13,x13,1<<DEFER_PUSHED
+  b 10b
+15:
+  ldur x1,[x10,2]
+  cmp w0,OP_ClosureIn
+  b.NE 151f
+  ldur x1,[x10,4]
+151:
+  ldr x1,[x1,FLAGS]
+  mov x2,IS_CLASS+GENERATOR
+  movk x2,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x1,x2
+  b.NE 9f
+  b 20b
+11:
+  ldrh w1,[x10,4]
+  cmp w1,CONTEXT_MAX_SLOTS
+  b.HS 9f
+  lsr x8,x13,x1
+  and x8,x8,1
+  b 10b
+12:
+  ldrh w1,[x10,4]
+  cmp w1,CONTEXT_MAX_SLOTS
+  b.HS 9f
+  lsl x1,x8,x1
+  orr x13,x13,x1
   b 10b
 55:
   mov x8,0
@@ -213,6 +272,7 @@ Lopt_defer:
   stp x1,x4,[x8,DEFER_SNAPSHOT]
   ldr x1,[CTX,OPT_DEFER]
   stp xzr,x1,[x8,DEFER_COUNT]
+  stp xzr,xzr,[x8,DEFER_STORES]
   ldr x1,[CTX,OPT_DEPTH]
   add x1,x1,1
   ldr x2,[CTX,OPT_DIAMOND]
@@ -245,7 +305,32 @@ Lopt_undefer:
   ldr x0,[CTX,OPT_RETRY]
   b Lopt_restart
 
-// Handle a field access at BCP if its object is waiting.
+// Look for instructions that need the context of the frame. They have no
+// inlined form unless the object waits.
+// In: x4 = descriptor
+// Out: x0 = 1 if there is one, or 0
+// Clobbers: x1-x3
+// Preserves: x4-x30
+Lopt_uses_frame:
+  ldp x2,x1,[x4,FNDESC_CODE_END]
+1:
+  cmp x1,x2
+  b.HS 2f
+  ldrh w0,[x1],2
+  opt_defer_ops 3f,OP_PushContext,OP_StaContext,OP_Closure,OP_LocalClosure
+  ldr x3,[CTX,JIT_OPLEN]
+  ldrb w0,[x3,x0]
+  add x1,x1,x0
+  b 1b
+2:
+  mov x0,0
+  ret
+3:
+  mov x0,1
+  ret
+
+// Handle a field access at BCP if its object is waiting, or an instruction
+// that uses the context of the constructor.
 // In: w28 = opcode, w24 = accumulator
 // Out: returns if it is another instruction or object
 // Clobbers: x0-x17
@@ -256,6 +341,22 @@ Lopt_deferred_access:
     cmp w28,\op
     b.EQ 1f
   .endr
+  ldr x0,[x8,DEFER_DEPTH]
+  ldr x1,[CTX,OPT_DEPTH]
+  cmp x0,x1
+  b.NE 9f
+  cmp w28,OP_PushContext
+  b.EQ Lopt_defer_push
+  cmp w28,OP_Closure
+  mov w0,OP_LocalClosure
+  ccmp w28,w0,4,NE
+  b.EQ Lopt_defer_closure
+  ldr x0,[x8,DEFER_CONTEXT]
+  cbz x0,9f
+  cmp w28,OP_LdaContext
+  b.EQ Lopt_defer_load
+  cmp w28,OP_StaContext
+  b.EQ Lopt_defer_store
 9:
   ret
 1:
@@ -429,6 +530,19 @@ Lopt_finish_new:
 2:
   opt_mark x24,NODE_WRITTEN
 3:
+  // The contexts that capture this.
+  ldr x9,[x8,DEFER_STORES]
+4:
+  cbz x9,5f
+  ldp w1,w4,[x9,8]
+  add x0,CTX,OPT_KEYS
+  str x24,[x0,x1,lsl 3]
+  mov x2,x24
+  mov w0,OP_StaIn
+  bl Lopt_binary
+  ldr x9,[x9]
+  b 4b
+5:
   ldr x0,[x8,DEFER_OUTER]
   str x0,[CTX,OPT_DEFER]
   ldr x0,[x8,DEFER_SNAPSHOT]

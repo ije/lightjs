@@ -55,7 +55,8 @@ Lopt_append:
   ldr x0,[CTX,OPT_LOOP]
   cbz x0,Lopt_fail
   ldr x0,[CTX,OPT_RESIZE]
-  tbnz x0,1,Lopt_mutate
+  tst x0,2
+  b.NE Lopt_mutate
   mov x0,1
   str x0,[CTX,OPT_MUTABLE]
   str x0,[CTX,OPT_RESIZE]

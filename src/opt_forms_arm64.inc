@@ -249,8 +249,12 @@ Lopt_element_form:
   cinc w16,w16,HI
   b Lopt_set_rep
 3:
-  cmp w14,OP_LocalClosure
-  b.EQ Lopt_tagged_form
+  .irp op,OP_LocalClosure,OP_NewContext,OP_ClosureIn
+    cmp w14,\op
+    b.EQ Lopt_tagged_form
+  .endr
+  cmp w14,OP_LdaIn
+  b.EQ Lopt_load_form
   cmp w14,OP_GetNamedProto
   mov w0,OP_GetNamedChain
   ccmp w14,w0,4,NE

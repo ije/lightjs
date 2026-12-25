@@ -508,6 +508,13 @@ Lopt_new_receiver:
   cmp w0,OP_LdaUndefined
   b.NE Lopt_invoke
   mov x11,x4
+  bl Lopt_uses_frame
+  cbz x0,1f
+  ldr x0,[CTX,OPT_NODEFER]
+  cbnz x0,Lopt_invoke
+  bl Lopt_can_defer
+  cbz x0,Lopt_invoke
+1:
   bl Lopt_constructor
   cbz x0,Lopt_invoke
   stp x0,x1,[sp,-48]!
@@ -549,6 +556,14 @@ Lopt_new_receiver:
   ldr x11,[sp,32]
   bl Lopt_defer
   cbnz x0,2f
+  mov x9,x4
+  ldr x4,[sp,32]
+  bl Lopt_uses_frame
+  cbz x0,11f
+  add sp,sp,48
+  b Lopt_invoke
+11:
+  mov x4,x9
   mov w0,OP_New
   bl Lopt_input
   opt_mark x0,NODE_WRITTEN
@@ -614,15 +629,16 @@ Lopt_fresh_field:
   mov w0,w7
   b 10f
 2:
-  cmp w1,SSAOP_FRESH_PROTO
-  b.EQ 3f
-  cmp w1,SSAOP_DYNOBJ
-  b.EQ 3f
+  // A context only shows the object to code that ends this search.
+  .irp op,SSAOP_FRESH_PROTO,SSAOP_DYNOBJ,OP_StaIn
+    cmp w1,\op
+    b.EQ 3f
+  .endr
   opt_scan_end w1,w8,9f
   cmp w1,OP_SetNamedPoly
   b.EQ 9f
   cmp w1,OP_SetNamedOwn
-  b.EQ 9f
+  b.EQ 4f
   ldr w8,[x5,NODE_C]
   cmp w6,w24
   ccmp w7,w24,4,NE
@@ -632,6 +648,26 @@ Lopt_fresh_field:
   sub x2,x2,1
   cmp x2,x24
   b.HI 1b
+  b 9f
+4:
+  // A store to this layout changes one field, whichever object it has.
+  cmp w7,w24
+  b.EQ 9f
+  opt_node x8,x6
+  ldrb w1,[x8,NODE_OP]
+  cmp w1,SSAOP_DYNOBJ
+  b.NE 9f
+  ldr x1,[x8,NODE_IMM]
+  cmp x1,x9
+  b.NE 9f
+  ldr w1,[x5,NODE_IMM]
+  cmp w1,w3
+  b.NE 3b
+  ldr w1,[x8,NODE_A]
+  cmp w1,w24
+  b.NE 9f
+  mov w0,w7
+  b 10f
 9:
   mov w0,0
 10:

@@ -236,10 +236,21 @@ Lopt_inline_scan:
   b.EQ 2f
   cmp w0,OP_NewTarget
   b.EQ 2f
-  cmp w0,OP_LdaOuter
+  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn
+    cmp w0,\op
+    b.EQ 2f
+  .endr
+  cmp w0,OP_StaIn
   b.EQ 2f
-  cmp w0,OP_LdaContext
-  b.EQ 2f
+  // Lopt_new_receiver decides about the context of a constructor.
+  ldrh w1,[BCP]
+  cmp w1,OP_New
+  b.NE 123f
+  .irp op,OP_PushContext,OP_StaContext,OP_Closure,OP_LocalClosure
+    cmp w0,\op
+    b.EQ 2f
+  .endr
+123:
   cmp w0,OP_JmpIfFalse
   b.HI Lopt_invoke
 12:
@@ -338,6 +349,17 @@ Lopt_inline_receiver:
   cbz w1,Lopt_fail
   mov w0,SSAOP_TARGET
   opt_node x5,x1
+  ldrb w2,[x5,NODE_OP]
+  cmp w2,OP_ClosureIn
+  b.NE 41f
+  // This region has made the closure, so it needs no guard.
+  cbz x14,Lopt_mutate
+  ldr x2,[x5,NODE_IMM]
+  cmp x2,x4
+  b.NE Lopt_invoke
+  cbz x16,Lopt_inline
+  b Lopt_invoke
+41:
   cbz x14,5f
   // A method load in the body already proved that this is an object.
   ldrb w2,[x5,NODE_OP]

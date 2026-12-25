@@ -104,9 +104,17 @@
   ccmp w0,w1,4,NE
   mov w1,SSAOP_SCOPE
   ccmp w0,w1,4,NE
-  mov w1,OP_SuperBase
-  ccmp w0,w1,4,NE
+  .irp op,OP_SuperBase,OP_NewContext,OP_ClosureIn,OP_LdaIn
+    mov w1,\op
+    ccmp w0,w1,4,NE
+  .endr
   b.EQ Lssa_drop_unused
+  cmp w0,OP_StaIn
+  b.NE 32f
+  bl Lopt_context_unused
+  b.EQ Lssa_drop_unused
+  b Lssa_live_inputs
+32:
   cmp w0,SSAOP_INIT
   b.NE 31f
   ldrb w1,[x9,NODE_FLAGS]
@@ -126,6 +134,8 @@
   ldrb w4,[x3,NODE_OP]
   ldr w3,[x3,NODE_B]
   cmp w4,SSAOP_INIT
+  mov w0,OP_StaIn
+  ccmp w4,w0,4,NE
   ccmp w3,w1,0,EQ
   b.NE 301b
   b Lssa_live_inputs

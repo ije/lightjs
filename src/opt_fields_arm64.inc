@@ -55,6 +55,11 @@ Lopt_case_find:
   mov x4,x3
   b 1f
 Lopt_field:
+  cmp w28,OP_GetNamedOwn
+  b.NE 5f
+  bl Lopt_fresh_field
+  cbnz w0,Lopt_result
+5:
   ldr x9,[CTX,OPT_RECORD]
   cbz x9,0f
   bl Lopt_operand
@@ -107,7 +112,7 @@ Lopt_direct_field:
   opt_node x5,x0
   ldrb w6,[x5,NODE_OP]
   cmp w6,OP_New
-  b.NE 01f
+  b.NE 5f
   // Initialization must dominate every later use and exit.
   ldr x1,[CTX,OPT_RECORD]
   ldr x2,[CTX,OPT_BRANCH]
@@ -219,7 +224,7 @@ Lopt_direct_field:
   mov w0,SSAOP_INIT
   bl Lopt_binary
   b Lopt_next
-01:
+5:
   ldr x1,[CTX,OPT_MUTABLE]
   cbnz x1,Lopt_dynamic
   ldr x1,[CTX,OPT_BRANCH]
@@ -1108,6 +1113,20 @@ Lopt_context:
   cmp w0,4095
   b.HS Lopt_fail
   mov w1,0
+  ldr x9,[CTX,OPT_DEPTH]
+  cbz x9,Lopt_closure_scope
+  ldr x9,[CTX,OPT_NREGS]
+  add x9,x9,FRAME_CALLEE/8
+  ldr w1,[STA,x9,lsl 2]
+  cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_ClosureIn
+  mov w0,OP_LdaContext
+  ccmp w28,w0,0,EQ
+  b.EQ Lopt_closure_slot
+Lopt_closure_scope:
+  ldur w4,[BCP,2]
   ldr x8,[CTX,OPT_ENV]
   ldr x9,[CTX,OPT_DEPTH]
   cbz x9,1f

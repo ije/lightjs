@@ -473,6 +473,14 @@ Lopt_lower:
   b.EQ Lopt_emit_closure
   cmp w28,OP_PushContext
   b.EQ Lopt_emit_scope
+  cmp w28,OP_NewContext
+  b.EQ Lopt_emit_new_context
+  cmp w28,OP_ClosureIn
+  b.EQ Lopt_emit_closure
+  cmp w28,OP_LdaIn
+  b.EQ Lopt_emit_load_in
+  cmp w28,OP_StaIn
+  b.EQ Lopt_emit_store_in
   cmp w28,SSAOP_SCOPE
   b.EQ Lopt_emit_context
   cmp w28,OP_SuperBase

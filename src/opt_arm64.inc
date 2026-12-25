@@ -138,6 +138,7 @@
 #define OPT_DEFER    0x3500  // record of the innermost constructor whose object waits
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 // The record of such a constructor, see opt_defer_arm64.inc.
+#define CONTEXT_SLOTS_SHIFT 48  // slots of a NewContext node, above the address of its parent
 #define DEFER_THIS     0     // node that stands for the object
 #define DEFER_KIND     8     // shape of the fields so far
 #define DEFER_SNAPSHOT 16    // exit in front of the New
@@ -148,7 +149,10 @@
 #define DEFER_DIAMOND  56    // OPT_DIAMOND, OPT_ARMS and OPT_BRANCH at the start
 #define DEFER_ARMS     64
 #define DEFER_BRANCH   72
-#define DEFER_BYTES    80
+#define DEFER_STORES   80    // list of next, context and offset: slots that get the object
+#define DEFER_CONTEXT  88    // node of the context that the constructor has made, or 0
+#define DEFER_BYTES    96
+#define CONTEXT_MAX_SLOTS 32
 #define DEFER_CHAIN    8     // most prototypes below Object.prototype
 #define DEFER_REGS     64
 #define OPT_MAX_SITES 6

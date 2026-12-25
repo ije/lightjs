@@ -125,6 +125,7 @@ Lopt_address:
   add w3,w3,1
   lsl x3,x3,3
 4:
+Lopt_memory_form:
   ldrb w0,[STA,NODE_REP]
   cmp w0,REP_NONE
   b.NE Lopt_load

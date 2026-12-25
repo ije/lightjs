@@ -22,6 +22,14 @@
   b.EQ Lopt_scope
   cmp w28,OP_LocalClosure
   b.EQ Lopt_closure
+  cmp w28,OP_NewContext
+  b.EQ Lopt_new_context
+  cmp w28,OP_LdaIn
+  b.EQ Lopt_load_in
+  cmp w28,OP_StaIn
+  b.EQ Lopt_store_in
+  cmp w28,OP_ClosureIn
+  b.EQ Lopt_closure_in
   cmp w28,OP_GetNamedChain
   b.EQ Lopt_method
   cmp w28,OP_GetNamedPoly
