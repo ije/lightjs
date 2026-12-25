@@ -381,13 +381,20 @@ Linterp_validate_this:
   ldr x14,[x13,8]
   ldr x15,[x14,ENTRY_PC]
   adr x16,Linterp_enter
+  adr x2,Linterp_class_enter
   cmp x15,x16
+  ccmp x15,x2,4,NE
   b.NE Linterp_new_miss
   ldr x15,[x14,FLAGS]
-  mov x16,LEXICAL+METHOD+IS_CLASS+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
+  mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
   movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x15,x16
   b.NE Linterp_new_miss
+  tst x15,IS_CLASS
+  b.EQ 11f
+  // Fields run before the body.
+  ldr x15,[x13,INSTANCE_LIST]
+  cbnz x15,Linterp_new_miss
 11:
   ldr x0,[x13]
   far_addr x1,Lproto_key

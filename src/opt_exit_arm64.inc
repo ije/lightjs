@@ -189,7 +189,7 @@ Lopt_exit:
   opt_ins movz x10,0
   orr w0,w0,w1,lsl 5
   str w0,[J],4
-  opt_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_construct_entry
   opt_emit br x16
 12:
   // A loop ending in a plain return needs no continuation or frame copy.

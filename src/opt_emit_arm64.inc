@@ -161,7 +161,7 @@ Lopt_emit:
   opt_emit add x17,x21,STACK_BUDGET
   opt_emit cmp x17,x29
   opt_emit b.HS .+12
-  opt_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_construct_entry
   opt_emit br x16
 97:
   opt_emit mov x11,x30

@@ -227,7 +227,7 @@ Ljit_const_acc:
 Ljit_op_Ldar:
   ldrsh x0,[BCP]
   cmp x0,FRAME_ARGS/8
-  b.EQ 1f
+  b.GE 1f
   jit_idx x0
   ldr x1,[CTX,JIT_LAZY]
   cbz x1,9f
@@ -249,13 +249,16 @@ Ljit_op_Ldar:
   ldr x1,[CTX,JIT_NREGS]
   b Ljit_copy_slot
 1:
-  // The arguments object lives in the frame header.
+  // The arguments object and the frame of a derived constructor live in the
+  // frame header.
   str x30,[sp,-16]!
   bl Ljit_allocg
   mov w24,w0
-  jit_ins ldr x0,[x20,FRAME_ARGS]
-  orr w0,w0,w24
-  str w0,[J],4
+  mov w1,w0
+  mov w2,20
+  ldrsh x3,[BCP]
+  lsl x3,x3,3
+  jit_mem ldr x0,[x0]
   mov w0,0
   bl Ljit_def_g
   ldr x30,[sp],16

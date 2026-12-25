@@ -124,6 +124,8 @@ Ljit_call_target:
 Ljit_dynamic_frame:
   str x30,[sp,-16]!
   jit_emit ldr x0,[x11,FRAME_THIS]
+  ldr x9,[CTX,JIT_NEWFIX]
+  cbnz x9,1f
   jit_emit ldr x15,[x14,ENTRY_PC]
   mov w1,16
   adr x2,Linterp_enter
@@ -131,6 +133,7 @@ Ljit_dynamic_frame:
   jit_emit cmp x15,x16
   jit_ins b.NE .
   bl Ljit_bcold
+1:
   jit_emit ldp x17,x12,[x14,FNDESC_FRAME]
   jit_emit cmp x0,x26
   jit_emit ccmp x10,x12,0,HS
@@ -256,10 +259,16 @@ Ljit_dynamic_frame:
 Ljit_call_enter_frame:
   bl Ljit_enter_frame
   b 21f
+// Load the entry that runs any callee.
+Ljit_call_entry:
+  ldr x9,[CTX,JIT_NEWFIX]
+  cbnz x9,Ljit_construct_entry
+  jit_emit ldr x16,[x22,RT_CALL]
+  ret
 Ljit_cold_call:
   stp x30,x0,[sp,-16]!
   bl Ljit_cold_begin
-  jit_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_call_entry
   jit_emit blr x16
   bl Ljit_here
   ldr x1,[sp,8]
@@ -333,7 +342,7 @@ Ljit_call_generic:
   bl Ljit_imm
   b 202f
 201:
-  jit_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_call_entry
 202:
   jit_emit blr x16
 21:

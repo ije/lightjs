@@ -165,7 +165,7 @@
   \row OP_JmpIfPresent,4,5,1,0,Ljit_op_JmpNullish,0
   \row OP_JmpIfNullish,4,5,1,0,Ljit_op_JmpNullish,0
   \row OP_SuperRead,0,0,1,0,Ljit_op_interp,0
-  \row OP_SuperPrepare,0,0,2,0,Ljit_op_interp,0
+  \row OP_SuperPrepare,0,0,1,0,Ljit_op_SuperPrepare,0
   \row OP_SuperCall,2,1,1,0,Ljit_op_interp,0
   \row OP_GenStart,2,0,2,0,Ljit_op_suspend,0
   \row OP_GenYield,0,0,1,0,Ljit_op_suspend,0
@@ -187,7 +187,7 @@
   \row OP_ResourceOpen,2,1,0,0,Ljit_op_IterOpen,0
   \row OP_ResourceUse,4,1,1,0,Ljit_op_interp,0
   \row OP_ResourceClose,4,2,1,0,Ljit_op_ResourceClose,0
-  \row OP_DerivedThis,0,0,1,0,Ljit_op_interp,0
+  \row OP_DerivedThis,0,0,1,0,Ljit_op_DerivedThis,0
   \row OP_WrapArray,4,0,1,0,Ljit_op_interp,0
 #ifdef __aarch64__
   \row OP_SaveArgs,2,0,0,0,Ljit_op_SaveArgs,0
@@ -207,6 +207,8 @@
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2
+  \row OP_SuperEnter,6,3,2,0,Ljit_op_interp,0
+  \row OP_SuperBind,2,1,1,0,Ljit_op_interp,0
 #endif
   .if Lop_row != OP_COUNT
   .error "opcode count"

@@ -484,21 +484,28 @@ Ljit_forward_new:
   str x30,[sp,-16]!
   mov w1,9
   bl Ljit_imm
-  ldr x30,[sp],16
   jit_emit ldr x16,[x22,RT_THIS]
   jit_emit blr x16
   // An expression statement in the wrapper discards the return value.
   jit_emit cmp x0,3
   jit_emit b.NE .+20
-  jit_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_construct_entry
   jit_emit blr x16
   jit_emit mov x23,x25
   jit_emit b .+16
+  ldr x30,[sp],16
 Ljit_fallback_new:
+  str x30,[sp,-16]!
   jit_emit cbnz x0,.+12
-  jit_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_construct_entry
   jit_emit blr x16
+  ldr x30,[sp],16
   ret
+// Load the entry of a checked constructor in one instruction.
+Ljit_construct_entry:
+  mov w1,16
+  far_addr x2,Linterp_jit_construct
+  b Ljit_lit64
 Ljit_new_generic:
   bl Ljit_new_frame
   jit_emit mov x9,0
@@ -732,4 +739,39 @@ Ljit_op_NewResult:
   bl Ljit_def_g
 1:
   ldr x30,[sp],32
+  ret
+
+// The accumulator is the dispatch frame of a derived constructor.
+Ljit_op_SuperPrepare:
+  str x30,[sp,-16]!
+  bl Ljit_acc_16
+  jit_emit ldr x16,[x16,SELF]
+  jit_emit eor x16,x16,x28
+  jit_emit ldr x16,[x16,PROTO]
+  mov w0,0
+  ldr x30,[sp],16
+  b Ljit_result16
+Ljit_op_DerivedThis:
+  str x30,[sp,-16]!
+  bl Ljit_acc_16
+  jit_emit ldr x16,[x16,RECEIVER]
+  jit_emit str x16,[x20,FRAME_THIS]
+  mov w0,0
+  bl Ljit_result16
+  ldr x0,[CTX,JIT_NREGS]
+  add x1,x0,FRAME_THIS/8
+  bl Ljit_copy_slot
+  ldr w0,[x1,STATE_SLOTS+SLOT_VALUE]
+  str w0,[x1,STATE_SLOTS+SLOT_HOME]
+  ldr x30,[sp],16
+  ret
+Ljit_acc_16:
+  str x30,[sp,-16]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w1,16
+  mov w2,0
+  mov w3,w0
+  jit_rrr mov x0,x0
+  ldr x30,[sp],16
   ret

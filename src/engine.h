@@ -1408,7 +1408,7 @@ _\name:
 #define FNDESC_FRAME     96   // frame bytes below K, a multiple of 16
 #define FNDESC_NPARAMS   104
 #define FNDESC_SUPER     112  // arrow's method depth/slot or derived this slot + 1
-#define FNDESC_CTOR_FIELDS FNDESC_SUPER // ordinary functions only, expected inline field count
+#define FNDESC_CTOR_FIELDS FNDESC_SUPER // base constructors only, expected inline field count
 #define FNDESC_COUNTER   120
 #ifdef __aarch64__
 // Offset from FNDESC_JIT. Low bits 00 select loop continuations, 10 selects
@@ -1689,7 +1689,9 @@ _\name:
 #ifdef __aarch64__
 #define OP_ApplyArgs 191      // r receiver, resolved method in acc
 #define OP_LocalClosure 192   // function descriptor
-#define OP_COUNT 193
+#define OP_SuperEnter 193     // r callee frame, argument count, r constructor frame
+#define OP_SuperBind 194      // r constructor frame, result of its parent in acc
+#define OP_COUNT 195
 #else
 #define OP_COUNT 191
 #endif

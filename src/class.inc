@@ -537,6 +537,7 @@ Lderived_body:
   imm(C,Tag)
   st(C,K,RECEIVER)
   indirect(T)
+Lderived_result:
   imm(B,ArrTag)
   cmp A,B
   hs Ldispatch_done
@@ -574,7 +575,28 @@ Lderived_body:
   eq Lthrow_reference_error
   jump Lthrow_type_error
 
+// In: A = argument count, B = last argument, [B+16A] = the parent and the
+//     constructor frame, K = register frame
+// Out: A = this
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Lsuper_bind:
+  entry
+  mov R,A
+  shlq(R,4)
+  plus(R,B)
+  ld(R,R,8)
+  invoke(Lsuper_construct)
+  mov B,R
+  invoke(Lsuper_finish)
+  leave
+
+// Run the parent constructor on the hidden receiver.
+// In: as Lsuper_bind
+// Out: A = object
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lsuper_construct:
   entry
   keep(K,R)
   mov R,A
@@ -613,21 +635,26 @@ Lsuper_bind:
 1:
   st(D,R,8)
   invoke(Linvoke_ctor)
-  ld(C,K,RECEIVER)
+  take(K,R)
+  leave
+
+// Bind this and initialize the fields of the class.
+// In: A = object, B = constructor frame, K = register frame
+// Out: A = this
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lsuper_finish:
+  ld(C,B,RECEIVER)
   imm(D,Tag)
   cmp C,D
   ne Lthrow_reference_error
-  st(A,K,RECEIVER)
+  st(A,B,RECEIVER)
   // Bind before running fields: an initializer can call an escaped arrow.
-  ld(D,SP,0)
-  st(A,D,FRAME_THIS)
-  ld(C,K,SELF)
+  st(A,K,FRAME_THIS)
+  ld(C,B,SELF)
   untag C
   ld(B,C,INSTANCE_LIST)
-  invoke(Lclass_fields)
-  mov D,R
-  take(K,R)
-  leave
+  jump Lclass_fields
 
 // Default derived constructors forward the argument area unchanged.
 Linvoke_ctor:

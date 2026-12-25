@@ -102,7 +102,7 @@ Lconstruct_cold:
   cmp F,SCRIPT_SIZE
   hs Lconstruct_local
   ldr F,[E,FLAGS]
-  mov G,LEXICAL+METHOD+BOUND+NEED_TARGET+GENERATOR
+  mov G,LEXICAL+METHOD+BOUND+GENERATOR
   tst F,G
   ne Lconstruct_local
 Lconstruct_prototype:
@@ -133,6 +133,9 @@ Lconstruct_prototype:
   ldr T,[D,INSTANCE_LIST]
   cbnz T,Lconstruct_list
 6:
+  ldr T,[E,FLAGS]
+  tst T,NEED_TARGET
+  ne Lconstruct_target_call
   ldr T,[D,40]
   mov x13,F
   mov x16,0
@@ -313,6 +316,14 @@ Lconstruct_list:
   mov A,C
   instance_list B
   bl Lclass_fields
+  ldr C,[R]
+  str C,[S,NEW_TARGET]
+  b Lconstruct_call
+
+// A receiver with a layout has no room for new.target.
+Lconstruct_target_call:
+  str C,[S,NEW_TARGET]
+  bl Lfresh_instance
   b Lconstruct_call
 
 // Size later instances of a prototype by the fields of its first one. An
@@ -384,14 +395,13 @@ Lconstruct_expand:
 8:
 #else
   eq 8f
-  // A constructor that reads new.target needs the full path.
   mov F,E
   sub F,S
   cmp F,STRINGS
   jb Lconstruct_local
   cmp F,SCRIPT_SIZE
   jae Lconstruct_local
-  test qword ptr [E+FLAGS],LEXICAL+METHOD+BOUND+NEED_TARGET+GENERATOR
+  test qword ptr [E+FLAGS],LEXICAL+METHOD+BOUND+GENERATOR
   jne Lconstruct_local
   mov E,D
 Lconstruct_prototype:
@@ -437,6 +447,9 @@ Lconstruct_prototype:
   jz 2f
   invoke(Lclass_fields)
 2:
+  // A receiver with a layout has no room for new.target.
+  ld(C,R,0)
+  st(C,S,NEW_TARGET)
   take(A,B)
   invoke(Ldispatch_new)
   invoke(Lis_object)

@@ -1,3 +1,11 @@
+// The same as Linterp_jit_call for a bytecode function that New checked.
+// It can be a class.
+Linterp_jit_construct:
+  orr PC,x30,1
+  ldr x12,[x11,FRAME_CALLEE]
+  eor x13,x12,FUNCTION_TAG
+  ldr x14,[x13,8]
+  b Linterp_call
 // From machine code: x11 = callee frame, x10 = argc. The result comes
 // back in the accumulator.
 Linterp_jit_call:

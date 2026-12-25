@@ -87,15 +87,18 @@ Ldispatch_target:
   hs 9f
   ldr F,[E,ENTRY_PC]
   adr x9,Linterp_enter
+  adr x10,Linterp_class_enter
   cmp F,x9
+  ccmp F,x10,4,NE
   ne 9f
   ldr G,[E,FLAGS]
   mov T,BOUND+NEED_ARGS+NEED_TARGET+REST_PARAM
   orr T,T,H
-  tst G,T
-  ne 9f
   ldr x12,[B,32]
   ldr x13,[D,8]
+  tbnz G,8,Ldispatch_super
+  tst G,T
+  ne 9f
   tbnz G,1,6f
   tbnz G,14,1f
   mov T,ArrTag
@@ -113,6 +116,29 @@ Ldispatch_target:
   mov x9,E
   bl Linterp_invoke
   b Ldispatch_done
+// Unless an arrow can keep it, the frame of a derived constructor only has
+// to hide its receiver and new.target. The register frame has the arguments.
+Ldispatch_super:
+  bic T,T,NEED_TARGET
+  orr T,T,ESCAPES
+  tst G,T
+  ne 9f
+  ldr F,[E,FRAME_SIZE]
+  sub SP,SP,F
+  mov K,SP
+  add G,K,F
+  eor x10,x13,OBJECT_TAG
+  ldr x10,[x10,OBJ_KIND]
+  ldr x9,[S,NEW_TARGET]
+  cmp x10,FUNCTION_TAG
+  csel x9,x9,x10,LO
+  stp x9,x13,[G,-16]
+  mov x13,JS_TAG
+  stp x12,x13,[K]
+  stp C,JS_TAG,[K,SELF]
+  mov x9,E
+  bl Linterp_invoke
+  b Lderived_result
 // Return cached plain data of B in A, or 0 in B.
 Lmember_read:
   member_load 1f

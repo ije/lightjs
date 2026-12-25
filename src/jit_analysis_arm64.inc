@@ -538,9 +538,10 @@ Ljit_live_backwards:
 211:
   sub x0,x6,2
   bl Ljit_bit_set
-  // A New makes its own this.
-  ldrh w0,[x11]
-  cmp w0,OP_New
+  // New and super make their own this.
+  cmp w12,OP_New
+  mov w0,OP_SuperEnter
+  ccmp w12,w0,4,NE
   b.EQ 213f
   sub x0,x6,1
   bl Ljit_bit_set
@@ -614,6 +615,12 @@ Ljit_live_backwards:
   bl Ljit_op_set
   b 304f
 301:
+  cmp w12,OP_SuperEnter
+  b.NE 305f
+  ldrsh x0,[x11,6]
+  bl Ljit_op_set
+  b 304f
+305:
   cmp w12,OP_SuperSet
   b.EQ 302f
   cmp w12,OP_ClassMember

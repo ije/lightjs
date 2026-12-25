@@ -531,6 +531,10 @@ Linterp_apply_values:
   b Linterp_apply_materialize
 interp_op LocalClosure,OP_LocalClosure
   b Linterp_op_Closure
+interp_op SuperEnter,OP_SuperEnter
+  b Linterp_super_enter
+interp_op SuperBind,OP_SuperBind
+  b Linterp_super_bind
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

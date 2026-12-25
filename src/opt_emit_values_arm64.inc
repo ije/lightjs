@@ -706,7 +706,9 @@ Lopt_emit_call:
   mov w1,30
   ldr x2,[x11,FNDESC_CONSTS]
   bl Ljit_imm
+  str J,[CTX,JIT_NEWFIX]
   bl Ljit_enter_fit
+  str xzr,[CTX,JIT_NEWFIX]
   ldr x9,[sp],16
   sub x0,J,x9
   ldr w1,[x9]
@@ -945,7 +947,9 @@ Lopt_new_known:
   ldr x2,[sp,32]
   ldr x2,[x2,FNDESC_CONSTS]
   bl Ljit_imm
+  str J,[CTX,JIT_NEWFIX]
   bl Ljit_enter_fit
+  str xzr,[CTX,JIT_NEWFIX]
   bl Ljit_here
   str x0,[sp,72]
   bl Ljit_cold_begin
@@ -972,7 +976,7 @@ Lopt_new_known:
   ldr x1,[sp,64]
   bl Ljit_fix
   opt_emit b.EQ .
-  opt_emit ldr x16,[x22,RT_CALL]
+  bl Ljit_construct_entry
   opt_emit blr x16
   bl Ljit_here
   ldr x1,[sp,72]

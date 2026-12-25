@@ -268,6 +268,7 @@ Linterp_caught_rethrow:
 #include "interp_eval_arm64.inc"
 #include "interp_context.inc"
 #include "interp_class.inc"
+#include "interp_super_arm64.inc"
 #include "interp_eval.inc"
 #include "interp_debug.inc"
 

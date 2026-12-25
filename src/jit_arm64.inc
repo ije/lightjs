@@ -72,7 +72,7 @@
 #define JIT_LIVESETS 368   // a live set per code unit
 #define JIT_FIXED    376   // bit 3: signed integer before any branch, never overwritten
 #define JIT_CHECKED  392   // 1: a failed check takes a cold path instead of leaving
-#define JIT_NEWFIX   400   // branch of a New over its call, or 0
+#define JIT_NEWFIX   400   // nonzero in a call that New checked: its branch over it
 #define JIT_LEAVE    408   // 1: the next exit is the planned end of loop code
 #define JIT_POLY     416   // last checked receiver value, epoch and shape list
 #define JIT_OUTLINE  432   // receiver and epoch, shape, vector value and register

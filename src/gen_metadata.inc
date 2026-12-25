@@ -162,6 +162,7 @@ Lgen_function_metadata:
   // later additions always check the right limit. One below the default
   // needs a body with nothing else. T marks other statements.
   ld(D,C,FUNC_FLAGS)
+  bic D,D,FUNC_FLAG_CLASS
   cmp D,FUNC_FLAG_STRICT
   hi 7f
   ld(D,C,FUNC_BODY)
