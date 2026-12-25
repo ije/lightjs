@@ -128,6 +128,11 @@
 #define GROW_DATA (GROW_NODE + 8)
 #define GROW_LIMIT (GROW_DATA + 8)
 #define GROW_LAST (GROW_LIMIT + 8)
+// Free part of the cell that holds the short text of a large eval, or 0.
+#define EVAL_TEXT 0x20f8
+#define EVAL_TEXT_END (EVAL_TEXT + 8)
+#define EVAL_TEXT_BYTES 512 // most that one string can keep alive
+#define EVAL_TEXT_MAX 128 // longer text gets a cell of its own
 #define SITE_SHAPES 1024
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
 #define NAME_AREA_BYTES 0x40000

@@ -263,6 +263,8 @@ Lcompile_arena_setup:
   st(A,S,EVAL_BLOCK)
   st(A,S,EVAL_POS)
   st(A,S,EVAL_END)
+  st(A,S,EVAL_TEXT)
+  st(A,S,EVAL_TEXT_END)
   st(A,S,EVAL_SITE)
   st(A,S,EVAL_TARGET)
   st(A,S,EVAL_VARS)

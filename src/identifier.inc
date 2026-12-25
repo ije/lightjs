@@ -320,18 +320,62 @@ Lintern_name:
 
 // Let the blocks of eval code own text that its compilation just built, so
 // that the collector can free both. Other late code uses the linear heap.
+// Once the code needs a second block, short text shares cells.
 // In: A = raw text at the end of the linear heap
 // Out: A = owned text
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Ltext_own:
   ld(B,S,EVAL_BLOCK)
-  jz(B,1f)
+  jz(B,4f)
   entry
+  cmp B,-1
+  eq 3f
+  ld(B,B,0)
+  jz(B,3f)
+  ld(C,S,HEAP)
+  minus(C,A)
+  cmp C,EVAL_TEXT_MAX
+  hi 3f
+  ld(B,S,EVAL_TEXT)
+  mov D,B
+  plus(D,C)
+  ld(E,S,EVAL_TEXT_END)
+  cmp D,E
+  ls 1f
+  keep(A,C)
+  imm(C,EVAL_TEXT_BYTES)
+  invoke(Lallocate_cell)
+  ld(A,SP,0)
+  // A full pool gives linear memory after the text. Leave the text there.
+  cmp C,A
+  hi 2f
+  st(C,S,EVAL_TEXT)
+  mov A,C
+  plus(C,EVAL_TEXT_BYTES)
+  st(C,S,EVAL_TEXT_END)
+  invoke(Lgen_keep)
+  take(A,C)
+  ld(B,S,EVAL_TEXT)
+1:
+  st(A,S,HEAP)
+  mov D,B
+  plus(D,C)
+  st(D,S,EVAL_TEXT)
+  mov D,A
+  mov A,B
+  mov B,D
+  system(memcpy)
+  leave
+2:
+  st(C,S,HEAP)
+  take(A,C)
+  leave
+3:
   invoke(Lpool_string)
   invoke(Lgen_keep)
   leave
-1:
+4:
   ret
 
 #ifdef __aarch64__
