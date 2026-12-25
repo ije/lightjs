@@ -330,7 +330,8 @@ Lbuffer_target:
   ld(E,SP,16)
   cmp E,SharedMarker
   ne 1f
-  plus(B,16)
+  invoke(Lwasm_collect)
+  imm(B,16)
 1:
   plus(B,TB_BYTES)
   invoke(Ltyped_alloc)
@@ -357,6 +358,9 @@ Lbuffer_target:
   plus(D,TB_BYTES)
   st(D,C,TB_DATA)
   keep(A,C)
+  ld(E,C,8)
+  cmp E,SharedMarker
+  eq 4f
   imm(E,BUFFER_INLINE)
   cmp B,E
   hi 3f
@@ -379,6 +383,18 @@ Lbuffer_target:
   take(A,C)
   st(C,B,0)
   plus(B,16)
+  st(B,C,TB_DATA)
+  leave
+4:
+  // Other scripts can use this memory, so it does not belong to the heap.
+  mov A,S
+  system(js_shared_alloc)
+  cmp A,0
+  eq Lthrow_range_error
+  mov B,A
+  take(A,C)
+  st(C,B,0)
+  ld(B,B,8)
   st(B,C,TB_DATA)
   leave
 

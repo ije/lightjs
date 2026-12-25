@@ -488,6 +488,215 @@ static void modules(void) {
 }
 
 // A host call that runs a script: its value, its error and its own host calls.
+static void context(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "var log = [], scope = __ljsAsyncContext;\n"
+    "function run(c, f) { const last = scope(c); try { return f() } finally { scope(last) } }\n"
+    "const a = { n: 'a' }, b = { n: 'b' }, at = name => log.push(name + (scope()?.n ?? '-'));\n"
+    "const thenable = { then(f) { at('t'); f() } };\n"
+    "async function steps() { at('0'); await 1; at('1'); await Promise.resolve(); at('2'); await thenable; at('3'); run(b, () => queueMicrotask(() => at('q'))); await 0; at('4') }\n"
+    "async function* list() { yield 1; at('g'); yield 2 }\n"
+    "var open, wait = new Promise(r => open = r);\n"
+    "run(a, () => { steps(); wait.then(() => at('w')); (async () => { for await (const x of list()) at('f') })(); new Promise((_, r) => r(1)).catch(() => at('c')) });\n"
+    "run(b, () => open()); Promise.resolve().then(() => at('n'))");
+  CHECK(!eval(s, "log.sort().join() + '|' + scope()", &out) && is_text(out, "0a,1a,2a,3a,4a,ca,fa,fa,ga,n-,qb,ta,wa|undefined"));
+  // The collector keeps a context that only a job or the current run has.
+  CHECK(!eval(s, "var end, keep; scope({ n: 'x', big: [1, 2, 3] }); keep = new Promise(r => end = r).then(() => scope().big.length); scope(0); 0", NULL));
+  ljs_gc(s);
+  CHECK(!eval(s, "for (let i = 0, x; i < 1e5; i++) x = { i }; end(); keep.then(n => log = n); 0", NULL));
+  CHECK(!eval(s, "log", &out) && is_number(out, 3));
+  // A context of the host's entry stays for the next one, also when a job throws.
+  CHECK(!eval(s, "scope(a); 0", NULL));
+  CHECK(eval(s, "queueMicrotask(() => { throw 1 }); run(b, () => queueMicrotask(() => {}))", &out) == LJS_THROWN);
+  CHECK(!eval(s, "scope().n", &out) && is_text(out, "a"));
+  // Realms of a group share it.
+  ljs_script *page = ljs_new_realm(s, "");
+  ljs_set_host(page, "host");
+  CHECK(!eval(page, "__ljsAsyncContext().n", &out) && is_text(out, "a"));
+  CHECK(!eval(s, "[new Proxy({}, {}), new Proxy(() => 1, {}), {}, [], 1, undefined].map(__ljsIsProxy).join()", &out) && is_text(out, "true,true,false,false,false,false"));
+  CHECK(!eval(s, "__ljsIsProxy()", &out) && out.type == LJS_BOOLEAN && !out.number);
+  ljs_free(s);
+}
+
+static const ljs_module *some(const char *from, const char *name, void *context) {
+  (void)from;
+  const ljs_module *m = context;
+  return strcmp(name, m->name) ? NULL : m;
+}
+
+static void imports(void) {
+  ljs_value out;
+  ljs_module file = {"app:late", "export const url = import.meta.url; export default () => import('./more')", 0};
+  ljs_script *s;
+  ljs_module main = {"main",
+    "globalThis.log = []; globalThis.get = p => p.then(v => log.push(v?.default ?? v), e => log.push(e.name));\n"
+    "globalThis.__ljsImport = function(name, from, type) {\n"
+    "  if (name === 'bad') throw new RangeError();\n"
+    "  if (name === 'late') return Promise.resolve().then(() => import('app:late'));\n"
+    "  return name + ' ' + from + ' ' + type }", 0};
+  CHECK(!ljs_compile_module(&s, &main, NULL, some, &file, NULL));
+  ljs_set_host(s, "host");
+  CHECK(!ljs_start(s, NULL));
+  CHECK(!eval(s, "get(import('data:x')); get(import('bad')); get(import('y', { with: { type: 'json' } })); import('late').then(m => (log.push(m.url), get(m.default()))); 0", &out));
+  CHECK(!eval(s, "log.sort().join()", &out));
+  CHECK(is_text(out, "./more app:late undefined,RangeError,app:late,data:x main undefined,y main json"));
+  CHECK(!eval(s, "log = []; __ljsImport = 0; get(import('data:x')); 0", NULL));
+  CHECK(!eval(s, "log.join()", &out) && is_text(out, "TypeError"));
+  ljs_free(s);
+}
+
+static ljs_script *sharing(ljs_shared *shared) {
+  ljs_script *s = start("");
+  CHECK(eval(s, "var buffer = host(), a = new Int32Array(buffer)", NULL) == LJS_HOST);
+  CHECK(!ljs_resume(s, &(ljs_value){.type = LJS_SHARED, .data = (char *)shared}, NULL));
+  return s;
+}
+
+static void *waiter(void *shared) {
+  ljs_value out;
+  ljs_script *s = sharing(shared);
+  CHECK(eval(s, "Atomics.wait(a, 0, 0)", &out) == LJS_THROWN);
+  ljs_allow_wait(s, 1);
+  CHECK(!eval(s, "Atomics.store(a, 1, 1); Atomics.wait(a, 0, 0, 20000)", &out) && (is_text(out, "ok") || is_text(out, "not-equal")));
+  CHECK(!eval(s, "for (let i = 0; i < 1e5; i++) Atomics.add(a, 2, 1); Atomics.load(a, 0)", &out) && is_number(out, 7));
+  ljs_free(s);
+  return NULL;
+}
+
+static void shared(void) {
+  ljs_value out;
+  ljs_script *s = start("var buffer = new SharedArrayBuffer(16), a = new Int32Array(buffer), grow = new SharedArrayBuffer(8, { maxByteLength: 1 << 20 }), all = new Uint8Array(grow);");
+  CHECK(!eval(s, "new ArrayBuffer(8)", &out) && !ljs_share(s, &out));
+  CHECK(!eval(s, "buffer", &out));
+  ljs_shared *m = ljs_share(s, &out);
+  CHECK(m);
+  pthread_t thread[2];
+  for (int i = 0; i < 2; i++) CHECK(!pthread_create(thread + i, NULL, waiter, m));
+  do CHECK(!eval(s, "Atomics.load(a, 1)", &out)); while (out.number != 1);
+  usleep(20000);
+  CHECK(!eval(s, "Atomics.store(a, 0, 7); Atomics.notify(a, 0) + ' ' + buffer.byteLength", &out));
+  for (int i = 0; i < 2; i++) pthread_join(thread[i], NULL);
+  CHECK(!eval(s, "a[2]", &out) && is_number(out, 2e5));
+
+  // Growth shows in all scripts, and the memory outlives the script that made it.
+  CHECK(!eval(s, "grow", &out));
+  ljs_shared *g = ljs_share(s, &out);
+  CHECK(g);
+  ljs_script *t = start("");
+  CHECK(eval(t, "var grow = host(), all = new Uint8Array(grow)", NULL) == LJS_HOST);
+  CHECK(!ljs_resume(t, &(ljs_value){.type = LJS_SHARED, .data = (char *)g}, NULL));
+  ljs_unshare(g);
+  CHECK(!eval(t, "grow.grow(4096); all[4095] = 9; grow.growable + ' ' + grow.maxByteLength", &out) && is_text(out, "true 1048576"));
+  CHECK(!eval(s, "grow.byteLength + ' ' + all.length + ' ' + all[4095]", &out) && is_text(out, "4096 4096 9"));
+  CHECK(eval(s, "grow.grow(100)", &out) == LJS_THROWN);
+  ljs_free(s);
+  CHECK(!eval(t, "all[4095]", &out) && is_number(out, 9));
+  t = (ljs_free(t), sharing(m));
+  CHECK(!eval(t, "a[2] + ' ' + buffer.byteLength", &out) && is_text(out, "200000 16"));
+  ljs_unshare(m);
+  CHECK(!eval(t, "for (let i = 0; i < 2e4; i++) new SharedArrayBuffer(1 << 16); a[0]", &out) && is_number(out, 7));
+  ljs_free(t);
+}
+
+// A page with (import "m" "memory" (memory 1 4 shared)), atomic add, grow, wait and notify.
+static const char guest[] =
+  "var add, size, grow, wait, notify, memory, module, keep = value => value;\n"
+  "function load() { const e = new WebAssembly.Instance(module, {m: {memory}}).exports; ({add, size, grow, wait, notify} = e); return e.memory === memory }\n"
+  "function build() {\n"
+  "  const text = s => [s.length, ...[...s].map(c => c.charCodeAt())], part = (id, b) => [id, b.length, ...b];\n"
+  "  const body = code => [code.length + 2, 0, ...code, 11], funcs = [\n"
+  "    [32,0, 32,1, 0xfe,0x1e,2,0], [63,0], [32,0, 64,0], [32,0, 32,1, 66,127, 0xfe,1,2,0], [32,0, 32,1, 0xfe,0,2,0]];\n"
+  "  return new Uint8Array([0,97,115,109,1,0,0,0, ...part(1, [3, 96,2,127,127,1,127, 96,0,1,127, 96,1,127,1,127]),\n"
+  "    ...part(2, [1, ...text('m'), ...text('memory'), 2,3,1,4]), ...part(3, [5, 0,1,2,0,0]),\n"
+  "    ...part(7, [6, ...['add','size','grow','wait','notify'].flatMap((n, i) => [...text(n), 0, i]), ...text('memory'), 2, 0]),\n"
+  "    ...part(10, [5, ...funcs.flatMap(body)])]);\n"
+  "}\n";
+
+static ljs_shared *share(ljs_script *s, const char *source) {
+  ljs_value out;
+  CHECK(!eval(s, source, &out));
+  return ljs_share(s, &out);
+}
+
+static void receive(ljs_script *s, const char *name, ljs_shared *shared) {
+  char source[64];
+  snprintf(source, sizeof source, "%s = host(); 0", name);
+  CHECK(eval(s, source, NULL) == LJS_HOST);
+  CHECK(!ljs_resume(s, &(ljs_value){.type = LJS_SHARED, .data = (char *)shared}, NULL));
+}
+
+static void *guest_thread(void *data) {
+  ljs_shared **shared = data;
+  ljs_value out;
+  ljs_script *s = start(guest);
+  receive(s, "memory", shared[0]);
+  receive(s, "module", shared[1]);
+  ljs_allow_wait(s, 1);
+  CHECK(!eval(s, "load() && memory instanceof WebAssembly.Memory && module instanceof WebAssembly.Module", &out) && out.number == 1);
+  CHECK(!eval(s, "add(4, 1); wait(0, 0)", &out) && is_number(out, 0));
+  CHECK(!eval(s, "for (let i = 0; i < 1e5; i++) add(8, 1); size() + ' ' + memory.buffer.byteLength", &out) && is_text(out, "3 196608"));
+  ljs_free(s);
+  return NULL;
+}
+
+static void shared_wasm(void) {
+  ljs_value out;
+  ljs_script *s = start(guest);
+  CHECK(!eval(s, "module = new WebAssembly.Module(build()); memory = new WebAssembly.Memory({initial: 1, maximum: 4, shared: true}); load()", &out) && out.number == 1);
+  CHECK(!share(s, "new WebAssembly.Memory({initial: 1})") && !share(s, "new WebAssembly.Memory({initial: 1}).buffer") && !share(s, "({})") && !share(s, "keep"));
+  ljs_shared *both[] = {share(s, "memory"), share(s, "module")}, *view = share(s, "var first = memory.buffer; first");
+  CHECK(both[0] && both[1] && view);
+  pthread_t thread[2];
+  for (int i = 0; i < 2; i++) CHECK(!pthread_create(thread + i, NULL, guest_thread, both));
+  do CHECK(!eval(s, "add(4, 0)", &out)); while (out.number != 2);
+  CHECK(!eval(s, "grow(2)", &out) && is_number(out, 1));
+  // JS and Wasm wake the waiters of Wasm.
+  CHECK(!eval(s, "var words = new Int32Array(memory.buffer); while (!notify(0, 1)); while (!Atomics.notify(words, 0, 1)); 0", NULL));
+  for (int i = 0; i < 2; i++) pthread_join(thread[i], NULL);
+  CHECK(!eval(s, "add(8, 0)", &out) && is_number(out, 2e5));
+
+  // Growth in another script shows here, and old buffers keep their length.
+  ljs_script *t = start(guest);
+  receive(t, "memory", both[0]);
+  receive(t, "keep", view);
+  CHECK(!eval(t, "memory.grow(1) + ' ' + keep.byteLength + ' ' + (keep instanceof SharedArrayBuffer) + ' ' + new Int32Array(keep)[2]", &out) && is_text(out, "3 65536 true 200000"));
+  CHECK(!eval(s, "first.byteLength + ' ' + memory.buffer.byteLength + ' ' + (memory.buffer === memory.buffer)", &out) && is_text(out, "65536 262144 true"));
+  CHECK(!eval(t, "try { memory.grow(1) } catch (e) { e.name }", &out) && is_text(out, "RangeError"));
+  // A view can go on to a third script.
+  ljs_shared *again = share(t, "keep");
+  CHECK(again);
+  ljs_unshare(view);
+  ljs_unshare(both[0]);
+  CHECK(!eval(t, "keep = 0; new Uint8Array(memory.buffer)[262143] = 5; 0", NULL));
+  ljs_free(s);
+  ljs_gc(t);
+  CHECK(!eval(t, "new Uint8Array(memory.buffer)[262143]", &out) && is_number(out, 5));
+  // An instance keeps the memory that only it uses.
+  receive(t, "module", both[1]);
+  ljs_unshare(both[1]);
+  CHECK(!eval(t, "load(); memory = 0; for (let i = 0; i < 1e5; i++) keep = [i]; 0", NULL));
+  ljs_gc(t);
+  CHECK(!eval(t, "for (let i = 0; i < 300; i++) new WebAssembly.Memory({initial: 1, maximum: 1000, shared: true}).buffer; add(8, 0)", &out) && is_number(out, 2e5));
+  CHECK(!eval(t, "const c = structuredClone(new WebAssembly.Memory({initial: 1, maximum: 1, shared: true})); c.buffer.byteLength", &out) && is_number(out, 65536));
+  ljs_free(t);
+  t = start("var buffer");
+  receive(t, "buffer", again);
+  ljs_unshare(again);
+  CHECK(!eval(t, "new Int32Array(buffer)[2] + ' ' + buffer.byteLength", &out) && is_text(out, "200000 65536"));
+  ljs_free(t);
+
+  // The options of a module go with it.
+  s = start("var module = new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0, 2,8,1,1,115,1,120,3,111,0, 7,5,1,1,103,3,0]), {builtins: ['js-string'], importedStringConstants: 's'});");
+  ljs_shared *m = share(s, "module");
+  ljs_free(s);
+  t = start("var module");
+  receive(t, "module", m);
+  ljs_unshare(m);
+  CHECK(!eval(t, "new WebAssembly.Instance(module, {}).exports.g.value", &out) && is_text(out, "x"));
+  ljs_free(t);
+}
+
 static void scripts(void) {
   ljs_value out;
   ljs_script *s = start("var total = 1; globalThis.run = n => { try { return host(n) } catch (e) { return [e === thrown, String(e)] } }");
@@ -1217,7 +1426,7 @@ static void snapshots(void) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"nesting", nesting},
-    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
+    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };

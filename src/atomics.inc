@@ -96,6 +96,7 @@ Latomic_method:
   ld(E,A,8)
   cmp E,SharedMarker
   ne Lthrow_type_error
+  invoke(Lshared_follow)
   cmp C,SharedMarker+1
   ne 1f
   ld(A,A,TB_SIZE)
@@ -132,28 +133,63 @@ Latomic_method:
   cmp A,B
   hi Lthrow_range_error
   keep(A,C)
-  mov A,S
-  system(js_shared_lock)
+  ld(E,C,TB_FLAGS)
+  cmp E,1
+  ne 2f
+  mov B,A
+  ld(A,C,TB_DATA)
+  system(js_shared_grow)
+  cmp A,0
+  eq Lthrow_range_error
   take(A,C)
-  ld(C,C,TB_OWNER)
-  ld(B,C,TB_SIZE)
-  cmp A,B
-  lo 2f
-1:
-  keep(A,C)
-  invoke(Lbuffer_adjust)
-  take(A,C)
-  ld(C,C,TB_NEXT)
-  cmp C,0
-  ne 1b
-  mov A,S
-  system(js_shared_unlock)
+  mov A,C
+  invoke(Lshared_follow)
   imm(A,Tag)
   jump Ldispatch_done
 2:
+  // The memory of Wasm grows through its own object.
+  ld(B,C,TB_SIZE)
+  cmp A,B
+  ne Lthrow_range_error
+  imm(A,Tag)
+  jump Ldispatch_done
+
+// Another script can grow the memory too. Give its size to all wrappers and views.
+// In: A = raw shared buffer
+// Clobbers: B, E, G, H, T
+// Preserves: A, C, D, F, P, K, J, S, R
+Lshared_follow:
+  ld(E,A,TB_FLAGS)
+  // Only a growable buffer changes, and the memory of Wasm has its own size.
+  cmp E,1
+  eq 1f
+  ret
+1:
+  entry
+  keep(A,C)
+  keep(D,F)
+  mov R,A
+  mov A,S
+  system(js_shared_lock)
+  ld(A,R,TB_DATA)
+  ld(A,A,SHARED_LENGTH)
+  ld(C,R,TB_OWNER)
+2:
+  ld(B,C,TB_SIZE)
+  cmp B,A
+  hs 3f
+  keep(A,C)
+  invoke(Lbuffer_adjust)
+  take(A,C)
+3:
+  ld(C,C,TB_NEXT)
+  cmp C,0
+  ne 2b
   mov A,S
   system(js_shared_unlock)
-  jump Lthrow_range_error
+  take(D,F)
+  take(A,C)
+  leave
 
 Latomic_call:
   imm(A,Tag)
@@ -548,9 +584,12 @@ Latomic_wait:
   jump 7f
 3:
   ld(E,S,REALM_ROOT)
+  ld(A,E,MAY_BLOCK)
+  jnz(A,8f)
   ld(A,E,RUN_MODE)
   cmp A,RUN_POLL
   hs Lthrow_type_error
+8:
   ld(E,E,THREAD_NO_BLOCK)
   cmp E,0
   ne Lthrow_type_error

@@ -237,8 +237,15 @@ Lclone_value:
   eq Lclone_view
   cmp C,ViewMarker
   eq Lclone_view
+  cmp C,WasmMemory
+  ne 2f
+  ld(A,B,WASM_POINTER)
+  ld(D,A,MemShared)
+  jnz(D,3f)
+2:
   cmp C,WasmModule
   ne 1f
+3:
   ld(A,B,WASM_POINTER)
   mov B,C
   invoke(Lwasm_wrap)

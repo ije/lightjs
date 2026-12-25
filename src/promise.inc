@@ -5,6 +5,9 @@
 #define JOB_REJECTED 40
 #define JOB_SHADOW_IMPORT 4
 #define JOB_MICROTASK 5
+// A cell with a context is larger and has this bit in its state.
+#define JOB_SCOPED 8
+#define JOB_CONTEXT 48
 #define CAP_CALLED 0
 #define CAP_PROMISE 8
 #define CAP_RESOLVE 16
@@ -196,8 +199,7 @@ Lpromise_resolve:
   take(A,B)
   ne Lpromise_fulfill
   keep(A,F)
-  imm(B,48)
-  invoke(Lallocate_object)
+  invoke(Lallocate_job)
   take(A,F)
   mov D,C
   st(A,D,JOB_VALUE)
@@ -262,7 +264,9 @@ Lpromise_settle:
   jump 2f
 1:
   ld(G,D,0)
-  st(B,D,JOB_STATE)
+  ld(F,D,JOB_STATE)
+  bits(F,B)
+  st(F,D,JOB_STATE)
   st(A,D,JOB_VALUE)
   invoke(Lenqueue_job)
   mov D,G
@@ -306,8 +310,7 @@ Lpromise_then:
   bits(A,D)
 Lpromise_attach:
   keep(A,A)
-  imm(B,48)
-  invoke(Lallocate_object)
+  invoke(Lallocate_job)
   take(A,B)
   take(E,G)
   mov D,C
@@ -337,7 +340,9 @@ Lpromise_attach:
   leave
 2:
   observe_rejection R
-  st(B,D,JOB_STATE)
+  ld(E,D,JOB_STATE)
+  bits(E,B)
+  st(E,D,JOB_STATE)
   ld(B,R,PROMISE_VALUE)
   st(B,D,JOB_VALUE)
   invoke(Lenqueue_job)

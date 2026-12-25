@@ -638,7 +638,7 @@ Linvoke_ctor:
   plus(R,B)
   ld(C,R,0)
 #ifdef __aarch64__
-  // Only ordinary local constructors accept a shaped receiver. Others
+  // Only local bytecode constructors accept a shaped receiver. Others
   // read new.target from the kind word of a plain object.
   ldr x9,[R,8]
   eor x9,x9,OBJECT_TAG
@@ -657,15 +657,14 @@ Linvoke_ctor:
   cmp x11,SCRIPT_SIZE
   hs 1f
   ldr x10,[x10,FLAGS]
-  mov x11,BOUND+NEED_TARGET
-  tst x10,x11
+  tst x10,BOUND
   eq 2f
 1:
   ldr x10,[S,NEW_TARGET]
   str x10,[x9,8]
 2:
 #else
-  // Only ordinary local constructors accept a shaped receiver. Others
+  // Only local bytecode constructors accept a shaped receiver. Others
   // read new.target from the kind word of a plain object.
   ld(E,R,8)
   untag E
@@ -689,7 +688,7 @@ Linvoke_ctor:
   jb 1f
   cmp G,SCRIPT_SIZE
   jae 1f
-  test qword ptr [F+FLAGS],BOUND+NEED_TARGET
+  test qword ptr [F+FLAGS],BOUND
   jz 2f
 1:
   mov D,[S+NEW_TARGET]
@@ -807,11 +806,16 @@ Lderived_proto:
   invoke(Lclass_fields)
   leave
 2:
+  // An initializer can construct other objects.
+  ld(C,S,NEW_TARGET)
   keep(A,B)
+  keep(C,C)
   ld(A,R,8)
   ld(B,D,INSTANCE_LIST)
   invoke(Lclass_fields)
+  take(C,E)
   take(A,B)
+  st(C,S,NEW_TARGET)
 3:
   invoke(Ldispatch_new)
   invoke(Lis_object)

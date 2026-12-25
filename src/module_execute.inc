@@ -454,7 +454,7 @@ Limport_job:
   protect
   ld(A,S,MODULE_HOST)
   cmp A,0
-  eq Lthrow_type_error
+  eq Limport_ask
   ld(B,SP,72)
   ld(B,B,32)
   cmp B,0
@@ -466,7 +466,7 @@ Limport_job:
 2:
   system(js_module_load)
   cmp A,0
-  eq Lthrow_type_error
+  eq Limport_ask
   ld(B,SP,72)
   ld(B,B,40)
   mov C,B
@@ -618,6 +618,93 @@ Limport_finished:
   take(J,C)
   take(P,K)
   leave
+
+// The loader has no such module. The function __ljsImport of the realm gives the
+// value, or a promise of it, for (specifier, referrer, type).
+Limport_ask:
+  ld(B,SP,72)
+  ld(B,B,40)
+  mask(B,3)
+  jnz(B,Lthrow_type_error)
+  addr(A,Limport_ask_key)
+  imm(C,StrTag)
+  bits(A,C)
+  mov B,S
+  plus(B,GLOBAL_THIS)
+  imm(C,ObjTag)
+  bits(B,C)
+  imm(C,At)
+  invoke(Lbinary)
+  invoke(Lcallable)
+  ne Lthrow_type_error
+  imm(B,Tag)
+  keep(A,B)
+  ld(B,SP,88)
+  ld(A,B,16)
+  imm(C,StrTag)
+  bits(A,C)
+  keep(A,A)
+  ld(B,SP,104)
+  imm(A,Tag)
+  ld(C,S,MODULE_HOST)
+  jz(C,2f)
+  ld(B,B,32)
+  ld(C,C,0)
+  jz(B,1f)
+  ld(C,B,MODREC_HOST)
+1:
+  ld(A,C,0)
+  invoke(Lhost_text)
+2:
+  keep(A,A)
+  ld(B,SP,120)
+  ld(B,B,40)
+  shrq(B,2)
+  imm(A,Tag)
+  jz(B,3f)
+  addr(A,Limport_text_word)
+  cmp B,MOD_TEXT
+  eq 1f
+  addr(A,Limport_json_word)
+  cmp B,MOD_JSON
+  eq 1f
+  addr(A,Limport_bytes_word)
+1:
+  imm(C,StrTag)
+  bits(A,C)
+3:
+  keep(A,A)
+  mov B,SP
+  imm(A,3)
+  invoke(Ldispatch)
+  plus(SP,64)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,32)
+  mov C,R
+  invoke(Lpromise_resolve)
+  jump Limport_finished
+// In: A = text of the host
+// Out: A = its copy as a string
+// Clobbers: B, C, D, E, F, G, H, T
+Lhost_text:
+  entry
+  mov R,A
+  system(strlen)
+  mov B,A
+  plus(B,1)
+  keep(B,B)
+  invoke(Lreserve)
+  mov A,C
+  mov B,R
+  take(C,D)
+  system(memcpy)
+  imm(C,StrTag)
+  bits(A,C)
+  leave
+Limport_url_key: .asciz "url"
+Limport_ask_key: .asciz "__ljsImport"
+.p2align 2
 
 Limport_resume:
   ld(D,C,32)

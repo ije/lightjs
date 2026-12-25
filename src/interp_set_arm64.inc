@@ -435,6 +435,12 @@ Linterp_set_learn_transition:
   cmp w1,OP_SetNamedAdd
   ccmp x3,x12,4,EQ
   b.NE 61f
+  // The JIT rejects a record from before a collection. Count its refresh as
+  // new feedback, or code compiled in between would miss here for good.
+  ldr w3,[PC,IC_SET_EPOCH]
+  cmp w3,w17
+  mov w3,OP_SetNamed
+  csel w1,w1,w3,EQ
   str w17,[PC,IC_SET_EPOCH]
   ldr x14,[S,GC_COUNT]
   sub x17,x17,x14

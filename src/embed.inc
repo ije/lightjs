@@ -278,6 +278,44 @@ wasm_entry js_op_bytes
   plus(SP,16)
   leave
 
+// Return a new empty SharedArrayBuffer.
+wasm_entry js_op_shared
+  entry
+  imm(A,0)
+  imm(B,0)
+  imm(C,0)
+  imm(E,SharedMarker)
+  invoke(Lbuffer_make)
+  leave
+
+// A = struct ljs_shared of a Wasm memory. Return a new WebAssembly.Memory.
+wasm_entry js_op_wasm_memory
+  entry
+  keep(A,A)
+  invoke(Lwasm_collect)
+  take(C,D)
+  mov A,S
+  imm(B,0)
+  system(js_shared_memory)
+  cmp A,0
+  eq Lthrow_range_error
+  invoke(Lwasm_memory_object)
+  leave
+
+// A = struct ljs_shared of a Wasm module. Return a new WebAssembly.Module.
+wasm_entry js_op_wasm_module
+  entry
+  keep(A,A)
+  invoke(Lwasm_collect)
+  take(B,D)
+  mov A,S
+  system(js_shared_module)
+  cmp A,0
+  eq Lthrow_range_error
+  imm(B,WasmModule)
+  invoke(Lwasm_wrap)
+  leave
+
 // Return a new empty ArrayBuffer.
 wasm_entry js_op_buffer
   entry
@@ -386,8 +424,59 @@ Lhost_install:
   bits(C,D)
   tagged A,HostCall
   invoke(Lcreate_data_property)
+  addr(B,Lhost_context_key)
+  tagged A,HostContext
+  invoke(Lhost_define)
+  addr(B,Lhost_proxy_key)
+  tagged A,HostIsProxy
+  invoke(Lhost_define)
 1:
   leave
+
+// Define A on the global object with the raw key B.
+Lhost_define:
+  imm(C,StrTag)
+  bits(B,C)
+  mov C,S
+  plus(C,GLOBAL_THIS)
+  imm(D,ObjTag)
+  bits(C,D)
+  jump Lcreate_data_property
+Lhost_context_key: .asciz "__ljsAsyncContext"
+Lhost_proxy_key: .asciz "__ljsIsProxy"
+.p2align 2
+
+// Return the async context, and replace it if there is an argument.
+Lhost_context:
+  ld(E,S,REALM_ROOT)
+  ld(A,E,TASK_CONTEXT)
+  cmp F,0
+  eq 1f
+  ld(B,D,-16)
+  imm(C,ArrTag)
+  cmp B,C
+  hs 2f
+  imm(B,0)
+2:
+  st(B,E,TASK_CONTEXT)
+1:
+  cmp A,0
+  ne Ldispatch_done
+  imm(A,Tag)
+  jump Ldispatch_done
+
+Lhost_is_proxy:
+  imm(A,Tag)
+  cmp F,0
+  eq 1f
+  ld(A,D,-16)
+1:
+  if_proxy A,D,E,2f
+  literal Tag+2
+  jump Ldispatch_done
+2:
+  literal Tag+3
+  jump Ldispatch_done
 
 // D points at the function, F counts the arguments before it.
 Lhost_call:

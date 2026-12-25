@@ -1,4 +1,6 @@
 // One stable mapping per memory, shared by JS views and all importing instances.
+// In: A = descriptor
+// Out: A = handle
 Lwasm_alloc_memory:
   entry
   mov R,A
@@ -7,6 +9,16 @@ Lwasm_alloc_memory:
   low32 C
   cmp C,MaxMemoryPages
   hi Lthrow_range_error
+  ld(D,R,Shared)
+  jz(D,1f)
+  mov A,S
+  mov B,R
+  imm(C,0)
+  system(js_shared_memory)
+  cmp A,0
+  eq Lthrow_range_error
+  leave
+1:
   shrq(B,32)
   shlq(B,16)
   plus(B,MemBytes)
@@ -19,8 +31,7 @@ Lwasm_alloc_memory:
   eq Lthrow_range_error
   ld(B,R,MemBound)
   st(B,A,MemBound)
-  ld(B,R,Shared)
-  st(B,A,Shared)
+  st(A,A,MemRecord)
   ld(B,R,Memory64)
   st(B,A,Memory64)
   ld(B,R,Pages)
@@ -32,16 +43,17 @@ Lwasm_alloc_memory:
   st(B,A,MemState)
   leave
 
-// A is the live memory, B the page delta. Return the old count or -1.
+// A is the handle of the memory, B the page delta. Return the old count or -1.
 Lwasm_grow:
   entry
   mov R,A
   cmp B,MaxMemoryPages
   hi 3f
-  ld(D,R,Pages)
+  ld(H,R,MemRecord)
+  ld(D,H,Pages)
   shrq(D,32)
 #ifdef __aarch64__
-  add G,R,Pages
+  add G,H,Pages
 1:
   ldaxr wa,[G]
   add E,A,B
@@ -50,12 +62,12 @@ Lwasm_grow:
   stlxr wf,we,[G]
   cbnz wf,1b
 #else
-  mov eax,[R+Pages]
+  mov eax,[H+Pages]
 1:
   lea E,[A+B]
   cmp E,D
   ja 3f
-  lock cmpxchg [R+Pages],r8d
+  lock cmpxchg [H+Pages],r8d
   jne 1b
 #endif
   ld(C,R,MemState)
@@ -68,7 +80,7 @@ Lwasm_grow:
   eq 2f
   imm(E,0)
   st(E,R,MemBuffer)
-  ld(D,R,Shared)
+  ld(D,R,MemShared)
   cmp D,0
   ne 2f
   // Private buffers detach even for grow(0). Old shared views retain their size.
@@ -92,6 +104,7 @@ wasm_entry js_wasm_memory
   mov E,B
   shrq(E,RtMemoryShift)
   shlq(E,3)
+  mov H,E
   plus(E,D)
   ld(E,E,MemStates)
   mask(B,RtOpcodeMask)
@@ -105,7 +118,8 @@ wasm_entry js_wasm_memory
 1:
   cmp B,OpMemoryGrow
   ne 2f
-  mov A,E
+  ld(A,D,AtMemories)
+  ld(A,A,H)
   mov B,G
   // Guest code keeps its own value in S. Growing a memory that JS has seen
   // detaches the buffer, which reads the realms from the script.
@@ -220,10 +234,13 @@ Lwasm_wait:
   ld(E,E,Shared)
   cmp E,0
   eq Lwasm_mem_trap
-  ld(E,A,REALM_ROOT)
-  ld(E,E,RUN_MODE)
+  ld(F,A,REALM_ROOT)
+  ld(E,F,MAY_BLOCK)
+  jnz(E,8f)
+  ld(E,F,RUN_MODE)
   cmp E,RUN_POLL
   hs Lwasm_mem_trap
+8:
   ld(E,R,16)
   system(js_wasm_wait)
 Lwasm_mem_result:
@@ -398,7 +415,8 @@ Lwasm_memory_method:
   invoke(Lwasm_grow)
   cmp A,-1
   eq Lthrow_range_error
-  ld(B,R,Memory64)
+  ld(B,R,MemRecord)
+  ld(B,B,Memory64)
 Lwasm_index_result:
   cmp B,0
   ne 2f
@@ -414,11 +432,22 @@ Lwasm_index_result:
   mov A,E
   leave
 1:
+  ld(C,R,MemRecord)
   ld(A,R,MemBuffer)
   cmp A,0
-  ne Lreturn_value
+  eq 5f
+  // Another script can grow a shared memory.
+  ld(B,C,Pages)
+  low32 B
+  shlq(B,16)
+  mov D,A
+  untag D
+  ld(D,D,TB_SIZE)
+  cmp B,D
+  eq Lreturn_value
+5:
   imm(E,BufferMarker)
-  ld(B,R,Shared)
+  ld(B,C,Shared)
   cmp B,0
   eq 2f
   imm(E,SharedMarker)
@@ -427,16 +456,18 @@ Lwasm_index_result:
   imm(B,8)
   imm(C,0)
   invoke(Lbuffer_make)
-  ld(B,R,Memory)
+  ld(D,R,MemRecord)
+  ld(B,D,Memory)
   st(B,C,TB_DATA)
-  ld(B,R,Pages)
+  ld(B,D,Pages)
   low32 B
   shlq(B,16)
   st(B,C,TB_SIZE)
   st(B,C,TB_MAX)
   // The buffer keeps the memory object alive.
   ld(D,R,MemObject)
-  ld(B,R,Shared)
+  ld(B,R,MemRecord)
+  ld(B,B,Shared)
   cmp B,0
   eq 3f
   st(B,C,NONEXT)

@@ -144,10 +144,10 @@
 #define EVAL_TEXT_MAX 128 // longer text gets a cell of its own
 #define SITE_SHAPES 1024
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
-#define NAME_AREA_BYTES 0x40000
-#define EVAL_NAMES 4096 // keep room in the key table, so that a miss is short
+#define NAME_AREA_BYTES 0x80000
+#define EVAL_NAMES 16384 // keep room in the key table, so that a miss is short
 // Limits for keys that no named store adds, such as those of maps.
-#define RUNTIME_NAMES 3072
+#define RUNTIME_NAMES 12288
 #define NAME_FIELDS 32
 #define MAX_KEYED_LAYOUTS 512
 #define NAME_BRANCHES 32
@@ -170,6 +170,10 @@
 #define HOST_REFS (HOST_HELD + 8)    // struct refs, owned by the realm
 #define DEBUG_ROOT (HOST_REFS + 8)   // struct debug of debug.c, in the root realm
 #define DEBUG_STATE (DEBUG_ROOT + 8) // the same in a realm with debug code, else 0
+// The root realm has the async context: the object that new promise jobs keep and
+// that is current again while they run, or zero.
+#define TASK_CONTEXT (DEBUG_STATE + 8)
+#define MAY_BLOCK (TASK_CONTEXT + 8) // root realm: nonzero if Atomics.wait works in all entries
 #define DEBUG_FLAGS 0    // struct debug: a byte for each site, nonzero to stop there
 #define DEBUG_ACTIVE 8   // 32 bits, nonzero to stop at the next site
 #define DEBUG_THROWS 12  // 32 bits, nonzero to stop at exceptions
@@ -687,15 +691,34 @@
 #define ElementEnd 296
 #define WASM_CODE_END 136
 #define WASM_PREVIOUS 256
+#define WASM_OPTIONS 232     // struct wasm_source of host.c
 #define TypeNew 272
 #define TypeBuckets 0x10000
 #define TypeBucketBytes 0x80000
+
+// Memory descriptors in modules and live memory records start with the same fields.
+// Compiled code reads the record. JS uses the handle, which belongs to one script. The
+// record of a shared memory is in a struct ljs_shared. Any other is its own handle.
+#define MemBound 0          // Declared maximum + 1, or zero for no maximum.
+#define Shared 8
+#define Memory64 16
+#define Pages 24
+#define MaxPages 28
+#define Memory 32
+// Fields of the handle
+#define MemBuffer 40
+#define MemObject 48
+#define MemState 56
+#define MemRecord 64
+#define MemShared 72        // the struct ljs_shared, or zero
+#define MemBytes 80
 
 // Counts in modules
 #define ModuleTypes 0
 #define ModuleFuncs 4
 #define ModuleImports 8
 #define ModuleTables 12
+#define ModuleMemories 16
 #define ModuleGlobals 20
 #define ModuleTags 24
 #define ModuleElements 40
@@ -720,6 +743,7 @@
 #define AtItems 0x458        // element items
 #define AtStack 0x460
 #define AtStackLimit 0x468   // Frames start below it.
+#define AtMemories 0x470     // the handles of the records in MemStates
 #define VmTypes 0x2000       // types of a module
 #define VmGlobals 0x500      // globals of an instance
 #define VmModule 96
@@ -752,6 +776,9 @@
 #define MAP_GLOBAL 4
 #define MAP_HEAP 5      // kept until the run ends
 #define MAP_BUFFER 6    // starts with the ArrayBuffer that owns it
+#define MAP_COMMON 8    // the SharedArrayBuffer that owns it, the data, then the struct ljs_shared
+#define SHARED_HEAD 64  // that struct comes before the data that it owns
+#define SHARED_LENGTH (8 - SHARED_HEAD)
 #define MAP_EXTERNAL 7  // the ArrayBuffer over memory of the host, then that memory
 
 // Value tags, constructors and object kinds that embed.c also reads.
@@ -770,6 +797,8 @@
 #define ArrayHole 248
 #define BufferMarker 585
 #define SharedMarker 400
+#define WasmModule 1853
+#define WasmMemory 1855
 #define TypedMarker 576
 #define ViewMarker 573
 #define DateCtor 236
@@ -801,7 +830,7 @@ _\name:
 #define Funcs ModuleFuncs
 #define Imports ModuleImports
 #define Tables ModuleTables
-#define HasMemory 16
+#define HasMemory ModuleMemories
 #define Globals ModuleGlobals
 #define TagCount ModuleTags
 #define Handlers 32
@@ -814,14 +843,13 @@ _\name:
 #define Module VmModule
 #define DataSeen ModuleData
 #define CodeEnd WASM_CODE_END
-// Memory descriptors in modules and live memory records use the same layout.
 #define MaxMemories 100
 #define MaxMemoryPages (1 << 20)
 #define MemSpecs 0x500
 #define ImportCount 28
 #define ImportGlobals 224
 #define ImportTables 228
-#define Options 232
+#define Options WASM_OPTIONS
 #define CustomFirst 240
 #define CustomLast 248
 #define VmCaller 160
@@ -830,16 +858,6 @@ _\name:
 #define GcOwner VmOwner   // the script's state record
 #define VmAnchor 200      // JS cell that keeps the instance alive
 #define VmException 208   // JS exception being thrown into the guest
-#define MemBound 0          // Declared maximum + 1, or zero for no maximum.
-#define Shared 8
-#define Memory64 16
-#define Pages 24
-#define MaxPages 28
-#define Memory 32
-#define MemBuffer 40
-#define MemObject 48
-#define MemState 56
-#define MemBytes 64
 #define VmScript 64
 #define GcCursor 72
 #define GcEnd 80
@@ -1858,7 +1876,9 @@ _\name:
 #define AgentClock 4055
 #endif
 #define HostCall 4056
-#define HostLast HostCall
+#define HostContext 4057
+#define HostIsProxy 4058
+#define HostLast HostIsProxy
 #define NativeBind 768
 #define NativeApply 769
 #define NativeObjectText 770
@@ -2039,9 +2059,7 @@ _\name:
 #define AbstractModuleCtor 1850
 #define AbstractModuleTag 1851
 #define SyncIteratorStep 1852
-#define WasmModule 1853
 #define WasmInstance 1854
-#define WasmMemory 1855
 #define WasmTable 1856
 #define WasmGlobal 1857
 #define WasmTag 1858

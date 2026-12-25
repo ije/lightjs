@@ -265,6 +265,10 @@ Lmember_read:
   ld(G,D,8)
   untag G
   ld(G,G,8)
+  // A receiver that keeps its layout leaves new.target in the header.
+  cmp G,B
+  hs 2f
+  ld(G,S,NEW_TARGET)
 2:
   st(G,F,0)
 1:

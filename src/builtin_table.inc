@@ -76,6 +76,8 @@ Lwasm_methods:
   builtin 999,DomCode,"get code",0
   builtin 0,AsyncOp,"op",2
   builtin 999,HostCall,"hostCall",0
+  builtin 999,HostContext,"asyncContext",1
+  builtin 999,HostIsProxy,"isProxy",1
   builtin 999,PerformanceNow,"now",0
   builtin 0,NativeRef+IteratorCtor,"Iterator",0
   builtin NativeRef+IteratorCtor,NativeRef+IterFrom,"from",1

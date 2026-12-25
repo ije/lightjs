@@ -24,6 +24,7 @@ enum {
 };
 
 typedef struct ljs_script ljs_script;
+typedef struct ljs_shared ljs_shared;
 
 #define LJS_MAX_SOURCE (8 * 1024 * 1024)
 
@@ -117,8 +118,10 @@ enum {
   LJS_EXTERNAL, // From the host only: an ArrayBuffer over this memory without a copy. The memory must
                 // stay valid and in place until ljs_released returns it or ljs_free of the main script.
   LJS_REF,      // From the host only: the value that ljs_hold keeps. length: the ljs_ref
-  LJS_SCRIPT    // For ljs_resume only: a classic script. The host call runs it like
+  LJS_SCRIPT,   // For ljs_resume only: a classic script. The host call runs it like
                 // ljs_eval, and gives its value or throws its error.
+  LJS_SHARED    // From the host only: a new SharedArrayBuffer, WebAssembly.Memory or WebAssembly.Module
+                // for the ljs_shared in data. The script takes a reference of its own.
 };
 
 // Text from script is WTF-8 with U+0000 as C0 80, and NUL-terminated. Text
@@ -129,6 +132,30 @@ typedef struct ljs_value {
   const char *data;
   size_t length;
 } ljs_value;
+
+// Take a reference to what the script passed, to give it to other scripts with
+// LJS_SHARED, also on other threads: the memory of a SharedArrayBuffer (LJS_BYTES)
+// or of a shared WebAssembly.Memory, or a copy of the source of a WebAssembly.Module
+// (LJS_OBJECT), which each script compiles again. NULL for any other value. Call this
+// before the next entry. It lives until all scripts and references dropped it.
+ljs_shared *ljs_share(ljs_script *script, const ljs_value *value);
+// Take one more reference, or drop one. Any thread can do it.
+void ljs_reshare(ljs_shared *shared);
+void ljs_unshare(ljs_shared *shared);
+
+// With ON, Atomics.wait and the atomic waits of Wasm work in all entries of the
+// realms of SCRIPT. Else they throw in all entries but ljs_run. Atomics.notify wakes
+// the waiters of all scripts that share the memory.
+void ljs_allow_wait(ljs_script *script, int on);
+
+// With a host function, a realm also has these globals. The host can delete them.
+//   __ljsAsyncContext(context)  Set the async context and return the last one. An
+//       object is a context, anything else is none. No argument only returns it.
+//       Promise reactions, await and microtasks run in the context of their creation.
+//   __ljsIsProxy(value)
+// If the realm has the function __ljsImport(specifier, referrer, type), import() of
+// a module that the loader does not find gives its result, or waits for its promise.
+// TYPE is undefined, "text", "json" or "bytes".
 
 // Install the global function NAME. Call this before ljs_start, or at any time
 // between entries for a realm from ljs_new_realm. Only a started script can

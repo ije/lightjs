@@ -82,6 +82,9 @@ ROUTINE(array);
 ROUTINE(push);
 ROUTINE(bytes);
 ROUTINE(buffer);
+ROUTINE(shared);
+ROUTINE(wasm_memory);
+ROUTINE(wasm_module);
 ROUTINE(callable);
 ROUTINE(drain);
 ROUTINE(event);
@@ -151,13 +154,13 @@ static uint64_t text(ljs_script *s, const char *data, size_t length) {
 static int valid(ljs_script *s, const ljs_value *v, size_t count, int depth) {
   if (count && !v) return 0;
   for (; count; count--, v++) {
-    if (v->type > LJS_REF || v->type == LJS_OBJECT) return 0;
+    if (v->type > LJS_SHARED || v->type == LJS_OBJECT || v->type == LJS_SCRIPT) return 0;
     if (v->type < LJS_STRING) continue;
     if (v->type == LJS_REF) {
       if (!held(s, v->length)) return 0;
       continue;
     }
-    if (v->length && !v->data) return 0;
+    if ((v->length || v->type == LJS_SHARED) && !v->data) return 0;
     if (v->type == LJS_ARRAY && (depth == MAX_DEPTH || !valid(s, (const void *)v->data, v->length, depth + 1))) return 0;
   }
   return 1;
@@ -203,6 +206,14 @@ static uint64_t to_script(ljs_script *s, const ljs_value *v) {
         map[1] = WORD(buffer, TB_DATA) = (uintptr_t)v->data;
       }
       WORD(buffer, TB_SIZE) = WORD(buffer, TB_MAX) = v->length;
+      return value;
+    }
+    case LJS_SHARED: {
+      int kind = js_shared_kind((ljs_shared *)v->data);
+      if (kind == SHARED_MEMORY) return ENGINE(s, wasm_memory, (uintptr_t)v->data, 0);
+      if (kind == SHARED_MODULE) return ENGINE(s, wasm_module, (uintptr_t)v->data, 0);
+      uint64_t value = ENGINE(s, shared, 0, 0);
+      js_shared_adopt(s, POINTER(value), (ljs_shared *)v->data);
       return value;
     }
     case LJS_REF: return *held(s, v->length);
@@ -410,12 +421,15 @@ static void note(ljs_script *s, long status, long *first, uint64_t *value) {
 // Run microtasks and report rejections until there are none left.
 static void settle(ljs_script *root, long *status, uint64_t *value) {
   void (*drain)(void) = js_op_drain;
+  // A job that throws leaves its context behind. The collector finds this one on the stack.
+  volatile uint64_t context = WORD(root, TASK_CONTEXT);
   // Objects that a WeakRef returned live until here.
   WORD(root, WEAK_EPOCH)++;
   for (;;) {
     while (WORD(root, JOBS_HEAD)) {
       long error = js_enter(root, run_routine, &drain);
       if (error) note(root, error, status, value);
+      WORD(root, TASK_CONTEXT) = context;
       if (stopped(root)) break;
     }
     if (stopped(root)) return;
@@ -490,6 +504,8 @@ static int perform(struct host *h) {
   }
   WORD(root, JOIN_ACTIVE) = joins;
   int stop = stopped(root);
+  // An interrupt skips the code that restores the context.
+  if (stop && !h->top) WORD(root, TASK_CONTEXT) = 0;
   if (stop == INTERRUPTED || (stop && (failed || (!c.quiet && (o.status < 0 || WORD(root, JOBS_HEAD))))))
     return LJS_INTERRUPTED;
   return failed ? LJS_LIMIT : c.quiet ? LJS_OK : (int)o.status;
@@ -802,6 +818,10 @@ int ljs_frame_eval(ljs_script *s, size_t frame, const char *source, size_t lengt
   if (!record) return LJS_INVALID;
   return enter(s, out, &(struct command){.body = eval_frame, .script = js_host_top(s, NULL), .text = source,
                                          .length = length, .value = k, .record = record});
+}
+
+void ljs_allow_wait(ljs_script *s, int on) {
+  if (s) WORD(ROOT(s), MAY_BLOCK) = on != 0;
 }
 
 int ljs_drain(ljs_script *s, ljs_value *out) {

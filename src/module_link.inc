@@ -468,6 +468,13 @@ Lmodule_prepare:
   st(A,R,MODREC_META)
   literal Tag+1
   st(A,C,PROTO)
+  keep(C,C)
+  ld(A,R,MODREC_HOST)
+  ld(A,A,0)
+  invoke(Lhost_text)
+  take(C,D)
+  addr(B,Limport_url_key)
+  invoke(Ladd_property)
   imm(B,ModuleMarker)
   invoke(Lmodule_namespace)
   ld(A,R,MODREC_DEFER_NS)

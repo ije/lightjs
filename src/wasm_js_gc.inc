@@ -299,7 +299,7 @@ Lwasm_mapping:
   ld32(g,P,MAP_KIND)
   cmp G,MAP_GLOBAL
   eq Lwasm_words
-  // The buffer and the wrapper of a memory.
+  // The buffer and the wrapper in the handle of a memory.
   plus(A,MemBuffer)
   plus(B,MemObject+8-GLOBAL_BYTES)
   cmp G,MAP_MEMORY
@@ -314,7 +314,7 @@ Lwasm_mapping:
   mov B,A
   plus(B,8)
   invoke(Lwasm_words)
-  wasm_span MemStates,HasMemory,3
+  wasm_table_span AtMemories,HasMemory,3
   wasm_table_span AtBindings,Imports,3
   wasm_span VmGlobals,Globals,GlobalShift
   wasm_table_span AtGlobalObjects,Globals,3
@@ -438,7 +438,7 @@ Lwasm_sweep:
   ld32(b,A,MAP_KIND)
   ld(G,A,0)
   cmp B,MAP_EXTERNAL
-  eq 6f
+  hs 6f
   cmp B,MAP_BUFFER
   ne 4b
   ld(B,G,TB_DATA)

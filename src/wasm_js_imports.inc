@@ -85,7 +85,8 @@ Lwasm_imports:
   ld(B,A,8)
   cmp B,WasmMemory
   ne Lwasm_link_error
-  ld(A,A,32)
+  ld(G,A,32)
+  ld(A,G,MemRecord)
   ld(B,A,Shared)
   ld(D,C,Shared)
   cmp B,D
@@ -113,6 +114,9 @@ Lwasm_imports:
 3:
   ld(B,R,16)
   shlq(H,3)
+  ld(C,B,AtMemories)
+  plus(C,H)
+  st(G,C,0)
   plus(B,H)
   st(A,B,MemStates)
 Lwasm_import_next:

@@ -17,6 +17,7 @@ struct table {
 };
 
 struct threads {
+  struct threads *next; // of all scripts, under the lock of the list
   pthread_mutex_t lock;
   pthread_cond_t signal;
   struct table waiters, requests;

@@ -20,7 +20,14 @@ Lwasm_defined_memories:
   plus(A,MemSpecs)
   invoke(Lwasm_alloc_memory)
   take(C,G)
-  st(A,C,MemStates)
+  ld(B,A,MemRecord)
+  st(B,C,MemStates)
+  ld(B,R,16)
+  ld(B,B,AtMemories)
+  mov D,G
+  shlq(D,3)
+  plus(B,D)
+  st(A,B,0)
 2:
   plus(G,1)
   jump 1b
@@ -82,8 +89,8 @@ Lwasm_export:
 5:
   shlq(F,3)
   ld(A,R,16)
-  plus(A,F)
-  ld(A,A,MemStates)
+  ld(A,A,AtMemories)
+  ld(A,A,F)
   invoke(Lwasm_memory_object)
   jump 4f
 2:

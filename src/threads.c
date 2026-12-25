@@ -90,6 +90,10 @@ static void unwait(struct threads *g, struct waiter *w) {
   ring_remove(&g->order, &w->order);
 }
 
+// Scripts can share memory, so a notify looks for waiters in all groups.
+static pthread_mutex_t groups_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct threads *groups;
+
 struct threads *js_threads(ljs_script *s, int create) {
   ljs_script *root = *(ljs_script **)((char *)s + REALM_ROOT);
   struct threads **slot = (void *)((char *)root + THREAD_GROUP);
@@ -108,6 +112,10 @@ struct threads *js_threads(ljs_script *s, int create) {
     pthread_condattr_destroy(&attr);
 #endif
     g->main = root;
+    pthread_mutex_lock(&groups_lock);
+    g->next = groups;
+    groups = g;
+    pthread_mutex_unlock(&groups_lock);
     *slot = g;
   }
   return *slot;
@@ -209,9 +217,7 @@ done:
   return status;
 }
 
-size_t js_thread_notify(ljs_script *s, void *address, size_t count) {
-  struct threads *g = js_threads(s, 0);
-  if (!g || !count) return 0;
+static size_t notify(struct threads *g, void *address, size_t count) {
   pthread_mutex_lock(&g->lock);
   double now = js_monotonic_now();
   size_t n = 0;
@@ -230,6 +236,17 @@ size_t js_thread_notify(ljs_script *s, void *address, size_t count) {
   }
   if (n) pthread_cond_broadcast(&g->signal);
   pthread_mutex_unlock(&g->lock);
+  return n;
+}
+
+// Waiters of this script come first.
+size_t js_thread_notify(ljs_script *s, void *address, size_t count) {
+  struct threads *own = js_threads(s, 0);
+  size_t n = own && count ? notify(own, address, count) : 0;
+  pthread_mutex_lock(&groups_lock);
+  for (struct threads *g = groups; g && n < count; g = g->next)
+    if (g != own) n += notify(g, address, count - n);
+  pthread_mutex_unlock(&groups_lock);
   return n;
 }
 
@@ -471,6 +488,11 @@ void js_threads_close(ljs_script *s, int destroy) {
   g->delivery = NULL;
   pthread_mutex_unlock(&g->lock);
   if (!destroy) return;
+  pthread_mutex_lock(&groups_lock);
+  struct threads **link = &groups;
+  while (*link != g) link = &(*link)->next;
+  *link = g->next;
+  pthread_mutex_unlock(&groups_lock);
   pthread_cond_destroy(&g->signal);
   pthread_mutex_destroy(&g->lock);
   free(g);

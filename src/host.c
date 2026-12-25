@@ -468,6 +468,8 @@ intptr_t js_import_code(ljs_script *s, const ljs_module *module) {
   return js_compile_import(s, module);
 }
 
+#define REALM_WORD(s, offset) (*(uintptr_t *)((char *)(s) + (offset)))
+
 // Mappings of Wasm modules, instances, memories, tables and globals. The JS
 // collector marks the ones in use (wasm_js_gc.inc) and frees the others.
 struct wasm_map {
@@ -504,6 +506,14 @@ _Static_assert(offsetof(struct wasm_state, maps) == MapItems && offsetof(struct 
   offsetof(struct wasm_state, low) == MapLow && offsetof(struct wasm_state, high) == MapHigh &&
   offsetof(struct wasm_state, charge) == MapCharge && offsetof(struct wasm_state, budget) == MapBudget &&
   offsetof(struct wasm_state, script) == WASM_POOL, "Wasm state layout");
+
+// What a module was made from, for other scripts. The first two fields are the options.
+struct wasm_source {
+  size_t builtins;
+  const char *strings;  // module name of the string constants, or NULL
+  const unsigned char *bytes;
+  size_t length;
+};
 
 #define WASM_BUDGET ((size_t)64 << 20)
 
@@ -652,6 +662,7 @@ static size_t wasm_instance_layout(unsigned char *p, const unsigned char *m) {
   // Compiled code computes the address of a table from the number of globals.
   at = wasm_place(p, AtTables, at, 64 * COUNT(m, ModuleTables));
   at = wasm_place(p, AtBindings, at, 8 * COUNT(m, ModuleImports));
+  at = wasm_place(p, AtMemories, at, 8 * COUNT(m, ModuleMemories));
   at = wasm_place(p, AtGlobalObjects, at, 8 * globals);
   at = wasm_place(p, AtTagObjects, at, 8 * COUNT(m, ModuleTags));
   at = wasm_place(p, AtElements, at, 32 * COUNT(m, ModuleElements));
@@ -663,7 +674,7 @@ static size_t wasm_instance_layout(unsigned char *p, const unsigned char *m) {
 }
 
 __attribute__((visibility("hidden")))
-int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out, const void *options) {
+int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out, const struct wasm_source *options) {
   if (length < 8) return LJS_INVALID;
   // Guest references can cross realms, so all realms share one type table.
   struct wasm_state *w = wasm_state(s), *types = wasm_state(*(ljs_script **)((char *)s + REALM_ROOT));
@@ -671,12 +682,16 @@ int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out,
   wasm_scan(&sections, bytes, (const unsigned char *)bytes + length);
   // Type groups, constant expressions and catch clauses expand into aligned records.
   size_t at = wasm_module_layout(NULL, &sections), pool = (at + length + 15) & -16;
-  struct wasm_map *map = w && types ? wasm_map(pool + 32 * length, WASM_SCRATCH) : NULL;
+  size_t text = options->strings ? strlen(options->strings) + 1 : 0, end = pool + 32 * length;
+  struct wasm_map *map = w && types ? wasm_map(end + sizeof(struct wasm_source) + text, WASM_SCRATCH) : NULL;
   if (!map) return LJS_LIMIT;
   unsigned char *module = map->data;
   wasm_module_layout(module, &sections);
   AT(module, TypePool) = module + pool;
   void *copy = memcpy(module + at, bytes, length);
+  struct wasm_source *source = (void *)(module + end);
+  *source = (struct wasm_source){options->builtins, NULL, copy, length};
+  if (text) source->strings = memcpy(source + 1, options->strings, text);
   if (out) *(void **)(module + WASM_PREVIOUS) = types;
   char *code = map->code = jit_begin(WASM_CODE_SIZE);
   int status = LJS_LIMIT;
@@ -684,7 +699,7 @@ int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out,
     map->code_size = WASM_CODE_SIZE;
     *(char **)(module + WASM_POOL) = code;
     *(char **)(module + WASM_CODE_END) = code;
-    status = js_wasm_parse(module, copy, length, options);
+    status = js_wasm_parse(module, copy, length, source);
     char *end = *(char **)(module + WASM_CODE_END);
     status = jit_end(code, end, status);
     // Only parsing writes code. Return the unused address space.
@@ -723,6 +738,184 @@ void *js_wasm_instance(ljs_script *s, unsigned char *module) {
   return p;
 }
 
+// What scripts of several threads can use: the memory of a SharedArrayBuffer or of a
+// Wasm memory, or the source of a Wasm module. Each script that has some of it, and
+// the host, holds references.
+struct ljs_shared {
+  size_t refs, size;  // atomic
+  size_t max;
+  ljs_shared *owner;  // SHARED_VIEW: a SharedArrayBuffer over this Wasm memory
+  int growable, kind;
+  _Alignas(16) char data[];
+};
+_Static_assert(offsetof(struct ljs_shared, size) == SHARED_HEAD + SHARED_LENGTH &&
+  offsetof(struct ljs_shared, data) <= SHARED_HEAD, "shared memory layout");
+#define SHARED_DATA(m) ((char *)(m) + SHARED_HEAD)
+#define SHARED_OF(data) ((ljs_shared *)((char *)(data) - SHARED_HEAD))
+
+static void shared_drop(ljs_shared *m) {
+  if (__atomic_sub_fetch(&m->refs, 1, __ATOMIC_ACQ_REL)) return;
+  if (m->kind == SHARED_VIEW) shared_drop(m->owner);
+  if (m->kind == SHARED_MEMORY) munmap(m, m->size);
+  else free(m);
+}
+
+static ljs_shared *shared_new(int kind, size_t size, size_t max, size_t bytes) {
+  ljs_shared *m = calloc(1, SHARED_HEAD + bytes);
+  if (m) *m = (ljs_shared){.refs = 1, .size = size, .max = max, .kind = kind};
+  return m;
+}
+
+int js_shared_kind(const ljs_shared *m) {
+  return m->kind;
+}
+
+// Zeroed memory for the new BUFFER. The second word of the result is its address.
+void *js_shared_alloc(ljs_script *s, size_t max, char *buffer) {
+  uintptr_t *map = js_wasm_alloc(s, 24, MAP_COMMON, max);
+  if (!map) return NULL;
+  // An empty map is not live, so the next collection frees it.
+  ljs_shared *m = shared_new(SHARED_BUFFER, REALM_WORD(buffer, TB_SIZE), max, max);
+  if (!m) return NULL;
+  m->growable = REALM_WORD(buffer, TB_FLAGS) & 1;
+  map[1] = (uintptr_t)SHARED_DATA(m);
+  map[2] = (uintptr_t)m;
+  return map;
+}
+
+// Replace the memory of a new BUFFER. SHARED gets one more reference.
+void js_shared_adopt(ljs_script *s, char *buffer, ljs_shared *shared) {
+  struct wasm_state *w = wasm_state(s);
+  uintptr_t *at = (uintptr_t *)(buffer + TB_DATA);
+  for (size_t i = 0; i < w->count; i++) {
+    uintptr_t *map = (uintptr_t *)w->maps[i]->data;
+    if (w->maps[i]->kind != MAP_COMMON || map[1] != *at) continue;
+    shared_drop((ljs_shared *)map[2]);
+    ljs_reshare(shared);
+    map[1] = *at = (uintptr_t)(shared->kind == SHARED_VIEW ? SHARED_DATA(shared->owner) + MemBytes : SHARED_DATA(shared));
+    map[2] = (uintptr_t)shared;
+    w->maps[i]->charge += shared->max;
+    w->charge += shared->max;
+    REALM_WORD(buffer, TB_SIZE) = __atomic_load_n(&shared->size, __ATOMIC_ACQUIRE);
+    REALM_WORD(buffer, TB_MAX) = shared->max;
+    REALM_WORD(buffer, TB_FLAGS) = shared->growable;
+    return;
+  }
+}
+
+// A handle for the record in SHARED, or for a new shared memory with this descriptor.
+__attribute__((visibility("hidden")))
+void *js_shared_memory(ljs_script *s, const char *spec, ljs_shared *shared) {
+  if (shared) ljs_reshare(shared);
+  else {
+    size_t size = SHARED_HEAD + MemBytes + ((size_t)*(const uint32_t *)(spec + MaxPages) << 16);
+    if (!(shared = wasm_reserve(size))) return NULL;
+    *shared = (ljs_shared){.refs = 1, .size = size, .kind = SHARED_MEMORY};
+    char *record = memcpy(SHARED_DATA(shared), spec, Memory);
+    REALM_WORD(record, Memory) = (uintptr_t)record + MemBytes;
+  }
+  char *record = SHARED_DATA(shared);
+  size_t pages = __atomic_load_n((uint32_t *)(record + Pages), __ATOMIC_ACQUIRE);
+  char *handle = js_wasm_alloc(s, MemBytes, MAP_MEMORY, pages << 16);
+  if (!handle) {
+    shared_drop(shared);
+    return NULL;
+  }
+  REALM_WORD(handle, MemState) = REALM_WORD(s, WASM_STATE);
+  REALM_WORD(handle, MemRecord) = (uintptr_t)record;
+  REALM_WORD(handle, MemShared) = (uintptr_t)shared;
+  return handle;
+}
+
+// Compile the module again. Its code has type ids and addresses of one script.
+__attribute__((visibility("hidden")))
+void *js_shared_module(ljs_script *s, ljs_shared *shared) {
+  const struct wasm_source *source = (void *)SHARED_DATA(shared);
+  void *module;
+  return js_wasm_compile(s, source->bytes, source->length, &module, source) ? NULL : module;
+}
+
+#ifdef __x86_64__
+__attribute__((force_align_arg_pointer))
+#endif
+int js_shared_grow(void *data, size_t size) {
+  ljs_shared *m = SHARED_OF(data);
+  size_t now = __atomic_load_n(&m->size, __ATOMIC_ACQUIRE);
+  while (now <= size)
+    if (__atomic_compare_exchange_n(&m->size, &now, size, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 1;
+  return 0;
+}
+
+static ljs_shared *share_module(const char *module) {
+  const struct wasm_source *from = *(struct wasm_source **)(module + WASM_OPTIONS);
+  size_t text = from->strings ? strlen(from->strings) + 1 : 0;
+  ljs_shared *m = shared_new(SHARED_MODULE, 0, 0, sizeof *from + from->length + text);
+  if (!m) return NULL;
+  struct wasm_source *to = (void *)SHARED_DATA(m);
+  *to = *from;
+  to->bytes = memcpy(to + 1, from->bytes, from->length);
+  if (text) to->strings = memcpy((char *)(to + 1) + from->length, from->strings, text);
+  return m;
+}
+
+ljs_shared *ljs_share(ljs_script *s, const ljs_value *value) {
+  if (!s || !value || !value->data) return NULL;
+  if (value->type == LJS_OBJECT) {
+    uintptr_t v = (uintptr_t)value->data;
+    if (v < ObjTag || v >= BoxTag) return NULL;
+    const char *cell = (const char *)(v & 0xffffffffffff);
+    uintptr_t kind = REALM_WORD(cell, OBJ_KIND);
+    if (kind != WasmModule && kind != WasmMemory) return NULL;
+    const char *guest = (const char *)REALM_WORD(cell, WASM_POINTER);
+    if (kind == WasmModule) return share_module(guest);
+    ljs_shared *m = (ljs_shared *)REALM_WORD(guest, MemShared);
+    if (m) ljs_reshare(m);
+    return m;
+  }
+  if (value->type != LJS_BYTES) return NULL;
+  for (ljs_script *r = (void *)REALM_WORD(s, REALM_ROOT); r; r = (void *)REALM_WORD(r, REALM_NEXT)) {
+    struct wasm_state *w = (void *)REALM_WORD(r, WASM_STATE);
+    for (size_t i = 0; w && i < w->count; i++) {
+      uintptr_t *map = (uintptr_t *)w->maps[i]->data;
+      ljs_shared *m = NULL;
+      if (w->maps[i]->kind == MAP_COMMON && map[1] == (uintptr_t)value->data) {
+        m = (ljs_shared *)map[2];
+        if (m->kind == SHARED_VIEW && m->size != value->length) m = m->owner;
+      } else if (w->maps[i]->kind == MAP_MEMORY && (m = (ljs_shared *)REALM_WORD(map, MemShared)) &&
+          SHARED_DATA(m) + MemBytes != value->data) m = NULL;
+      if (!m) continue;
+      if (m->kind == SHARED_MEMORY) {
+        // The buffer keeps its length when the memory grows.
+        ljs_shared *view = shared_new(SHARED_VIEW, value->length, value->length, 0);
+        if (!view) return NULL;
+        view->owner = m;
+        ljs_reshare(m);
+        return view;
+      }
+      ljs_reshare(m);
+      return m;
+    }
+  }
+  return NULL;
+}
+
+void ljs_reshare(ljs_shared *shared) {
+  __atomic_add_fetch(&shared->refs, 1, __ATOMIC_RELAXED);
+}
+
+void ljs_unshare(ljs_shared *shared) {
+  if (shared) shared_drop(shared);
+}
+
+static void wasm_drop(ljs_script *s, struct wasm_map *map) {
+  uintptr_t *data = (uintptr_t *)map->data;
+  if (map->kind == MAP_EXTERNAL) js_host_release(s, (void *)data[1]);
+  ljs_shared *shared = map->kind == MAP_COMMON ? (void *)data[2] :
+    map->kind == MAP_MEMORY ? (void *)REALM_WORD(data, MemShared) : NULL;
+  if (shared) shared_drop(shared);
+  wasm_release(map);
+}
+
 // Free the mappings that the last mark did not reach.
 #ifdef __x86_64__
 __attribute__((force_align_arg_pointer))
@@ -743,8 +936,7 @@ void js_wasm_release(struct wasm_state *w) {
       charge += map->charge;
       w->maps[count++] = map;
     } else {
-      if (map->kind == MAP_EXTERNAL) js_host_release(w->script, *(void **)(map->data + 8));
-      wasm_release(map);
+      wasm_drop(w->script, map);
     }
   }
   w->count = count;
@@ -769,8 +961,7 @@ static void free_code(ljs_script *s) {
   struct wasm_state **state = (void *)((char *)s + WASM_STATE), *w = *state;
   if (!w) return;
   for (size_t i = 0; i < w->count; i++) {
-    if (w->maps[i]->kind == MAP_EXTERNAL) js_host_release(s, *(void **)(w->maps[i]->data + 8));
-    wasm_release(w->maps[i]);
+    wasm_drop(s, w->maps[i]);
   }
   for (struct wasm_group *g = w->groups; g; ) {
     struct wasm_group *more = g->more;
@@ -783,7 +974,6 @@ static void free_code(ljs_script *s) {
 }
 
 #define REALM_SPAN SCRIPT_MAPPING
-#define REALM_WORD(s, offset) (*(uintptr_t *)((char *)(s) + (offset)))
 
 // A major mark does not scan the shadow realms up front. It scans one when it
 // finds a word that points into it, and frees the ones that it never reached.

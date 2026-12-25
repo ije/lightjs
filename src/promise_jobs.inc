@@ -1,11 +1,33 @@
 // The microtask queue.
 
+// Allocate a promise job that keeps the async context.
+// In: nothing
+// Out: C = raw cell with state 0, for the caller to fill
+// Clobbers: A, B, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lallocate_job:
+  ld(E,S,REALM_ROOT)
+  ld(E,E,TASK_CONTEXT)
+  imm(B,48)
+  jz(E,Lallocate_object)
+  entry
+  keep(E,E)
+  imm(B,JOB_CONTEXT+8)
+  invoke(Lallocate_object)
+  take(E,D)
+  st(E,C,JOB_CONTEXT)
+  imm(D,JOB_SCOPED)
+  st(D,C,JOB_STATE)
+  leave
+
 Lqueue_microtask:
-  imm(B,32)
-  invoke(Lreserve)
+  keep(A,A)
+  invoke(Lallocate_job)
+  take(A,B)
   mov D,C
   st(A,D,JOB_VALUE)
-  imm(B,JOB_MICROTASK)
+  ld(B,D,JOB_STATE)
+  plus(B,JOB_MICROTASK)
   st(B,D,JOB_STATE)
   invoke(Lenqueue_job)
   imm(A,Tag)
@@ -60,7 +82,15 @@ Ldrain_jobs:
   mov K,S
   plus(K,ROOT_ENV)
 2:
+  ld(D,S,REALM_ROOT)
   ld(B,R,JOB_STATE)
+  imm(E,0)
+  cmp B,JOB_SCOPED
+  lo 4f
+  minus(B,JOB_SCOPED)
+  ld(E,R,JOB_CONTEXT)
+4:
+  st(E,D,TASK_CONTEXT)
   cmp B,JOB_MICROTASK
   ne 8f
   // Call directly so exceptions propagate to the host.

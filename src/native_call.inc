@@ -174,6 +174,10 @@ Lnative_method:
   eq Lasync_op
   cmp C,HostCall
   eq Lhost_call
+  cmp C,HostContext
+  eq Lhost_context
+  cmp C,HostIsProxy
+  eq Lhost_is_proxy
 #ifdef LJS_TEST262
   cmp C,AgentClock
   hi Lthrow_type_error
