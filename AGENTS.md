@@ -1,7 +1,7 @@
 # LightJS
 
 LightJS is a JavaScript(es2025) and WebAssembly runtime with JIT for ARM64 and x64. Aim for V8/JSC speed,
-low memory usage, a library under 1.6 MB and no third-party runtime dependencies.
+low memory usage, a library under 1.8 MB and no third-party runtime dependencies.
 
 ## Code
 
