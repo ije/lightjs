@@ -69,47 +69,8 @@ Literation_open:
   ld(C,C,24)
   cmp C,0
   ne 4f
-  ld(A,S,ARRAY_PROTO)
-  cmp A,0
-  eq 6f
-  // Remember the descriptor of the method. Deletion and collection change
-  // the epoch.
-  ld(A,S,ITER_METHOD)
-  ld(D,S,ITER_METHOD_EPOCH)
-  ld(E,S,MEMBER_EPOCH)
-  jz(A,21f)
-  cmp D,E
-  eq 22f
-21:
-  ld(A,S,REALM_ROOT)
-  cmp A,S
-  ne 23f
-  literal Tag+IteratorSymbol
-  mov B,A
-  mov C,S
-  plus(C,ARRAY_PROTO)
-  imm(D,ObjTag)
-  bits(C,D)
-  invoke(Lfind_property)
-  mov A,S
-  plus(A,ARRAY_PROTO)
-  cmp A,E
-  ne 23f
-  jz(D,23f)
-  mov A,D
-  st(A,S,ITER_METHOD)
-  ld(E,S,MEMBER_EPOCH)
-  st(E,S,ITER_METHOD_EPOCH)
-22:
-  ld(E,A,PROP_VALUE)
-  tagged D,ArrayValues
-  cmp E,D
-  ne 23f
-  ld(C,S,ITER_ARRAY_PROTO)
-  tagged D,NativeRef+ArrayNext
-  invoke(Literation_untouched)
-  eq 6f
-23:
+  invoke(Larray_untouched)
+  jnz(A,6f)
   mov C,S
   plus(C,ARRAY_PROTO)
 3:
@@ -192,6 +153,58 @@ Literation_custom:
   imm(A,2)
   st(A,R,24)
 6:
+  leave
+
+// Test if iteration of a plain array runs no script.
+// Out: A = 1 if it does not, or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Larray_untouched:
+  entry
+  ld(A,S,ARRAY_PROTO)
+  jz(A,3f)
+  // Remember the descriptor of the method. Deletion and collection change
+  // the epoch.
+  ld(A,S,ITER_METHOD)
+  ld(D,S,ITER_METHOD_EPOCH)
+  ld(E,S,MEMBER_EPOCH)
+  jz(A,1f)
+  cmp D,E
+  eq 2f
+1:
+  ld(A,S,REALM_ROOT)
+  cmp A,S
+  ne 4f
+  literal Tag+IteratorSymbol
+  mov B,A
+  mov C,S
+  plus(C,ARRAY_PROTO)
+  imm(D,ObjTag)
+  bits(C,D)
+  invoke(Lfind_property)
+  mov A,S
+  plus(A,ARRAY_PROTO)
+  cmp A,E
+  ne 4f
+  jz(D,4f)
+  mov A,D
+  st(A,S,ITER_METHOD)
+  ld(E,S,MEMBER_EPOCH)
+  st(E,S,ITER_METHOD_EPOCH)
+2:
+  ld(E,A,PROP_VALUE)
+  tagged D,ArrayValues
+  cmp E,D
+  ne 4f
+3:
+  ld(C,S,ITER_ARRAY_PROTO)
+  tagged D,NativeRef+ArrayNext
+  invoke(Literation_untouched)
+  ne 4f
+  imm(A,1)
+  leave
+4:
+  imm(A,0)
   leave
 
 // In: C = iterator prototype or zero, D = its built-in next method

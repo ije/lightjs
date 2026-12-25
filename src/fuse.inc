@@ -54,6 +54,11 @@
 #define FU_SITE_PC       408
 #define FU_TARGET        FU_SITE_PC // a constructor reads new.target
 #define FU_STATE         FU_SITE_CALL
+#define FU_SPREAD        FU_SITE_VALUE  // the code spreads arrays into super(...)
+#define FU_REST          FU_SITE_THIS   // rest parameter that is only spread, from 1, or 0
+#define FU_REST_SHIFT    FU_SITE_LENGTH // registers between the parameters and the others
+#define FU_REST_COUNT    FU_SITE_NEXT   // parameters of the fused code
+#define FU_REST_ARRAY    FU_SITE_HEAD   // register of the array of arguments
 #define FU_PRIVATE       FU_SITE_DESC // output position of the first DefinePrivate, or 0
 #define FU_PRIVATE_END   FU_SITE_END  // size of the private record
 #define FU_LEVELS        512      // contexts of the function that stay in registers
@@ -74,6 +79,9 @@
 #define FUSE_MAX_REGS    360
 #define FUSE_POSITIONS   0xf000   // output positions, below the marker of the maps
 #define FUSE_ROOM        128      // output of one instruction and more
+#define FUSE_GUARD_TEST  8        // JmpIfFalse in the code of Lfuse_guard
+#define FUSE_GUARD_CALL  (FUSE_GUARD_TEST+2+JMPIF_SIZE)
+#define FUSE_GUARD_BYTES (FUSE_GUARD_CALL+10)
 
 #define FUSE_OWN         0
 #define FUSE_BODY        1
@@ -199,7 +207,7 @@
     .set Lfuse_flags,FT_OK+FT_ENV
   .elseif (\id) == OP_PushContext || (\id) == OP_ResetIteration || (\id) == OP_CopyRest || (\id) == OP_SpreadAppend || (\id) == OP_SpreadCall
     .set Lfuse_flags,FT_SITE
-  .elseif (\id) == OP_NewTarget
+  .elseif (\id) == OP_NewTarget || (\id) == OP_SpreadGuard
     .set Lfuse_flags,FT_OK
   .elseif (\id) == OP_DefinePrivate
     .set Lfuse_flags,FT_OK+FT_K1+FT_USER
@@ -325,7 +333,7 @@ Lfuse:
   cmp E,B
   ne Lfuse_no
   ld(E,D,FLAGS)
-  imm32 A,FUSE_REFUSE+METHOD+REST_PARAM+DERIVED
+  imm32 A,FUSE_REFUSE+METHOD+DERIVED
   mask(A,E)
   jnz(A,Lfuse_no)
 21:
@@ -351,6 +359,7 @@ Lfuse:
   st(A,R,FU_CUT)
   st(A,R,FU_REGISTERS)
   st(A,R,FU_NEXT_BASE)
+  invoke(Lfuse_spread)
   ld(D,P,8)
   ld(E,D,ENTRY_PC)
   addr(B,Lclass_default)
@@ -369,6 +378,8 @@ Lfuse:
 3:
   ld(A,D,FNDESC_FRAME)
   shrq(A,3)
+  ld(B,R,FU_REST_SHIFT)
+  plus(A,B)
   st(A,R,FU_NEXT_BASE)
   imm(A,FUSE_BEFORE)
   st(A,R,FU_STATE)
@@ -403,6 +414,158 @@ Lfuse_no:
 Lfuse_done:
   take(K,T)
   take(P,J)
+  leave
+
+// Prepare for super(...) with a rest parameter. The parameters of the parent
+// become parameters of the fused code if the array has no other use.
+// In: P = closure, J = output, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lfuse_spread:
+  entry
+  imm(A,0)
+  st(A,R,FU_SPREAD)
+  st(A,R,FU_REST)
+  st(A,R,FU_REST_SHIFT)
+  ld(C,R,FU_PARENT)
+  jz(C,9f)
+  ld(C,C,8)
+  ld(A,C,FNDESC_CODE)
+  jz(A,Lfuse_fail)
+  ld16(b,A,6)
+  cmp B,OP_SpreadGuard
+  ne 1f
+  st(A,R,FU_SPREAD)
+1:
+  ld(D,P,8)
+  invoke(Lfuse_rest)
+  jz(A,3f)
+  st(A,R,FU_SPREAD)
+  st(A,R,FU_REST)
+  // Frames of calls need an even number of registers.
+  ld(A,C,FNDESC_NPARAMS)
+  mask(A,-2)
+  st(A,R,FU_REST_SHIFT)
+3:
+  ld(A,R,FU_SPREAD)
+  jz(A,9f)
+  st(A,R,FU_TARGET)
+  invoke(Larray_untouched)
+  jz(A,Lfuse_fail)
+  invoke(Lfuse_guard)
+9:
+  leave
+
+// Find a rest parameter that a class spreads.
+// In: D = descriptor
+// Out: A = its number from 1, or 0
+// Clobbers: B, E, F, G, H
+// Preserves: C, D, T, P, K, J, S, R
+Lfuse_rest:
+  ld(G,D,FNDESC_CODE)
+  jz(G,8f)
+  ld(H,D,FNDESC_CODE_END)
+  ld(E,D,FNDESC_NPARAMS)
+  imm(F,65536)
+  minus(F,E)
+  ld16(a,G,0)
+  cmp A,OP_RestArgs
+  ne 8f
+  ld16(a,G,2)
+  cmp A,F
+  ne 8f
+  ld16(a,G,4)
+  cmp A,OP_Star
+  ne 8f
+  ld16(a,G,6)
+  cmp A,F
+  ne 8f
+1:
+  cmp G,H
+  hs 8f
+  ld16(a,G,0)
+  cmp A,OP_COUNT
+  hs 8f
+  cmp A,OP_Ldar
+  ne 2f
+  ld16(b,G,2)
+  cmp B,F
+  ne 2f
+  ld16(b,G,4)
+  cmp B,OP_SpreadAppend
+  ne 2f
+  mov A,E
+  ret
+2:
+  addr(B,Lop_length)
+  plus(B,A)
+  byte(b,B,0)
+  plus(G,B)
+  plus(G,2)
+  jump 1b
+8:
+  imm(A,0)
+  ret
+
+// Begin with a test of the iteration of arrays. If a script has changed it,
+// the original makes the object, which replaces the one of this frame:
+//   JmpArrays 1f; SpreadGuard; JmpIfFalse 1f
+//   RestArgs first; SpreadNew callee; Return
+// 1:
+// In: J = output
+// Out: J behind the code
+// Clobbers: A
+// Preserves: all others
+Lfuse_guard:
+  imm(A,OP_JmpArrays)
+  st16(a,J,0)
+  imm(A,(FUSE_GUARD_BYTES-6)/2)
+  st32(a,J,2)
+  imm(A,OP_SpreadGuard)
+  st16(a,J,6)
+  // The jump can have feedback, which starts at zero.
+  imm(A,0)
+  st32(a,J,FUSE_GUARD_CALL-4)
+  imm(A,OP_JmpIfFalse)
+  st16(a,J,FUSE_GUARD_TEST)
+  imm(A,(FUSE_GUARD_BYTES-FUSE_GUARD_TEST-6)/2)
+  st32(a,J,FUSE_GUARD_TEST+2)
+  imm(A,OP_RestArgs)
+  st16(a,J,FUSE_GUARD_CALL)
+  imm(A,65535)
+  st16(a,J,FUSE_GUARD_CALL+2)
+  imm(A,OP_SpreadNew)
+  st16(a,J,FUSE_GUARD_CALL+4)
+  imm(A,FRAME_CALLEE/8)
+  st16(a,J,FUSE_GUARD_CALL+6)
+  imm(A,OP_Return)
+  st16(a,J,FUSE_GUARD_CALL+8)
+  plus(J,FUSE_GUARD_BYTES)
+  ret
+
+// In: A = raw callee
+// Out: A = false if spreading an array runs no script. Otherwise A = true and
+//      the callee has its original code
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lspread_guard:
+  entry
+  mov R,A
+  invoke(Larray_untouched)
+  jnz(A,2f)
+  ld(A,R,8)
+  ld(A,A,FNDESC_FUSED)
+  cmp A,4096
+  negv 1f
+  mov A,R
+  invoke(Lunfuse)
+1:
+  imm(A,Tag)
+  plus(A,3)
+  leave
+2:
+  imm(A,Tag)
+  plus(A,2)
   leave
 
 // Write the initializers and the body of the parent, then the initializers of
@@ -760,6 +923,13 @@ Lfuse_function:
   plus(D,2)
   cmp D,A
   ls 5b
+  // The test of the parent is at the start of the whole code.
+  cmp C,FUSE_BODY
+  ne Lfuse_next
+  ld16(a,P,6)
+  cmp A,OP_SpreadGuard
+  ne Lfuse_next
+  plus(P,FUSE_GUARD_BYTES)
 
 Lfuse_next:
   cmp P,K
@@ -962,6 +1132,9 @@ Lfuse_fix:
 // Preserves: G if A is not 0, K, S, R
 Lfuse_own:
   ld(D,R,FU_STATE)
+  ld(B,R,FU_REST)
+  jnz(B,Lfuse_own_rest)
+Lfuse_own_plain:
   cmp A,OP_Ldar
   eq Lfuse_own_load
   cmp A,OP_Return
@@ -980,6 +1153,9 @@ Lfuse_own:
   jz(B,9f)
   cmp D,FUSE_BEFORE
   eq Lfuse_fail
+  // It could also change the iteration of arrays after the test.
+  ld(B,R,FU_SPREAD)
+  jnz(B,Lfuse_fail)
   ld(B,R,FU_PARENT)
   ld(B,B,8)
   ld(B,B,FNDESC_FUSED)
@@ -1016,6 +1192,8 @@ Lfuse_own_load:
   ne Lfuse_fail
   imm(A,FUSE_INSIDE)
   st(A,R,FU_STATE)
+  imm(A,0)
+  st(A,R,FU_ARGC)
   st(J,R,FU_ARGS_OUT)
   ld(A,R,FU_NFIX)
   st(A,R,FU_ARGS_FIX)
@@ -1050,6 +1228,136 @@ Lfuse_load_this:
   plus(J,4)
   imm(A,0)
   ret
+
+// The same for a class that spreads its rest parameter, number B. It makes no
+// arrays: the arguments before the spread go to registers of their own.
+Lfuse_own_rest:
+  imm(C,65536)
+  minus(C,B)
+  cmp A,OP_RestArgs
+  ne 1f
+  plus(P,8)
+  imm(A,0)
+  ret
+1:
+  cmp D,FUSE_INSIDE
+  ne Lfuse_own_plain
+  cmp A,OP_Ldar
+  eq 3f
+  cmp A,OP_LdaUndefined
+  eq 5f
+  cmp A,OP_Array
+  eq 6f
+  cmp A,OP_Binary
+  ne Lfuse_own_plain
+  // Append one argument.
+  ld16(b,P,2)
+  ld(E,R,FU_REST_ARRAY)
+  cmp B,E
+  ne Lfuse_fail
+  ld(E,R,FU_ARGC)
+  cmp E,FUSE_MAX_ARGS
+  hs Lfuse_fail
+  imm(B,OP_Star)
+  st16(b,J,0)
+  ld(F,R,FU_NEXT_BASE)
+  plus(F,1)
+  st(F,R,FU_NEXT_BASE)
+  imm(B,65536)
+  minus(B,F)
+  st16(b,J,2)
+  plus(J,4)
+  mov F,E
+  shlq(F,3)
+  plus(F,R)
+  st(B,F,FU_ARGS)
+  plus(E,1)
+  st(E,R,FU_ARGC)
+  plus(P,6)
+2:
+  imm(A,0)
+  ret
+3:
+  ld16(b,P,2)
+  cmp B,C
+  eq Lfuse_own_spread
+  // An argument from a register.
+  cmp B,32768
+  lo Lfuse_own_plain
+  ret
+5:
+  // The array starts with the spread.
+  ld16(b,P,6)
+  cmp B,OP_Ldar
+  ne 9f
+  ld16(b,P,8)
+  cmp B,C
+  ne 9f
+  ld16(b,P,2)
+  cmp B,OP_Star
+  ne 9f
+  plus(P,6)
+  jump 2b
+6:
+  ld16(b,P,4)
+  jnz(B,Lfuse_fail)
+  ld16(b,P,6)
+  cmp B,OP_Star
+  ne Lfuse_fail
+  ld16(b,P,8)
+  st(B,R,FU_REST_ARRAY)
+  plus(P,10)
+  jump 2b
+9:
+  ret
+
+// The spread has to be the last argument.
+Lfuse_own_spread:
+  entry
+  ld16(b,P,4)
+  cmp B,OP_SpreadAppend
+  ne Lfuse_fail
+  plus(P,8)
+  ld16(b,P,0)
+  cmp B,OP_Star
+  ne 1f
+  plus(P,4)
+1:
+  ld16(b,P,0)
+  cmp B,OP_Ldar
+  ne Lfuse_fail
+  ld16(b,P,4)
+  cmp B,OP_SuperCall
+  ne Lfuse_fail
+  plus(P,8)
+  // The parent gets as many parameters as it declares.
+  ld(D,R,FU_ARGC)
+  ld(E,R,FU_PARENT)
+  ld(E,E,8)
+  ld(E,E,FNDESC_NPARAMS)
+  cmp E,FUSE_MAX_ARGS
+  hi Lfuse_fail
+  ld(G,R,FU_REST)
+  minus(G,1)
+2:
+  cmp D,E
+  hs 3f
+  mov F,D
+  shlq(F,3)
+  plus(F,R)
+  st(C,F,FU_ARGS)
+  minus(C,1)
+  plus(D,1)
+  plus(G,1)
+  jump 2b
+3:
+  st(D,R,FU_ARGC)
+  st(G,R,FU_REST_COUNT)
+  ld(A,R,FU_NEXT_BASE)
+  plus(A,1)
+  mask(A,-2)
+  st(A,R,FU_NEXT_BASE)
+  jump Lfuse_own_called
 
 Lfuse_own_super:
   entry
@@ -1107,6 +1415,7 @@ Lfuse_own_super:
   jump 3b
 5:
   plus(P,10)
+Lfuse_own_called:
   imm(A,FUSE_AFTER)
   st(A,R,FU_STATE)
   mov A,P
@@ -1322,6 +1631,19 @@ Lfuse_register:
 9:
   ret
 1:
+  jnz(D,10f)
+  ld(C,R,FU_REST)
+  jz(C,2f)
+  // The new parameters move the other registers.
+  imm(B,65536)
+  minus(B,A)
+  cmp B,C
+  lo 9b
+  eq Lfuse_fail
+  ld(B,R,FU_REST_SHIFT)
+  minus(A,B)
+  ret
+10:
   cmp D,FUSE_CALLBACK
   eq 11f
   cmp D,FUSE_BODY
@@ -1446,13 +1768,20 @@ Lfuse_build:
   st(A,H,FNDESC_NPARAMS)
   ld(B,C,ARITY)
   st(B,H,ARITY)
+  jump 21f
+2:
+  ld(A,R,FU_REST)
+  jz(A,22f)
+  ld(A,R,FU_REST_COUNT)
+  st(A,H,FNDESC_NPARAMS)
+21:
   // Active frames find new.target from the size, so it cannot change.
   shlq(A,3)
-  plus(A,FIRST_SLOT)
+  plus(A,FIRST_SLOT+16)
   ld(B,H,FRAME_SIZE)
   cmp A,B
   hi Lfuse_fail
-2:
+22:
   ld(A,R,FU_REGISTERS)
   shlq(A,3)
   plus(A,15)
@@ -1621,6 +1950,8 @@ Lunfuse:
   take(B,F)
   jump 3b
 5:
+  // The constructor cache only has classes that make their objects directly.
+  forget_descriptors C,D
   leave
 
 #ifdef __aarch64__

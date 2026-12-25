@@ -344,6 +344,7 @@ Linterp_ops:
   interp_case OP_Require,Linterp_require
   interp_case OP_Suppress,Linterp_suppress
   interp_case OP_DefinePrivate,Linterp_op_DefinePrivate
+  interp_case OP_SpreadGuard,Linterp_op_SpreadGuard
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

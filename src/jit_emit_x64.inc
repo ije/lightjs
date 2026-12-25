@@ -135,6 +135,8 @@ Ljit_baseline:
   je Ljit_private_in
   cmp A,OP_DefinePrivate
   je Ljit_generic
+  cmp A,OP_SpreadGuard
+  je Ljit_generic
   cmp A,OP_SpreadCall
   je Ljit_exit
   cmp A,OP_SpreadNew

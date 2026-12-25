@@ -540,6 +540,13 @@ interp_op DefinePrivate,OP_DefinePrivate
   ldrh w11,[PC],2
   bl Linterp_define_private
   interp_next
+interp_op SpreadGuard,OP_SpreadGuard
+  interp_save
+  ldr A,[K,FRAME_CALLEE]
+  untag A
+  bl Lspread_guard
+  mov ACC,A
+  interp_next
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:

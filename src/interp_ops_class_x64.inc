@@ -69,6 +69,11 @@ Linterp_op_PrivateBrand:
   call Lunary
   or A,PrivateBase
   jmp Linterp_result
+Linterp_op_SpreadGuard:
+  mov A,[K+FRAME_CALLEE]
+  untag A
+  call Lspread_guard
+  jmp Linterp_result
 Linterp_op_SuperCall:
   interp_reg B
   mov C,[K+T*8+8]
