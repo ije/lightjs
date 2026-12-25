@@ -173,7 +173,7 @@ Lwasm_wrap:
 
 Lwasm_runtime_error:
   imm(B,WasmRuntimeError)
-  jump Lraise_error
+  jump Lraise_trap
 
 Lwasm_link_error:
   imm(B,WasmLinkError)

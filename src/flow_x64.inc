@@ -32,6 +32,9 @@
 #define FL_TEMP     0x1a0   // of the current operation
 #define FL_COLD     0x1e0   // this exit says nothing about the guess
 #define FL_RECORDS  0x1e8   // number of RC_* records
+#define FL_PAGES    0x180   // pages of the records
+#define FL_RECORD   0x198   // free space in the last page
+#define FL_RECORD_END 0x7f8
 #define FL_ERA      0x1f0   // changes when descriptors can move
 #define FL_INFO     0x1f8   // number of FL_PLACES
 #define FL_REGS     0x200   // value in each general register, then in each XMM register
@@ -41,6 +44,7 @@
 #define FL_SLOTS    0x800   // values of the slots, by frame
 #define FL_HOMES    0xc00   // values in their homes
 #define FL_VALUES   0x1000
+#define FL_PLACED   0x3c800 // address of each record
 #define FL_ERAS     0x3d000 // era of the last check of each record
 #define FL_TYPES    0x3d800
 #define FL_PLACES   0x3e000 // displacements from the end of the area
@@ -152,6 +156,7 @@
 #define FX_ARITH    (0xf20000+FX_0F)
 #define FX_CVT      (0xf20000+FX_W+FX_0F+0x2a)
 #define FX_CVTT     (0xf20000+FX_W+FX_0F+0x2c)
+#define FX_TO_FLOAT (0xf20000+FX_0F+0x5a)
 
 // Machine register numbers
 #define RG_A 0

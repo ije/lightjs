@@ -2,6 +2,7 @@
 #include "lightjs.h"
 #include <math.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -310,6 +311,41 @@ static void external(void) {
   ljs_gc(s);
   for (void *p; (p = ljs_released(s)); live--) free(p);
   CHECK(live <= 1);
+  ljs_free(s);
+}
+
+// The host can pass what an entry gave it to the next one, also in place.
+static void echoes(void) {
+  ljs_value out, *more;
+  const ljs_value *args;
+  ljs_script *s = start(
+    "function many() { return host('a' + total(), 2, 3, 4, 5, 6, 7, 8, 9, 10) }\n"
+    "function list() { return host(['a' + total(), ['b'], 3]).join('|') }\n"
+    "function total() { return [1, 2, 3].reduce((a, b) => a + b) } function make() { return ['x' + total(), [1, 2]] }\n"
+    "function join(a) { return a.join('|') } function rope(n) { return 'r'.repeat(n) + total() } function size(t) { return t.length }");
+  CHECK(ljs_call(s, "many", NULL, 0, &out) == LJS_HOST && ljs_host_args(s, &args) == 10);
+  CHECK(!ljs_resume(s, args, &out) && is_text(out, "a6"));
+  CHECK(ljs_call(s, "list", NULL, 0, &out) == LJS_HOST && ljs_host_args(s, &args) == 1);
+  CHECK(!ljs_resume(s, args, &out) && is_text(out, "a6|b|3"));
+  CHECK(!ljs_call(s, "make", NULL, 0, &out) && !ljs_call(s, "join", &out, 1, &out) && is_text(out, "x6|1,2"));
+  for (int i = 0; i < 200; i++) {
+    CHECK(!ljs_call(s, "rope", &NUMBER(300000), 1, &out) && !ljs_call(s, "size", &out, 1, &out) && is_number(out, 300001));
+  }
+  // The later external values come back if one before them fails.
+  static char memory[3][64];
+  ljs_value inner[] = {{.type = LJS_EXTERNAL, .data = memory[1], .length = 64}, {.type = LJS_JSON, .data = "{", .length = 1}};
+  ljs_value values[] = {
+    {.type = LJS_EXTERNAL, .data = memory[0], .length = 64}, {.type = LJS_ARRAY, .data = (char *)inner, .length = 2},
+    {.type = LJS_EXTERNAL, .data = memory[2], .length = 64}};
+  CHECK(ljs_call(s, "size", values, 3, &out) == LJS_THROWN);
+  CHECK(ljs_released(s) == memory[2] && !ljs_released(s));
+  ljs_gc(s);
+  int seen = 0;
+  for (char *m; (m = ljs_released(s)); ) seen |= 1 << (m - memory[0]) / 64;
+  CHECK(seen == 3);
+  CHECK(ljs_call(s, "many", NULL, 0, &out) == LJS_HOST);
+  more = &(ljs_value){.type = LJS_ARRAY, .data = (char *)values, .length = 3};
+  CHECK(ljs_resume(s, more, &out) == LJS_THROWN && ljs_released(s) == memory[2]);
   ljs_free(s);
 }
 
@@ -1335,6 +1371,7 @@ static void interrupts(void) {
   CHECK(eval(page, "for (;;);", &out) == LJS_INTERRUPTED);
   pthread_join(t, NULL);
   CHECK(ljs_call(page, "sum", &NUMBER(3), 1, &out) == LJS_INTERRUPTED && !ljs_new_realm(s, "1"));
+  ljs_gc(s);
   CHECK(ljs_resume(s, &NUMBER(1), &out) == LJS_INTERRUPTED && ljs_resume(s, NULL, &out) == LJS_INVALID);
   CHECK(!eval(s, "ran", &out) && is_number(out, 0));
   // A script that waits for its host.
@@ -1588,6 +1625,14 @@ static void profiler(void) {
   ljs_value out;
   ljs_script *s = start("");
   CHECK(!ljs_profile_stop(s, &length) && !ljs_eval(s, "a \"b\".js", code, strlen(code), &out));
+#ifndef __APPLE__
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, SIGPROF);
+  pthread_sigmask(SIG_BLOCK, &set, NULL);
+  CHECK(ljs_profile_start(s, 0) == LJS_INVALID);
+  pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+#endif
   CHECK(!ljs_profile_start(s, 0) && ljs_profile_start(s, 0) == LJS_INVALID);
   CHECK(!ljs_call(s, "outer", NULL, 0, &out));
   usleep(20000);
@@ -1657,7 +1702,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},

@@ -296,6 +296,11 @@ Lintl_range_distinct:
   byte(a,A,0)
   cmp A,99
   ne Lintl_interval_write
+  // The end has the only name of a currency. Signs join symbols alone.
+  ld(A,R,64)
+  ld(A,A,496)
+  cmp A,0
+  ne Lintl_interval_tail
   imm(A,0)
   invoke(Lintl_range_common)
   addr(B,Lintl_plus)

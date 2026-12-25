@@ -103,6 +103,7 @@ Lopt_sum_term:
 0:
   ldrb w0,[STA,NODE_REP]
   cmp w0,REP_WIDE
+  ccmp w28,OP_Add,0,EQ
   b.NE 1f
   ldr w0,[STA,NODE_A]
   mov w1,12
@@ -486,7 +487,8 @@ Lopt_shift:
   adr x0,Lopt_bit_ops
   ldr w0,[x0,x4,lsl 2]
 5:
-  cmp w28,OP_Shr
+  ldrb w5,[STA,NODE_REP]
+  cmp w5,REP_FP
   b.NE 1f
   mov w1,16
 1:
@@ -501,7 +503,8 @@ Lopt_shift:
   mov w10,REP_INT
   b Lopt_check_factor
 2:
-  cmp w28,OP_Shr
+  ldrb w5,[STA,NODE_REP]
+  cmp w5,REP_FP
   b.NE Lopt_done
   mov w1,w24
   mov w2,16

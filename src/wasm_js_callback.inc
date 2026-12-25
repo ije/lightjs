@@ -256,6 +256,10 @@ Lwasm_callback_throw:
   mov B,A
   untag B
   ld(E,B,8)
+  cmp E,RangeErr
+  eq 6f
+  cmp E,WasmRuntimeError
+  eq 6f
   cmp E,WasmException
   ne 4f
   ld(B,B,32)
@@ -291,6 +295,13 @@ Lwasm_callback_throw:
   plus(G,8)
   minus(C,1)
   jump 2b
+6:
+  ld(E,B,ERROR_TRAP)
+  cmp E,0
+  eq 4f
+  // The trap goes on past the handlers of the guest, see Lwasm_thrown.
+  st(A,D,Thrown)
+  jump Lwasm_guest_trap
 4:
   ld(B,D,VmJsTag)
   cmp B,0

@@ -367,15 +367,36 @@ Linit_miss:
   add \size,\size,32
 .endm
 
-// Use the capacity learned for prototype x15. Return the size in B and
-// the initial kind in D.
+// Use the capacity learned for prototype x15, or that of constructor [R].
+// Return the size in B and the initial kind in D.
 .macro fresh_layout
   shape_hint E,x15,F
   ldp F,G,[E]
+  cmp F,x15
+  eq 980f
+  ldr F,[R]
+  eor F,F,FUNCTION_TAG
+  ldr G,[F,8]
+  ldr C,[G,FLAGS]
+  tst C,DERIVED
+  ne 979f
+  ldr G,[G,FNDESC_CTOR_FIELDS]
+  tst C,IS_CLASS
+  eq 978f
+  ldr F,[F,INSTANCE_LIST]
+  cmp F,0
+  csel G,G,xzr,EQ
+978:
+  mov x16,x30
+  bl Lsize_layout
+  mov x30,x16
+  lo 980f
+979:
   mov B,32+SHAPE_FIELDS*8
   mov D,EMPTY_KIND
-  cmp F,x15
-  ne 981f
+  b 981f
+980:
+  mov D,EMPTY_KIND
   ldr B,[G,-16]
   add B,B,32
   orr D,D,G

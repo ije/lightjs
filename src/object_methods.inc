@@ -411,6 +411,13 @@ Lcreate_data_property:
   invoke(Lnative_object)
   jump 1f
 5:
+  // Sealed elements reject the configurable property that this defines.
+  mov D,C
+  untag D
+  ld(D,D,ARR_CAPACITY)
+  mask(D,SEALED_FLAG)
+  cmp D,0
+  ne 1f
   keep(A,B)
   invoke(Larray_own)
   mov D,A

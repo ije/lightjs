@@ -55,6 +55,7 @@ Lnum_emit:
   num_node x27,w28
   mov w12,1
   bl Lnum_begin
+  bl Ljit_deep_start
   ldr x1,[x24,NUM_STACK]
   cbz x1,2f
   jit_ins sub sp,sp,0
@@ -128,6 +129,7 @@ Lnum_emit_next:
   b.LS Lnum_emit_next
   // The exit records follow the cold code.
   ldr x9,[x24,NUM_COMMON]
+  // Ljit_finish can be out of reach for a conditional branch.
   cbnz x9,Lnum_emit_common
   b Ljit_finish
 Lnum_emit_common:

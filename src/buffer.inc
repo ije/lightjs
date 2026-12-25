@@ -282,6 +282,19 @@ Lbuffer_index:
   negv Lthrow_range_error
   leave
 
+// Branch if the cell of a buffer holds its bytes. A mapping pays off for a
+// large buffer and for much unused capacity.
+.macro if_inline max,size,tmp,where
+  imm(\tmp,BUFFER_INLINE)
+  cmp \max,\tmp
+  hi 981f
+  mov \tmp,\max
+  minus(\tmp,\size)
+  cmp \tmp,BUFFER_SLACK
+  ls \where
+981:
+.endm
+
 // A = current length, B = maximum, C = resizable flag. A stable data
 // pointer lets indexed reads use the cached view address after resizing.
 Lbuffer_create:
@@ -321,9 +334,7 @@ Lbuffer_target:
   imm(E,BUFFER_MAX)
   cmp B,E
   hi Lthrow_range_error
-  imm(E,BUFFER_INLINE)
-  cmp B,E
-  ls 1f
+  if_inline B,R,E,1f
   invoke(Lwasm_collect)
   imm(B,0)
 1:
@@ -331,7 +342,8 @@ Lbuffer_target:
   cmp E,SharedMarker
   ne 1f
   invoke(Lwasm_collect)
-  imm(B,16)
+  // The owner, the next wrapper and the memory object of Wasm
+  imm(B,24)
 1:
   plus(B,TB_BYTES)
   invoke(Ltyped_alloc)
@@ -352,6 +364,7 @@ Lbuffer_target:
   st(C,C,TB_OWNER)
   imm(E,0)
   st(E,C,TB_NEXT)
+  st(E,C,TB_BYTES+16)
   plus(D,16)
   mov R,B
 1:
@@ -361,17 +374,9 @@ Lbuffer_target:
   ld(E,C,8)
   cmp E,SharedMarker
   eq 4f
-  imm(E,BUFFER_INLINE)
-  cmp B,E
-  hi 3f
-  mov A,D
-  imm(B,0)
-  mov C,R
-  system(memset)
-  take(A,C)
-  leave
-3:
-  // A mapping holds a large buffer. Its first word is the owner.
+  ld(G,C,TB_SIZE)
+  if_inline B,G,E,3f
+  // The first word of a mapping is the owner.
   mov D,B
   plus(B,16)
   imm(C,MAP_BUFFER)
@@ -385,6 +390,13 @@ Lbuffer_target:
   plus(B,16)
   st(B,C,TB_DATA)
   leave
+3:
+  mov A,D
+  imm(B,0)
+  mov C,R
+  system(memset)
+  take(A,C)
+  leave
 4:
   // Other scripts can use this memory, so it does not belong to the heap.
   mov A,S
@@ -396,6 +408,99 @@ Lbuffer_target:
   st(C,B,0)
   ld(B,B,8)
   st(B,C,TB_DATA)
+  leave
+
+// In: B = raw buffer
+// Out: A = first word of its mapping, or zero
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lbuffer_mapped:
+  entry
+  mov A,S
+  system(js_buffer_map)
+  leave
+
+// Give the mapping of one buffer to another, whose views then use it too.
+// In: A = first word of the mapping, C = raw new owner
+// Out: nothing
+// Clobbers: A, B, C, D
+// Preserves: E, F, G, H, T, P, K, J, S, R
+Lbuffer_adopt:
+  st(C,A,0)
+  plus(A,16)
+  st(A,C,TB_DATA)
+  ld(C,C,TB_HEAD)
+1:
+  view_link C,D
+  cmp C,0
+  eq 2f
+  ld(B,C,TYPED_OFFSET)
+  plus(B,A)
+  st(B,C,TYPED_DATA)
+  ld(C,C,TYPED_NEXT)
+  jump 1b
+2:
+  ret
+
+// Move the bytes to a new buffer and detach the old one. A mapping moves as
+// a whole, unless the result has a fixed length that differs.
+// In: A = new length, B = raw source, D = new maximum, E = resizable flag
+// Out: A = tagged buffer, C = raw buffer
+// Clobbers: B, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lbuffer_move:
+  entry
+  cmp A,D
+  hi Lthrow_range_error
+  mov R,B
+  keep(D,E)
+  keep(A,A)
+  jnz(E,1f)
+  ld(C,B,TB_SIZE)
+  cmp A,C
+  ne 2f
+1:
+  invoke(Lbuffer_mapped)
+  jz(A,2f)
+  st(A,SP,8)
+  imm(A,0)
+  imm(B,8)
+  ld(C,SP,24)
+  invoke(Lbuffer_create)
+  ld(D,R,TB_SIZE)
+  st(D,C,TB_SIZE)
+  ld(D,SP,16)
+  st(D,C,TB_MAX)
+  ld(D,SP,8)
+  keep(A,C)
+  mov A,D
+  invoke(Lbuffer_adopt)
+  ld(A,SP,16)
+  ld(C,SP,8)
+  invoke(Lbuffer_adjust)
+  jump 4f
+2:
+  ld(A,SP,0)
+  ld(B,SP,16)
+  ld(C,SP,24)
+  invoke(Lbuffer_create)
+  keep(A,C)
+  ld(A,C,TB_SIZE)
+  ld(B,R,TB_SIZE)
+  cmp A,B
+  ls 3f
+  mov A,B
+3:
+  mov D,A
+  ld(A,C,TB_DATA)
+  ld(B,R,TB_DATA)
+  mov C,D
+  system(memcpy)
+4:
+  mov C,R
+  invoke(Lbuffer_detach)
+  take(A,C)
+  plus(SP,32)
   leave
 
 // In: A = raw shared buffer
@@ -451,6 +556,10 @@ Lbuffer_adjust:
   ld(D,R,8)
   cmp D,SharedMarker
   eq 1f
+  // New pages of a Wasm memory are zero.
+  ld(D,R,TB_FLAGS)
+  cmp D,TB_WASM
+  hs 1f
   mov C,A
   minus(C,B)
   ld(A,R,TB_DATA)
@@ -594,6 +703,11 @@ Lbuffer_number:
   ld(B,SP,0)
   ld(C,SP,8)
   ld(E,B,TB_FLAGS)
+  cmp C,BufferMethods+5
+  ne 7f
+  cmp E,TB_WASM+1
+  eq Lwasm_resize
+7:
   cmp E,2
   hs Lthrow_type_error
   ld(D,B,TB_MAX)
@@ -607,36 +721,18 @@ Lbuffer_number:
   jump Ldispatch_done
 7:
   cmp C,BufferMethods+6
-  ne 8f
-  cmp E,0
   eq 8f
-  mov B,D
-  imm(C,1)
-  invoke(Lbuffer_create)
-  jump 9f
+  imm(E,0)
 8:
-  invoke(Ltyped_buffer_new)
+  jnz(E,9f)
+  mov D,A
+9:
+  invoke(Lbuffer_move)
   ld(D,SP,8)
   cmp D,BufferTransferImmutable
-  ne 9f
+  ne Ldispatch_done
   imm(D,TB_IMMUTABLE)
   st(D,C,TB_FLAGS)
-9:
-  ld(B,SP,0)
-  ld(D,B,TB_SIZE)
-  keep(A,B)
-  ld(E,C,TB_SIZE)
-  cmp D,E
-  ls 1f
-  mov D,E
-1:
-  ld(A,C,TB_DATA)
-  ld(B,B,TB_DATA)
-  mov C,D
-  system(memcpy)
-  ld(C,SP,8)
-  invoke(Lbuffer_detach)
-  ld(A,SP,0)
   jump Ldispatch_done
 
 Lbuffer_detach:

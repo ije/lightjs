@@ -6,30 +6,6 @@ Lref_runtime:
   mov K,C
   mov S,D
   ld(J,S,Module)
-  cmp P,RtGlobalGet
-  lo 1f
-  ld(B,S,K)
-  cmp P,RtGlobalGetV128
-  lo 3f
-  ne 4f
-  ld(C,B,8)
-  st(C,R,8)
-  jump 5f
-4:
-  ld(C,R,8)
-  st(C,B,8)
-  jump 2f
-3:
-  cmp P,RtGlobalGet
-  ne 2f
-5:
-  ld(A,B,0)
-  jump Lref_value
-2:
-  ld(A,R,0)
-  st(A,B,0)
-  jump Lsuccess
-1:
   cmp P,RtTableGet
   hs Ltable_runtime
   cmp P,RtRefTest

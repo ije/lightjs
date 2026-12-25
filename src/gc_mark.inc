@@ -433,7 +433,9 @@ Lrealm_roots:
   ld(B,K,COMPILED_END)
   invoke(Lpool_packed)
 2:
+  // A realm whose first script was stopped before it ran has no pool.
   ld(A,K,POOL_START)
+  jz(A,Lreturn_value)
   imm(B,POOL_SPACE)
   plus(A,B)
   ld(B,K,HEAP)
@@ -843,7 +845,7 @@ Lpool_mark:
   mov B,GC_PARALLEL
   cmp A,B
   b.HI 7f
-  ldr A,[S,POOL_HEAP]
+  ldr A,[S,POOL_STATE]
   cbnz A,1f
   cmp D,B
   b.LO 1f
@@ -1251,8 +1253,13 @@ Lpool_mark_done:
   mov J,A
 4:
   st(J,S,POOL_BUDGET)
-  ld(A,S,HEAP)
-  st(A,S,POOL_HEAP)
+  // Keep the stack pointer until the handler has cleared the stack.
+  ld(A,S,POOL_STATE)
+  cmp A,POOL_TIGHT
+  hi 3f
+  imm(A,POOL_MARKED)
+  st(A,S,POOL_STATE)
+3:
   st(E,S,POOL_SWEEP)
   st(C,S,POOL_GAP)
   ld(A,S,REALM_TRACE)

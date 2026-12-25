@@ -203,7 +203,7 @@ Ltest_type:
   shrq(F,5)
   minus(F,8)
   plus_at F,J,AtTypeIds
-  ld(F,F,0)
+  ld32(f,F,TypeId)
   jump 2f
 1:
   imm(F,0)
@@ -215,7 +215,7 @@ Ltest_type:
   shrq(C,5)
   minus(C,8)
   plus_at C,D,AtTypeIds
-  ld(E,C,0)
+  ld32(e,C,TypeId)
   cmp E,F
   eq 8f
   ld(E,D,AtTypeIds)

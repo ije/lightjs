@@ -25,6 +25,19 @@ Larray_set:
   cmp C,D
   lo 4f
   if_proxy C,D,E,5f
+  // The indices of a typed array ignore its prototypes and extensibility.
+  imm(D,Tag)
+  cmp B,D
+  hs 1f
+  imm(D,ObjTag)
+  cmp C,D
+  lo 1f
+  mov D,C
+  untag D
+  ld(D,D,OBJ_KIND)
+  cmp D,TypedMarker
+  eq 4f
+1:
   keep(B,C)
   invoke(Lfind_property)
   cmp D,0

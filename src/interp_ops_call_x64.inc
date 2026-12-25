@@ -105,9 +105,10 @@ Linterp_stage:
   mov T,A
   shl T,4
   neg T
-  lea T,[SP+T+STACK_BUDGET]
+  lea T,[SP+T+TAIL_SPACE]
   cmp T,BP
-  jb Lthrow_limit
+  jb Linterp_stage_deep
+Linterp_stage_ready:
   mov D,SP
   mov H,A
 3:
@@ -124,7 +125,7 @@ Linterp_stage:
   je 5f
   cmp C,OP_New
   je 6f
-  cmp C,OP_TailCall
+  cmp C,OP_TailEval
   jae Linterp_tail_call
   call Ldispatch
   jmp 7f
@@ -137,6 +138,45 @@ Linterp_stage:
 7:
   mov SP,[K+FRAME_SP]
   jmp Linterp_result
+Linterp_stage_deep:
+  add T,STACK_BUDGET-TAIL_SPACE
+  cmp T,BP
+  jb Lthrow_limit
+  cmp C,OP_Call
+  jne Linterp_stage_ready
+  mov T,J
+  call Linterp_replaceable
+  jne Linterp_stage_ready
+  mov C,OP_TailEval
+  jmp Linterp_stage_ready
+// Test if a call can replace the frame K, which must be below TAIL_SPACE.
+// In: T = instruction after the call
+// Out: ZF = 1 if only a Return follows
+// Clobbers: H, T
+Linterp_replaceable:
+  lea H,[SP+TAIL_SPACE]
+  cmp H,BP
+  jae 3f
+  // The frame of a call that the object tier made in place has no dispatch
+  // frame to reuse.
+  cmp qword ptr [K+160],0
+  je 3f
+  mov H,[K+FRAME_CONSTS]
+  mov H,[H+CODE_HDR_DESC]
+  test dword ptr [H+FLAGS],RETURNS_CALL
+  jz 3f
+Linterp_only_return:
+  cmp word ptr [T],OP_Jmp
+  jne 2f
+  movsxd H,dword ptr [T+2]
+  lea T,[T+H*2+6]
+  jmp Linterp_only_return
+2:
+  cmp word ptr [T],OP_Return
+  ret
+3:
+  test SP,SP
+  ret
 Linterp_tail_call:
   // Keep the staged pairs while dropping the entry and its handler.
   // The dispatch frame then belongs to the callee.

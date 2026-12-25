@@ -379,7 +379,13 @@ Lflow_integer:
   mov A,E
   call Lflow_number
   mov E,A
-  flow_reg FX_CVTT,G,E
+// Convert XMM register A to a 64-bit integer in register G below 8. Leave
+// if it does not fit.
+Lflow_to_integer:
+  mov B,A
+  mov D,FX_CVTT
+  mov A,G
+  call Lflow_reg
   // cmp reg,1 overflows only for the value of a failed conversion.
   mov byte ptr [J],0x48
   mov byte ptr [J+1],0x83
@@ -947,11 +953,20 @@ Lflow_zero:
 
 // Load the index in value A into rax after a check against the length of
 // the array in register E.
+// Clobbers: G and what other Lflow_* routines clobber
 Lflow_index:
+  mov C,ARR_LENGTH
+// The same with the length at offset C.
+Lflow_index_at:
+  push C
   call Lflow_number
   mov G,A
   flow_reg FX_CVTT,RG_A,G
-  flow_mem FX_CMP,RG_A,E,ARR_LENGTH
+  pop C
+  mov D,FX_CMP
+  mov A,RG_A
+  mov B,E
+  call Lflow_mem
   flow_guard CC_AE
   flow_emit
     xorpd xmm0,xmm0
@@ -1023,7 +1038,7 @@ Lflow_op_set_element:
   mov C,ARR_CAPACITY
   mov D,0xf7
   call Lflow_mem
-  mov dword ptr [J],FROZEN_FLAG+INT_ELEMENTS
+  mov dword ptr [J],FROZEN_FLAG
   add J,4
   flow_guard CC_NE
   flow_mem FX_LOAD,RG_D,E,ARR_ELEMENTS
@@ -1038,6 +1053,7 @@ Lflow_op_set_element:
   flow_value G,A
   mov B,RG_A
   call Lflow_tagged
+  call Lflow_store_packed
   cmp byte ptr [G+V_TYPE],VT_NUMBER
   je 2f
   // and dword ptr [E+ARR_CAPACITY],~DOUBLE_ELEMENTS
@@ -1060,6 +1076,189 @@ Lflow_op_set_element:
 2:
   flow_emit
     mov [D],A
+  flow_done
+  mov A,J
+  sub A,H
+  mov [H-4],eax
+  jmp Lflow_advance
+// Store the tagged value in rax at rcx if the array in register E has packed
+// integers, which another integer does not change.
+// Out: H = end of a jump to the code after the ordinary store
+Lflow_store_packed:
+  // test dword ptr [E+ARR_CAPACITY],INT_ELEMENTS
+  mov A,0
+  mov B,E
+  mov C,ARR_CAPACITY
+  mov D,0xf7
+  call Lflow_mem
+  mov dword ptr [J],INT_ELEMENTS
+  add J,4
+  mov word ptr [J],0x0074    // jz to the ordinary store
+  add J,2
+  mov H,J
+  flow_emit
+    movq xmm0,A
+    cvttsd2si edx,xmm0
+    cvtsi2sd xmm0,edx
+    movq T,xmm0
+    cmp T,A
+  flow_done
+  flow_guard CC_NE
+  flow_emit
+    mov [D],edx
+  flow_done
+  mov byte ptr [J],0xe9
+  add J,5
+  mov A,J
+  sub A,H
+  mov [H-1],al
+  mov H,J
+  ret
+
+// Check that value A is a view of the kind in the opcode, which the
+// interpreter learned, and that value F is an index in it.
+// Out: E = register of the view, G = kind, H as before. At run time rax =
+// index
+Lflow_view:
+  mov C,VT_OBJECT
+  call Lflow_raw
+  mov E,A
+  mov A,TypedMarker
+  mov C,8
+  call Lflow_is_word
+  movzx eax,word ptr [K]
+  sub A,OP_GetTyped
+  cmp A,9
+  jb 1f
+  sub A,9
+1:
+  push A
+  add A,TypedMarker
+  mov C,TYPED_KIND
+  call Lflow_is_word
+  mov A,F
+  mov C,TYPED_COUNT
+  call Lflow_index_at
+  pop G
+  ret
+// Guard that the word at offset C of the object in register E is A.
+Lflow_is_word:
+  push A
+  mov A,7
+  mov B,E
+  mov D,FX_W+0x81
+  call Lflow_mem
+  pop A
+  mov [J],eax
+  add J,4
+  flow_guard CC_NE
+  ret
+Lflow_op_typed:
+  call Lflow_nospec
+  test A,A
+  jnz Lflow_op_generic
+  flow_acc
+  mov F,A
+  flow_value C,A
+  cmp byte ptr [C+V_TYPE],VT_NUMBER
+  ja Lflow_op_generic
+  flow_slot 2
+  call Lflow_get
+  call Lflow_view
+  flow_mem FX_LOAD,RG_D,E,TYPED_DATA
+  cmp G,7
+  jae 1f
+  jit_view_int D,ecx,D,A,G
+  call Lflow_result_number
+  mov E,A
+  mov F,B
+  flow_reg FX_XORPD,F,F
+  flow_reg FX_CVT,F,RG_D
+  mov A,E
+  jmp Lflow_define
+1:
+  jne 2f
+  flow_emit
+    cvtss2sd xmm0,dword ptr [D+A*4]
+  flow_done
+  jmp 3f
+2:
+  flow_emit
+    movsd xmm0,qword ptr [D+A*8]
+  flow_done
+3:
+  call Lflow_result_number
+  or byte ptr [C+V_FLAGS],VF_NAN
+  mov E,A
+  mov F,B
+  flow_reg FX_MOVAPD,F,0
+  mov A,E
+  jmp Lflow_define
+Lflow_op_set_typed:
+  call Lflow_nospec
+  test A,A
+  jnz Lflow_op_generic
+  flow_slot 4
+  call Lflow_get
+  mov F,A
+  flow_value C,A
+  cmp byte ptr [C+V_TYPE],VT_NUMBER
+  ja Lflow_op_generic
+  flow_acc
+  flow_value C,A
+  cmp byte ptr [C+V_TYPE],VT_NUMBER
+  ja Lflow_op_generic
+  // The index stays in rax, which a spill would overwrite.
+  call Lflow_number
+  mov H,A
+  flow_slot 2
+  call Lflow_get
+  call Lflow_view
+  // test byte ptr [E+TYPED_FLAGS],TB_IMMUTABLE
+  flow_mem 0xf6,0,E,TYPED_FLAGS
+  mov byte ptr [J],TB_IMMUTABLE
+  inc J
+  flow_guard CC_NE
+  cmp G,7
+  jae 1f
+  mov A,H
+  push G
+  mov G,RG_D
+  call Lflow_to_integer
+  pop G
+1:
+  flow_mem FX_LOAD,RG_C,E,TYPED_DATA
+  cmp G,7
+  je 5f
+  ja 6f
+  cmp G,3
+  jb 2f
+  cmp G,5
+  jb 3f
+  flow_emit
+    mov [C+A*4],ecx
+  flow_done
+  jmp Lflow_advance
+2:
+  flow_emit
+    mov [C+A],cl
+  flow_done
+  jmp Lflow_advance
+3:
+  flow_emit
+    mov [C+A*2],cx
+  flow_done
+  jmp Lflow_advance
+5:
+  flow_reg FX_TO_FLOAT,0,H
+  flow_emit
+    movss dword ptr [C+A*4],xmm0
+  flow_done
+  jmp Lflow_advance
+6:
+  flow_reg FX_MOVAPD,0,H
+  flow_emit
+    movsd qword ptr [C+A*8],xmm0
   flow_done
   jmp Lflow_advance
 
@@ -1110,6 +1309,8 @@ Lflow_op_set_element:
   \row OP_GetArrayLength,Lflow_op_length
   \row OP_NewObject,Lflow_op_object
   \row OP_InitField,Lflow_op_init
+  \row OP_GetTyped,Lflow_op_typed,FC_PLAIN,9
+  \row OP_SetTyped,Lflow_op_set_typed,FC_PLAIN,9
   \row OP_NewResult,Lflow_op_skip
   \row OP_InstanceOf,Lflow_op_generic
   \row OP_CloneArray,Lflow_op_generic,FC_PLAIN,3

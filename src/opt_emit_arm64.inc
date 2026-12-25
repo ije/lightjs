@@ -74,6 +74,7 @@ Lopt_emit:
   orr w0,w0,w2,lsr 2
   str w0,[x1]
 91:
+  bl Ljit_deep_start
   bl Ljit_base
   // The caller already put the arguments and receiver in their homes.
   // A spill-free leaf reads them through x21 and keeps its native
@@ -423,9 +424,7 @@ Lopt_lower:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
-  opt_emit ldr x16,[x22,ARRAY_PROTO]
-  opt_emit ldr x17,[x22,ITER_ARRAY_PROTO]
-  opt_emit orr x16,x16,x17
+  opt_emit ldr x16,[x22,ITERATION_CHANGED]
   opt_emit cmp x16,0
   opt_guard NE
   b Lopt_advance

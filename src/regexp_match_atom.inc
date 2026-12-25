@@ -63,8 +63,12 @@ Lregexp_simple:
   ld(B,R,16)
   cmp D,REGEXP_CHAR
   ne 1f
-  invoke(Lregexp_equal)
-  jump Lregexp_simple_result
+  cmp A,B
+  eq Lregexp_simple_yes
+  ld(C,K,16)
+  mask(C,REGEXP_I)
+  jz(C,Lregexp_simple_no)
+  jump Lregexp_set_match
 1:
   cmp D,REGEXP_ANY
   ne 1f
@@ -81,9 +85,78 @@ Lregexp_simple:
   invoke(Lregexp_category)
   jump Lregexp_simple_result
 
+// Folding and long classes are slow to test. Keep the answers for characters
+// above ASCII in weak rows of 64: node and first character, epoch, the known
+// characters and the members. Sets with strings can depend on the input.
+// In: R = node, A = character, D = its operation, B = its operand
 Lregexp_set_match:
-  invoke(Lregexp_set_contains)
+  cmp A,128
+  lo 2f
+  // Only this realm's collections change its epoch.
+  ld(E,S,POOL_MARK)
+  cmp R,E
+  hs 2f
+  cmp R,S
+  lo 2f
+  ld(C,R,48)
+  cmp C,0
+  negv 1f
+  ne 2f
+1:
+  mov C,A
+  shrq(C,6)
+  mov F,R
+  shlq(F,15)
+  bits(F,C)
+  weak_row E,F,G,REGEXP_MEMBER_BITS,REGEXP_MEMBER_OFFSET
+  ld(G,S,REGEXP_EPOCH)
+  ld(H,E,0)
+  cmp H,F
+  ne 1f
+  ld(H,E,8)
+  cmp H,G
+  eq 3f
+1:
+  st(F,E,0)
+  st(G,E,8)
+  imm(F,0)
+  st(F,E,16)
+  st(F,E,24)
+3:
+  mov F,D
+  mov D,A
+  mask(D,63)
+  ld(G,E,16)
+  ld(H,E,24)
+  shr_d G
+  shr_d H
+  mask(G,1)
+  jz(G,1f)
+  mov A,H
+  mask(A,1)
   jump Lregexp_simple_result
+1:
+  keep(E,D)
+  mov D,F
+  invoke(Lregexp_member)
+  take(E,D)
+  imm(G,1)
+  shl_d G
+  ld(H,E,16)
+  bits(H,G)
+  st(H,E,16)
+  mov G,A
+  shl_d G
+  ld(H,E,24)
+  bits(H,G)
+  st(H,E,24)
+  jump Lregexp_simple_result
+2:
+  invoke(Lregexp_member)
+  jump Lregexp_simple_result
+Lregexp_member:
+  cmp D,REGEXP_CHAR
+  eq Lregexp_equal
 Lregexp_set_contains:
   entry
   check_stack fail=Lregexp_overflow

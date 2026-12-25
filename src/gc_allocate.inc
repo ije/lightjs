@@ -1,16 +1,5 @@
 // Allocation from the pool and the linear heap.
 
-// Read a counter that runs at a constant rate. Clobbers on x64: A, C
-.macro mark_ticks dst
-#ifdef __aarch64__
-  mrs \dst,cntvct_el0
-#else
-  rdtsc
-  shl C,32
-  or A,C
-#endif
-.endm
-
 // Pooled allocations use one size byte per eight
 // bytes, with the high bit reserved for marking.
 // In: B = size in bytes
@@ -408,7 +397,7 @@ Lpool_split:
   st(A,S,POOL_FREE)
   st(A,S,POOL_SWEEP)
   st(A,S,POOL_USED)
-  st(A,S,POOL_HEAP)
+  st(A,S,POOL_STATE)
   mark_ticks A
   st(A,S,GC_CLOCK)
   imm(A,GC_MIN_BUDGET)
@@ -502,9 +491,14 @@ Lpool_split:
   shlq(B,3)
   plus(D,B)
   ld(T,S,POOL_MARK)
+  minus(T,GC_RECLAIM)
   cmp D,T
   ls 4f
   mov D,T
+4:
+  cmp D,H
+  hs 4f
+  mov D,H
 4:
   mov B,D
   minus(B,H)
@@ -516,23 +510,50 @@ Lpool_split:
   lo 7f
   jump 8f
 4:
-  // Mark a full pool again only after it gave back enough space or the
-  // linear heap grew enough.
-  cmp E,GC_RECLAIM
-  hs 8f
-  ld(E,S,HEAP)
-  ld(G,S,POOL_HEAP)
-  minus(E,G)
-  shrq(F,2)
-  imm(D,GC_LINEAR)
-  cmp F,D
-  ls 41f
-  mov F,D
-41:
+  // The pool is full except for the reserve. Once that is gone, only the
+  // RangeError itself can use the linear heap.
   imm(D,1)
-  cmp E,F
-  negv Lpool_overflow
-  jump 8f
+  ld(A,S,LIMIT_RAISED)
+  jnz(A,Lpool_overflow)
+  cmp E,GC_RECLAIM
+  hs 42f
+  ld(A,S,POOL_STATE)
+  cmp A,POOL_RETRIED
+  eq 41f
+  cmp A,POOL_TIGHT
+  ne 42f
+  ld(A,S,POOL_LIVE)
+  imm(F,POOL_BYTES-2*GC_RECLAIM)
+  cmp A,F
+  lo 42f
+41:
+  // The handler can drop references, so the next request marks again.
+  mov A,SP
+  st(A,S,POOL_STATE)
+  // Give the error and the handler the last GC_RECLAIM bytes of the pool.
+  ld(D,S,POOL_FRESH)
+  ld(C,S,POOL_MARK)
+  st(C,S,POOL_FRESH)
+  mov A,C
+  minus(C,D)
+  cmp C,32
+  lo Lthrow_limit
+  ld(E,S,POOL_FREE)
+  st(E,D,0)
+  st(A,D,8)
+  st(D,S,POOL_FREE)
+  ld(A,S,POOL_TAG_BASE)
+  shrq(D,3)
+  plus(A,D)
+  shrq(C,3)
+  imm(B,0)
+  system(memset)
+  jump Lthrow_limit
+42:
+  invoke(Lpool_collect)
+  imm(A,POOL_RETRIED)
+  st(A,S,POOL_STATE)
+  jump 82f
 7:
   plus(E,B)
   st(E,S,POOL_USED)
@@ -567,6 +588,12 @@ Lpool_split:
   mov C,B
   shrq(C,3)
 Lpool_open:
+  ld(E,S,POOL_STATE)
+  cmp E,POOL_RETRIED
+  ne 3f
+  imm(E,POOL_TIGHT)
+  st(E,S,POOL_STATE)
+3:
   cmp R,4096
   lo 4f
   st(H,S,POOL_LARGE)
@@ -581,7 +608,7 @@ Lpool_open:
   jump 2f
 8:
   // Mark a new pool early only if that is cheap.
-  ld(A,S,POOL_HEAP)
+  ld(A,S,POOL_STATE)
   jnz(A,81f)
   ld(A,S,POOL_BUDGET)
   imm(B,GC_MIN_BUDGET)
@@ -594,6 +621,7 @@ Lpool_open:
   jump 1b
 81:
   invoke(Lpool_collect)
+82:
   ld(A,S,POOL_SWEEP)
   jz(A,2f)
 6:

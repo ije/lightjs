@@ -214,22 +214,26 @@ Lglobal:
   call Lu32
   cmp eax,[r14+Globals]
   jae Lbad
-  cmp eax,[r14+ImportGlobals]
-  jae 2f
-  mov esi,ebx
-  keep(G,H)
-  mov ebx,r10d
-  mov edx,[r11+FrameHeight]
-  mov [r14+RefBase],edx
-  movzx edx,byte ptr [r11+FrameUnreachable]
-  mov [r14+RefDead],edx
-  jmp Limported_global
-2:
   mov rdx,[r14+AtGlobalTypes]
   movzx ecx,byte ptr [rdx+rax*8+4]
   mov edx,[rdx+rax*8]
+  mov esi,eax
   shl eax,4
   add eax,VmGlobals+AtRdi
+  cmp esi,[r14+ImportGlobals]
+  jae 2f
+  // The slot of an imported global holds its address.
+  space
+  push rcx
+  push rdx
+  mov ecx,MovLoad
+  mov edx,1
+  call Lrm
+  pop rdx
+  pop rcx
+  mov byte ptr [rbp+IndexScale],0x21
+  mov eax,AtIndex
+2:
   push rax
   push rdx
   cmp ebx,OpGlobalGet

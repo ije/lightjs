@@ -441,6 +441,78 @@ Lref_emit:
   mov eax,[r14+RefResult]
   jmp Lhelper
 
+// Cast the object in slot rbx to a struct or array type. One of this instance
+// with the exact type stays where it is. The runtime checks the others.
+Lemit_cast:
+  take(G,H)
+  mov r10d,ebx
+  mov eax,ebx
+  mov edx,126
+  call Lloc
+  mov ecx,MovLoad
+  mov edx,1
+  call Lrm
+  mov edx,[r14+RefImm]
+  shr edx,8
+  dec edx
+  push r15
+  emit LTcast,LTcast_end
+  pop rax
+  mov [rax+1],edx
+  push r15
+  lea eax,[r10+1]
+  call Lspill
+  call Lref_call
+  lea eax,[r10+1]
+  call Lreload
+  pop rcx
+  patch_here
+  mov eax,[r14+RefResult]
+  push_type
+  jmp Lop
+
+// Emit a call of the runtime for the instruction in RefOpcode.
+Lref_call:
+  mov ebx,[r14+RefOpcode]
+  mov rax,[r14+RefImm]
+  mov [rbp+MemImm],rax
+  jmp Lemit_runtime
+
+// The type check has popped the operand into slot rbx.
+Lemit_is_null:
+  take(G,H)
+  mov r10d,ebx
+  lea r9,[rip+Loperations]
+  add r9,(OpI64Eqz-OpI32Eqz)*8
+  jmp Lnumeric_popped
+
+// The index of type eax is in slot rbx.
+Lemit_table_get:
+  take(G,H)
+  mov r10d,ebx
+  mov edx,eax
+  mov ecx,0x8b
+  cmp eax,126
+  jne 1f
+  or ecx,RexW
+1:
+  push rcx
+  mov eax,r10d
+  call Lloc
+  call Lfold_get
+  pop rcx
+  xor edx,edx
+  call Lrm
+  push r15
+  emit LTentry_get,LTentry_get_end
+  mov edi,[r14+RefImm]
+  call Ltable_offset
+  pop rcx
+  mov [rcx+3],eax
+  mov eax,[r14+RefResult]
+  call Lpush_rax
+  jmp Lop
+
 // Access a struct field or array element that is not a vector, or read an array
 // length. The object is in slot r10, then an index, then a value to store.
 Lemit_access:
@@ -541,6 +613,28 @@ Lemit_access:
   mov eax,[r14+RefResult]
   jmp Lload_indexed
 
+LTentry_get:
+  mov rcx,[rdi+Patch32]
+  cmp rax,[rcx]
+  jb 1f
+  jmp qword ptr [rbp+TrapAt]
+1:
+  mov rcx,[rcx+TableData]
+  mov rax,[rcx+rax*8]
+LTentry_get_end:
+LTcast:
+  mov eax,Patch32
+  mov rdx,rdi
+  shl rdx,OwnerShift
+  add rax,rdx
+  test cl,1
+  jnz LTcast_end
+  test rcx,rcx
+  jz LTcast_end
+  cmp [rcx],rax
+  .byte 0x0f,0x84
+  .long 0
+LTcast_end:
 LTobject:
   test rcx,rcx
   jnz 1f
@@ -564,10 +658,7 @@ Lemit_ref_branch:
   call Lspill
   mov r10d,ebx
   push rbx
-  mov ebx,[r14+RefOpcode]
-  mov rax,[r14+RefImm]
-  mov [rbp+MemImm],rax
-  call Lemit_runtime
+  call Lref_call
   lea eax,[r10+1]
   call Lreload
   mov eax,[r14+RefDepth]

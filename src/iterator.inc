@@ -100,6 +100,10 @@ Literator_child:
   addr(B,Literation_next_key)
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
+  cmp R,ArrayNext
+  ne 2f
+  imm(E,WRITABLE+CONFIG+ITERATION_SLOT)
+2:
   st(E,D,24)
   addr(G,Literator_array_tag)
   cmp R,ArrayNext

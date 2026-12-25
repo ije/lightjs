@@ -289,6 +289,8 @@ Lconstruct_direct:
 Lconstruct_dispatch:
   bl Lfresh_instance
 Lconstruct_call:
+  ldr C,[R]
+  str C,[S,NEW_TARGET]
   take(A,B)
   bl Ldispatch_new
 Lconstruct_result:
@@ -329,7 +331,7 @@ Lconstruct_target_call:
 // Size later instances of a prototype by the fields of its first one. An
 // object that outgrows its cell raises the capacity again.
 // In: A = result of a constructor, [R,8] = tagged receiver
-// Clobbers: E, F, G, x9, x10
+// Clobbers: E, F, G, x9-x15
 // Preserves: A, B, C, D, H, T, P, K, J, S, R
 Llearn_layout:
   ldr G,[R,8]
@@ -356,10 +358,30 @@ Llearn_layout:
 2:
   add G,S,SHAPE_ROOTS
   add G,G,24
-  add x9,G,32
+  add x11,G,32
   cmp F,SHAPE_FIELDS*2
-  csel G,G,x9,LS
+  csel G,G,x11,LS
   stp x10,G,[E]
+  // Give the first instance the layout of the later ones, so that code
+  // which has only seen this object fits them too.
+  mov x10,EMPTY_KIND
+  cbz F,3f
+  stp A,B,[sp,-48]!
+  stp D,H,[sp,16]
+  stp T,x30,[sp,32]
+  mov D,x9
+  mov x9,G
+  bl Lshape_rebase
+  ldp T,x30,[sp,32]
+  ldp D,H,[sp,16]
+  ldp A,B,[sp],48
+  cbz G,1f
+  mov x10,SHAPE_TAG
+3:
+  orr x10,x10,G
+  ldr F,[R,8]
+  eor F,F,OBJECT_TAG
+  str x10,[F,OBJ_KIND]
 1:
   ret
 

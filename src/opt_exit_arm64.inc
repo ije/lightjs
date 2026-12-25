@@ -335,6 +335,15 @@ Lopt_exit:
   opt_emit mov w17,OPT_LOOP_THRESHOLD
   b 51f
 50:
+  // Only a guard before the loop has no instruction to blame.
+  ldr x0,[sp,16]
+  orr x0,x0,x14
+  cbnz x0,501f
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,501f
+  opt_emit mov w17,0
+  b 51f
+501:
   opt_emit mov w17,0x7fffffff
 51:
 #ifdef LJS_VM_OPT_DEBUG
@@ -376,7 +385,13 @@ Lopt_exit:
   b 8f
 611:
   ldr x0,[sp,16]
+  cbnz x0,612f
+  ldr x0,[CTX,OPT_LOOP]
   cbz x0,62f
+  // A guard before the loop names no instruction. Do not give up the loop:
+  // Linterp_retire limits how often it is built again.
+  opt_emit ldr x16,[x22,RT_LEAVE]
+  b 8f
 612:
   ldr x1,[CTX,OPT_BLAME]
   ldr w1,[x1,BCP,lsl 2]

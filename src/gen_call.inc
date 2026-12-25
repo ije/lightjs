@@ -55,12 +55,25 @@ Lgen_callee:
   invoke(Lgen_expr)
   leave
 3:
-  keep(B,C)
+  keep(B,B)
   ld(A,R,AST_A)
   invoke(Lgen_expr)
   take(B,C)
+  mov A,R
+  invoke(Lgen_callee_member)
+  leave
+
+// Load callee A from the object in the accumulator, which goes to register B.
+// In: A = AST_MEMBER or AST_INDEX, B = register of the receiver
+// Out: J advanced; the code leaves the callee in the accumulator
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lgen_callee_member:
+  entry
+  mov R,A
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
+  ld32(c,R,AST_KIND)
   cmp C,AST_INDEX
   eq 4f
   imm(A,OP_GetNamed)
@@ -75,6 +88,10 @@ Lgen_callee:
   invoke(Lgen_get_keyed)
   leave
 
+// What Lgen_call evaluates before it reserves the frame.
+#define CALLEE_READY  1  // the callee
+#define CALLEE_OBJECT 2  // the object that the callee is a member of
+
 // A call lays out the callee's frame header and the arguments in
 // consecutive registers. The base is odd to keep the stack aligned.
 Lgen_call:
@@ -87,9 +104,26 @@ Lgen_call:
   ld32(b,B,AST_KIND)
 1:
   cmp B,AST_CALL
+  eq 13f
+  // For f().g() too, or a long chain runs out of registers.
+  cmp B,AST_MEMBER
+  eq 12f
+  cmp B,AST_INDEX
+  ne 2f
+12:
+  ld32(b,A,AST_KIND)
+  cmp B,AST_OPTIONAL
+  eq 2f
+  ld(A,A,AST_A)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_CALL
   ne 2f
   invoke(Lgen_expr)
-  imm(B,1)
+  imm(B,CALLEE_OBJECT)
+  jump 3f
+13:
+  invoke(Lgen_expr)
+  imm(B,CALLEE_READY)
   jump 3f
 2:
   imm(B,0)
@@ -106,6 +140,8 @@ Lgen_call:
   invoke(Lgen_temp)
   ld(B,SP,8)
   jz(B,4f)
+  cmp B,CALLEE_OBJECT
+  eq 42f
   ld(B,SP,0)
   plus(B,6)
   imm(A,OP_Star)
@@ -113,6 +149,14 @@ Lgen_call:
   gen_op OP_LdaUndefined
   ld(B,SP,0)
   plus(B,7)
+  jump 41f
+42:
+  ld(A,R,AST_A)
+  ld(B,SP,0)
+  plus(B,7)
+  invoke(Lgen_callee_member)
+  ld(B,SP,0)
+  plus(B,6)
   jump 41f
 4:
   ld(A,R,AST_A)
@@ -174,11 +218,6 @@ Lgen_call_eval:
   ld(B,SP,0)
   plus(B,8)
   imm(A,OP_Call)
-  ld32(c,R,AST_KIND)
-  cmp C,AST_TAIL
-  ne 61f
-  imm(A,OP_TailCall)
-61:
   invoke(Lgen_op_reg)
   ld(A,R,AST_C)
   st16(a,J,0)

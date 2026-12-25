@@ -76,6 +76,7 @@ Lregexp_run:
   cmp G,0
   eq 1f
   ld(H,R,16)
+  if_rope H,1f
   untag H
   byte(h,H,0)
   cmp H,G
@@ -137,6 +138,7 @@ Lregexp_run:
   st(B,K,56)
   cmp C,RegExpReplace
   eq Lregexp_reuse_result
+  if_rope A,Lregexp_rope
 Lregexp_reuse_failed:
 #ifdef __aarch64__
   str xzr,[R]
@@ -361,14 +363,21 @@ Lregexp_decode:
   b Lregexp_hit
 4:
 #endif
+  // Let the next append make a rope, which keeps the units.
+  ld(D,S,APPEND_OPEN)
+  cmp A,D
+  ne 5f
+  imm(D,0)
+  st(D,S,APPEND_OPEN)
+5:
   invoke(Lstring_shared)
 #ifdef __aarch64__
   ldr D,[S,HEAP]
   add D,D,7
   and D,D,-8
   str D,[S,HEAP]
-Lregexp_decoded:
 #endif
+Lregexp_decoded:
   st(A,K,0)
 #ifdef __aarch64__
   // An ASCII subject has exactly one source byte per UTF-16 unit.
@@ -424,6 +433,26 @@ Lregexp_decoded:
   ld(B,K,72)
   cmp B,0
   eq Lregexp_return
+  jump Lregexp_attempt
+
+// Read the units of a growing rope or flatten it.
+Lregexp_rope:
+  invoke(Lsearch_units)
+  jnz(A,1f)
+  mov A,B
+  st(A,K,48)
+  st(A,R,16)
+  ld(C,K,64)
+  ld(D,K,40)
+  ld(E,K,16)
+  jump Lregexp_reuse_failed
+1:
+  imm(C,0)
+#ifdef __aarch64__
+  st(C,R,0)
+#endif
+  jump Lregexp_decoded
+
 Lregexp_attempt:
   ld(B,K,8)
   cmp P,B
@@ -799,6 +828,10 @@ Lregexp_miss:
   ne 2f
   imm(A,0)
   invoke(Lregexp_set_last)
+  // Saved spans replace the callback, which has a tag.
+  ld(B,R,32)
+  shrq(B,48)
+  jz(B,Lregexp_replace_saved)
   jump Lregexp_replace_end
 2:
   cmp C,RegExpSplit

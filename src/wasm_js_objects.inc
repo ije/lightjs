@@ -415,6 +415,12 @@ Lwasm_table_method:
   cmp B,D
   hi Lthrow_range_error
   st(B,E,TableSize)
+  ld(D,S,WASM_STATE)
+  ld(B,D,MapCharge)
+  shlq(C,3)
+  plus(B,C)
+  shrq(C,3)
+  st(B,D,MapCharge)
   ld(B,E,TableData)
   shlq(F,3)
   plus(B,F)

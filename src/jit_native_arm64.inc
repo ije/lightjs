@@ -164,9 +164,6 @@ Ljit_parse_int:
 
 // The lookup can precede argument evaluation. Check its actual result,
 // then test the arguments and receiver as they are now.
-Ljit_op_TailCall:
-  // Tail calls have no call feedback. Use the method prediction only.
-  mov x10,0
 Ljit_call_native:
   ldrsh x9,[BCP]
   neg x9,x9
@@ -220,9 +217,6 @@ Ljit_call_native:
   cmp w12,8
   b.LS 9f
 82:
-  ldurh w0,[BCP,-2]
-  cmp w0,OP_TailCall
-  b.EQ Ljit_op_interp
   b Ljit_call_plain
 9:
 Ljit_call_direct:

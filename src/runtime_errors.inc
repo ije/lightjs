@@ -36,9 +36,12 @@ Lthrow_limit:
   entry_frame A,B,1f
 2:
   st(S,S,LIMIT_RAISED)
-  addr(A,Lempty)
   imm(B,RangeErr)
+// Throw an error with the constructor id in B that Wasm code cannot catch.
+Lraise_trap:
+  addr(A,Lempty)
   invoke(Lmake_error)
+  st(S,C,ERROR_TRAP)
   imm(B,0)
   st(B,S,LIMIT_RAISED)
   jump Lraise

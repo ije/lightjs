@@ -1,6 +1,7 @@
 // Named access in the object tier. Guards come from the site's cache. A
 // descriptor address is only valid during one MEMBER_EPOCH, so it lives in a
-// record in permanent memory. Lflow_refresh looks the key up again.
+// record outside the code. Lflow_refresh looks the key up again. The code
+// owns the pages of its records. vm_sweep moves them to FREE_RECORDS.
 #define RC_SLOT     0       // descriptor, or first descriptor of Object.prototype
 #define RC_HOLDER   8       // tagged prototype, or first descriptor of the receiver
 #define RC_KEY      16
@@ -15,6 +16,74 @@
 #define RF_INIT     40      // descriptor of the method
 #define RF_APPLY    48      // descriptor of Function.prototype.apply
 #define RF_TARGET   56      // code of the method
+#define RP_NEXT     0
+#define RP_FIRST    8
+#define RP_SIZE     (RP_FIRST+4*RC_SIZE)
+
+// Take room for a record of this code.
+// In: C = size, at most RP_SIZE - RP_FIRST
+// Out: G = record
+// Clobbers: A, T, flags
+Lflow_new_record:
+  mov G,[R+FL_RECORD]
+  lea A,[G+C]
+  cmp A,[R+FL_RECORD_END]
+  ja 1f
+  mov [R+FL_RECORD],A
+  ret
+1:
+  mov G,[S+FREE_RECORDS]
+  test G,G
+  jz 2f
+  mov A,[G+RP_NEXT]
+  mov [S+FREE_RECORDS],A
+  jmp 3f
+2:
+  mov G,[S+SHAPE_NEXT]
+  lea A,[G+RP_SIZE]
+  mov T,A
+  sub T,[S+SHAPE_BASE]
+  cmp T,0x1000000-16
+  ja Lflow_fail
+  mov T,A
+  sub T,S
+  shr T,31
+  jnz Lflow_fail
+  mov [S+SHAPE_NEXT],A
+3:
+  mov A,[R+FL_PAGES]
+  mov [G+RP_NEXT],A
+  mov [R+FL_PAGES],G
+  lea A,[G+RP_SIZE]
+  mov [R+FL_RECORD_END],A
+  add G,RP_FIRST
+  mov [R+FL_RECORD],G
+  jmp Lflow_new_record
+
+// Hand the pages to the published code at A, which has the address of
+// JIT_BLOCK_VALID. Clobbers C, D.
+Lflow_own_records:
+  mov C,[R+JIT_PLAN]
+  mov C,[A+C]
+  mov D,[R+FL_PAGES]
+  mov [C+JIT_BLOCK_RECORDS-JIT_BLOCK_VALID],D
+  ret
+
+// Give the pages of a failed compilation back. Clobbers A, C, D, flags.
+Lflow_drop_records:
+  mov C,[R+FL_PAGES]
+  mov qword ptr [R+FL_PAGES],0
+1:
+  test C,C
+  jz 2f
+  mov A,C
+  mov C,[A+RP_NEXT]
+  mov D,[S+FREE_RECORDS]
+  mov [A+RP_NEXT],D
+  mov [S+FREE_RECORDS],A
+  jmp 1b
+2:
+  ret
 
 // Find or make the record for this instruction and emit its check.
 // In: C = holder, D = RC_* type, E = register of the receiver
@@ -30,11 +99,11 @@ Lflow_fresh:
   movzx eax,word ptr [K+4]
   mov B,[C+A*8]
   untag_key B
-  mov G,[S+SHAPE_NEXT]
   xor D,D
 1:
   cmp D,[R+FL_RECORDS]
   jae 2f
+  mov G,[R+FL_PLACED+D*8]
   cmp B,[G+RC_KEY]
   jne 3f
   cmp H,[G+RC_HOLDER]
@@ -42,20 +111,14 @@ Lflow_fresh:
   cmp F,[R+FL_TYPES+D*8]
   je 4f
 3:
-  add G,RC_SIZE
   inc D
   jmp 1b
 2:
   cmp D,FLOW_RECORDS
   jae Lflow_fail
-  lea A,[G+RC_SIZE]
-  mov C,A
-  sub C,[S+SHAPE_BASE]
-  cmp C,0x1000000-16
-  ja Lflow_fail
-  sub A,S
-  shr A,31
-  jnz Lflow_fail
+  mov C,RC_SIZE
+  call Lflow_new_record
+  mov [R+FL_PLACED+D*8],G
   mov qword ptr [G+RC_SLOT],0
   mov [G+RC_HOLDER],H
   mov [G+RC_KEY],B
@@ -123,26 +186,15 @@ Lflow_fresh:
 // Make a record. In: C = key of the method, D = its code
 // Out: A = offset from S. Clobbers C, D, T, flags.
 Lflow_forward_record:
-  mov T,[R+FL_RECORDS]
-  cmp T,FLOW_RECORDS-1
-  jae Lflow_fail
-  add qword ptr [R+FL_RECORDS],2
-  mov qword ptr [R+FL_TYPES+T*8],-1
-  mov qword ptr [R+FL_TYPES+T*8+8],-1
-  shl T,5
-  add T,[S+SHAPE_NEXT]
-  lea A,[T+2*RC_SIZE]
-  sub A,[S+SHAPE_BASE]
-  cmp A,0x1000000-16
-  ja Lflow_fail
-  mov [T+RC_KEY],C
-  mov [T+RF_TARGET],D
-  mov qword ptr [T+RF_CLOSURE],0
-  mov A,T
+  keep(G,C)
+  mov C,2*RC_SIZE
+  call Lflow_new_record
+  mov A,G
+  take(G,C)
+  mov [A+RC_KEY],C
+  mov [A+RF_TARGET],D
+  mov qword ptr [A+RF_CLOSURE],0
   sub A,S
-  mov C,A
-  shr C,31
-  jnz Lflow_fail
   ret
 
 // Guard the kind C of the object in register E with record F.

@@ -152,6 +152,16 @@ Lopt_write_value:
   b Lopt_advance
 Lopt_load:
   ldrb w0,[STA,NODE_REP]
+  cmp w0,REP_WIDE
+  b.NE 4f
+  // A loop variable that is not a sum gets unsigned words.
+  ssa_interval x1,x27,BCP
+  ldr w1,[x1,INTERVAL_MOVE]
+  opt_node x1,x1
+  ldrb w1,[x1,NODE_OP]
+  cmp w1,OP_Add
+  b.NE Lopt_load_word
+4:
   ldrb w1,[STA,NODE_FLAGS]
   tbnz w1,6,1f
   cmp w0,REP_FP
@@ -224,6 +234,31 @@ Lopt_load:
   opt_emit mov x17,0x3ff0000000000000
   opt_emit cmp x16,x17
   opt_guard NE
+  b Lopt_tagged
+// Load a signed or unsigned word from offset x3 of register w2 into the
+// 64-bit register w24. Comparing the bits excludes negative zero and tags.
+Lopt_load_word:
+  mov w1,16
+  opt_mem ldr x0,[x0]
+  opt_emit fmov d31,x16
+  mov w1,w24
+  mov w2,31
+  mov w3,0
+  opt_rrr fcvtzs x0,d0
+  mov w1,31
+  mov w2,w24
+  opt_rrr scvtf d0,x0
+  opt_emit fmov x17,d31
+  opt_emit cmp x16,x17
+  opt_guard NE
+  opt_emit mov x17,JS_WORD_BIAS
+  mov w1,17
+  mov w2,w24
+  opt_rrr add x0,x0,x17
+  opt_emit lsr x17,x17,33
+  opt_emit cmp x17,0
+  opt_guard NE
+  b Lopt_done
 Lopt_tagged:
   ldrb w10,[STA,NODE_REP]
   cbnz w10,1f

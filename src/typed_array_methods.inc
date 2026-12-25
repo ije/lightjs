@@ -124,20 +124,46 @@ Ltyped_method:
   jump Ldispatch_done
 5:
   plus(C,ArrayMethods-TypedMethods)
+  cmp C,ARRAY_METHOD_toReversed
+  eq Ltyped_changed_copy
+  cmp C,ARRAY_METHOD_toSorted
+  eq Ltyped_changed_copy
   keep(C,E)
   invoke(Ltyped_array_methods)
   take(C,E)
   cmp C,ARRAY_METHOD_filter
   eq Ltyped_species_copy
-  cmp C,ARRAY_METHOD_toReversed
-  eq 1f
-  cmp C,ARRAY_METHOD_toSorted
-  eq 1f
   cmp C,ARRAY_METHOD_with
   ne Ldispatch_done
-1:
+  // Without a change of the length the result is a view already.
+  imm(B,ObjTag)
+  cmp A,B
+  hs Ldispatch_done
   ld(C,E,TYPED_KIND)
   jump Ltyped_copy
+
+// Copy the view, then change the copy in place.
+Ltyped_changed_copy:
+  keep(C,F)
+  keep(D,D)
+  tag_object A,E
+  ld(C,E,TYPED_KIND)
+  mov D,SP
+  keep(A,A)
+  imm(F,1)
+  invoke(Ltyped_create)
+  plus(SP,16)
+  take(D,B)
+  take(C,F)
+  mov E,A
+  untag E
+  minus(C,ARRAY_METHOD_toReversed-ARRAY_METHOD_reverse)
+  cmp C,ARRAY_METHOD_reverse
+  eq 1f
+  imm(C,ARRAY_METHOD_sort)
+1:
+  invoke(Ltyped_array_methods)
+  jump Ldispatch_done
 
 Ltyped_species_copy:
   untag A

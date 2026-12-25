@@ -149,17 +149,46 @@ Lset_flat:
   st(A,E,0)
   leave
 Larray_set_dense:
-  cmp D,SPARSE_MIN
-  lo 1f
   ld(B,C,ARR_LENGTH)
   cmp D,B
+  lo 1f
+  eq Lgrow_dense
+  cmp D,SPARSE_MIN
+  hs Lsparse_index
+  plus(B,SPARSE_GAP)
+  cmp D,B
   hi Lsparse_index
+1:
   imm(B,DENSE_MAX)
   cmp D,B
   hs Lsparse_index
-1:
   mov B,D
   imm(R,0)
+  jump Lstore_index
+
+// The dense part of a sparse array grows. Once it fills a sixteenth of the
+// length, move the other elements next to it. Check whenever it doubles.
+Lgrow_dense:
+  ld(E,C,ARR_BACKING)
+  jz(E,1b)
+  untag E
+  ld(F,E,SPARSE_LENGTH)
+  shlq(B,4)
+  cmp B,F
+  lo 1b
+  mov B,D
+  minus(B,1)
+  mask(B,D)
+  jnz(B,1b)
+  cmp F,D
+  ls 1b
+  keep(A,D)
+  keep(C,C)
+  invoke(Larray_densify)
+  take(C,D)
+  take(A,D)
+  jump 1b
+
 // A = value, B = index, C = raw array. R selects the result on exit.
 Lstore_index:
 #ifndef __aarch64__

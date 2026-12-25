@@ -81,7 +81,7 @@ Lwasm_call:
   ld(B,A,VmNext)
   ld(C,A,AtStackLimit)
   cmp B,C
-  hi Lthrow_range_error
+  hi Lthrow_limit
   mov A,B
   st(A,R,TYPED_DATA)
   ld(B,R,0)

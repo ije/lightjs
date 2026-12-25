@@ -384,7 +384,8 @@ Ljit_op_LdaLate:
   tst x0,-1-WRITABLE-ENUMERABLE-CONFIG
   b.NE 2f
   mov x11,0
-  bl Ljit_depend
+  ldr x0,[x4,PROP_KEY]
+  bl Ljit_depend_key
   cbz x0,2f
   str x4,[sp,8]
   bl Ljit_next_stub

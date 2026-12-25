@@ -68,8 +68,18 @@ Lgen_super_key:
   jz(B,1f)
   invoke(Lgen_derived_this)
 1:
+  // A name keeps its permanent address, which the member cache needs.
   ld(A,R,AST_A)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_STRING
+  eq 1f
   invoke(Lgen_expr)
+  leave
+1:
+  ld(A,A,AST_A)
+  imm(B,StrTag)
+  bits(A,B)
+  invoke(Lgen_load_const)
   leave
 
 // A = reference, B nonzero to read the old value. Return the pair in A,C.

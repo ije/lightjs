@@ -249,6 +249,19 @@ Lparse_scope_resolve:
   st(E,D,FUNC_NCONTEXT)
   jump 4f
 Lparse_scope_unresolved:
+  ld(C,T,SCOPE_NAMES)
+  jz(C,50f)
+  keep(A,H)
+  ld(A,A,AST_A)
+  invoke(Lparse_eval_name)
+  mov B,A
+  take(A,H)
+  ld(G,A,AST_C)
+  jz(D,50f)
+  // Later references to the name find it at once.
+  st(D,B,NAME_VAR)
+  jump Lparse_scope_resolve
+50:
   jnz(H,51f)
   // Generation skips some operands, so check private names here.
   ld32(c,A,AST_KIND)
@@ -592,6 +605,89 @@ Lparse_list_slot:
 2:
   ret
 
+// Spread the hash in REG over the index of a list of names. debug.c does it too.
+.macro spread_hash reg,tmp
+  calendar_const \tmp,0x9e3779b1
+  product \reg,\tmp
+  shrq(\reg,20)
+.endm
+
+// Find a variable of scope T. The caller's scopes of eval code hold only the
+// variables found so far. Take another one from the names of the scope.
+// In: A = name entry, T = scope
+// Out: D = variable or zero
+// Clobbers: E, F, G, H, J
+// Preserves: A, B, C, T, P, K, S, R
+Lparse_eval_name:
+  entry
+  mov D,T
+  plus(D,SCOPE_VARS)
+  mov E,T
+  plus(E,SCOPE_VARS_INDEX)
+  invoke(Lparse_find)
+  jnz(D,9f)
+  ld(R,T,SCOPE_NAMES)
+  jz(R,9f)
+  keep(A,B)
+  keep(C,T)
+  ld32(g,A,NAME_HASH)
+  spread_hash G,F
+1:
+  ld32(f,R,NAMES_MASK)
+  mask(G,F)
+  // The index follows the entries.
+  ld32(h,R,NAMES_COUNT)
+  shlq(H,2)
+  plus(H,G)
+  shlq(H,2)
+  plus(H,R)
+  ld32(d,H,NAMES_LIST)
+  jz(D,8f)
+  minus(D,1)
+  shlq(D,4)
+  plus(D,R)
+  plus(D,NAMES_LIST)
+  keep(G,D)
+  ld(B,SP,32)
+  ld(B,B,NAME_KEY)
+  ld(A,D,EVAL_NAME_TEXT)
+  system(strcmp)
+  take(G,D)
+  jz(A,2f)
+  plus(G,1)
+  jump 1b
+2:
+  ld(T,SP,8)
+  parse_alloc VAR_SIZE
+  ld(B,SP,16)
+  st(B,A,VAR_NAME)
+  ld(B,T,SCOPE_FN)
+  st(B,A,VAR_FN)
+  ld16(b,D,EVAL_NAME_KIND)
+  st32(b,A,VAR_KIND)
+  imm(B,-2)
+  st32(b,A,VAR_INIT)
+  ld32(c,D,EVAL_NAME_SLOT)
+  ld16(b,D,EVAL_NAME_WHERE)
+  st32(b,A,VAR_WHERE)
+  cmp B,WHERE_GLOBAL
+  eq 3f
+  cmp B,WHERE_IMPORT
+  ne 4f
+3:
+  shlq(C,3)
+4:
+  st(C,A,VAR_SLOT)
+  ld(B,T,SCOPE_VARS)
+  st(B,A,VAR_NEXT)
+  st(A,T,SCOPE_VARS)
+  mov D,A
+8:
+  take(C,T)
+  take(A,B)
+9:
+  leave
+
 // Search a list of scope T without an open frame.
 .macro parse_find list,index
   mov D,T
@@ -788,28 +884,36 @@ Lparse_declare_check_eval:
   ld(G,T,SCOPE_PARENT)
 501:
   jz(G,53f)
-  ld(D,G,SCOPE_VARS)
+  ld(D,G,SCOPE_NAMES)
   jz(D,511f)
   jz(F,502f)
   ld(E,G,SCOPE_FN)
   if_encloses E,F,H,52f
 502:
-51:
+  // The newest binding of the name hides its parameter or own name.
+  keep(T,G)
+  mov T,G
+  entry
+  invoke(Lparse_eval_name)
+#ifdef __aarch64__
+  take(R,x30)
+#else
+  pop R
+#endif
+  take(T,G)
+  ld(F,S,EVAL_TARGET)
   jz(D,511f)
-  ld(E,D,VAR_NAME)
-  cmp E,A
-  ne 512f
   ld32(e,D,VAR_KIND)
   cmp E,VAR_SELF
-  eq 512f
+  eq 511f
   cmp E,VAR_OUTER
-  eq 512f
+  eq 511f
   minus(E,TOK_LET)
   cmp E,1
   ls Lcompile_eval_conflict
   ld(E,S,EVAL_VARS)
   cmp G,E
-  ne 512f
+  ne 511f
   ld(E,T,SCOPE_DECLS)
   st(E,J,0)
   st(A,J,8)
@@ -817,9 +921,6 @@ Lparse_declare_check_eval:
   st(J,T,SCOPE_DECLS)
   plus(J,24)
   jump 42b
-512:
-  ld(D,D,VAR_NEXT)
-  jump 51b
 511:
   ld(G,G,SCOPE_PARENT)
   jump 501b
@@ -977,13 +1078,11 @@ Lparse_annex_vars:
   ld(A,A,VAR_NAME)
   ld(D,R,AST_C)
 2:
-  keep(D,D)
+  keep(D,T)
+  mov T,D
+  invoke(Lparse_eval_name)
   mov E,D
-  plus(D,SCOPE_VARS)
-  plus(E,SCOPE_VARS_INDEX)
-  invoke(Lparse_find)
-  mov E,D
-  take(D,F)
+  take(D,T)
 3:
   jz(E,5f)
   ld(F,E,VAR_NAME)
@@ -1028,6 +1127,8 @@ Lparse_annex_vars:
   ld(D,D,SCOPE_PARENT)
   jz(D,6f)
   ld(E,D,SCOPE_VARS)
+  ld(F,D,SCOPE_NAMES)
+  bits(E,F)
   jz(E,5b)
   ld(F,S,EVAL_TARGET)
   jz(F,2b)

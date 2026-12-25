@@ -8,7 +8,7 @@
 enum { FRESH = 1, REQUEST = 2, STEP = 4 };     // struct debug, active
 enum { SITE_BREAK = 1, SITE_STATEMENT = 2 };   // struct debug, flags
 
-struct with { uint32_t position, slot, hops; };
+struct with { struct names *names; uint32_t slot, hops; };  // the names around it
 
 struct site {
   struct scope *scope;
@@ -17,21 +17,26 @@ struct site {
   size_t with_count;
 };
 
-struct variable {
-  char *name;  // NULL for an eval object
-  uint32_t hops, slot;
-  uint16_t kind, where;
+// What a direct eval sees of a scope, with the layout of NAMES_*. The records
+// of ljs_frame_eval refer to it, and the code of nested evals keeps it.
+struct names {
+  struct names *parent;
+  uint32_t count, up, mask, unused;
+  struct { char *text; uint32_t slot; uint16_t kind, where; } list[];
 };
 
-// The names of a scope as a direct eval in it needs them (Lgen_snapshot).
+struct object { uint32_t hops, slot; };
+
 struct scope {
   struct scope *next, *parent;
   const void *key, *own;    // this scope and that of the caller's variables, in the arena
+  struct names *names;      // or NULL without any
   uint32_t up;              // context hops to the function of the parent
+  uint32_t hops;            // to the context of its own function
   uint32_t strict, target_hops, target_slot, flags;
   uint64_t declarations;
-  uint32_t eval_count, count;
-  struct variable list[];   // the eval objects of the enclosing functions come last
+  uint32_t object_count;
+  struct object objects[];  // the eval objects of the enclosing functions
 };
 
 struct point {
@@ -72,6 +77,48 @@ static void release(struct source *source) {
   free((void *)source->info.text);
 }
 
+// The place of a name in the hash, or of the free slot for it.
+static uint32_t *name_slot(struct debug *d, ljs_script *s, const char *name) {
+  uint64_t hash = 0xcbf29ce484222325 ^ (uintptr_t)s >> 12;
+  for (const char *p = name; *p; p++) hash = (hash ^ (unsigned char)*p) * 0x100000001b3;
+  for (size_t i = hash ^ hash >> 32;; i++) {
+    uint32_t *slot = d->names + (i & (d->names_size - 1));
+    if (!*slot) return slot;
+    const ljs_source *info = &d->sources[*slot - 1].info;
+    if (info->realm == s && !strcmp(info->name, name)) return slot;
+  }
+}
+
+// Build the hash again with room for one more source.
+static int index_names(struct debug *d) {
+  size_t size = 64;
+  while (size <= d->source_count * 2) size *= 2;
+  uint32_t *names = calloc(size, sizeof *names);
+  if (!names) return 0;
+  free(d->names);
+  d->names = names;
+  d->names_size = size;
+  for (size_t i = 0; i < d->source_count; i++) *name_slot(d, d->sources[i].info.realm, d->sources[i].info.name) = i + 1;
+  return 1;
+}
+
+// Say if the collector freed the text of a source. Text outside the pool stays.
+static int is_dead(const struct source *source) {
+  uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START), sweep = WORD(s, POOL_SWEEP);
+  if (!source->base || source->info.text || source->base < start || source->base >= WORD(s, POOL_FRESH)) return 0;
+  const unsigned char *tag = (unsigned char *)WORD(s, POOL_MARK) + (source->base - start) / 8;
+  return !(sweep && (uintptr_t)tag >= sweep ? *tag & 128 : *tag);
+}
+
+static void forget_dead(struct debug *d) {
+  size_t count = 0;
+  for (size_t i = 0; i < d->source_count; i++) {
+    if (is_dead(d->sources + i)) release(d->sources + i);
+    else d->sources[count++] = d->sources[i];
+  }
+  d->source_count = count;
+}
+
 // The realm goes away. Debug code keeps the ids of its sources.
 void js_debug_forget(ljs_script *s) {
   struct debug *d = debug_of(s);
@@ -86,6 +133,8 @@ void js_debug_forget(ljs_script *s) {
     } else release(source);
   }
   d->source_count = count;
+  // Later sources find no hash and build a new one.
+  d->names_size = 0;
 }
 
 void js_debug_free(ljs_script *s) {
@@ -96,11 +145,11 @@ void js_debug_free(ljs_script *s) {
   for (size_t i = 0; i < d->point_count; i++) free(d->points[i].name);
   for (struct scope *c = d->scopes, *next; c; c = next) {
     next = c->next;
-    for (uint32_t i = 0; i < c->count; i++) free(c->list[i].name);
-    free(c);
+    for (uint32_t i = 0; c->names && i < c->names->count; i++) free(c->names->list[i].text);
+    free(c->names), free(c);
   }
   free(d->flags), free(d->sources), free(d->sites), free(d->points);
-  free(d->list), free(d->frames), free(d->names), free(d);
+  free(d->list), free(d->frames), free(d->variables), free(d->names), free(d);
 }
 
 // The compiler starts with the text at SOURCE. Without debug code only named
@@ -118,8 +167,15 @@ ENTRY void js_debug_source(ljs_script *s) {
   else if (host && text != *(const char **)(host + HOST_PRELUDE)) name = (*(const ljs_module **)host)->name;
   int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
   struct source *source = NULL;
-  for (size_t i = 0; !debug && i < d->source_count && !source; i++)
-    if (d->sources[i].info.realm == s && !strcmp(d->sources[i].info.name, name)) source = d->sources + i;
+  uint32_t *slot = NULL;
+  if (!debug) {
+    if (d->source_count * 2 >= d->names_size) {
+      forget_dead(d);
+      if (!index_names(d)) return;
+    }
+    slot = name_slot(d, s, name);
+    if (*slot) source = d->sources + *slot - 1;
+  }
   if (!source) {
     struct source *list = grow(d->sources, d->source_count, &d->source_capacity, sizeof *list);
     char *copy = strdup(name), *whole = debug ? strdup(text) : NULL;
@@ -129,6 +185,7 @@ ENTRY void js_debug_source(ljs_script *s) {
       return;
     }
     source = list + d->source_count++;
+    if (slot) *slot = d->source_count;
     source->info = (ljs_source){copy, whole, 0, s};
     if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
   }
@@ -166,6 +223,72 @@ static uint32_t depth(uintptr_t from, uintptr_t to) {
   return 0;
 }
 
+// The innermost scope from C outwards that has names. HOPS leads there.
+static struct scope *named(struct scope *c, uint32_t *hops) {
+  *hops = 0;
+  for (; c && !c->names; c = c->parent) *hops += c->up;
+  if (c) *hops += c->hops;
+  return c;
+}
+
+// Does eval need variable V? The same choice as if_eval_hidden.
+static int visible(ljs_script *s, uintptr_t key, uintptr_t v) {
+  uint32_t where = HALF(v, VAR_WHERE);
+  if (where == WHERE_REGISTER || where == WHERE_EVAL || HALF(v, VAR_KIND) == VAR_SHADOW) return 0;
+  return where != WHERE_GLOBAL || WORD(key, SCOPE_KIND) != SCOPE_SCRIPT || WORD(s, MODULE_CURRENT);
+}
+
+static size_t names_size(uint32_t count, uint32_t slots) {
+  return sizeof(struct names) + count * sizeof *((struct names *)0)->list + slots * sizeof(uint32_t);
+}
+
+// Copy the names that the record of the running eval has for a scope.
+static struct names *copy_names(const struct names *from) {
+  size_t size = names_size(from->count, from->mask + 1);
+  struct names *names = malloc(size);
+  if (!names) return NULL;
+  memcpy(names, from, size);
+  for (names->count = 0; names->count < from->count; names->count++)
+    if (!(names->list[names->count].text = strdup(from->list[names->count].text))) break;
+  return names;
+}
+
+// See Lgen_scope_list. Return NULL if there are no names or no memory.
+static struct names *list_names(ljs_script *s, uintptr_t key) {
+  uint32_t count = 0, slots = 4;
+  for (uintptr_t v = WORD(key, SCOPE_VARS); v; v = WORD(v, VAR_NEXT)) count += visible(s, key, v);
+  if (!count) return NULL;
+  while (slots < count * 2) slots *= 2;
+  struct names *names = calloc(1, names_size(count, slots));
+  if (!names) return NULL;
+  names->mask = slots - 1;
+  uint32_t *index = (uint32_t *)(names->list + count);
+  size_t scope_kind = WORD(key, SCOPE_KIND);
+  for (uintptr_t v = WORD(key, SCOPE_VARS); v; v = WORD(v, VAR_NEXT)) {
+    if (!visible(s, key, v)) continue;
+    uint32_t where = HALF(v, VAR_WHERE), kind = HALF(v, VAR_KIND);
+    uintptr_t home = WORD(v, VAR_FN), name = WORD(v, VAR_NAME);
+    size_t slot = WORD(v, VAR_SLOT);
+    if (where == WHERE_CONTEXT) slot += WORD(home, FUNC_ARG_PREFIX);
+    else if (where != WHERE_ITER) slot >>= 3;
+    if (scope_kind == SCOPE_BLOCK) {
+      if (kind == TOK_FUNCTION) kind = TOK_LET;
+    } else if (scope_kind == SCOPE_PARAMS) {
+      if (kind != VAR_SELF) kind = TOK_LET;
+    } else if (WORD(home, FUNC_DEFAULTS) && (!kind || kind == VAR_PARAM || kind == VAR_ARGUMENTS)) kind = VAR_OUTER;
+    char *text = strdup((char *)WORD(name, NAME_KEY));
+    if (!text) break;
+    uint32_t at = (HALF(name, NAME_HASH) * 0x9e3779b1ull >> 20) & names->mask, i = names->count++;
+    while (index[at]) at = (at + 1) & names->mask;
+    index[at] = i + 1;
+    names->list[i].text = text;
+    names->list[i].slot = slot;
+    names->list[i].kind = kind;
+    names->list[i].where = where;
+  }
+  return names;
+}
+
 // Write down the variables of the scope at KEY in the arena. The layout of
 // all contexts is final during code generation.
 static struct scope *scope_at(ljs_script *s, struct debug *d, uintptr_t key) {
@@ -174,17 +297,17 @@ static struct scope *scope_at(ljs_script *s, struct debug *d, uintptr_t key) {
   struct scope *up = scope_at(s, d, parent);
   if (parent && !up) return NULL;
   uint32_t count = 0;
-  for (uintptr_t v = WORD(key, SCOPE_VARS); v; v = WORD(v, VAR_NEXT)) count++;
-  for (uintptr_t p = f; p; p = WORD(p, FUNC_PARENT)) count++;
-  struct scope *c = calloc(1, sizeof *c + count * sizeof *c->list);
+  for (uintptr_t p = f; p; p = WORD(p, FUNC_PARENT)) count += (WORD(p, FUNC_FLAGS) & FUNC_FLAG_EVAL_CALL) != 0;
+  struct scope *c = calloc(1, sizeof *c + count * sizeof *c->objects);
   if (!c) return NULL;
   size_t flags = WORD(f, FUNC_FLAGS), outer;
   c->next = d->scopes;
   d->scopes = c;
   c->parent = up;
   c->key = (void *)key;
-  if (parent) c->up = depth(f, WORD(parent, SCOPE_FN)) - (HALF(WORD(parent, SCOPE_FN), FUNC_NITER) != 0);
-  if (parent && WORD(parent, SCOPE_FN) == f) c->up = 0;
+  c->hops = HALF(f, FUNC_NITER) != 0;
+  if (parent && WORD(parent, SCOPE_FN) != f)
+    c->up = depth(f, WORD(parent, SCOPE_FN)) - (HALF(WORD(parent, SCOPE_FN), FUNC_NITER) != 0);
   c->strict = flags & FUNC_FLAG_STRICT;
   if (!c->strict) c->own = (void *)(flags & FUNC_FLAG_SCRIPT ? WORD(s, EVAL_VARS) : WORD(f, FUNC_SCOPE));
   c->declarations = -1;
@@ -200,28 +323,17 @@ static struct scope *scope_at(ljs_script *s, struct debug *d, uintptr_t key) {
   c->flags = outer & (FUNC_FLAG_METHOD | FUNC_FLAG_FIELD | FUNC_FLAG_DERIVED);
   if (outer & FUNC_FLAG_CLASS) c->flags |= FUNC_FLAG_METHOD;
   if (c->flags && flags & FUNC_FLAG_ARROW) c->flags |= FUNC_FLAG_SUPER_ARROW;
-  // The same choice as Lgen_snap_walk.
-  size_t scope_kind = WORD(key, SCOPE_KIND);
-  for (uintptr_t v = WORD(key, SCOPE_VARS); v; v = WORD(v, VAR_NEXT)) {
-    uint32_t where = HALF(v, VAR_WHERE), kind = HALF(v, VAR_KIND);
-    if (where == WHERE_REGISTER || where == WHERE_EVAL || kind == VAR_SHADOW) continue;
-    if (where == WHERE_GLOBAL && scope_kind == SCOPE_SCRIPT && !WORD(s, MODULE_CURRENT)) continue;
-    uintptr_t home = WORD(v, VAR_FN);
-    size_t slot = WORD(v, VAR_SLOT);
-    if (where == WHERE_CONTEXT) slot += WORD(home, FUNC_ARG_PREFIX);
-    else if (where != WHERE_ITER) slot >>= 3;
-    if (scope_kind == SCOPE_BLOCK) {
-      if (kind == TOK_FUNCTION) kind = TOK_LET;
-    } else if (scope_kind == SCOPE_PARAMS) {
-      if (kind != VAR_SELF) kind = TOK_LET;
-    } else if (WORD(home, FUNC_DEFAULTS) && (!kind || kind == VAR_PARAM || kind == VAR_ARGUMENTS)) kind = VAR_OUTER;
-    char *name = strdup((char *)WORD(WORD(v, VAR_NAME), NAME_KEY));
-    if (!name) return NULL;
-    c->list[c->count++] = (struct variable){name, depth(f, home), slot, kind, where};
-  }
   for (uintptr_t p = f; p; p = WORD(p, FUNC_PARENT))
     if (WORD(p, FUNC_FLAGS) & FUNC_FLAG_EVAL_CALL)
-      c->list[c->count + c->eval_count++] = (struct variable){NULL, depth(f, p), WORD(p, FUNC_EVAL_SLOT), 0, 0};
+      c->objects[c->object_count++] = (struct object){depth(f, p), WORD(p, FUNC_EVAL_SLOT)};
+  uintptr_t known = WORD(key, SCOPE_NAMES);
+  c->names = known > 1 ? copy_names((struct names *)known) : list_names(s, key);
+  uint32_t hops;
+  struct scope *around = named(up, &hops);
+  if (c->names) {
+    c->names->parent = around ? around->names : NULL;
+    c->names->up = around ? c->up + hops - c->hops : 0;
+  }
   WORD(key, SCOPE_CALLEE) = (uintptr_t)c;
   return c;
 }
@@ -249,10 +361,10 @@ ENTRY size_t js_debug_site(ljs_script *s, uintptr_t node) {
   for (uintptr_t w = WORD(s, GEN_WITH); w; w = WORD(w, 0)) {
     struct with *list = realloc(site->withs, (site->with_count + 1) * sizeof *list);
     if (!list) break;
-    uint32_t position = 0;
-    for (uintptr_t c = key; c && c != WORD(w, 8); c = WORD(c, SCOPE_PARENT)) position += 2;
+    uint32_t hops;
+    struct scope *outer = named(scope_at(s, d, WORD(w, 8)), &hops);
     site->withs = list;
-    list[site->with_count++] = (struct with){position, WORD(w, 24) >> 3, -1 - WORD(w, 32)};
+    list[site->with_count++] = (struct with){outer ? outer->names : NULL, WORD(w, 24) >> 3, -1 - WORD(w, 32)};
   }
   return d->site_count++;
 }
@@ -360,18 +472,16 @@ size_t ljs_frame_names(ljs_script *s, size_t frame, const ljs_name **names) {
   if (!site) return 0;
   struct debug *d = debug_of(s);
   size_t count = 0;
-  for (struct scope *c = site->scope; c; c = c->parent) count += c->count;
-  ljs_name *list = realloc(d->names, (count + 1) * sizeof *list);
+  for (struct scope *c = site->scope; c; c = c->parent) count += c->names ? c->names->count : 0;
+  ljs_name *list = realloc(d->variables, (count + 1) * sizeof *list);
   if (!list) return 0;
-  d->names = list;
+  d->variables = list;
   count = 0;
   uint32_t level = 0;
   for (struct scope *c = site->scope; c; c = c->parent, level++) {
-    for (uint32_t i = 0; i < c->count; i++) {
-      const struct variable *v = c->list + i;
-      // Private names and those of the JSX runtime
-      if (*v->name != '#') list[count++] = (ljs_name){v->name, level};
-    }
+    // Private names and those of the JSX runtime
+    for (uint32_t i = 0; c->names && i < c->names->count; i++)
+      if (*c->names->list[i].text != '#') list[count++] = (ljs_name){c->names->list[i].text, level};
   }
   if (names) *names = list;
   return count;
@@ -382,35 +492,27 @@ uint64_t *js_debug_record(ljs_script *s, size_t frame, uintptr_t *k) {
   struct site *site = frame_site(s, frame, k);
   if (!site || !site->scope) return NULL;
   struct scope *top = site->scope;
-  size_t count = top->eval_count;
-  for (struct scope *c = top; c; c = c->parent) count += c->count;
-  char *memory = calloc(1, 80 + count * 24 + site->with_count * 24);
+  size_t size = top->object_count * sizeof *top->objects;
+  char *memory = calloc(1, SITE_HEAD + SITE_LIST + size + site->with_count * 24);
   if (!memory) return NULL;
-  char *r = memory + 56, *out = r + 24;
-  uint32_t hops = 0, number = 0;
-  for (struct scope *c = top; ; hops += c->up, number += 2, c = c->parent) {
-    // The eval objects come after the variables of all scopes.
-    uint32_t first = c ? 0 : top->count, n = c ? c->count : top->eval_count;
-    for (uint32_t i = first; i < first + n; i++, out += 24) {
-      const struct variable *v = (c ? c : top)->list + i;
-      WORD(out, 0) = (uintptr_t)v->name;
-      HALF(out, 8) = v->hops + (c ? hops : 0);
-      HALF(out, 12) = v->slot;
-      HALF(out, 16) = v->kind | (uint32_t)v->where << 16;
-      HALF(out, 20) = c ? number + (c->key == top->own) : 0;
-    }
-    if (!c) break;
-  }
-  WORD(r, 0) = top->strict;
-  WORD(r, 8) = count;
-  WORD(r, 16) = top->declarations;
+  char *r = memory + SITE_HEAD, *out = r + SITE_LIST + size;
+  uint32_t hops;
+  struct scope *inner = named(top, &hops);
+  WORD(r, SITE_STRICT) = top->strict;
+  WORD(r, SITE_NAMES) = (uintptr_t)(inner ? inner->names : NULL);
+  WORD(r, SITE_TARGET) = top->declarations;
+  HALF(r, SITE_OBJECTS) = top->object_count;
+  HALF(r, SITE_HOPS) = hops;
+  for (struct scope *c = inner; c && top->own; c = c->parent)
+    if (c->key == top->own) WORD(r, SITE_OWN) = (uintptr_t)c->names;
+  memcpy(r + SITE_LIST, top->objects, size);
   HALF(r, -48) = top->target_hops;
   HALF(r, -32) = top->target_slot;
   HALF(r, -28) = top->flags;
   for (size_t i = 0; i < site->with_count; i++, out += 24) {
     WORD(out, 0) = WORD(r, -56);
     WORD(r, -56) = (uintptr_t)out;
-    WORD(out, 8) = site->withs[i].position;
+    WORD(out, 8) = (uintptr_t)site->withs[i].names;
     HALF(out, 16) = site->withs[i].slot;
     HALF(out, 20) = HALF(r, -44) = site->withs[i].hops;
   }

@@ -274,29 +274,33 @@ Lbigint_literal_digits:
   st(E,S,BIG_N)
   jump 8f
 Lbigint_decimal:
-  // Fold 19 digits into a limb, then multiply the number and add it.
+  // Fold 19 digits into a limb, from the last digit on.
+  mov H,P
+1:
   imm(T,0)
   imm(F,1)
   imm(G,19)
-1:
-  cmp B,P
-  hs 2f
-  byte(a,B,0)
-  plus(B,1)
-  cmp A,95
-  eq 1b
-  minus(A,48)
-  product T,C
-  product F,C
-  plus(T,A)
-  minus(G,1)
-  jnz(G,1b)
 2:
-  mov H,R
-  invoke(Llimbs_mad)
-  imm(C,10)
-  cmp B,P
-  lo Lbigint_decimal
+  cmp H,B
+  ls 3f
+  minus(H,1)
+  byte(a,H,0)
+  cmp A,95
+  eq 2b
+  minus(A,48)
+  product A,F
+  plus(T,A)
+  product F,C
+  minus(G,1)
+  jnz(G,2b)
+3:
+  st(T,E,0)
+  plus(E,8)
+  cmp H,B
+  hi 1b
+  keep(E,E)
+  invoke(Llimbs_join)
+  take(E,A)
   mov C,E
   minus(E,R)
   shlq(E,1)

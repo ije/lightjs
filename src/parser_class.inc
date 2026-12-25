@@ -47,6 +47,7 @@ Lparse_decorators:
 // methods close over a separate immutable name.
 Lparse_class_body:
   entry
+  check_stack 0,Lcompile_limit
   keep(A,A)
   parse_node AST_CLASS,AST_CLASS_SIZE
   mov R,A

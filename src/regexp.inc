@@ -121,7 +121,7 @@ Lregexp_method:
   ld(A,D,-16)
 2:
   imm(C,Template)
-  invoke(Lunary)
+  invoke(Lunary_code)
   take(B,C)
   cmp C,RegExpMatch
   eq Lregexp_match_string

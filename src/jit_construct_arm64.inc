@@ -125,7 +125,8 @@ Ljit_op_New:
   cmp x10,x0
   b.HS Ljit_new_initializer
   ldr x0,[x10,FLAGS]
-  tst x0,LEXICAL
+  mov x1,LEXICAL+RETURNS_CALL
+  tst x0,x1
   b.NE Ljit_new_initializer
   cmp x10,x11
   b.EQ Ljit_new_initializer

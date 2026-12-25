@@ -380,7 +380,7 @@ Lbuiltin_proto:
   imm(E,0)
   cmp R,ArrayProto
   ne 1f
-  imm(E,WRITABLE)
+  imm(E,WRITABLE+ARRAY_LENGTH_FLAG)
 1:
   st(E,D,PROP_FLAGS)
   tagged A,IteratorSymbol
@@ -392,6 +392,10 @@ Lbuiltin_proto:
 2:
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
+  cmp R,ArrayProto
+  ne 2f
+  imm(E,WRITABLE+CONFIG+ITERATION_SLOT)
+2:
   st(E,D,PROP_FLAGS)
   cmp R,ArrayProto
   ne 2f

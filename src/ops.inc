@@ -145,7 +145,6 @@
   \row OP_SpreadCall,4,2,1,0,Ljit_op_interp,0
   \row OP_SpreadNew,2,1,1,0,Ljit_op_interp,0
   \row OP_NewTarget,0,0,2,0,Ljit_op_interp,0
-  \row OP_TailCall,12,3,2,0,Ljit_op_TailCall,0
   \row OP_TailEval,14,3,2,0,Ljit_op_interp,0
   \row OP_SpreadTail,4,2,1,0,Ljit_op_interp,0
   \row OP_With,0,0,1,0,Ljit_op_interp,0

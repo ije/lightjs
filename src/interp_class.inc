@@ -58,6 +58,26 @@ Linterp_super_base:
   jump Lsuper_home
 
 Linterp_super_read:
+#ifdef __aarch64__
+  // Methods read cached data without a call.
+  ldr E,[K,FRAME_CONSTS]
+  ldr E,[E,CODE_HDR_DESC]
+  ldr A,[E,FLAGS]
+  mov B,LEXICAL+IS_CLASS
+  tst A,B
+  b.NE 1f
+  ldr C,[K,SELF]
+  untag C
+  ldr C,[C,HOME_OBJECT]
+  cbz C,1f
+  untag C
+  ldr B,[C,PROTO]
+  mov A,R
+  member_load 1f
+  mov R,A
+  interp_next
+1:
+#endif
   st(J,S,INTERP_PC)
   invoke(Linterp_super_base)
   imm(E,0)

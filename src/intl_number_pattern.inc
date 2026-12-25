@@ -31,6 +31,15 @@ Lintl_pattern:
   cmp C,117
   ne 4f
   ld(A,H,INTL_unit)
+  imm(B,Tag)
+  cmp A,B
+  ne 1f
+  ld(A,H,464)
+  untag A
+  invoke(Lintl_plural_form)
+  st(E,R,152)
+  jump 3f
+1:
   untag A
   ld(B,H,464)
   ld(C,H,INTL_unitDisplay)
@@ -264,6 +273,14 @@ Lintl_style_suffix:
   ld(C,R,0)
   cmp C,117
   ne Lintl_finish
+  ld(D,R,64)
+  ld(D,D,INTL_unit)
+  imm(C,Tag)
+  addr(B,Lintl_unit)
+  cmp D,C
+  ne 1f
+  addr(B,Lintl_currency)
+1:
   ld(A,R,120)
   ld(E,R,152)
   invoke(Lintl_unit_output)

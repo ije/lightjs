@@ -11,9 +11,9 @@ Lnumeric_op:
   movzx eax,byte ptr [r9]
   pop_type
   cmp byte ptr [r9+2],1
-  je 1f
+  je Lnumeric_popped
   pop_type
-1:
+Lnumeric_popped:
   movzx eax,byte ptr [r9+3]
   movzx edi,byte ptr [r9+7]
   movzx ebx,byte ptr [r9]

@@ -225,6 +225,60 @@ Literation_untouched:
   cmp C,1
   ret
 
+// In: C = raw object that gets property B or, if B is zero, a new prototype
+// Out: the change is recorded if array iterators inherit from the object and
+//   can find another `return` method
+// Clobbers: D, E, F
+// Preserves: A, B, C, G, H, T, P, K, J, S, R
+Literation_inherit:
+  entry
+  tag_object D,C
+  ld(E,S,REALM_ROOT)
+1:
+  mov F,E
+  plus(F,OBJECT_PROTO)
+  cmp F,C
+  eq 2f
+  ld(F,E,ITER_PROTO)
+  cmp F,D
+  eq 2f
+  ld(F,E,ITER_ARRAY_PROTO)
+  cmp F,D
+  eq 2f
+  ld(E,E,REALM_NEXT)
+  jnz(E,1b)
+  leave
+2:
+  jz(B,4f)
+  mov D,B
+  addr(E,Literation_return_key)
+3:
+  byte(f,D,0)
+  byte(r,E,0)
+  cmp F,R
+  ne 5f
+  plus(D,1)
+  plus(E,1)
+  jnz(R,3b)
+4:
+  invoke(Literation_changed)
+5:
+  leave
+
+// Make array patterns of all realms follow the iteration protocol.
+// Preserves: all registers
+Literation_changed:
+  entry
+  keep(D,E)
+  imm(E,1)
+  ld(D,S,REALM_ROOT)
+1:
+  st(E,D,ITERATION_CHANGED)
+  ld(D,D,REALM_NEXT)
+  jnz(D,1b)
+  take(D,E)
+  leave
+
 Literation_call:
   entry
   invoke(Literation_invoke)

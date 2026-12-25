@@ -383,7 +383,8 @@ Lopt_load_late:
   b.EQ 1f
   add x10,S,GLOBAL_THIS
   mov x11,0
-  bl Ljit_depend
+  ldr x0,[x3,PROP_KEY]
+  bl Ljit_depend_key
   cbz x0,1f
   str x3,[sp,-16]!
   output_begin
@@ -657,8 +658,14 @@ Lopt_array_call:
   b 102f
 101:
   opt_emit cmp x13,SPARSE_MIN
+  opt_guard HS
+  opt_emit sub x15,x13,x15
+  opt_emit cmp x15,SPARSE_GAP
+  opt_guard GT
+  b 103f
 102:
   opt_guard HS
+103:
   opt_emit ldr x15,[x22,INDEXED_PROTO]
   opt_emit ldr x17,[x22,REALM_NEXT]
   opt_emit orr x15,x15,x17

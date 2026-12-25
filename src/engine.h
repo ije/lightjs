@@ -16,9 +16,10 @@
 // gives GC_MAX_BUDGET, a quick mark can lower it to what the script allocates
 // in 1 << GC_MUTATOR_SHIFT times the time of that mark, or to GC_MIN_BUDGET.
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
-// reaches everything. Mark a full pool again only after reusing GC_RECLAIM
-// bytes of it or moving a quarter of the budget or GC_LINEAR bytes to the
-// linear heap.
+// reaches everything. Mark a full pool for each request that does
+// not fit. Fail if the mark gives no room for it, or if two marks in a row
+// leave less than GC_RECLAIM bytes. The first failure opens a reserve of
+// GC_RECLAIM bytes.
 #define GC_MUTATOR_SHIFT 6
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
@@ -35,7 +36,6 @@
 // than GC_IDLE_BYTES.
 #define GC_IDLE_MS 1000
 #define GC_IDLE_BYTES 0x100000
-#define GC_LINEAR 0x4000000
 // Functions of eval code wait for their first call once the pool has this size.
 #define LAZY_POOL 0x8000000
 #if defined(__aarch64__) && defined(__ASSEMBLER__)
@@ -263,17 +263,25 @@
 // 4096 inherited or absent reads of 256 bytes: key, layout, epoch, result
 // and up to nine prototypes with their first two words.
 #define INHERIT_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
-// Weak RegExp rows: 8192 replacements, 8192 execs and 1024 literals.
+// Weak RegExp rows: 8192 replacements, 8192 execs, 1024 literals and
+// 1 << REGEXP_MEMBER_BITS rows of class members.
 #define REGEXP_REPLACE_OFFSET (INHERIT_OFFSET + 0x80000)
 #define REGEXP_SPANS_OFFSET (REGEXP_REPLACE_OFFSET + 0x200000)
 #define REGEXP_LITERAL_OFFSET (REGEXP_SPANS_OFFSET + 0x8000)
+#define REGEXP_MEMBER_BITS 11
+#define REGEXP_MEMBER_OFFSET (REGEXP_LITERAL_OFFSET + 0x10000)
+// Weak rows of a long flat string: source, unit offset, byte address and
+// epoch. They let repeated searches start where the last one ended.
+#define STRING_CURSOR_BITS 10
+#define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x8000)
+#define STRING_CURSOR_MIN 256
 #define POOL_RANGES 0x10000  // 4096 marked allocation ranges
 #if defined(__aarch64__) && defined(__APPLE__)
 #define POOL_WORKERS 6
 #else
 #define POOL_WORKERS 0
 #endif
-#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - REGEXP_LITERAL_OFFSET
+#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - STRING_CURSOR_OFFSET
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28
@@ -317,12 +325,16 @@
 #define IDLE_SINCE 0x2d38
 #define IDLE_USED 0x2d40
 // Lazy sweep cursor and gap, bytes opened since the last mark, the
-// threshold for the next mark and the linear heap end at the last mark.
+// threshold for the next mark and what a full pool did last: one of the
+// values below or, after a RangeError, the stack pointer of the request.
 #define POOL_SWEEP 0x2d48
 #define POOL_GAP 0x2d50
 #define POOL_USED 0x2d58
 #define POOL_BUDGET 0x2d60
-#define POOL_HEAP 0x2d68
+#define POOL_STATE 0x2d68
+#define POOL_MARKED 1  // 0 before the first mark
+#define POOL_RETRIED 2 // marked when full, nothing opened since
+#define POOL_TIGHT 3   // marked when full, then opened a run
 // Weak containers found by the current mark, and the job count that
 // decides which WeakRef targets are still kept.
 #define POOL_WEAK 0x2d70
@@ -340,18 +352,18 @@
 #define ITER_METHOD 0x2dc8  // @@iterator descriptor of Array.prototype
 #define ITER_METHOD_EPOCH 0x2dd0  // MEMBER_EPOCH when it was found
 #define PROMISE_SPECIES_CACHE 0x2dd8  // like ARRAY_SPECIES_CACHE, then the epoch
-// Four rows of source, unit offset and byte address in long flat strings.
-// They let repeated searches start where the last one ended.
-#define STRING_CURSORS 0x2e00
-#define STRING_CURSOR_MIN 256
+#define ITERATION_CHANGED 0x2df0  // set once a script changed how arrays iterate
 // x64: 32-bit indices of slots that stopped a scan for numeric elements.
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric
 // elements. A new scan must wait for a time similar to its own cost, or many
-// short loops could scan the whole array each time that it changes.
+// short loops could scan the whole array each time that it changes. After a
+// conversion from packed integers the time is in the future: loops and stores
+// that disagree about the kind would convert the array in turn.
 #define SCAN_TIMES 0x2ec0
-#define SCAN_TIMED_MIN 1024
+#define SCAN_TIMED_MIN 256
+#define SCAN_HOLD 4        // log2 of the pause relative to the conversion
 // Collections: header fields, then entry fields.
 #define WeakSetCtor 462
 #define WeakMapCtor 463
@@ -376,9 +388,15 @@
 // flags a weak container, bits 63 and 62 a weak record.
 #define WEAK_WAITING 5
 #define JOB_FINAL 6
+#define DEAD_STACK 0x2000 // cleared below the frames that a full pool unwinds
 #define STACK_SPACE 0x800000
 #define STACK_BUDGET 0x3c0000
 #define CALL_BUDGET (STACK_BUDGET - 8192)
+// Tail calls are ordinary calls in this much stack. Below it they replace the
+// frame, which only the interpreter can do. Optimized functions with
+// RETURNS_CALL start in their baseline there.
+#define TAIL_SPACE 0x100000
+#define TAIL_MARGIN 1024   // stack between a decision before a call and the new frame
 #define ASCII_BASE  0x2f80
 #define ASCII_COUNT 0x2f88
 #define ZONE_CACHE  0x2f90
@@ -425,7 +443,10 @@
 // Another thread sets the 32-bit flag INTERRUPT to stop the script. Loops and
 // calls test it. The fields are outside the header that eval and import restore.
 #define RT_STOP          0x3f88  // ARM64: Linterp_stop
+#define FREE_RECORDS     0x3f88  // x64: unused pages of property records
 #define INTERRUPT        0x3f90
+#define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
+#define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define INTERRUPTED      2       // in the root realm once code has stopped
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
@@ -442,9 +463,12 @@
 #define JIT_PROTO_CELLS  (CACHE_PAGE + 0xfc8)  // prototype objects and dependent code
 #define JIT_CHUNKS       (CACHE_PAGE + 0xfd0)  // bytecode JIT chunks and bytes published since the last sweep
 #define JIT_PROTO_TABLE  (CACHE_PAGE + 0xfe0)  // hash table of JIT_PROTO_CELLS
+#define PROTO_CELL_CHANGES 32  // 32 bits: how often dependent code was lost
+#define PROTO_USER_KEYS  16    // key bits of a vm_user
 #define PROTO_HASH       0x9e3779b1            // multiplier for the address above bit 4
 #define JIT_CHUNK_SIZE   0x400000
 #define JIT_MAX_DEPS     64
+#define PROTO_CHANGES    8       // code stops watching a prototype after it was lost this often
 // Offsets in struct vm_block (host.c).
 #define JIT_BLOCK_FALLBACK 8
 #define JIT_BLOCK_START  16
@@ -455,6 +479,7 @@
 #define JIT_BLOCK_EXITS  56    // exits from cold arms until the next check of their rate
 #define JIT_BLOCK_RESUME 60    // FNDESC_RESUME of this code if it is a fallback
 #define JIT_BLOCK_STAMP  64    // time of the last check
+#define JIT_BLOCK_RECORDS 72   // x64: pages of property records, linked by their first word
 #define REGEXP_CODE  (CACHE_PAGE + 0xfe8)
 #define REGEXP_BYTES 0x200000  // starts again when it is full
 #define THREAD_GROUP (CACHE_PAGE + 0xff8)
@@ -593,7 +618,7 @@
 #define ENUMERABLE  4
 #define CONFIG      8
 #define SCRIPT_BINDINGS 3576
-#define RETURNS_CALL 512  // ARM64: a tail call can replace the frame that holds this
+#define RETURNS_CALL 512  // strict code with a tail call, which can replace its frame
 #define NEED_TARGET 1024
 #define NAMED_FIELD 2048
 #define REST_PARAM 4096
@@ -607,6 +632,12 @@
 #define STATIC_LIST 64
 #define ARRAY_PROTO 3360
 
+// An error holds the name of its innermost frame, then a flag for traps,
+// stack overflows and other limits. Wasm code cannot catch those.
+#define ERROR_FRAME 32
+#define ERROR_TRAP 40
+#define ERROR_SIZE 48
+
 // Dense array header. Capacity and element flags share a word.
 #define ARR_LENGTH   0
 #define ARR_CAPACITY 8
@@ -617,14 +648,13 @@
 #define SPARSE_LENGTH 32
 #define SPARSE_COUNT  40  // estimate used by Larray_densify
 #define SPARSE_SIZE   48
-#define SPARSE_MIN    262144
+#define SPARSE_MIN    262144 // no gaps in dense storage from this index on
+#define SPARSE_GAP    1024   // largest gap below it
 #define FROZEN_FLAG 0x20000000
 #define INT_ELEMENTS 0x40000000
 #define DOUBLE_ELEMENTS 0x80000000
 #define ELEMENT_KIND (INT_ELEMENTS+DOUBLE_ELEMENTS)
 #define SHARED_ELEMENTS 0x100000000 // immutable literal slots, three bits above FROZEN_FLAG
-// x64 counts conversions from packed integers in the same upper half.
-#define UNPACK_LIMIT 8
 #define PACKED_MIN 256 // shorter arrays convert on every change of use
 #define LENGTH_LOCK 0x10000000
 #define SEALED_FLAG 0x08000000
@@ -670,10 +700,15 @@
 #define TB_WASM 8
 #define BUFFER_MAX 0x100000000
 #define BUFFER_INLINE 0x100000 // larger buffers have their own mapping
+#define BUFFER_SLACK 0x4000 // and so do buffers with more unused capacity
 // JS cells for guest pointers, see Lwasm_cell. An empty Wasm buffer keeps
 // its memory object in the first word of its unused data.
 #define WASM_POINTER 32
 #define WASM_BYTES 40
+// A tag record holds the address and the number of its parameter types and
+// its canonical type id: zero for a tag made by JS, one for the JS tag.
+#define TAG_INSTANCE 24 // the instance that the types refer to, or zero
+#define TAG_TYPES 32    // the types of a tag made by JS
 #define GENERATOR 8192
 #define GENERATOR_PROTO 3904
 #define SET_ITER_PROTO 4040
@@ -691,7 +726,9 @@
 #define HOST_JSX 88
 #define MODULE_ROOT 3744
 #define MODULE_CURRENT 3752
+#define MODREC_HOST 8
 #define MODREC_META 72
+#define MODREC_TYPE 144
 #define MODREC_ASYNC 136
 #define MODREC_JSX 280 // hidden names of the JSX runtime that the module uses
 #define MODULE_BASE 3760
@@ -701,6 +738,8 @@
 #define MODULE_ALIAS 256
 #define GLOBAL_ALIAS 128
 #define ARGUMENT_ALIAS 512
+#define ARRAY_LENGTH_FLAG 1024 // the length of Array.prototype: caches decline a store
+#define ITERATION_SLOT 2048 // property that array iteration relies on, never cached for writes
 #define REGEXP_PROTO 3960
 #define REGEXP_LAST  48   // the lastIndex property inside a regular expression
 #define ITER_PROTO 4000
@@ -764,6 +803,8 @@
 #define AtGlobalTypes 0x448
 #define AtTypeInfo 0x450
 #define AtTypeIds 0x458
+#define TypeId 0     // equal for equal types of all modules of a script
+#define TypeFirst 4  // first index of an equal type in this module
 #define AtTags 0x460
 #define AtImports 0x468
 #define AtExports 0x470      // name slots in declaration order
@@ -1060,8 +1101,11 @@ _\name:
 #define OPT_CALL_WORK 0x40000   // bytes of bytecode to call before optimizing
 #define OPT_CALL_MINIMUM 4
 #define OPT_LOOP_THRESHOLD 1024
+#define OPT_LOOP_WORK 5         // ARM64: log2 of the code a loop runs per byte of its function before
+                                // the optimizer analyzes that function
 #define JIT_CALL_THRESHOLD 60      // calls before a function is compiled
 #define JIT_LOOP_THRESHOLD 300     // back edges before a loop is compiled
+#define JIT_LOOP_WORK 4         // ARM64: like OPT_LOOP_WORK for the baseline
 #ifdef __aarch64__
 #define JMPLOOP_SIZE  16      // offset, counter, machine code entry
 #define JMPIF_SIZE    4
@@ -1096,7 +1140,7 @@ _\name:
 #define YOUNG_CLEAN       0x1960
 #endif
 #define RT_REPLAN         0x1968  // recheck a constructor after a collection
-#define PARSE_ARROWS      0x1970  // {next, start} of the arrows found so far, last start first
+#define PARSE_ARROWS      0x1970  // a byte for each source position, 1 where an arrow starts, or 0 before the first
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0
 #define INSTANCE_RUNS     0x1980 // eight top/end pairs for direct constructors
 #define INSTANCE_BYTES    0x2000
@@ -1302,7 +1346,31 @@ _\name:
 #define SCOPE_DECLS_INDEX 88
 #define SCOPE_ITER      96   // iteration slots used by the scopes inside
 #define SCOPE_CALLEE    104   // last bare callee in this scope. During code generation, its record for the debugger
-#define SCOPE_SIZE      112
+#define SCOPE_NAMES     112  // during code generation, its names for direct eval, or 1 without any. Set early in the caller's scopes of eval code
+#define SCOPE_SIZE      120
+
+// The names of a scope that direct evals see. All evals in the scope share
+// them. The entries are followed by a hash index of 32-bit entry numbers.
+#define NAMES_PARENT    0    // of the next scope outside that has names, or 0
+#define NAMES_COUNT     8    // 32 bits
+#define NAMES_UP        12   // 32 bits, context hops to the function of the parent
+#define NAMES_MASK      16   // 32 bits, slots of the index less one
+#define NAMES_LIST      24
+#define EVAL_NAME_TEXT  0
+#define EVAL_NAME_SLOT  8    // 32 bits, a global slot number for WHERE_GLOBAL and WHERE_IMPORT
+#define EVAL_NAME_KIND  12   // 16 bits, VAR_KIND
+#define EVAL_NAME_WHERE 14   // 16 bits, VAR_WHERE
+#define EVAL_NAME_SIZE  16
+
+// The record of a direct eval (see Lgen_snapshot).
+#define SITE_STRICT     0    // 1 in strict code, 2 for an invalid literal, or the descriptor of a literal
+#define SITE_NAMES      8    // names of the innermost scope that has any, or 0
+#define SITE_TARGET     16   // where sloppy declarations go: context hops << 32 | slot, or -1
+#define SITE_OBJECTS    24   // 32 bits, number of eval objects
+#define SITE_HOPS       28   // 32 bits, context hops to the function of SITE_NAMES
+#define SITE_OWN        32   // names of the caller's own variables, or 0
+#define SITE_LIST       40   // context hops and slot of each eval object
+#define SITE_HEAD       56   // bytes before the record
 
 // Scope kinds. A block is the only zero kind.
 #define SCOPE_BLOCK     0
@@ -1413,7 +1481,7 @@ _\name:
 #define FNDESC_FRAME     96   // frame bytes below K, a multiple of 16
 #define FNDESC_NPARAMS   104
 #define FNDESC_SUPER     112  // arrow's method depth/slot or derived this slot + 1
-#define FNDESC_CTOR_FIELDS FNDESC_SUPER // base constructors only, expected inline field count
+#define FNDESC_CTOR_FIELDS FNDESC_SUPER // ordinary functions and base classes only, expected inline field count
 #define FNDESC_COUNTER   120
 #ifdef __aarch64__
 // Offset from FNDESC_JIT. Low bits 00 select loop continuations, 10 selects
@@ -1433,15 +1501,16 @@ _\name:
                           // optimized: FNDESC_JIT for a pure leaf, FNDESC_JIT | 2 for a caller
 #endif
 #define FNDESC_STRICT    160  // 1: strict code, a failed write throws
-#define FNDESC_SKIP      168  // contexts between a new closure and the one that it links to
+#define FNDESC_SKIP      168  // 32 bits: contexts between a new closure and the one that it links to
 #ifdef __aarch64__
+#define FNDESC_WORK      172  // 32 bits: bytes that loops ran and no compilation has used up
 #define FNDESC_ENTRIES   176  // JIT_ENTRIES bytecode offsets where optimized code often leaves, in the
                           // shape pool, or 0. The last word is 1 if the baseline lacks one
 #define FNDESC_SIZE      184
 #else
 #define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code
 #define FNDESC_BASE_JIT  184
-#define FNDESC_NOSPEC    192  // failed guesses in the shape pool, two bits per bytecode unit, or 0
+#define FNDESC_NOSPEC    192  // failed guesses, two bits per bytecode unit, or 0
 #define FNDESC_SIZE      200
 #endif
 
@@ -1631,76 +1700,75 @@ _\name:
 #define OP_SpreadCall 133     // r callee, r receiver, argument array in acc
 #define OP_SpreadNew 134      // r callee, argument array in acc
 #define OP_NewTarget 135
-#define OP_TailCall 136       // like Call, reuse the current frame
-#define OP_TailEval 137       // like CallEval, tail call if not the intrinsic
-#define OP_SpreadTail 138     // like SpreadCall in strict tail position
-#define OP_With 139           // require the with object in acc
-#define OP_IterOpen 140       // r iterator record, iterable in acc
-#define OP_IterNext 141       // r record, j exhausted, next value in acc
-#define OP_IterClose 142      // r record, finally token in acc
-#define OP_RequireObject 143  // reject a nullish pattern source
-#define OP_BindNext 144       // r iterator record, undefined once exhausted
-#define OP_BindSkip 145       // r iterator record, advance without reading value
-#define OP_BindRest 146       // r iterator record, collect remaining elements
-#define OP_CopyRest 147       // r source and excluded keys
-#define OP_TDZ 148            // reject an uninitialized lexical binding
-#define OP_RestArgs 149       // r first extra argument, array in acc
-#define OP_ClassStart 150     // constructor in acc, returns its fixed prototype
-#define OP_ClassMember 151    // r constructor and prototype, r key, i kind, method in acc
-#define OP_ClassFinish 152    // r constructor whose static fields run with this = acc
-#define OP_JmpIfPresent 153   // neither null nor undefined
-#define OP_JmpIfNullish 154
-#define OP_SuperRead 155      // key in acc
-#define OP_SuperPrepare 156   // constructor frame in acc, load superclass
-#define OP_SuperCall 157      // r superclass, r-1 constructor frame, arguments array in acc
-#define OP_GenStart 158       // suspend after binding the parameters, i registers in use
-#define OP_GenYield 159       // next jumps past the return path
-#define OP_GenDelegate 160    // r iterator, same completion paths
-#define OP_SuperRef 161       // r base/key pair, i read before assignment
-#define OP_SuperSet 162       // r base/key pair, i strict
-#define OP_AsyncYield 163     // deliver the awaited value to an async generator request
-#define OP_PrivateBrand 164   // fresh private symbol for the name in acc
-#define OP_AsyncOpen 165      // r iterator
-#define OP_AsyncNext 166      // r iterator, suspend until the step settles
-#define OP_AsyncValue 167     // r iterator, jump on exhaustion
-#define OP_AsyncClose 168     // r iterator, suspend if return exists
-#define OP_AsyncClosed 169    // r iterator, validate the awaited result
+#define OP_TailEval 136       // like CallEval, tail call if not the intrinsic
+#define OP_SpreadTail 137     // like SpreadCall in strict tail position
+#define OP_With 138           // require the with object in acc
+#define OP_IterOpen 139       // r iterator record, iterable in acc
+#define OP_IterNext 140       // r record, j exhausted, next value in acc
+#define OP_IterClose 141      // r record, finally token in acc
+#define OP_RequireObject 142  // reject a nullish pattern source
+#define OP_BindNext 143       // r iterator record, undefined once exhausted
+#define OP_BindSkip 144       // r iterator record, advance without reading value
+#define OP_BindRest 145       // r iterator record, collect remaining elements
+#define OP_CopyRest 146       // r source and excluded keys
+#define OP_TDZ 147            // reject an uninitialized lexical binding
+#define OP_RestArgs 148       // r first extra argument, array in acc
+#define OP_ClassStart 149     // constructor in acc, returns its fixed prototype
+#define OP_ClassMember 150    // r constructor and prototype, r key, i kind, method in acc
+#define OP_ClassFinish 151    // r constructor whose static fields run with this = acc
+#define OP_JmpIfPresent 152   // neither null nor undefined
+#define OP_JmpIfNullish 153
+#define OP_SuperRead 154      // key in acc
+#define OP_SuperPrepare 155   // constructor frame in acc, load superclass
+#define OP_SuperCall 156      // r superclass, r-1 constructor frame, arguments array in acc
+#define OP_GenStart 157       // suspend after binding the parameters, i registers in use
+#define OP_GenYield 158       // next jumps past the return path
+#define OP_GenDelegate 159    // r iterator, same completion paths
+#define OP_SuperRef 160       // r base/key pair, i read before assignment
+#define OP_SuperSet 161       // r base/key pair, i strict
+#define OP_AsyncYield 162     // deliver the awaited value to an async generator request
+#define OP_PrivateBrand 163   // fresh private symbol for the name in acc
+#define OP_AsyncOpen 164      // r iterator
+#define OP_AsyncNext 165      // r iterator, suspend until the step settles
+#define OP_AsyncValue 166     // r iterator, jump on exhaustion
+#define OP_AsyncClose 167     // r iterator, suspend if return exists
+#define OP_AsyncClosed 168    // r iterator, validate the awaited result
 
-#define OP_Import 170         // r specifier, k referrer and phase, options in acc
-#define OP_Indirect 171       // read a live import or module meta slot
-#define OP_ResetIteration 172 // slot (top bit copies old value), context size to clone
-#define OP_LdaCell 173        // depth and iteration slot
-#define OP_StaCell 174
-#define OP_ResourceOpen 175   // r stack
-#define OP_ResourceUse 176    // r stack, async flag, value in acc
-#define OP_ResourceClose 177  // r stack, r pending exception, completion token in acc
-#define OP_DerivedThis 178    // load this from a captured constructor frame
-#define OP_WrapArray 179      // u32 nesting depth, innermost value in acc
-#define OP_SaveArgs 180       // retain incoming arguments, i local count on ARM64
-#define OP_ArgLength 181
-#define OP_ArgAt 182          // index in acc
+#define OP_Import 169         // r specifier, k referrer and phase, options in acc
+#define OP_Indirect 170       // read a live import or module meta slot
+#define OP_ResetIteration 171 // slot (top bit copies old value), context size to clone
+#define OP_LdaCell 172        // depth and iteration slot
+#define OP_StaCell 173
+#define OP_ResourceOpen 174   // r stack
+#define OP_ResourceUse 175    // r stack, async flag, value in acc
+#define OP_ResourceClose 176  // r stack, r pending exception, completion token in acc
+#define OP_DerivedThis 177    // load this from a captured constructor frame
+#define OP_WrapArray 178      // u32 nesting depth, innermost value in acc
+#define OP_SaveArgs 179       // retain incoming arguments, i local count on ARM64
+#define OP_ArgLength 180
+#define OP_ArgAt 181          // index in acc
 
-#define OP_LdaWide 183        // u32 constant index
+#define OP_LdaWide 182        // u32 constant index
 
-#define OP_Wide 184           // u32 operand for the next instruction: a constant index, whose k is
+#define OP_Wide 183           // u32 operand for the next instruction: a constant index, whose k is
                              // WIDE_OPERAND, a register or a slot. A second operand then has 32 bits.
 
-#define OP_IsNumber 185       // typeof acc == "number"
-#define OP_JmpArrays 186      // j: jump if no script changed how arrays iterate
-#define OP_GetPrivate 187     // r object, u16 offset in its private record, name in acc
-#define OP_SetPrivate 188     // r object, r name, u16 offset
-#define OP_HasPrivate 189     // r name, object in acc
-#define OP_Debug 190          // u32 site: start of a statement in debug code
-#define OP_Require 191        // i: throw a TypeError unless acc is an object (0) or callable (1)
-#define OP_Suppress 192       // r value, r completion token: error in acc, wrapped if the token is a throw
+#define OP_IsNumber 184       // typeof acc == "number"
+#define OP_JmpArrays 185      // j: jump if no script changed how arrays iterate
+#define OP_GetPrivate 186     // r object, u16 offset in its private record, name in acc
+#define OP_SetPrivate 187     // r object, r name, u16 offset
+#define OP_HasPrivate 188     // r name, object in acc
+#define OP_Debug 189          // u32 site: start of a statement in debug code
+#define OP_Require 190        // i: throw a TypeError unless acc is an object (0) or callable (1)
+#define OP_Suppress 191       // r value, r completion token: error in acc, wrapped if the token is a throw
 #ifdef __aarch64__
-#define OP_ApplyArgs 193      // r receiver, resolved method in acc
-#define OP_LocalClosure 194   // function descriptor
-#define OP_SuperEnter 195     // r callee frame, argument count, r constructor frame
-#define OP_SuperBind 196      // r constructor frame, result of its parent in acc
-#define OP_COUNT 197
+#define OP_ApplyArgs 192      // r receiver, resolved method in acc
+#define OP_LocalClosure 193   // function descriptor
+#define OP_SuperEnter 194     // r callee frame, argument count, r constructor frame
+#define OP_SuperBind 195      // r constructor frame, result of its parent in acc
+#define OP_COUNT 196
 #else
-#define OP_COUNT 193
+#define OP_COUNT 192
 #endif
 
 #ifdef __ASSEMBLER__
@@ -2115,17 +2183,19 @@ _\name:
 #define WasmCustomSections 1868
 #define WasmBuffer 1869
 #define WasmGrow 1870
-#define WasmTableLength 1871
-#define WasmTableGrow 1872
-#define WasmTableGet 1873
-#define WasmTableSet 1874
-#define WasmGlobalGet 1875
-#define WasmGlobalSet 1876
-#define WasmGlobalValue 1877
-#define WasmExceptionIs 1878
-#define WasmExceptionArg 1879
-#define WasmExports 1880
-#define WasmNamespace 1881
+#define WasmFixedBuffer 1871
+#define WasmResizableBuffer 1872
+#define WasmTableLength 1873
+#define WasmTableGrow 1874
+#define WasmTableGet 1875
+#define WasmTableSet 1876
+#define WasmGlobalGet 1877
+#define WasmGlobalSet 1878
+#define WasmGlobalValue 1879
+#define WasmExceptionIs 1880
+#define WasmExceptionArg 1881
+#define WasmExports 1882
+#define WasmNamespace 1883
 #define OwnSpread 621
 #define ViewMethods 366
 #define BufferMethods 392

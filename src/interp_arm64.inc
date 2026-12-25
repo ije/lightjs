@@ -191,6 +191,7 @@ Linterp_caught:
   str x9,[S,HANDLER]
   ldr x11,[S,INTERP_TOP]
   ldr x12,[S,INTERP_PC]
+  mov C,0
 Linterp_caught_frame:
   ldr x13,[x11,FRAME_CONSTS]
   ldp x14,x15,[x13,CODE_HDR_CODE]
@@ -230,6 +231,11 @@ Linterp_caught_range:
   str x9,[K,FRAME_SP]
   mov sp,x9
   str K,[S,INTERP_TOP]
+  // The frames of callees overlap the register window of this frame.
+  add x10,C,FRAME_BYTES
+  cmp C,0
+  csel C,x9,x10,EQ
+  clear_unwound
   mov ACC,A
   interp_next
 Linterp_caught_next:
@@ -238,6 +244,7 @@ Linterp_caught_next:
 Linterp_caught_caller:
   ldr x12,[x11,FRAME_RETURN]
   cbz x12,Linterp_caught_rethrow
+  mov C,x11
   ldr x11,[x11,FRAME_CALLER]
   b Linterp_caught_frame
 Linterp_caught_rethrow:

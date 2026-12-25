@@ -1,3 +1,6 @@
+// The same from machine code in the baseline: PC = next instruction.
+Linterp_jit_tail:
+  ldr x12,[x11,FRAME_CALLEE]
 // A tail call can overwrite the current frame after evaluating all its
 // arguments. Keep the return link and copy from the highest address down.
 Linterp_tail_call:

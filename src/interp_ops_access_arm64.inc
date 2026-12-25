@@ -48,7 +48,7 @@ interp_op Closure,OP_Closure
   and x9,A,0xffffffffffff
   ldr x10,[K,FRAME_CONTEXT]
   ldr x11,[x9,8]
-  ldr x11,[x11,FNDESC_SKIP]
+  ldr w11,[x11,FNDESC_SKIP]
   cbz x11,2f
 1:
   ldr x10,[x10]

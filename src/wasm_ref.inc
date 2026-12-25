@@ -54,7 +54,7 @@ Lref_compile:
   invoke(Lref_pop)
   ld32(b,J,RefOpcode)
   cmp B,RtRefIsNull
-  eq Lref_bool
+  eq Lemit_is_null
   bits(A,128)
   jump Lref_result
 
@@ -390,9 +390,21 @@ Lcast_op:
   lo Lref_bool
   mov A,G
   cmp H,23
-  eq Lref_result
+  eq 1f
   bits(A,128)
-  jump Lref_result
+1:
+  st32(a,J,RefResult)
+  mov A,G
+  shrq(A,8)
+  cmp A,0
+  eq Lref_emit
+  minus(A,1)
+  shlq(A,3)
+  plus_at A,J,AtTypeInfo
+  byte(a,A,0)
+  cmp A,0x60
+  eq Lref_emit
+  jump Lemit_cast
 2:
   cmp H,26
   lo Lbranch_cast
@@ -534,8 +546,9 @@ Ltable_op:
   ne 4f
   mov A,T
   invoke(Lref_pop)
-  mov A,G
-  jump Lref_result
+  st32(g,J,RefResult)
+  mov A,T
+  jump Lemit_table_get
 4:
   cmp H,RtTableSet
   eq 6f
@@ -590,29 +603,4 @@ Ltable_copy:
 Ltable_index:
   mov A,T
   invoke(Lref_pop)
-  jump Lref_emit
-
-Limported_global:
-  plus(B,RtGlobalGet-OpGlobalGet)
-  mov C,A
-  shlq(C,4)
-  plus(C,VmGlobals)
-  st(C,J,RefImm)
-  shlq(A,3)
-  plus_at A,J,AtGlobalTypes
-  ld32(c,A,4)
-  ld32(a,A,0)
-  mov D,B
-  cmp A,V128
-  ne 1f
-  plus(D,2)
-1:
-  st32(d,J,RefOpcode)
-  cmp B,RtGlobalGet
-  eq Lref_result
-  cmp C,0
-  eq Lbad
-  invoke(Lref_pop)
-  imm(B,0)
-  st32(b,J,RefResult)
   jump Lref_emit

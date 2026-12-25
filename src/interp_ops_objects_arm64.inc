@@ -188,12 +188,6 @@ interp_op NewTarget,OP_NewTarget
   ldur ACC,[x9,-16]
 1:
   interp_next
-interp_op TailCall,OP_TailCall
-  ldrsh x9,[PC],2
-  ldrh w10,[PC],10
-  add x11,K,x9,lsl 3
-  ldr x12,[x11,FRAME_CALLEE]
-  b Linterp_tail_call
 interp_op TailEval,OP_TailEval
   ldrsh x9,[PC],2
   ldrh w10,[PC],12
@@ -480,9 +474,7 @@ interp_op IsNumber,OP_IsNumber
   interp_bool LO
   interp_next
 interp_op JmpArrays,OP_JmpArrays
-  ldr x9,[S,ARRAY_PROTO]
-  ldr x10,[S,ITER_ARRAY_PROTO]
-  orr x9,x9,x10
+  ldr x9,[S,ITERATION_CHANGED]
   cbz x9,Linterp_op_Jmp
   add PC,PC,4
   interp_next

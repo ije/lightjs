@@ -1041,7 +1041,6 @@ Lgen_function_return:
   ld(B,R,ENTRY_PC)
   jz(B,Lgen_function_metadata)
   take(C,A)
-#ifdef __aarch64__
   ld(A,C,FUNC_FLAGS)
   mask(A,FUNC_FLAG_TAIL)
   jz(A,7f)
@@ -1049,7 +1048,6 @@ Lgen_function_return:
   bits(A,RETURNS_CALL)
   st(A,R,FLAGS)
 7:
-#endif
   addr(A,Linterp_enter)
   st(A,R,ENTRY_PC)
   leave

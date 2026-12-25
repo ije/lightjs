@@ -205,6 +205,17 @@ Lflow_exit:
 Lflow_tag_values:
   .quad ObjTag,ArrTag,FnTag
 
+// The stack is too deep for the code. J = start of the region
+Lflow_deep:
+  mov E,[K+FRAME_CONSTS]
+  mov E,[E+CODE_HDR_DESC]
+  mov A,[E+FNDESC_BASE_JIT]
+  test A,A
+  jz Linterp_dispatch
+  cmp J,[E+FNDESC_CODE]
+  jne Linterp_dispatch
+  jmp A
+
 // In: A = slot index over all frames, E = SP of the code, F = end of its
 // area, J = exit data, K = first frame
 // Out: A = address of its home
@@ -248,6 +259,39 @@ Lflow_returned:
   mov SP,[K+FRAME_SP]
   jmp Ljit_continue
 
+// Allocate the map of failed guesses of a function. It lives as long as the
+// descriptor. The collector does not scan the compiled functions of the script.
+// In: G = descriptor, D = size, a multiple of 8
+// Out: A = zeroed memory, or 0
+// Clobbers: B, C, D, T, flags
+Lflow_feedback:
+  cmp G,[S+POOL_START]
+  jb 1f
+  mov A,[S+HEAP]
+  lea A,[A+D+64]
+  sub A,S
+  cmp A,SCRIPT_SIZE
+  ja 2f
+  mov B,D
+  jmp Lzero_cell
+1:
+  mov T,[S+SHAPE_NEXT]
+  lea B,[T+D]
+  mov A,B
+  sub A,[S+SHAPE_BASE]
+  cmp A,0x1000000-16
+  ja 2f
+  mov [S+SHAPE_NEXT],B
+  mov B,T
+  mov C,D
+  xor eax,eax
+  rep stosb
+  mov A,B
+  ret
+2:
+  xor A,A
+  ret
+
 // Count an exit. Too many of them remove the code. The next compilation
 // avoids the guesses that failed.
 // In: A = address of JIT_BLOCK_VALID, C = 1 for a path without a cache,
@@ -266,18 +310,10 @@ Lflow_count:
   shr D,3
   add D,8
   and D,-8
-  mov T,[S+SHAPE_NEXT]
-  lea B,[T+D]
-  mov A,B
-  sub A,[S+SHAPE_BASE]
-  cmp A,0x1000000-16
-  ja 2f
-  mov [S+SHAPE_NEXT],B
-  mov [G+FNDESC_NOSPEC],T
-  xor eax,eax
-  push T
-  rep stosb
-  pop A
+  call Lflow_feedback
+  test A,A
+  jz 2f
+  mov [G+FNDESC_NOSPEC],A
 1:
   mov C,J
   sub C,[G+FNDESC_CODE]

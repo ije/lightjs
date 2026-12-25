@@ -149,22 +149,21 @@ Lgen_function_metadata:
   jz(B,5f)
   bits(A,NAMED_FIELD)
 5:
-#ifdef __aarch64__
   ld(B,C,FUNC_FLAGS)
   mask(B,FUNC_FLAG_TAIL)
   jz(B,5f)
   bits(A,RETURNS_CALL)
 5:
-#endif
   st(A,R,FLAGS)
 #ifdef __aarch64__
   // Count this.x assignments. Each capacity has its own transition tree, so
   // later additions always check the right limit. One below the default
   // needs a body with nothing else. T marks other statements.
   ld(D,C,FUNC_FLAGS)
-  bic D,D,FUNC_FLAG_CLASS
-  cmp D,FUNC_FLAG_STRICT
-  hi 7f
+  .irp flag,FUNC_FLAG_STRICT,FUNC_FLAG_CLASS,FUNC_FLAG_METHOD,FUNC_FLAG_CLASS_CONTEXT
+  bic D,D,\flag
+  .endr
+  jnz(D,7f)
   ld(D,C,FUNC_BODY)
   cmp D,-1
   eq 7f

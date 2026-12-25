@@ -99,6 +99,8 @@
 #define NODE_REG_INT  254      // integer literal
 #define NODE_REG_SPILL 255     // stack offset in INTERVAL_SPILL
 #define REP_CURSOR   6        // integer index in a post-indexed address register
+#define OPT_SUM_LEVELS 20      // sums of sums that stay exact below 2^53
+#define JS_WORD_BIAS (1<<31)   // x + bias < 2^33 for signed and unsigned words
 #define NODE_UNSIGNED 128      // compare low words as unsigned
 #define OPT_VIEW     10       // typed length before the first element access
 #define OPT_MIXED    16       // checked view also accepts dense array elements

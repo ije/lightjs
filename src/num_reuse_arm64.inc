@@ -4,7 +4,8 @@
 #define NUM_HASHES 1024
 #define NUM_TRIES  12
 
-// In: w28 = first node of block w12, x11. Clobbers: x0-x5.
+// In: w28 = first node of block w12, x11. Out: BK_IDOM and the entry in
+// NUM_TREE. Clobbers: x0-x5.
 // Edges from below do not count: their blocks are dominated by this one.
 Lnum_dominator:
   ldr x5,[x11,BK_EDGES]
@@ -35,30 +36,74 @@ Lnum_dominator:
   b 2b
 9:
   str w0,[x11,BK_IDOM]
+  // The other ancestor is the parent, or two skips above it if both are of
+  // the same length. Each search then takes a logarithmic number of steps.
+  ldr x5,[x24,NUM_TREE]
+  lsl x4,x12,32
+  cbz w0,3f
+  num_node x3,w0
+  ldr w1,[x3,ND_BLOCK]
+  ldr x2,[x5,x1,lsl 3]
+  lsr x3,x2,32
+  ldr x3,[x5,x3,lsl 3]
+  lsr x4,x3,32
+  ldr x0,[x5,x4,lsl 3]
+  sub w0,w3,w0
+  sub w3,w2,w3
+  cmp w0,w3
+  csel x4,x4,x1,EQ
+  add w2,w2,1
+  orr x4,x2,x4,lsl 32
+3:
+  str x4,[x5,x12,lsl 3]
   ret
 // In: w1, w2 = nodes. Out: w0 = 1 if w1 always runs before w2.
-// Clobbers: x2-x5.
+// Clobbers: x2-x6.
 Lnum_dominates:
   num_node x3,w1
   ldr w3,[x3,ND_BLOCK]
-1:
-  cmp w1,w2
-  b.HI 8f
   num_node x4,w2
   ldr w4,[x4,ND_BLOCK]
   cmp w3,w4
-  b.EQ 9f
-  num_block x4,w4
-  ldr w2,[x4,BK_IDOM]
+  b.EQ 3f
+  // Find the ancestor just below the depth of the first block.
+  ldr x5,[x24,NUM_TREE]
+  ldr x6,[x5,x3,lsl 3]
+1:
+  ldr x0,[x5,x4,lsl 3]
+  cmp w0,w6
+  b.LS 4f
+  num_block x2,w4
+  ldr w2,[x2,BK_IDOM]
+  sub w4,w0,1
+  cmp w4,w6
+  b.EQ 2f
+  lsr x4,x0,32
+  ldr x0,[x5,x4,lsl 3]
+  cmp w0,w6
+  b.HI 1b
+  num_node x4,w2
+  ldr w4,[x4,ND_BLOCK]
   b 1b
-8:
-  mov w0,0
+2:
+  num_node x4,w2
+  ldr w4,[x4,ND_BLOCK]
+  cmp w3,w4
+  b.NE 4f
+3:
+  cmp w1,w2
+  cset w0,LS
   ret
-9:
-  mov w0,1
+4:
+  mov w0,0
   ret
 
 Lnum_reuse:
+  ldr x0,[x24,NUM_NBLOCKS]
+  add x0,x0,1
+  lsl x0,x0,3
+  bl Ljit_alloc
+  str x0,[x24,NUM_TREE]
   mov x0,NUM_HASHES*4
   bl Ljit_alloc
   mov x27,x0
@@ -231,9 +276,9 @@ Lnum_reach:
   ldp w4,w5,[x3,LIFE_START]
   ldr w3,[x3]
   cmp w16,w4
-  ccmp w16,w5,2,HS
-  b.HS 2b
-  b 5f
+  b.LO 2b
+  cmp w16,w5
+  b.LO 5f
 3:
   // It was not live on entry: go on in the blocks before.
   ldr x3,[x14,BK_EDGES]

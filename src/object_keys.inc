@@ -461,53 +461,52 @@ Ldefine_many:
   untag A
   ld(B,A,ARR_ELEMENTS)
   ld(D,A,ARR_LENGTH)
+  // Read every descriptor into a record before the first definition.
+  imm(E,DESC_SIZE+8)
+  product E,D
+  record_cell E,E
   shlq(D,3)
   plus(D,B)
-  mov E,SP
+  // [SP] is the start of the record, [SP+8] its end and [SP+16] the source.
+  keep(E,E)
 1:
   cmp B,D
   eq 3f
-  check_stack
   ld(A,B,0)
   plus(B,8)
   keep(B,D)
-  keep(E,A)
-  ld(B,E,0)
+  keep(A,A)
+  ld(B,SP,48)
   imm(C,Enumerable)
   invoke(Lbinary)
   tagged B,3
   cmp A,B
   ne 2f
-  ld(E,SP,0)
-  ld(B,E,0)
-  ld(A,SP,8)
+  ld(A,SP,0)
+  ld(B,SP,48)
   imm(C,At)
   invoke(Lbinary)
   invoke(Lread_descriptor)
-  ld(E,SP,0)
-  ld(F,SP,8)
-  ld(G,SP,16)
-  ld(H,SP,24)
-  plus(SP,32)
-  keep(E,F)
-  keep(C,D)
-  keep(A,B)
-  mov B,G
-  mov D,H
-  jump 1b
+  ld(E,SP,40)
+  st(A,E,DESC_VALUE)
+  st(B,E,DESC_SETTER)
+  st(C,E,DESC_FLAGS)
+  st(D,E,DESC_PRESENT)
+  ld(A,SP,0)
+  st(A,E,DESC_SIZE)
+  plus(E,DESC_SIZE+8)
+  st(E,SP,40)
 2:
-  take(E,A)
+  plus(SP,16)
   take(B,D)
   jump 1b
 3:
-  mov F,SP
-  keep(E,F)
+  take(E,F)
 4:
   cmp E,F
   eq 5f
-  minus(E,DESC_SIZE+16)
   mov A,E
-  ld(B,E,DESC_SIZE+8)
+  ld(B,E,DESC_SIZE)
   mov C,R
   keep(E,F)
   if_proxy C,D,H,7f
@@ -526,7 +525,7 @@ Ldefine_many:
   drop_proto E,C,D
   mov A,R
   ld(B,SP,0)
-  ld(B,B,DESC_SIZE+8)
+  ld(B,B,DESC_SIZE)
   imm(C,RefDefine)
   invoke(Lproxy_call)
 8:
@@ -534,10 +533,9 @@ Ldefine_many:
   tagged B,3
   cmp A,B
   ne Lthrow_type_error
+  plus(E,DESC_SIZE+8)
   jump 4b
 5:
-  take(E,F)
-  mov SP,E
   plus(SP,16)
   mov A,R
   leave

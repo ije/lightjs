@@ -31,6 +31,8 @@ struct debug {
   uint32_t throws;       // DEBUG_THROWS
   struct source *sources;
   size_t source_count, source_capacity;
+  uint32_t *names;       // without debug code, a hash of the sources by realm and name, index + 1
+  size_t names_size;
   const char *name;      // of the script that ljs_eval compiles
   struct site *sites;
   size_t site_count, site_capacity;
@@ -39,7 +41,7 @@ struct debug {
   size_t point_count;
   ljs_source *list;
   ljs_frame *frames;
-  ljs_name *names;
+  ljs_name *variables;
   int muted, step, reason;
   uintptr_t base, generator;  // the frame that a step started in
   struct profile *profile;

@@ -207,7 +207,7 @@ Lopt_new:
   ldur x4,[BCP,IC_NEW_PLAN+2]
   ldr x9,[x4,72]
   ldr x0,[x9,FLAGS]
-  mov x1,IS_CLASS+BOUND+GENERATOR+LEXICAL
+  mov x1,IS_CLASS+BOUND+GENERATOR+LEXICAL+RETURNS_CALL
   movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x0,x1
   b.NE Lopt_new_body
@@ -473,7 +473,7 @@ Lopt_new_body:
   sub x0,x4,1
   tbnz x0,63,Lopt_invoke
   ldr x0,[x4,FLAGS]
-  mov x1,IS_CLASS+BOUND+GENERATOR+LEXICAL
+  mov x1,IS_CLASS+BOUND+GENERATOR+LEXICAL+RETURNS_CALL
   movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x0,x1
   b.NE Lopt_invoke

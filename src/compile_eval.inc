@@ -151,12 +151,8 @@ Lcompile_eval:
 24:
   st(A,S,ARENA)
   mov J,A
-  // Reserve one slot per two source bytes, plus keywords, short
-  // names and caller bindings. The table stays at most half full.
-  ld(B,S,EVAL_SITE)
-  ld(B,B,8)
-  shlq(B,1)
-  plus(R,B)
+  // Reserve one slot per two source bytes, plus keywords and short
+  // names. The table stays at most half full.
   plus(R,256)
   imm(B,512)
   imm(A,NAME_SLOTS)
@@ -264,15 +260,18 @@ Lcompile_eval_fail:
   jump Lraise_error
 
 // Build the functions and scopes that eval code sees from the record at
-// EVAL_SITE: a function for each context of the caller and the
-// variables in them. Returns the function of the caller's context in A.
+// EVAL_SITE: a function for each context of the caller and a scope for each
+// one with names. Lparse_eval_name adds the variables that the code uses.
+// In: EVAL_SITE = record, J = arena
+// Out: A = function of the caller's context
+// Clobbers: B, C, D, E, F, G, H, T, J
+// Preserves: P, K, S, R
 Lcompile_eval_scopes:
   entry
-  keep(P,K)
   ld(R,S,EVAL_SITE)
   // The deepest context.
   imm(H,0)
-  ld(A,R,16)
+  ld(A,R,SITE_TARGET)
   imm(B,-1)
   cmp A,B
   eq 1f
@@ -284,20 +283,33 @@ Lcompile_eval_scopes:
   ls 11f
   mov H,A
 11:
-  ld(G,R,8)
+  ld32(g,R,SITE_OBJECTS)
   mov F,R
-  plus(F,24)
+  plus(F,SITE_LIST)
 2:
   jz(G,3f)
-  ld32(a,F,8)
+  ld32(a,F,0)
   cmp A,H
   ls 21f
   mov H,A
 21:
-  plus(F,24)
+  plus(F,8)
   minus(G,1)
   jump 2b
 3:
+  ld32(a,R,SITE_HOPS)
+  ld(G,R,SITE_NAMES)
+31:
+  jz(G,32f)
+  ld32(b,G,NAMES_UP)
+  plus(A,B)
+  ld(G,G,NAMES_PARENT)
+  jump 31b
+32:
+  cmp A,H
+  ls 33f
+  mov H,A
+33:
   // The functions from the outermost in, in an array at E.
   mov A,H
   plus(A,1)
@@ -320,31 +332,28 @@ Lcompile_eval_scopes:
   minus(H,1)
   jump 4b
 5:
-  keep(E,G)
+  keep(G,G)
   // The eval objects and the function that takes declarations.
-  ld(G,R,8)
+  ld32(g,R,SITE_OBJECTS)
   mov F,R
-  plus(F,24)
+  plus(F,SITE_LIST)
 6:
   jz(G,7f)
-  ld(A,F,0)
-  jnz(A,61f)
-  ld32(a,F,8)
+  ld32(a,F,0)
   shlq(A,3)
   plus(A,E)
   ld(A,A,0)
   ld(B,A,FUNC_FLAGS)
   bits(B,FUNC_FLAG_EVAL_CALL)
   st(B,A,FUNC_FLAGS)
-  ld32(b,F,12)
+  ld32(b,F,4)
   st(B,A,FUNC_EVAL_SLOT)
-61:
-  plus(F,24)
+  plus(F,8)
   minus(G,1)
   jump 6b
 7:
   imm(A,0)
-  ld(B,R,16)
+  ld(B,R,SITE_TARGET)
   imm(C,-1)
   cmp B,C
   eq 71f
@@ -354,91 +363,41 @@ Lcompile_eval_scopes:
   ld(A,B,0)
 71:
   st(A,S,EVAL_TARGET)
-  // The scopes, innermost first, and their variables.
+  // The scopes, innermost first. T links to the next one.
   imm(A,0)
   st(A,S,EVAL_VARS)
   st(A,S,PARSE_SCOPE)
-  ld(G,R,8)
-  mov F,R
-  plus(F,24)
-  imm(H,-1)
-  imm(T,0)
+  mov T,S
+  imm(A,PARSE_SCOPE)
+  plus(T,A)
+  ld(G,R,SITE_NAMES)
+  ld32(h,R,SITE_HOPS)
 8:
   jz(G,9f)
-  ld(A,F,0)
-  jz(A,88f)
-  ld32(b,F,20)
-  cmp B,H
-  eq 82f
-  mov H,B
   parse_alloc SCOPE_SIZE
-  st(H,A,SCOPE_EVAL)
+  st(G,A,SCOPE_NAMES)
+  st(G,A,SCOPE_EVAL)
   imm(B,SCOPE_FUNCTION)
   st(B,A,SCOPE_KIND)
-  ld32(b,F,8)
+  mov B,H
   shlq(B,3)
-  ld(C,SP,0)
-  plus(B,C)
+  plus(B,E)
   ld(B,B,0)
   st(B,A,SCOPE_FN)
-  jz(T,81f)
-  st(A,T,SCOPE_PARENT)
-  jump 811f
-81:
-  st(A,S,PARSE_SCOPE)
-811:
+  st(A,T,0)
   mov T,A
-  mov E,T
-  plus(E,SCOPE_VARS)
-  mov B,H
-  mask(B,1)
-  jz(B,82f)
+  plus(T,SCOPE_PARENT)
+  ld(B,R,SITE_OWN)
+  cmp B,G
+  ne 81f
   st(A,S,EVAL_VARS)
-82:
-  keep(F,G)
-  keep(H,T)
-  keep(E,E)
-  ld(P,F,0)
-  st(P,S,TOK_START)
-  byte(k,P,0)
-  invoke(Llex_name)
-  take(E,B)
-  take(H,T)
-  take(F,G)
-  parse_alloc VAR_SIZE
-  ld(B,S,TOK_VALUE)
-  st(B,A,VAR_NAME)
-  ld16(b,F,16)
-  st32(b,A,VAR_KIND)
-  imm(B,-2)
-  st32(b,A,VAR_INIT)
-  ld16(b,F,18)
-  st32(b,A,VAR_WHERE)
-  ld32(c,F,12)
-  cmp B,WHERE_GLOBAL
-  eq 83f
-  cmp B,WHERE_IMPORT
-  ne 84f
-83:
-  shlq(C,3)
-84:
-  st(C,A,VAR_SLOT)
-  ld32(b,F,8)
-  shlq(B,3)
-  ld(C,SP,0)
-  plus(B,C)
-  ld(B,B,0)
-  st(B,A,VAR_FN)
-  // A body declaration must stay ahead of the parameter it shadows.
-  st(A,E,0)
-  mov E,A
-88:
-  plus(F,24)
-  minus(G,1)
+81:
+  ld32(b,G,NAMES_UP)
+  plus(H,B)
+  ld(G,G,NAMES_PARENT)
   jump 8b
 9:
-  take(E,A)
-  take(P,K)
+  take(A,B)
   leave
 
 // The program of eval code. A = the function of the caller's context.
@@ -507,7 +466,7 @@ Lcompile_eval_program:
   jz(C,15f)
   ld(E,C,SCOPE_EVAL)
   cmp E,B
-  hs 15f
+  eq 15f
   st(C,D,0)
   mov D,C
   ld(C,C,SCOPE_PARENT)

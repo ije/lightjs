@@ -299,9 +299,7 @@ Lopt_next:
 Lopt_arrays:
   ldr x0,[CTX,OPT_DEPTH]
   cbnz x0,Lopt_fail
-  ldr x0,[S,ARRAY_PROTO]
-  ldr x1,[S,ITER_ARRAY_PROTO]
-  orr x0,x0,x1
+  ldr x0,[S,ITERATION_CHANGED]
   cbnz x0,Lopt_fail
   bl Lopt_checkpoint
   mov w0,w28
@@ -442,8 +440,12 @@ Lopt_math:
   bl Lopt_checkpoint
 1:
   bl Lopt_operand
-  mov x1,x0
-  mov x2,x24
+  bl Lopt_count_truth
+  str x0,[sp,-16]!
+  mov x0,x24
+  bl Lopt_count_truth
+  mov x2,x0
+  ldr x1,[sp],16
   ssa_math x1,x2,w28
   // Compute an invariant word index (offset >> shift) only once.
   cmp w28,OP_Sar
@@ -499,21 +501,58 @@ Lssa_key:
   b.EQ Lopt_next
 Lopt_convert:
   cbz x24,Lopt_fail
-  // A numeric comparison gives 0 or 1 without a boolean.
-  opt_node x1,x24
-  ldrb w0,[x1,NODE_OP]
+  mov x0,x24
+  bl Lopt_count_truth
+  opt_mark x0,NODE_NUM
+  b Lopt_result
+// Add a comparison to a number. Any other sum of this form joins strings.
+Lopt_sum:
+  cbz x24,Lopt_fail
+  bl Lopt_operand
+  mov x9,x0
+  mov x10,x24
+  mov w11,2
+1:
+  opt_node x1,x9
+  ldrb w2,[x1,NODE_OP]
   ldr x4,[x1,NODE_IMM]
-  cmp w0,SSAOP_BOOL
-  mov w0,OP_TestSne-OP_TestLt
-  ccmp x4,x0,2,EQ
+  cmp w2,SSAOP_BOOL
+  mov w2,OP_TestSne-OP_TestLt
+  ccmp x4,x2,2,EQ
+  b.HI 2f
+  opt_node x1,x10
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_BOOL
+  b.EQ 3f
+  bl Lopt_guess_number
+  b.LO 3f
+2:
+  mov x0,x9
+  mov x9,x10
+  mov x10,x0
+  subs w11,w11,1
+  b.NE 1b
+  b Lopt_concat
+3:
+  mov w28,OP_Add
+  b Lopt_math
+// A comparison of numbers gives 0 or 1 without a boolean.
+// In: x0 = operand of an arithmetic operator
+// Out: x0 = node with its number if it is such a comparison, or the same node
+// Clobbers: x1-x7 and flags
+Lopt_count_truth:
+  opt_node x1,x0
+  ldrb w2,[x1,NODE_OP]
+  ldr x4,[x1,NODE_IMM]
+  cmp w2,SSAOP_BOOL
+  mov w2,OP_TestSne-OP_TestLt
+  ccmp x4,x2,2,EQ
   b.HI 1f
   ldp w1,w2,[x1,NODE_A]
   mov w0,SSAOP_INT_BOOL
-  bl Lopt_binary
-  b Lopt_result
+  b Lopt_binary
 1:
-  opt_mark x24,NODE_NUM
-  b Lopt_next
+  ret
 Lssa_negate:
 Lopt_step:
   cbz x24,Lopt_fail

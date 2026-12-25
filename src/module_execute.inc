@@ -488,25 +488,13 @@ Limport_job:
   shrq(B,2)
 7:
   keep(A,B)
-  ld(J,S,MODULE_ROOT)
-1:
-  cmp J,0
-  eq 2f
-  ld(A,J,MODREC_TYPE)
-  ld(B,SP,8)
-  cmp A,B
-  ne 6f
-  ld(A,SP,0)
-  ld(A,A,0)
-  ld(B,J,MODREC_HOST)
-  ld(B,B,0)
-  system(strcmp)
+  mov C,B
+  ld(B,A,0)
+  mov A,S
+  system(js_module_find)
+  mov J,A
   cmp A,0
-  eq 3f
-6:
-  ld(J,J,0)
-  jump 1b
-2:
+  ne 3f
   take(A,B)
   cmp B,0
   eq 6f

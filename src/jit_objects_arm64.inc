@@ -144,7 +144,7 @@ Ljit_make_closure:
   jit_ins stp x17,xzr,[x23,PROTO]
   bl Ljit_heap_store
   jit_emit ldr x17,[x20,FRAME_CONTEXT]
-  ldr x9,[x10,FNDESC_SKIP]
+  ldr w9,[x10,FNDESC_SKIP]
   cbz x9,2f
 1:
   jit_emit ldr x17,[x17]

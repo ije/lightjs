@@ -22,7 +22,7 @@ Lopt_emit_closure:
   opt_ins stp x17,xzr,[x16,PROTO]
   bl Ljit_heap_store
   opt_emit ldr x17,[x20,FRAME_CONTEXT]
-  ldr x9,[x8,FNDESC_SKIP]
+  ldr w9,[x8,FNDESC_SKIP]
 1:
   cbz x9,2f
   opt_emit ldr x17,[x17]

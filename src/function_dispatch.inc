@@ -291,8 +291,10 @@ Lmember_read:
   ld(G,D,8)
   untag G
   ld(G,G,8)
-  // A receiver that keeps its layout leaves new.target in the header.
-  cmp G,B
+  // A shaped receiver has no room for new.target. It can also be a native
+  // constructor, which has the lowest tag.
+  imm(H,Tag)
+  cmp G,H
   hs 2f
   ld(G,S,NEW_TARGET)
 2:

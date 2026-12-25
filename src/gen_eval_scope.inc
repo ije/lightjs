@@ -237,13 +237,12 @@ Lgen_eval_declare:
   plus(J,10)
   leave
 
-// The record of a direct eval at scope A, which Lcompile_eval_scopes reads:
-// [0] 1 in strict code, [8] the number of entries, [16] where sloppy
-// declarations go: context hops << 32 | slot, or -1 for the global
-// object. Entries of 24 bytes: the name text or 0 for an eval object,
-// context hops and slot, the kind and the scope number << 1, plus 1 for
-// the caller's own variables (32 bits each). The upper half of the kind
-// holds VAR_WHERE. Module variables use global slot numbers.
+// The record of a direct eval at scope A (SITE_*), which Lcompile_eval_scopes
+// reads. An eval object is the target of declarations in sloppy eval code.
+// In: A = scope
+// Out: A = record
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Lgen_snapshot:
   entry
   keep(A,A)
@@ -260,41 +259,69 @@ Lgen_snapshot:
   ld(T,S,EVAL_VARS)
 1:
   st(T,SP,8)
-  mov H,A
-  imm(F,0)
-  invoke(Lgen_snap_walk)
+  imm(G,0)
+  ld(C,S,PARSE_FN)
+2:
+  jz(C,3f)
+  ld(D,C,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_EVAL_CALL)
+  jz(D,21f)
+  plus(G,1)
+21:
+  ld(C,C,FUNC_PARENT)
+  jump 2b
+3:
   mov A,G
+  keep(G,G)
   shlq(A,3)
-  mov B,A
-  shlq(B,1)
-  plus(A,B)
-  plus(A,80)
+  plus(A,SITE_HEAD+SITE_LIST)
   invoke(Lgen_heap)
-  plus(A,56)
+  plus(A,SITE_HEAD)
   mov R,A
-  mov F,A
-  plus(F,24)
-  ld(H,SP,0)
+  take(G,H)
+  st32(g,R,SITE_OBJECTS)
+  ld(A,SP,0)
+  invoke(Lgen_scope_names)
+  st(A,R,SITE_NAMES)
+  st32(b,R,SITE_HOPS)
   ld(T,SP,8)
-  invoke(Lgen_snap_walk)
-  st(G,R,8)
-  // Preserve each object environment and its position among lexical scopes.
-  ld(F,S,GEN_WITH)
-  ld(G,SP,0)
-  imm(H,0)
+  jz(T,4f)
+  ld(A,T,SCOPE_NAMES)
+  cmp A,1
+  ls 4f
+  st(A,R,SITE_OWN)
+4:
+  // The eval objects of the enclosing functions.
+  mov F,R
+  plus(F,SITE_LIST)
+  ld(A,S,PARSE_FN)
+5:
+  jz(A,7f)
+  ld(B,A,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_EVAL_CALL)
+  jz(B,6f)
+  mov D,A
+  invoke(Lgen_depth_fn)
+  st32(b,F,0)
+  ld(B,A,FUNC_EVAL_SLOT)
+  st32(b,F,4)
+  plus(F,8)
+6:
+  ld(A,A,FUNC_PARENT)
+  jump 5b
 7:
-  jz(F,9f)
-  ld(D,F,8)
+  // Preserve each object environment and the names around it.
+  ld(F,S,GEN_WITH)
 8:
-  cmp G,D
-  eq 81f
-  jz(G,Lcompile_limit)
-  ld(G,G,SCOPE_PARENT)
-  plus(H,2)
-  jump 8b
-81:
+  jz(F,9f)
+  keep(F,F)
+  ld(A,F,8)
+  invoke(Lgen_scope_names)
+  keep(A,A)
   imm(A,24)
   invoke(Lgen_heap)
+  take(H,B)
+  take(F,B)
   ld(B,R,-56)
   st(B,A,0)
   st(A,R,-56)
@@ -308,7 +335,7 @@ Lgen_snapshot:
   st32(c,A,20)
   st32(c,R,-44)
   ld(F,F,0)
-  jump 7b
+  jump 8b
 9:
   ld(D,S,PARSE_FN)
 10:
@@ -369,120 +396,209 @@ Lgen_snapshot:
   mov A,R
   plus(SP,16)
   leave
-// Entries of the scopes from H out, written at F unless F is 0, counted
-// in G. T is the scope of the caller's own variables.
-Lgen_snap_walk:
+
+// The names from scope A outwards that a direct eval sees. Contexts have
+// their final layout during code generation, so a scope needs one list.
+// In: A = scope
+// Out: A = names (NAMES_*) of the innermost scope that has any, or 0,
+//   B = context hops to its function
+// Clobbers: C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_scope_names:
   entry
+  mov R,A
+  imm(A,0)
+  keep(A,A)
+  // F links to the next names. G is the hops of the last ones.
+  mov F,SP
   imm(G,0)
-  imm(R,0)
-Lgen_snap_scope:
-  jz(H,Lgen_snap_eval)
-  ld(A,H,SCOPE_VARS)
+1:
+  jz(R,9f)
+  imm(H,1)
+  ld(A,R,SCOPE_NAMES)
+  jnz(A,2f)
+  keep(F,G)
+  mov A,R
+  invoke(Lgen_scope_list)
+  take(F,G)
+  st(A,R,SCOPE_NAMES)
+  imm(H,0)
 2:
-  jz(A,5f)
+  cmp A,1
+  eq 5f
+  st(A,F,NAMES_PARENT)
+  ld(D,R,SCOPE_FN)
+  invoke(Lgen_depth_fn)
+  mov C,SP
+  cmp F,C
+  ne 3f
+  st(B,SP,8)
+  jump 4f
+3:
+  mov C,B
+  minus(C,G)
+  st32(c,F,NAMES_UP)
+4:
+  // Known names already have their parents.
+  jnz(H,9f)
+  mov G,B
+  mov F,A
+5:
+  ld(R,R,SCOPE_PARENT)
+  jump 1b
+9:
+  take(A,B)
+  leave
+
+// Branch if eval doesn't need variable A of scope R. Clobbers: B
+.macro if_eval_hidden label
   ld32(b,A,VAR_WHERE)
   cmp B,WHERE_REGISTER
-  eq 4f
+  eq \label
   cmp B,WHERE_EVAL
-  eq 4f
+  eq \label
   cmp B,WHERE_GLOBAL
-  ne 21f
+  ne 981f
   // Eval finds script variables by name. Module variables have no name.
-  ld(B,H,SCOPE_KIND)
+  ld(B,R,SCOPE_KIND)
   cmp B,SCOPE_SCRIPT
-  ne 21f
+  ne 981f
   ld(B,S,MODULE_CURRENT)
-  jz(B,4f)
-21:
+  jz(B,\label)
+981:
   ld32(b,A,VAR_KIND)
   cmp B,VAR_SHADOW
-  eq 4f
+  eq \label
+.endm
+
+// List the names of one scope for direct eval.
+// In: A = scope
+// Out: A = names without a parent, or 1 if there are none
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_scope_list:
+  entry
+  mov R,A
+  imm(G,0)
+  ld(A,R,SCOPE_VARS)
+1:
+  jz(A,3f)
+  if_eval_hidden 2f
   plus(G,1)
-  jz(F,4f)
+2:
+  ld(A,A,VAR_NEXT)
+  jump 1b
+3:
+  imm(A,1)
+  jz(G,9f)
+  // At most half of the index is used.
+  imm(H,2)
+4:
+  shlq(H,1)
+  mov B,G
+  shlq(B,1)
+  cmp H,B
+  lo 4b
+  keep(G,H)
+  mov A,G
+  shlq(A,4)
+  shlq(H,2)
+  plus(A,H)
+  plus(A,NAMES_LIST)
+  invoke(Lgen_heap)
+  take(G,H)
+  minus(H,1)
+  st32(g,A,NAMES_COUNT)
+  st32(h,A,NAMES_MASK)
+  keep(A,A)
+  mov F,A
+  plus(F,NAMES_LIST)
+  // The index follows the entries.
+  shlq(G,4)
+  plus(G,F)
+  imm(T,0)
+  ld(A,R,SCOPE_VARS)
+5:
+  jz(A,8f)
+  if_eval_hidden 7f
+  invoke(Lgen_eval_name)
+  // The newest binding of a name comes first in the list, so a search
+  // also finds it first.
+  ld(D,A,VAR_NAME)
+  ld32(c,D,NAME_HASH)
+  spread_hash C,E
+6:
+  mask(C,H)
+  mov B,C
+  shlq(B,2)
+  plus(B,G)
+  plus(C,1)
+  ld32(e,B,0)
+  jnz(E,6b)
+  plus(T,1)
+  st32(t,B,0)
+  plus(F,EVAL_NAME_SIZE)
+7:
+  ld(A,A,VAR_NEXT)
+  jump 5b
+8:
+  take(A,B)
+9:
+  leave
+
+// Write the entry of variable A at F.
+// In: A = variable (VAR_*), F = entry (EVAL_NAME_*), R = scope
+// Clobbers: B, C, D, E
+// Preserves: A, F, G, H, T, P, K, J, S, R
+Lgen_eval_name:
   ld(B,A,VAR_NAME)
   ld(B,B,NAME_KEY)
-  st(B,F,0)
-  invoke(Lgen_depth)
-  st32(b,F,8)
+  st(B,F,EVAL_NAME_TEXT)
+  ld(D,A,VAR_FN)
   ld(B,A,VAR_SLOT)
   ld32(c,A,VAR_WHERE)
   cmp C,WHERE_ITER
-  eq 221f
+  eq 2f
   cmp C,WHERE_CONTEXT
-  eq 22f
+  eq 1f
   shrq(B,3)
-  jump 221f
-22:
+  jump 2f
+1:
   ld(E,D,FUNC_ARG_PREFIX)
   plus(B,E)
-221:
-  st32(b,F,12)
-  st16(c,F,18)
+2:
+  st32(b,F,EVAL_NAME_SLOT)
+  st16(c,F,EVAL_NAME_WHERE)
   ld32(b,A,VAR_KIND)
   // A sloppy eval inside the parameter list cannot redeclare a parameter
   // or the arguments binding. Both remain writable after initialization.
-  ld(C,H,SCOPE_KIND)
-  jnz(C,222f)
+  ld(C,R,SCOPE_KIND)
+  jnz(C,3f)
   // A function declared in a block is lexical, even in sloppy code.
   cmp B,TOK_FUNCTION
-  ne 23f
+  ne 6f
   imm(B,TOK_LET)
-  jump 23f
-222:
-  cmp C,4
-  ne 223f
-  cmp B,VAR_SELF
-  eq 23f
-  imm(B,TOK_LET)
-  jump 23f
-223:
-  ld(C,D,FUNC_DEFAULTS)
-  jz(C,23f)
-  jz(B,224f)
-  cmp B,VAR_PARAM
-  eq 224f
-  cmp B,VAR_ARGUMENTS
-  ne 23f
-224:
-  imm(B,VAR_OUTER)
-23:
-  st16(b,F,16)
-  mov B,R
-  shlq(B,1)
-  cmp H,T
-  ne 3f
-  plus(B,1)
+  jump 6f
 3:
-  st32(b,F,20)
-  plus(F,24)
+  cmp C,SCOPE_PARAMS
+  ne 4f
+  cmp B,VAR_SELF
+  eq 6f
+  imm(B,TOK_LET)
+  jump 6f
 4:
-  ld(A,A,VAR_NEXT)
-  jump 2b
+  ld(C,D,FUNC_DEFAULTS)
+  jz(C,6f)
+  jz(B,5f)
+  cmp B,VAR_PARAM
+  eq 5f
+  cmp B,VAR_ARGUMENTS
+  ne 6f
 5:
-  plus(R,1)
-  ld(H,H,SCOPE_PARENT)
-  jump Lgen_snap_scope
-Lgen_snap_eval:
-  // The eval objects of the enclosing functions.
-  ld(A,S,PARSE_FN)
-7:
-  jz(A,9f)
-  ld(B,A,FUNC_FLAGS)
-  mask(B,FUNC_FLAG_EVAL_CALL)
-  jz(B,8f)
-  plus(G,1)
-  jz(F,8f)
-  mov D,A
-  invoke(Lgen_depth_fn)
-  st32(b,F,8)
-  ld(B,A,FUNC_EVAL_SLOT)
-  st32(b,F,12)
-  plus(F,24)
-8:
-  ld(A,A,FUNC_PARENT)
-  jump 7b
-9:
-  leave
+  imm(B,VAR_OUTER)
+6:
+  st16(b,F,EVAL_NAME_KIND)
+  ret
 
 // A = name entry, B = Typeof or 0. Returns a reference record for a
 // global that no declaration in this script binds.

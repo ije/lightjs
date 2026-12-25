@@ -437,7 +437,9 @@ Ljit_watch_same:
   b.NE 9f
   mov x11,0
   stp x30,x9,[sp,-16]!
-  bl Ljit_depend
+  ldr x0,[x9,24]
+  ldur x0,[x0,PROP_KEY-PROP_VALUE]
+  bl Ljit_depend_key
   cbz x0,8f
   bl Ljit_watch_guard
   ldr x9,[sp,8]

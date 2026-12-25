@@ -45,7 +45,8 @@ Ljit_pin_function:
   add x4,x4,JIT_DEPS-0x3000
   mov x5,0
 1:
-  ldr x6,[x4,x5,lsl 3]
+  add x6,x4,x5,lsl 4
+  ldr x6,[x6]
   cmp x6,x0
   b.EQ 2f
   add x5,x5,1
@@ -53,7 +54,8 @@ Ljit_pin_function:
   b.LO 1b
   cmp x3,JIT_MAX_DEPS
   b.HS 9f
-  str x0,[x4,x3,lsl 3]
+  add x6,x4,x3,lsl 4
+  str x0,[x6]
   add x3,x3,1
   str x3,[CTX,JIT_NDEPS]
 2:

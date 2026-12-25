@@ -122,7 +122,20 @@ Lparse_stmt_for:
   jz(A,Lcompile_reject)
   jump 5f
 3:
+  // The start of the target, or 0 if it starts with let.
   ld(B,S,TOK_START)
+  cmp K,TOK_NAME
+  ne 301f
+  mov C,P
+  minus(C,B)
+  cmp C,3
+  ne 301f
+  ld(C,S,TOK_VALUE)
+  ld32(c,C,NAME_TOKEN)
+  cmp C,TOK_LET
+  ne 301f
+  imm(B,0)
+301:
   st(B,R,AST_D)
   invoke(Lparse_expression)
   imm(B,0)
@@ -143,14 +156,15 @@ Lparse_stmt_for:
   jump 5f
 34:
   invoke(Lparse_target)
-  // A bare async cannot start a for-of assignment.
+  // Neither let nor a bare async can start a for-of assignment.
   cmp K,TOK_IN
   eq 5f
-  ld(C,R,AST_FOR_AWAIT)
-  jnz(C,5f)
+  ld(C,R,AST_D)
+  jz(C,Lcompile_reject)
+  ld(D,R,AST_FOR_AWAIT)
+  jnz(D,5f)
   cmp B,AST_IDENT
   ne 5f
-  ld(C,R,AST_D)
   ld(D,S,TOK_PREV_END)
   minus(D,C)
   cmp D,5

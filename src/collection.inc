@@ -462,14 +462,25 @@ Lcollection_key:
 3:
   big_test E,F
   ne 4f
-  cell_ptr D
-  ld(A,D,0)
-  cmp A,0
-  eq 3f
-  ld(D,D,16)
-  jump 4f
+  // Mix the sign and all limbs. Small consecutive values stay in order.
+  mov H,D
+  cell_ptr H
+  ld(T,H,0)
+  ld(D,H,8)
+  plus(H,16)
+  plus(T,H)
+  literal 0xff51afd7ed558ccd
 3:
-  ld(D,D,8)
+  cmp H,T
+  eq 4f
+  product D,A
+  mov F,D
+  shrq(F,32)
+  xorq(D,F)
+  ld(F,H,0)
+  xorq(D,F)
+  plus(H,8)
+  jump 3b
 4:
   mov F,D
   shrq(F,32)

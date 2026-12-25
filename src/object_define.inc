@@ -163,6 +163,7 @@ Lput_property:
   invoke(Ladd_property)
 1:
   invalidate_method_write C,D
+  invalidate_iteration D,E
   st(A,D,PROP_VALUE)
   leave
 
@@ -439,6 +440,17 @@ Ladd_property:
   invoke(Lproperty_append)
   leave
 9:
+  // A new `return` method can close array iterators.
+  imm(D,Tag)
+  cmp B,D
+  hs Lproperty_append
+  byte(d,B,0)
+  cmp D,'r'
+  ne Lproperty_append
+  entry
+  invoke(Literation_inherit)
+  invoke(Lproperty_append)
+  leave
 Lproperty_append:
   ld(D,S,HEAP)
   ld(E,S,POOL_AT)
@@ -468,7 +480,7 @@ Lproperty_init:
   add x16,S,GLOBAL_THIS
   cmp C,x16
   b.EQ 1f
-  invalidate_prototype C
+  invalidate_prototype C,B
 1:
   ldr E,[C,NONEXT]
   tst E,WATCHED_PROTO

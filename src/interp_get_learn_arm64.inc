@@ -167,6 +167,7 @@ Linterp_arguments_length:
   b.NE 1f
   mov w9,OP_GetArrayLength
   sturh w9,[PC,-2]
+  interp_retire_chain PC
   str xzr,[PC,32]
 Linterp_arguments_learned:
   mov x9,Arguments
@@ -359,6 +360,9 @@ Linterp_get_learn:
   str xzr,[x14,IC_POLY_TRIED]
   str x14,[PC,40]
 22:
+  // The site can be polymorphic for the second time.
+  add x15,x14,8
+  interp_retire_chain x15
   mov x15,1
   str x15,[x14]
   ldr x15,[PC]
@@ -412,9 +416,10 @@ Linterp_get_learn:
   strh w12,[x10]
   b Linterp_get_learn_done
 26:
-  // A failed lookup must not leave an uninitialized case for the JIT.
+  // A failed lookup must not leave an uninitialized case for the JIT. Keep
+  // the chain record of a dropped case, which machine code can still check.
   str wzr,[x11]
-  str xzr,[x11,32]
+  interp_retire_chain x11
 25:
   mov x10,x11
 Linterp_get_learn_shape:

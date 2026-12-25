@@ -137,7 +137,7 @@ Ljit_baseline:
   je Ljit_exit
   cmp A,OP_CallEval
   je Ljit_exit
-  cmp A,OP_TailCall
+  cmp A,OP_TailEval
   jae Ljit_exit
 Ljit_generic:
   jit_step

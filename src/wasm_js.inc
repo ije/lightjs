@@ -68,16 +68,18 @@ Lwasm_object:
   imm(E,CONFIG)
   st(E,D,24)
   // The JS exception tag carries one externref.
-  imm(B,32)
+  imm(B,TAG_TYPES+8)
   invoke(Lmodule_alloc)
   mov B,A
-  plus(B,24)
+  plus(B,TAG_TYPES)
   st(B,A,0)
   imm(B,1)
   st(B,A,8)
   st(B,A,16)
   imm(B,0x6f)
-  st(B,A,24)
+  st(B,A,TAG_TYPES)
+  imm(B,0)
+  st(B,A,TAG_INSTANCE)
   imm(B,WasmTag)
   invoke(Lwasm_wrap)
   mov C,R
@@ -151,6 +153,8 @@ Lwasm_proto:
   imm(E,ACCESSOR+ENUMERABLE+CONFIG)
   st(E,D,24)
   wasm_method Lwasm_grow_key,WasmGrow
+  wasm_method Lwasm_fixed_key,WasmFixedBuffer
+  wasm_method Lwasm_resizable_key,WasmResizableBuffer
   addr(G,Lwasm_memory_tag)
   jump 1f
 2:

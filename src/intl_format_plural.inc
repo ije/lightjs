@@ -7,14 +7,6 @@ Lintl_plural_defaults:
   imm(B,StrTag)
   bits(A,B)
   st(A,R,INTL_style)
-  ld(A,R,INTL_notation)
-  untag A
-  byte(a,A,0)
-  cmp A,99
-  eq 1f
-  imm(A,Tag)
-  st(A,R,INTL_compactDisplay)
-1:
   ld(A,R,40)
   ld(A,A,LOCALE_LANG)
   untag A
@@ -42,7 +34,8 @@ Lintl_plural_defaults:
   st(A,R,464)
   imm(A,0)
   imm(B,3)
-  jump Lintl_fraction_defaults
+  imm(E,Tag)
+  jump Lintl_notation_defaults
 
 Lintl_plural_values:
   entry

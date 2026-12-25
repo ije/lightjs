@@ -94,9 +94,7 @@ Ljit_op_JmpNullish:
 Ljit_op_JmpArrays:
   stp x30,x24,[sp,-32]!
   mov w24,OP_JmpArrays
-  jit_emit ldr x16,[x22,ARRAY_PROTO]
-  jit_emit ldr x17,[x22,ITER_ARRAY_PROTO]
-  jit_emit orr x16,x16,x17
+  jit_emit ldr x16,[x22,ITERATION_CHANGED]
   jit_emit cmp x16,0
   mov w9,0x54000000
   b Ljit_cond_jump
@@ -312,6 +310,17 @@ Ljit_op_JmpLoop:
   str x9,[CTX,JIT_DPOS]
   bl Ljit_nospec
   cbnz w0,3f
+  // Until here the interpreter counted for the baseline.
+  ldr x10,[CTX,JIT_DESC]
+  mov x12,BCP
+  bl Linterp_loop_count
+  ldr w9,[BCP,4]
+  cmp w10,OPT_LOOP_THRESHOLD
+  ccmp w9,1,8,HI
+  ccmp w9,w10,0,GE
+  b.GE 12f
+  str w10,[BCP,4]
+12:
   mov w1,16
   add x2,BCP,4
   bl Ljit_imm

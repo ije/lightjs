@@ -50,9 +50,10 @@ Ljit_stage:
   mov H,A
   shl H,4
   neg H
-  lea H,[SP+H+CALL_BUDGET]
+  lea H,[SP+H+TAIL_SPACE]
   cmp H,BP
-  jb Lcall_overflow
+  jb Ljit_stage_deep
+Ljit_stage_ready:
   cmp word ptr [J-2],OP_Array
   je 2f
   mov H,Tag
@@ -94,6 +95,20 @@ Ljit_stage:
   pop R
   ret
 
+Ljit_stage_deep:
+  add H,CALL_BUDGET-TAIL_SPACE
+  cmp H,BP
+  jb Lcall_overflow
+  cmp word ptr [J-2],OP_Call
+  jne Ljit_stage_ready
+  lea T,[J+12]
+  call Linterp_replaceable
+  jne Ljit_stage_ready
+  mov SP,[K+FRAME_SP]
+  mov F,-8
+  mov C,OP_TailEval
+  jmp Linterp_call_frame
+
 #ifndef LJS_VM_NOOPT
 Ljit_construct:
   cmp word ptr [J-2],OP_Array
@@ -133,7 +148,7 @@ Ljit_new:
   sub T,S
   mov [J+4],edi
 1:
-  test qword ptr [E+FLAGS],METHOD+GENERATOR
+  test qword ptr [E+FLAGS],METHOD+GENERATOR+RETURNS_CALL
   jnz Ljit_stage
   cmp A,[E+FNDESC_NPARAMS]
   jne Ljit_stage
@@ -514,6 +529,13 @@ Ljit_local_ready:
   mov H,[E+FNDESC_FRAME]
   lea T,[A*8]
   cmp H,T
+  jb Ljit_stage
+  test dword ptr [E+FLAGS],RETURNS_CALL
+  jz Ljit_local_frame
+  // Below TAIL_SPACE its tail calls need a dispatch frame.
+  lea T,[SP+TAIL_SPACE-TAIL_MARGIN]
+  sub T,H
+  cmp T,BP
   jb Ljit_stage
 Ljit_local_frame:
   lea T,[SP+CALL_BUDGET-160]

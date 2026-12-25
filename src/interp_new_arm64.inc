@@ -564,37 +564,14 @@ Linterp_new_shape:
   cmp F,x15
   b.EQ 3f
   ldr G,[x14,FNDESC_CTOR_FIELDS]
-  sub G,G,1
-  cmp G,4
-  b.HS 5f
-  // Prototype defaults can become own data fields after construction.
-  eor C,x15,OBJECT_TAG
-  ldp C,D,[C]
-  cbnz D,2f
-1:
-  cbz C,2f
-  ldp D,F,[C,16]
-  ldr C,[C]
-  bic F,F,CONFIG
-  cmp F,ENUMERABLE+WRITABLE
-  b.NE 1b
-  cmp D,FUNCTION_TAG
-  b.HS 1b
-  add G,G,1
-  cmp G,4
-  b.LO 1b
-2:
-  lsr G,G,1
-21:
-  add F,S,SHAPE_ROOTS
-  add F,F,24
-  add G,F,G,lsl 5
-  stp x15,G,[E]
+  mov x16,x30
+  bl Lsize_layout
+  mov x30,x16
+  b.HS Linterp_new_alloc
 3:
   ldr B,[G,-16]
   add B,B,32
   orr x17,x17,G
-4:
 Linterp_new_alloc:
   reserve_cell 8f
 3:
@@ -615,14 +592,52 @@ Linterp_new_alloc:
   ldp x13,x14,[sp,16]
   ldp x10,x11,[sp],64
   b 3b
-5:
+Linterp_new_miss:
+  cmp S,0
+  ret
+
+// Choose the capacity for objects of a new prototype.
+// In: G = number of fields that the constructor adds, or 0 if unknown,
+//     E = shape_hint row, x15 = tagged prototype
+// Out: LO and G = root for the row, HS if the default fits
+// Clobbers: C, D, F, G
+// Preserves: A, B, E, H, T, P, K, J, S, R, x9-x17
+Lsize_layout:
+  sub G,G,1
+  cmp G,4
+  b.HS 4f
+  // Prototype defaults can become own data fields after construction.
+  eor C,x15,OBJECT_TAG
+  ldp C,D,[C]
+  cbnz D,2f
+1:
+  cbz C,2f
+  ldp D,F,[C,16]
+  ldr C,[C]
+  bic F,F,CONFIG
+  cmp F,ENUMERABLE+WRITABLE
+  b.NE 1b
+  cmp D,FUNCTION_TAG
+  b.HS 1b
+  add G,G,1
+  cmp G,4
+  b.LO 1b
+2:
+  lsr G,G,1
+3:
+  add F,S,SHAPE_ROOTS
+  add F,F,24
+  add G,F,G,lsl 5
+  stp x15,G,[E]
+  cmp G,-1
+  ret
+4:
   // Five to eight fields fit the default. Round a larger count up.
   sub F,G,SHAPE_FIELDS
   cmp F,MAX_SHAPE_FIELDS-SHAPE_FIELDS
-  b.HS 4b
+  b.HS 5f
   clz G,G
   eor G,G,63
-  b 21b
-Linterp_new_miss:
-  cmp S,0
+  b 3b
+5:
   ret

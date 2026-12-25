@@ -193,7 +193,26 @@ Larray_at:
   cmp A,B
   hs Lthrow_range_error
   st(A,R,ARRAY_METHOD_POS)
-  jump Larray_copy_array
+  ld(E,R,ARRAY_METHOD_VIEW)
+  jz(E,Larray_copy_array)
+  // A conversion can have changed the length of the view.
+  ld(A,R,ARRAY_METHOD_LEN)
+  cmp A,B
+  ne Larray_copy_array
+  ld(A,R,ARRAY_METHOD_OBJ)
+  ld(C,E,TYPED_KIND)
+  mov D,SP
+  keep(A,A)
+  imm(F,1)
+  invoke(Ltyped_create)
+  plus(SP,16)
+  st(A,R,ARRAY_METHOD_OUT)
+  mov C,A
+  untag C
+  ld(A,R,ARRAY_METHOD_Y)
+  ld(D,R,ARRAY_METHOD_POS)
+  invoke(Ltyped_write)
+  jump Larray_out
 3:
   cmp A,B
   hs Larray_undefined
@@ -234,9 +253,9 @@ Larray_search:
 3:
   ld(A,R,ARRAY_METHOD_Y)
   invoke(Larray_relative)
+4:
   ld(E,R,ARRAY_METHOD_VIEW)
   jnz(E,Ltyped_search)
-4:
   // Without indexed properties on the array or its prototypes, scan the
   // dense storage directly. Strict equality runs no user code.
   ld(C,R,ARRAY_METHOD_OBJ)
@@ -248,7 +267,7 @@ Larray_search:
   // Equal numbers share bits except for zeros and NaN.
   imm(D,Tag)
   cmp B,D
-  hs 2f
+  hs 5f
   mov D,B
   shlq(D,1)
   cmp D,0
@@ -257,12 +276,30 @@ Larray_search:
 1:
   imm(E,0xffe0000000000000)
   cmp D,E
-  ls 2f
+  ls 5f
   ld(E,R,ARRAY_METHOD_ID)
   cmp E,ARRAY_METHOD_includes
   ne Larray_minus_one
-  jump 4f
+  ld(F,C,0)
+  ld(G,C,16)
+  imm(H,Tag)
+  jump 2f
+1:
+  mov T,A
+  shlq(T,3)
+  plus(T,G)
+  ld(B,T,0)
+  plus(A,1)
+  cmp B,H
+  hs 2f
+  shlq(B,1)
+  cmp B,E
+  hi Larray_true
 2:
+  cmp A,F
+  lo 1b
+  jump Larray_false
+5:
   ld(F,R,ARRAY_METHOD_STOP)
   ld(G,R,ARRAY_METHOD_STEP)
   tagged H,ArrayHole

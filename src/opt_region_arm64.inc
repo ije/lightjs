@@ -462,7 +462,7 @@ Lopt_test_equality:
   cmp w28,OP_Binary
   b.EQ Lopt_append_char
   cmp w28,OP_AddAny
-  b.EQ Lopt_concat
+  b.EQ Lopt_sum
   cmp w28,OP_IsNumber
   b.EQ Lopt_is_number
   cmp w28,OP_Unary

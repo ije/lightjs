@@ -38,7 +38,7 @@ Ljit_tier:
   .irp name,continue,read_field,array_forward,invoke_this,forward,loop_exit
     \routine Ljit_\name
   .endr
-  .irp name,exit,refresh,construct,literal,run_equal,run_truthy,run_late,run_forward,step_equal
+  .irp name,exit,deep,refresh,construct,literal,run_equal,run_truthy,run_late,run_forward,step_equal
     \routine Lflow_\name
   .endr
   \constant TAG_ARRAY,ArrTag
@@ -385,7 +385,7 @@ Ljit_scan_loop:
   sub C,K
   mov qword ptr [R+C*4+JIT_MAP],0
   movzx eax,word ptr [F]
-  // Tail calls, eval and lazy arguments need the dispatch frame.
+  // Tail evals, eval and lazy arguments need the dispatch frame.
   cmp A,OP_CallEval
   je 3f
   cmp A,OP_NewTarget
@@ -480,6 +480,14 @@ Ljit_publish:
   mov [SP],A
   call ext(js_vm_publish)
   add SP,16
+#ifndef LJS_VM_NOOPT
+  cmp qword ptr [R+JIT_FLOW],0
+  je 1f
+  test A,A
+  jz Lflow_give_up
+  call Lflow_own_records
+1:
+#endif
   test A,A
   jz Ljit_fail
   mov B,[R+JIT_SLOT]

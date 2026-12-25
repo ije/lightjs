@@ -1,3 +1,32 @@
+// Arithmetic yields a number. Guess from the current value of a variable.
+// In:  x1 = node
+// Out: flags LO = a number
+// Clobbers: x2, x3
+Lopt_guess_number:
+  ldrb w2,[x1,NODE_OP]
+  sub w3,w2,OP_Add
+  cmp w3,OP_Shr-OP_Add+1
+  b.LO 1f
+  sub w3,w2,OP_Inc
+  cmp w3,OP_Neg-OP_Inc+1
+  b.LO 1f
+  cmp w2,SSAOP_SLOT
+  b.NE 2f
+  ldr x2,[x1,NODE_IMM]
+  ldr x3,[CTX,JIT_NREGS]
+  cmp x2,x3
+  b.HS 1f
+  ldr x3,[CTX,JIT_SP]
+  ldr x3,[x3,8]
+  mvn x2,x2
+  ldr x3,[x3,x2,lsl 3]
+  cmp x3,JS_TAG
+1:
+  ret
+2:
+  cmp xzr,xzr
+  ret
+
 // A conditional exit is taken before any instruction on the other path.
 Lopt_test:
   cbz x24,Lopt_fail
@@ -86,27 +115,16 @@ Lopt_known_test:
   bl Lopt_operand
   opt_node x1,x0
   ldrb w2,[x1,NODE_OP]
-  // Arithmetic never yields undefined, null or a boolean.
-  sub w3,w2,OP_Add
-  cmp w3,OP_Shr-OP_Add
-  b.LS 71f
-  sub w3,w2,OP_Inc
-  cmp w3,OP_Neg-OP_Inc
-  b.LS 71f
+  ldrb w3,[x1,NODE_FLAGS]
   cmp w2,SSAOP_SLOT
-  b.NE 8f
-  ldrb w2,[x1,NODE_FLAGS]
-  tbnz w2,1,8f
-  ldr x2,[x1,NODE_IMM]
-  ldr x3,[CTX,JIT_NREGS]
-  cmp x2,x3
+  b.NE 72f
+  tbnz w3,1,8f
+72:
+  bl Lopt_guess_number
   b.HS 8f
-  ldr x3,[CTX,JIT_SP]
-  ldr x3,[x3,8]
-  mvn x2,x2
-  ldr x3,[x3,x2,lsl 3]
-  cmp x3,JS_TAG
-  b.HS 8f
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_SLOT
+  b.NE 71f
   opt_mark x0,NODE_NUM
 71:
   cmp w28,OP_TestSneAny

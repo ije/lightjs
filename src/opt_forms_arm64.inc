@@ -241,8 +241,10 @@ Lopt_forms:
 Lopt_element_form:
   cbz x1,Lopt_load_form
   mov w16,REP_INT
-  cmp x1,6
+  cmp x1,7
   cinc w16,w16,HI
+  b.NE Lopt_set_rep
+  mov w16,REP_WIDE
   b Lopt_set_rep
 3:
   cmp w14,OP_LocalClosure
@@ -294,7 +296,9 @@ Lopt_load_form:
   b.HI 6f
   mov w16,REP_INT
   cmp w14,OP_Shr
-  cinc w16,w16,EQ
+  b.NE Lopt_set_rep
+  // An unsigned word is an exact integer in a 64-bit register.
+  mov w16,REP_WIDE
   b Lopt_set_rep
 6:
   cmp w14,OP_Mod
@@ -362,6 +366,46 @@ Lopt_form_next:
 2:
   str x9,[CTX,OPT_HEAD]
 
+  // Sums that only bitwise operators and other such sums use need no more
+  // than the low words of their inputs. Past 20 levels of doubling a word, a
+  // JS double could round off a low bit. INTERVAL_POS counts the levels.
+  mov x8,x28
+1:
+  opt_node x9,x8
+  ldrb w0,[x9,NODE_OP]
+  sub w0,w0,OP_Add
+  cmp w0,1
+  b.HI 5f
+  ldp w11,w12,[x9,NODE_A]
+  ldrb w0,[x9,NODE_REP]
+  cmp w0,REP_INT
+  b.NE 4f
+  ldrb w0,[x9,NODE_FLAGS]
+  ssa_low_only w0,4f
+  ssa_interval x0,x27,x8
+  ldr w10,[x0,INTERVAL_POS]
+  cmp w10,OPT_SUM_LEVELS
+  b.HS 4f
+  add w10,w10,1
+2:
+  opt_mark x11,NODE_LOW
+  ssa_interval x0,x27,x11
+  ldr w1,[x0,INTERVAL_POS]
+  cmp w1,w10
+  b.HS 3f
+  str w10,[x0,INTERVAL_POS]
+3:
+  cbz w12,5f
+  mov w11,w12
+  mov w12,0
+  b 2b
+4:
+  ssa_mark_pair x26,x11,x12,NODE_FULL
+5:
+  subs x8,x8,1
+  b.NE 1b
+
+// Repeat until each number has a form that holds all its values.
 Lopt_widen:
   mov x8,1
   mov w9,0
@@ -395,6 +439,46 @@ Lopt_widen:
   cbz w2,Lopt_fail
   cmp w2,REP_INT
   b.EQ 8f
+  cmp w2,REP_WIDE
+  b.NE 7f
+  cmp w11,SSAOP_SLOT
+  b.NE 13f
+  ldr w0,[x10,NODE_A]
+  cbz w0,12f
+  // The first value of this loop variable is a constant.
+  opt_node x0,x0
+  ldr d0,[x0,NODE_IMM]
+  fcvtzs x2,d0
+  scvtf d1,x2
+  fmov x3,d0
+  fmov x4,d1
+  mov x5,JS_WORD_BIAS
+  add x2,x2,x5
+  lsr x2,x2,33
+  cmp x3,x4
+  ccmp x2,0,0,EQ
+  b.NE 13f
+12:
+  cmp w13,REP_WIDE
+  b.EQ 8f
+  mov w13,REP_WIDE
+  strb w13,[x10,NODE_REP]
+  mov w9,1
+  b 8f
+13:
+  // Compute the value as a double where the loop variables get it from.
+  ldrb w0,[x1,NODE_OP]
+  cmp w0,SSAOP_SLOT
+  b.NE 14f
+  sub x1,x1,x26
+  add x1,x27,x1,lsr NODE_SHIFT-INTERVAL_SHIFT
+  ldr w1,[x1,INTERVAL_MOVE]
+  opt_node x1,x1
+  b 13b
+14:
+  mov w0,REP_FP
+  strb w0,[x1,NODE_REP]
+  mov w9,1
   b 7f
 3:
   sub w0,w11,OP_Add
@@ -411,19 +495,40 @@ Lopt_widen:
   ldp w0,w1,[x10,NODE_A]
   opt_node x0,x0
   ldrb w0,[x0,NODE_REP]
-  cmp w0,REP_INT
-  b.NE 7f
-  cbz w1,8f
+  mov w2,REP_INT
+  cbz w1,41f
   opt_node x1,x1
-  ldrb w1,[x1,NODE_REP]
-  cmp w1,REP_INT
+  ldrb w2,[x1,NODE_REP]
+41:
+  cmp w0,REP_INT
+  ccmp w2,REP_INT,0,EQ
   b.EQ 8f
+  // The low word of an unsigned input is enough for a low word.
+  cmp w0,REP_WIDE
+  ccmp w0,REP_INT,4,NE
+  b.NE 7f
+  cmp w2,REP_WIDE
+  ccmp w2,REP_INT,4,NE
+  b.NE 7f
+  sub w0,w11,OP_Add
+  cmp w0,1
+  b.HI 7f
+  ssa_low_only w12,7f
+  ssa_interval x0,x27,x8
+  ldr w0,[x0,INTERVAL_POS]
+  cmp w0,OPT_SUM_LEVELS
+  b.LO 8f
 7:
   cmp w13,REP_FP
   b.EQ 8f
   mov w13,REP_FP
   strb w13,[x10,NODE_REP]
   mov w9,1
+  sub w0,w11,OP_Add
+  cmp w0,1
+  b.HI 8f
+  ldp w1,w2,[x10,NODE_A]
+  ssa_mark_pair x26,x1,x2,NODE_FULL
 8:
   add x8,x8,1
   cmp x8,x28
@@ -482,9 +587,7 @@ Lopt_widen:
   subs x8,x8,1
   b.NE 1b
 
-  // Propagate low-bit uses through integer sums. Past 20 levels of
-  // doubling an int32, a JS double could round off a low bit. Stop at
-  // that depth, at a full use, or where the sum feeds a double.
+  // Drop the overflow checks of sums with low-word uses.
   mov x8,x28
 1:
   opt_node x9,x8
@@ -496,6 +599,9 @@ Lopt_widen:
   // A Uint32 load used only for bits needs no round trip through FP.
   ldr w0,[x9,NODE_IMM]
   cmp w0,7
+  b.NE 5f
+  ldrb w0,[x9,NODE_REP]
+  cmp w0,REP_FP
   b.NE 5f
   ldrb w0,[x9,NODE_FLAGS]
   ssa_low_only w0,5f
@@ -542,7 +648,7 @@ Lopt_widen:
   ssa_low_only w0,4f
   ssa_interval x0,x27,x8
   ldr w10,[x0,INTERVAL_POS]
-  cmp w10,20
+  cmp w10,OPT_SUM_LEVELS
   b.HS 4f
   add w10,w10,1
   opt_mark x8,NODE_CHECKED

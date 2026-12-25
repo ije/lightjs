@@ -508,6 +508,7 @@ Lintl_duration_label:
   ld(B,B,464)
   ld(C,H,0)
   invoke(Lintl_unit_pattern)
+  addr(B,Lintl_unit)
   invoke(Lintl_unit_output)
 1:
   plus(H,32)

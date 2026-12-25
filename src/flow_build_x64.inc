@@ -197,6 +197,7 @@ Lflow_locate:
 // The numeric tier rejected this region.
 Lflow_build:
   mov qword ptr [R+JIT_FLOW],1
+  mov qword ptr [R+FL_PAGES],0
   xor D,D
 Lflow_start:
   mov [R+FT_H],D             // 1 on the second try, without calls
@@ -241,7 +242,8 @@ Lflow_start:
   flow_done
   mov byte ptr [J-1],JIT_STEP_SIZE
   mov [R+FT_G],J
-  jit_leave K
+  jit_pc K
+  jit_runtime Lflow_deep,JIT_JUMP
   flow_emit
     add SP,JIT_DISP32
   flow_done
@@ -290,11 +292,13 @@ Lflow_start:
 
 Lflow_fail:
   mov SP,[R+FL_SP]
+  call Lflow_drop_records
   mov D,1
   cmp qword ptr [R+FL_TRIED],0
   je Lflow_start
 Lflow_give_up:
   mov SP,[R+FL_SP]
+  call Lflow_drop_records
   jmp Ljit_fail
 
 Lflow_finish:
@@ -419,15 +423,40 @@ Lflow_finish:
   jmp 7b
 8:
   mov A,[R+FL_AREA_AT]
-  // The prologue checks CALL_BUDGET below its own area.
-  mov ecx,CALL_BUDGET
+  // The prologue checks this much below its own area.
+  call Lflow_stack
   sub ecx,r9d
   // cmp and jae follow the displacement.
   mov [A-9],ecx
   neg F
   mov [A+JIT_STEP_SIZE+3],r9d
-  // Keep the records.
-  mov A,[R+FL_RECORDS]
-  shl A,5
-  add [S+SHAPE_NEXT],A
   jmp Ljit_publish
+
+// Frames of this code are not replaceable, so a region with a tail call
+// stays above TAIL_SPACE.
+// Out: D = bytes that the stack can use before the code starts
+// Clobbers: C, E, H, T, flags
+Lflow_stack:
+  mov ecx,CALL_BUDGET
+  test dword ptr [P+FLAGS],RETURNS_CALL
+  jz 9f
+  mov E,[R+JIT_FIRST]
+1:
+  cmp E,[R+JIT_END]
+  jae 9f
+  movzx edx,word ptr [E]
+  cmp C,OP_Call
+  jne 2f
+  lea T,[E+FLOW_CALL_SIZE]
+  call Linterp_only_return
+  je 3f
+2:
+  movzx edx,word ptr [E]
+  lea H,[rip+Lop_length]
+  movzx edx,byte ptr [H+C]
+  lea E,[E+C+2]
+  jmp 1b
+3:
+  mov ecx,TAIL_SPACE
+9:
+  ret

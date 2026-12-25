@@ -47,7 +47,9 @@
 #define NUM_INNER    1360 // 1 while the callee has the fields of NUM_OTHER
 #define NUM_OTHER    1368 // JIT_DESC, JIT_CODE and its end, JIT_NREGS, JIT_ENTRY, NUM_INDEX and STA
 #define NUM_BRANCHED 1424 // set after a branch in the callee
-#define NUM_SIZE     1432
+#define NUM_LEVELS   1432 // loops around each code unit
+#define NUM_TREE     1440 // depth in the dominator tree and, 32 bits above, another ancestor of each block
+#define NUM_SIZE     1448
 #define NUM_MAX_STORED 32
 #define NUM_MAX_VIEWS 3
 #define NUM_WRAP 4095      // an index sum with a smaller constant has no overflow check
@@ -249,8 +251,13 @@ Lnum_outer:
 
 // Tier 2 entry. Falls back to Lopt_build before anything is emitted.
 Lnum_build:
+  // The code before a loop does not exist here, so the back edge of an
+  // enclosing loop has no target.
   bl Lnum_loop
-  bl Lnum_scan
+  ldr x1,[CTX,JIT_ENTRY]
+  cmp w0,0
+  csel x0,x1,xzr,NE
+  bl Lnum_outer
   cbz w0,Lnum_decline
   mov x0,NUM_SIZE
   bl Ljit_alloc
@@ -299,6 +306,7 @@ Lnum_build:
   str x9,[x24,NUM_ENVMAX]
   bl Ljit_alloc
   str x0,[x24,NUM_ENVS]
+  bl Lnum_levels
   mov x12,1
   mov x13,0
 1:
@@ -439,6 +447,41 @@ Lnum_skip:
 // Conditional branches do not reach the baseline from here.
 Lnum_fail:
   b Ljit_fail
+
+// Count the loops around each code unit: add one at a header, take it back
+// after the latch and sum up. x27 = bytes of code. Clobbers x0-x3 and x9-x12.
+Lnum_levels:
+  str x30,[sp,-16]!
+  lsl x0,x27,1
+  add x0,x0,8
+  bl Ljit_alloc
+  str x0,[x24,NUM_LEVELS]
+  ldr x9,[CTX,JIT_LOOPS]
+1:
+  cbz x9,2f
+  ldr x10,[x9,JIT_MARK_POS]
+  ldr x11,[x9,JIT_MARK_END]
+  ldr x9,[x9,JIT_MARK_NEXT]
+  add x10,x0,x10,lsl 1
+  ldr w12,[x10]
+  add w12,w12,1
+  str w12,[x10]
+  add x11,x0,x11,lsl 1
+  ldr w12,[x11,4]
+  sub w12,w12,1
+  str w12,[x11,4]
+  b 1b
+2:
+  mov w10,0
+  add x11,x0,x27,lsl 1
+3:
+  ldr w12,[x0]
+  add w10,w10,w12
+  str w10,[x0],4
+  cmp x0,x11
+  b.LO 3b
+  ldr x30,[sp],16
+  ret
 
 // Leave the shared context as Lopt_build expects it.
 Lnum_reject:
@@ -790,21 +833,12 @@ Lnum_enter:
   str x12,[x24,NUM_BLOCK]
   str x11,[sp,16]
   // The nesting level weighs the uses in this block.
-  ldr x9,[CTX,JIT_LOOPS]
-  mov w13,0
+  ldr x9,[x24,NUM_LEVELS]
   ldr x16,[x24,NUM_CALLPOS]
   cmp x16,0
   csel x16,x16,x28,NE
-2:
-  cbz x9,3f
-  ldr x14,[x9,JIT_MARK_POS]
-  ldr x15,[x9,JIT_MARK_END]
-  cmp x16,x14
-  ccmp x16,x15,2,HS
-  cinc w13,w13,LS
-  ldr x9,[x9,JIT_MARK_NEXT]
-  b 2b
-3:
+  add x9,x9,x16,lsl 1
+  ldr w13,[x9]
   add w13,w13,w13,lsl 1
   mov w14,24
   cmp w13,w14

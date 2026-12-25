@@ -88,9 +88,9 @@
 #define JIT_OPT      0x1000  // entry word to replace on success
 #define JIT_OPLEN    0x1008
 #define JIT_ENTER    0x10f8
-#define JIT_VALID    0x3100  // literal reserved for the valid word's address
-#define JIT_NDEPS    0x3108
-#define JIT_DEPS     0x3110  // JIT_MAX_DEPS prototype objects
+#define JIT_VALID    0x3a00  // literal reserved for the valid word's address
+#define JIT_NDEPS    0x3a08
+#define JIT_DEPS     0x3a10  // JIT_MAX_DEPS pairs of prototype object and key bits, see key_bit
 #define JIT_TRY      0x3310  // innermost handler offset per bytecode unit, or zero
 #ifdef YOUNG_BYTES
 #define JIT_YOUNG    0x3318  // newest allocation in a nursery-eligible loop
@@ -98,6 +98,7 @@
 #define JIT_WATCH    0x3328  // epoch of the last dominating validity check
 #define JIT_RESUMES  0x3330  // loop exits and suspensions in descending bytecode order
 #define JIT_LEAF     0x3338  // tagged direct entry offset, see FNDESC_RESUME
+#define CALL_OPERANDS 12     // bytes behind the opcode of Call
 #define JIT_TDZ      0x5000  // value numbers checked in the current epoch
 #define JIT_BINDINGS 0x6000  // global and context reads in the current epoch
 #define JIT_VIEWS    0x7000  // typed array checks by value number
@@ -641,7 +642,7 @@ Ljit_finish:
   ldr x2,[CTX,JIT_NDEPS]
 64:
   cbz x2,65f
-  ldr x0,[x1],8
+  ldr x0,[x1],16
   sub x2,x2,1
   lsr x0,x0,48
   cbnz x0,64b

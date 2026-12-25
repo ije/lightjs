@@ -55,17 +55,15 @@ Lstring_retreat:
 // Clobbers: F, G
 // Preserves: B, C, D, P, K, J, S, R
 Lstring_seek:
-  mov T,A
-  shrq(T,4)
-  mask(T,3)
-  shlq(T,5)
-  plus(T,S)
-  imm(G,STRING_CURSORS)
-  plus(T,G)
+  weak_row T,A,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
   mov E,A
   imm(H,0)
   ld(G,T,0)
   cmp G,E
+  ne 3f
+  ld(F,T,24)
+  ld(G,S,REGEXP_EPOCH)
+  cmp F,G
   ne 3f
   ld(G,T,8)
   mov F,C
@@ -109,16 +107,16 @@ Lstring_seek:
   plus(H,1)
   jump 3b
 // Remember the position. Only immutable literals and pooled text keep their
-// address and contents until the collector clears the rows.
+// address and contents until the next collection.
 Lstring_cursor:
   cmp H,STRING_CURSOR_MIN
   lo 1f
   ld(F,S,POOL_FRESH)
   cmp E,F
   hs 1f
-  mov F,E
-  minus(F,S)
-  cmp F,STRINGS
+  mov F,S
+  plus(F,STRINGS)
+  cmp E,F
   lo 1f
   ld(F,S,APPEND_OPEN)
   untag F
@@ -127,6 +125,8 @@ Lstring_cursor:
   st(E,T,0)
   st(H,T,8)
   st(A,T,16)
+  ld(F,S,REGEXP_EPOCH)
+  st(F,T,24)
 1:
   ret
 
@@ -436,28 +436,12 @@ Lstring_find:
 1:
   cmp B,0
   eq 5f
+  cmp F,1
+  eq Lunits_find
 2:
   mov H,E
   shlq(H,1)
   plus(H,C)
-  cmp F,1
-  ne 22f
-  // Step to the next first unit.
-  keep(D,D)
-  read16(g,A)
-21:
-  read16(d,H)
-  cmp D,G
-  eq 21f
-  plus(H,2)
-  plus(E,1)
-  cmp E,T
-  ls 21b
-  take(D,G)
-  jump 4f
-21:
-  take(D,G)
-22:
   mov G,B
   keep(A,C)
   keep(D,E)
@@ -486,6 +470,158 @@ Lstring_find:
   imm(E,-1)
 5:
   ret
+
+// Find units like Lbytes_find: switch to a rolling hash when most of the time
+// goes to false candidates.
+// In: A = needle, B = its count, at least 1, C = text, D = its count,
+//   E = first index, at most D - B
+// Out: E = index of the first match or -1
+// Clobbers: F, G, H, T. Preserves: A, B, C, D, P, K, J, S, R
+Lunits_find:
+  entry
+  keep(P,K)
+  keep(J,D)
+  keep(A,C)
+  mov P,E
+  shlq(P,1)
+  plus(P,C)
+  // K is the last place for a match and R bounds the time.
+  mov K,D
+  minus(K,B)
+  shlq(K,1)
+  plus(K,C)
+  mov R,P
+  minus(R,B)
+  minus(R,B)
+  imm(T,0)
+  read16(j,A)
+#ifdef __aarch64__
+  dup v2.8h,wj
+#else
+  movd xmm2,r14d
+  pshuflw xmm2,xmm2,0
+  punpcklqdq xmm2,xmm2
+#endif
+1:
+  // Look for the first unit in eight places.
+  mov G,P
+  plus(G,14)
+  cmp G,K
+  hi 12f
+#ifdef __aarch64__
+  ldr q0,[P]
+  cmeq v0.8h,v0.8h,v2.8h
+  shrn v0.8b,v0.8h,4
+  fmov G,d0
+  cbz G,11f
+  rbit G,G
+  clz G,G
+  add P,P,G,lsr 2
+#else
+  movdqu xmm0,[P]
+  pcmpeqw xmm0,xmm2
+  pmovmskb G,xmm0
+  test G,G
+  jz 11f
+  bsf G,G
+  add P,G
+#endif
+  jump 2f
+11:
+  plus(P,16)
+  jump 1b
+12:
+  cmp P,K
+  hi 9f
+  read16(d,P)
+  cmp D,J
+  eq 2f
+  plus(P,2)
+  jump 1b
+2:
+  mov F,A
+  mov G,P
+  mov H,B
+3:
+  read16(d,F)
+  read16(e,G)
+  cmp D,E
+  ne 4f
+  plus(F,2)
+  plus(G,2)
+  minus(H,1)
+  jnz(H,3b)
+  jump 8f
+4:
+  minus(F,A)
+  plus(T,F)
+  plus(P,2)
+  mov G,P
+  minus(G,R)
+  shlq(G,2)
+  cmp T,G
+  ls 1b
+  cmp P,K
+  hi 9f
+  // D and E hash the needle and the text, T is the factor of a leaving unit.
+  calendar_const J,0x9e3779b1
+  mov F,A
+  mov G,P
+  mov H,B
+  imm(D,0)
+  imm(E,0)
+  imm(T,1)
+5:
+  product D,J
+  read16(r,F)
+  plus(D,R)
+  product E,J
+  read16(r,G)
+  plus(E,R)
+  product T,J
+  plus(F,2)
+  plus(G,2)
+  minus(H,1)
+  jnz(H,5b)
+6:
+  cmp D,E
+  ne 7f
+  mov F,A
+  mov H,P
+61:
+  cmp H,G
+  eq 8f
+  read16(r,F)
+  read16(c,H)
+  plus(F,2)
+  plus(H,2)
+  cmp R,C
+  eq 61b
+7:
+  cmp P,K
+  hs 9f
+  product E,J
+  read16(r,G)
+  plus(E,R)
+  read16(r,P)
+  product R,T
+  minus(E,R)
+  plus(P,2)
+  plus(G,2)
+  jump 6b
+8:
+  mov E,P
+  take(A,C)
+  minus(E,C)
+  shrq(E,1)
+  jump 1f
+9:
+  take(A,C)
+  imm(E,-1)
+1:
+  take(J,D)
+  take(P,K)
+  leave
 
 // Scan the white space at both ends. The rest is a slice.
 Lstring_trim:

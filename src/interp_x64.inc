@@ -144,6 +144,8 @@ Linterp_caught_range:
   mov dj,[G+RANGE_HANDLER]
   add J,H
   mov SP,[K+FRAME_SP]
+  mov C,SP
+  clear_unwound
   jmp Linterp_result
 Linterp_caught_next:
   add G,RANGE_SIZE
@@ -275,7 +277,6 @@ Linterp_ops:
   interp_case OP_SpreadCall,Linterp_op_SpreadCall
   interp_case OP_SpreadNew,Linterp_op_SpreadNew
   interp_case OP_NewTarget,Linterp_op_NewTarget
-  interp_case OP_TailCall,Linterp_op_Call
   interp_case OP_TailEval,Linterp_op_CallEval
   interp_case OP_SpreadTail,Linterp_op_SpreadCall
   interp_case OP_With,Linterp_op_With

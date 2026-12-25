@@ -70,9 +70,10 @@ wasm_entry js_wasm_init
   mov B,A
 4:
   shlq(B,3)
+  ld(D,P,TableSize)
+  shlq(D,3)
   ld(A,J,VmScript)
   imm(C,MAP_PLAIN)
-  imm(D,0)
   system(js_wasm_alloc)
   cmp A,0
   eq Llimit
