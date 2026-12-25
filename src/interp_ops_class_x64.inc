@@ -48,6 +48,20 @@ Linterp_op_ClassFinish:
   mov A,R
   call Lclass_fields
   jmp Linterp_result
+Linterp_op_SuperBase:
+  call Linterp_super_load
+  mov R,C
+  jmp Linterp_dispatch
+Linterp_op_GetSuper:
+  movzx eax,word ptr [J+2]
+  mov B,[K+FRAME_CONSTS]
+  mov A,[B+A*8]
+  movsx T,word ptr [J]
+  mov C,[K+T*8]
+  call Linterp_super_value
+  mov R,A
+  add J,IC_GET
+  jmp Linterp_dispatch
 Linterp_op_SuperPrepare:
   mov R,[R+SELF]
   untag R

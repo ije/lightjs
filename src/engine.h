@@ -1502,6 +1502,7 @@ _\name:
 #define IC_SET_EPOCH 68   // SetNamedAdd: full epoch to pin a live prototype
 #define IC_SET_TRIED 68   // SetNamedPoly: like IC_POLY_TRIED, -1 after an add
 #define IC_GET       48
+#define IC_GET_SUPER 40   // GetNamedSame: 1 if a miss has to read for this
 #define IC_SET       72   // the 32-bit word at IC_SET-8 is 1 in strict code, FIELD_STORE to define a field
 #define FIELD_STORE  2
 #define FIELD_RUN_BYTES 32768  // source bytes of an initializer after which a new one starts
@@ -1714,16 +1715,19 @@ _\name:
 #define OP_DefinePrivate 194  // k name, i offset, i size of the record: give this a private field in fused code
 #define OP_SpreadGuard 195    // acc = array spread runs a script; then the callee is no longer fused
 #define OP_JmpFused 196       // j: jump if no class of this fused code got another parent
+#define OP_SuperBase 197      // prototype of the home object of a method
+#define OP_GetSuper 198       // r base, k name: read it for this. On ARM64 a site with plain data becomes
+                              // a GetNamedSame with IC_GET_SUPER
 #ifdef __aarch64__
-#define OP_ApplyArgs 197      // r receiver, resolved method in acc
-#define OP_LocalClosure 198   // function descriptor
-#define OP_IsMethod 199       // r receiver, u16 native id: acc is that array method and can run in place
-#define OP_Unfuse 200         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
-#define OP_LdaOuter 201       // k closure, i depth, i slot: LdaContext from the context of another closure
-#define OP_StaOuter 202
-#define OP_COUNT 203
+#define OP_ApplyArgs 199      // r receiver, resolved method in acc
+#define OP_LocalClosure 200   // function descriptor
+#define OP_IsMethod 201       // r receiver, u16 native id: acc is that array method and can run in place
+#define OP_Unfuse 202         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
+#define OP_LdaOuter 203       // k closure, i depth, i slot: LdaContext from the context of another closure
+#define OP_StaOuter 204
+#define OP_COUNT 205
 #else
-#define OP_COUNT 197
+#define OP_COUNT 199
 #endif
 
 // Results of typeof, in the order of Ltype_names.

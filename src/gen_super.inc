@@ -47,6 +47,45 @@ Lgen_check_this:
   invoke(Lgen_label)
   leave
 
+// Read super.name in a method, whose closure has the home object.
+// In: R = AST_SUPER_GET
+// Out: A = 1, or 0 if it needs the general code
+Lgen_super_name:
+  entry
+  ld(A,R,AST_B)
+  jz(A,9f)
+  ld(B,S,PARSE_FN)
+  ld(B,B,FUNC_FLAGS)
+  imm32 C,FUNC_FLAG_METHOD+FUNC_FLAG_ARROW+FUNC_FLAG_CLASS+FUNC_FLAG_EVAL_CALL
+  mask(B,C)
+  cmp B,FUNC_FLAG_METHOD
+  ne 8f
+  imm(B,StrTag)
+  bits(A,B)
+  invoke(Lgen_const_any)
+  cmp B,WIDE_START
+  hs 8f
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+  gen_op OP_SuperBase
+  invoke(Lgen_temp)
+  mov B,A
+  keep(B,B)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  take(B,C)
+  imm(A,OP_GetSuper)
+  invoke(Lgen_op_reg)
+  invoke(Lgen_key)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  imm(A,1)
+  jump 9f
+8:
+  imm(A,0)
+9:
+  leave
+
 // Resolve this before the key, but defer ToPropertyKey until GetValue or
 // PutValue. The key itself may change the prototype.
 Lgen_super_key:

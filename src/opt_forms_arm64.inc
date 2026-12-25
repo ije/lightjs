@@ -164,6 +164,8 @@ Lopt_forms:
   cmp w14,SSAOP_UNBOX
   b.EQ Lopt_load_form
   cmp w14,OP_Call
+  mov w0,OP_SuperBase
+  ccmp w14,w0,4,NE
   b.NE 23f
   mov w16,REP_TAG
   b Lopt_set_rep

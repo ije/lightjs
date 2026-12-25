@@ -126,7 +126,7 @@ Lopt_emit:
     cmp w0,\op
     b.EQ 95f
   .endr
-  .irp op,OP_LdaContext,SSAOP_SCOPE,OP_SetNamedOwn,SSAOP_SELECT,SSAOP_EDGE,SSAOP_ELSE,SSAOP_JOIN,SSAOP_LEAVE,SSAOP_INNER,SSAOP_REPEAT,OP_Inc,OP_Dec
+  .irp op,OP_LdaContext,OP_SuperBase,SSAOP_SCOPE,OP_SetNamedOwn,SSAOP_SELECT,SSAOP_EDGE,SSAOP_ELSE,SSAOP_JOIN,SSAOP_LEAVE,SSAOP_INNER,SSAOP_REPEAT,OP_Inc,OP_Dec
     cmp w0,\op
     b.EQ 98f
   .endr
@@ -475,6 +475,8 @@ Lopt_lower:
   b.EQ Lopt_emit_scope
   cmp w28,SSAOP_SCOPE
   b.EQ Lopt_emit_context
+  cmp w28,OP_SuperBase
+  b.EQ Lopt_emit_super
   cmp w28,SSAOP_INIT
   b.EQ Lopt_init
   cmp w28,OP_Call

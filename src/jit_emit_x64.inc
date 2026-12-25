@@ -139,6 +139,10 @@ Ljit_baseline:
   je Ljit_generic
   cmp A,OP_JmpFused
   je Ljit_fused
+  cmp A,OP_SuperBase
+  je Ljit_generic
+  cmp A,OP_GetSuper
+  je Ljit_generic
   cmp A,OP_SpreadCall
   je Ljit_exit
   cmp A,OP_SpreadNew

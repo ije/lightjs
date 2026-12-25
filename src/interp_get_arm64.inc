@@ -71,6 +71,12 @@ Linterp_get_typed_info:
 // receiver slot from K. Only a normal return moves x0 to ACC and skips IC_GET.
 // A throw reaches Linterp_caught with the saved PC.
 Linterp_get_miss:
+  ldurh w9,[PC,-2]
+  cmp w9,OP_GetNamedSame
+  b.NE 2f
+  ldr x9,[PC,IC_GET_SUPER]
+  cbnz x9,Linterp_get_super
+2:
   interp_save
   ldrsh x9,[PC]
   ldr x0,[K,x9,lsl 3]
@@ -84,6 +90,80 @@ Linterp_get_miss:
   mov ACC,x0
   add PC,PC,IC_GET
   interp_next
+Linterp_get_super:
+  interp_save
+  mov x1,PC
+  ldrsh x9,[PC]
+  ldr x0,[K,x9,lsl 3]
+  bl Linterp_super_named
+  bl Linterp_code_stale
+  mov ACC,x0
+  add PC,PC,IC_GET
+  interp_next
+// Read super.name. If the prototype itself has the property as plain data, the
+// instruction becomes a GetNamedSame, which every tier has code for.
+// In: x0 = prototype of the home object, x1 = operands, K = frame
+// Out: x0 = value, w15 = bit 31 if the instruction has changed
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29
+Linterp_super_named:
+  stp x30,x1,[sp,-32]!
+  str x0,[sp,16]
+  mov C,x0
+  ldrh w9,[x1,2]
+  ldr x10,[K,FRAME_CONSTS]
+  ldr A,[x10,x9,lsl 3]
+  bl Linterp_super_value
+  ldr x4,[sp,8]
+  mov w12,OP_GetSuper
+  // An object or a function of this realm. A shape has no fixed slot.
+  ldr x5,[sp,16]
+  eor C,x5,FUNCTION_TAG
+  sub x6,C,S
+  cmp x6,x24
+  b.LO 1f
+  eor C,x5,OBJECT_TAG
+  sub x6,C,S
+  cmp x6,x24
+  b.HS 3f
+  ldr x6,[C,OBJ_KIND]
+  cbnz x6,3f
+1:
+  ldr x6,[C]
+  cbz x6,3f
+  str x0,[sp,24]
+  ldrh w9,[x4,2]
+  ldr x10,[K,FRAME_CONSTS]
+  ldr B,[x10,x9,lsl 3]
+  and B,B,0xffffffffffff
+  bl Lscan_linear
+  ldr x0,[sp,24]
+  ldr x4,[sp,8]
+  ldr x5,[sp,16]
+  mov w12,OP_GetSuper
+  cbz D,3f
+  ldp x6,x7,[D,PROP_VALUE]
+  tst x7,-1-WRITABLE-ENUMERABLE-CONFIG
+  b.NE 3f
+  add x7,JS_TAG,ArrayHole
+  cmp x6,x7
+  b.EQ 3f
+  ldr x6,[S,MEMBER_EPOCH]
+  str w6,[x4,4]
+  ldr x6,[C,OBJ_KIND]
+  stp x6,x5,[x4,8]
+  add x6,D,PROP_VALUE
+  str x6,[x4,24]
+  mov x6,1
+  str x6,[x4,IC_GET_SUPER]
+  mov w12,OP_GetNamedSame
+3:
+  ldurh w9,[x4,-2]
+  sturh w12,[x4,-2]
+  cmp w9,w12
+  cset w15,NE
+  lsl w15,w15,31
+  ldp x30,x1,[sp],32
+  ret
 // A data property of a prototype: see the record that Linterp_get_learn fills.
 Linterp_get_chain:
   ldrsh x9,[PC]
@@ -272,10 +352,21 @@ Linterp_jit_get:
   ldr w13,[S,MEMBER_EPOCH]
   cmp x0,x10
   ccmp w12,w13,0,EQ
-  b.NE 0f
+  b.NE 1f
   ldr x0,[x11]
   ret
+1:
+  ldr x10,[x1,IC_GET_SUPER]
+  cbz x10,0f
+21:
+  stp PC,x30,[sp,-16]!
+  bl Linterp_super_named
+  bl Linterp_exit_any
+  ldp PC,x30,[sp],16
+  ret
 2:
+  cmp w9,OP_GetSuper
+  b.EQ 21b
   // The length of a string or of an array needs no lookup.
   cmp w9,OP_GetArrayLength
   b.NE 0f

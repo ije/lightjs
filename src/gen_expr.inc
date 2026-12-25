@@ -519,9 +519,12 @@ Lgen_expr_update:
 Lgen_expr_super_get:
   cmp B,AST_SUPER_GET
   ne Lgen_expr_this
+  invoke(Lgen_super_name)
+  jnz(A,1f)
   mov A,R
   invoke(Lgen_super_key)
   gen_op OP_SuperRead
+1:
   leave
 Lgen_expr_this:
   cmp B,AST_THIS
@@ -870,6 +873,8 @@ Lgen_name:
   imm(C,0)
   imm(B,IC_GET-4)
   cmp A,OP_GetNamed
+  eq 1f
+  cmp A,OP_GetSuper
   eq 1f
   imm(B,IC_SET-4)
   // Strict code must see failed writes.

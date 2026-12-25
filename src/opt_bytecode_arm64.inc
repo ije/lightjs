@@ -59,6 +59,8 @@
   b.EQ Lopt_array
   cmp w28,OP_GetPrivate
   b.EQ Lopt_private
+  cmp w28,OP_SuperBase
+  b.EQ Lopt_super_base
   cmp w28,OP_GetNamed
   b.NE Lopt_fail
 Lopt_predict:
@@ -352,6 +354,29 @@ Lopt_new_target:
   b.EQ Lopt_fail
   mov x0,FRAME_CALLEE/8
   bl Lopt_slot
+  b Lopt_result
+
+// The prototype of the home object of the callee, which is as invariant as
+// the callee where nothing can change it.
+Lopt_super_base:
+  ldr x0,[CTX,OPT_DESC]
+  ldr x0,[x0,FLAGS]
+  tst x0,LEXICAL
+  b.NE Lopt_fail
+  mov x0,FRAME_CALLEE/8
+  bl Lopt_slot
+  opt_node x5,x0
+  ldrb w8,[x5,NODE_FLAGS]
+  mov x1,x0
+  mov w0,w28
+  mov x4,0
+  bl Lopt_unary
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbnz x1,Lopt_result
+  and w1,w8,NODE_PRE|NODE_PHI
+  cmp w1,NODE_PRE
+  b.NE Lopt_result
+  strb w1,[x5,NODE_FLAGS]
   b Lopt_result
 
 Lopt_ldar:

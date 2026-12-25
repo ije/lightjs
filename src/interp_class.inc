@@ -57,6 +57,28 @@ Linterp_super_base:
   ld(D,C,8)
   jump Lsuper_home
 
+// In: K = frame, PC saved
+// Out: C = prototype of the home object
+Linterp_super_load:
+  entry
+  invoke(Linterp_super_base)
+  leave
+
+// Read a property of the prototype of the home object for this.
+// In: A = tagged name, C = prototype, K = frame, PC saved
+// Out: A = value
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Linterp_super_value:
+  entry
+  ld(B,K,FRAME_THIS)
+  keep(C,B)
+  keep(A,A)
+  mov B,SP
+  invoke(Lsuper_read)
+  plus(SP,32)
+  leave
+
 Linterp_super_read:
   st(J,S,INTERP_PC)
   invoke(Linterp_super_base)

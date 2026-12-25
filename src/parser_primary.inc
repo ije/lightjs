@@ -129,8 +129,10 @@ Lparse_primary_super:
   bits(C,FUNC_FLAG_SUPER_ARROW)
   st(C,B,FUNC_FLAGS)
 15:
-  parse_node AST_SUPER_GET,24
+  parse_node AST_SUPER_GET,32
   mov R,A
+  imm(B,0)
+  st(B,R,AST_B)
   invoke(Llex_next)
   cmp K,40
   ne 11f
@@ -163,6 +165,7 @@ Lparse_primary_super:
   parse_node AST_STRING,24
   ld(B,S,TOK_VALUE)
   ld(B,B,NAME_KEY)
+  st(B,R,AST_B)
   imm(C,StrTag)
   bits(B,C)
   st(B,A,AST_A)

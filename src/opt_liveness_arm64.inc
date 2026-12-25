@@ -104,6 +104,8 @@
   ccmp w0,w1,4,NE
   mov w1,SSAOP_SCOPE
   ccmp w0,w1,4,NE
+  mov w1,OP_SuperBase
+  ccmp w0,w1,4,NE
   b.EQ Lssa_drop_unused
   cmp w0,SSAOP_INIT
   b.NE 31f

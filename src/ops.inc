@@ -210,6 +210,8 @@
   \row OP_DefinePrivate,6,0,1,0,Ljit_op_interp,0
   \row OP_SpreadGuard,0,0,2,0,Ljit_op_interp,0
   \row OP_JmpFused,4,5,0,0,Ljit_op_JmpFused,2
+  \row OP_SuperBase,0,0,2,0,Ljit_op_SuperBase,3
+  \row OP_GetSuper,IC_GET,1,2,0,Ljit_op_GetNamedSame,0
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2

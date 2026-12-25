@@ -224,6 +224,26 @@ Ljit_const_acc:
   bl Ljit_setacc
   ldr x30,[sp],16
   ret
+Ljit_op_SuperBase:
+  ldr x1,[CTX,JIT_DESC]
+  ldr x1,[x1,FLAGS]
+  tst x1,LEXICAL
+  b.NE Ljit_op_interp
+  str x30,[sp,-16]!
+  bl Ljit_allocg
+  mov w24,w0
+  jit_emit ldr x16,[x20,FRAME_CALLEE]
+  jit_emit eor x16,x16,x28
+  jit_emit ldr x16,[x16,HOME_OBJECT]
+  jit_emit and x16,x16,0xffffffffffff
+  mov w1,w24
+  mov w2,16
+  mov x3,PROTO
+  jit_mem ldr x0,[x0]
+  mov w0,0
+  bl Ljit_def_g
+  ldr x30,[sp],16
+  ret
 Ljit_op_NewTarget:
   ldr x1,[CTX,JIT_DESC]
   ldr x1,[x1,FLAGS]

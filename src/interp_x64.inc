@@ -346,6 +346,8 @@ Linterp_ops:
   interp_case OP_DefinePrivate,Linterp_op_DefinePrivate
   interp_case OP_SpreadGuard,Linterp_op_SpreadGuard
   interp_case OP_JmpFused,Linterp_op_JmpFused
+  interp_case OP_SuperBase,Linterp_op_SuperBase
+  interp_case OP_GetSuper,Linterp_op_GetSuper
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

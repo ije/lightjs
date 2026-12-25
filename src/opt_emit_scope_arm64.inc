@@ -99,6 +99,23 @@ Lopt_emit_scope:
   opt_rrr mov x0,x0
   b Lopt_done
 
+// Load the prototype of the home object of the closure in node A.
+Lopt_emit_super:
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  mov w1,16
+  mov w2,w0
+  mov w3,28
+  opt_rrr eor x0,x0,x0
+  opt_emit ldr x16,[x16,HOME_OBJECT]
+  opt_emit and x16,x16,0xffffffffffff
+  mov w1,w24
+  mov w2,16
+  mov w3,PROTO
+  opt_mem ldr x0,[x0]
+  b Lopt_done
+
 // Load a context through the nearest one that is in a register.
 Lopt_emit_context:
   ldrh w8,[STA,NODE_IMM+2]

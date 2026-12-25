@@ -554,6 +554,13 @@ interp_op JmpFused,OP_JmpFused
   cbz x9,Linterp_op_Jmp
   add PC,PC,4
   interp_next
+interp_op SuperBase,OP_SuperBase
+  interp_save
+  bl Linterp_super_load
+  mov ACC,C
+  interp_next
+interp_op GetSuper,OP_GetSuper
+  b Linterp_get_super
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:
