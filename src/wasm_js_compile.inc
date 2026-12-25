@@ -83,10 +83,12 @@ Lwasm_load:
   keep(E,F)
   cmp B,BufferMarker
   ne 1f
+  // A detached source has no bytes.
+  imm(C,0)
   ld(E,A,TB_FLAGS)
   mask(E,2)
   cmp E,0
-  ne Lthrow_type_error
+  ne 2f
   ld(B,A,TB_DATA)
   ld(C,A,TB_SIZE)
   jump 2f
@@ -96,9 +98,10 @@ Lwasm_load:
   cmp B,ViewMarker
   ne Lthrow_type_error
 1:
+  imm(C,0)
   byte(e,A,TYPED_BAD)
   cmp E,0
-  ne Lthrow_type_error
+  ne 2f
   mov D,A
   ld(A,D,TYPED_KIND)
   invoke(Ltyped_size)

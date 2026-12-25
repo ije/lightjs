@@ -644,13 +644,10 @@ Lparse_declare:
   ld(D,S,PARSE_SCOPE)
   cmp T,D
   ne 15f
-  ld(D,T,SCOPE_VARS)
+  parse_find SCOPE_VARS,SCOPE_VARS_INDEX
   jz(D,11f)
   ld32(e,D,VAR_KIND)
   cmp E,VAR_CATCH
-  ne 11f
-  ld(E,D,VAR_NAME)
-  cmp A,E
   eq Lcompile_reject
 11:
   parse_find SCOPE_DECLS,SCOPE_DECLS_INDEX
@@ -768,16 +765,23 @@ Lparse_declare_owner:
 Lparse_declare_check_eval:
   cmp C,SCOPE_EVAL_CODE
   ne Lparse_declare_new
+  cmp B,TOK_LET
+  eq 500f
+  cmp B,TOK_CONST
+  ne 501f
+500:
+  // The list has the names that the eval code redeclares for its caller.
+  parse_find SCOPE_DECLS,SCOPE_DECLS_INDEX
+  jnz(D,Lcompile_reject)
+  imm(C,SCOPE_EVAL_CODE)
+  jump Lparse_declare_new
+501:
   // Sloppy eval code declares in the variables of its caller, else in
   // the caller's eval object or the global object.
   ld(D,T,SCOPE_FN)
   ld(D,D,FUNC_FLAGS)
   mask(D,FUNC_FLAG_STRICT)
   jnz(D,Lparse_declare_new)
-  cmp B,TOK_LET
-  eq Lparse_declare_new
-  cmp B,TOK_CONST
-  eq Lparse_declare_new
   // A sloppy eval cannot introduce a var across an intervening let or
   // const. Search up to and including the caller's variable environment.
   ld(F,S,EVAL_TARGET)
@@ -805,7 +809,14 @@ Lparse_declare_check_eval:
   ls Lcompile_eval_conflict
   ld(E,S,EVAL_VARS)
   cmp G,E
-  eq 42b
+  ne 512f
+  ld(E,T,SCOPE_DECLS)
+  st(E,J,0)
+  st(A,J,8)
+  st(B,J,16)
+  st(J,T,SCOPE_DECLS)
+  plus(J,24)
+  jump 42b
 512:
   ld(D,D,VAR_NEXT)
   jump 51b

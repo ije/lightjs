@@ -53,8 +53,19 @@ Lgrown_units:
   ld(A,SP,GROWN_BASE)
   cmp A,R
   eq 5f
+  // A right child can share nodes with the left chain. Its flattening then
+  // turned them into flat text or views.
+  rope_test R,C
+  ne 9f
   mov C,R
   rope_node C
+  ld(A,C,24)
+  jnz(A,9f)
+  ld(A,C,0)
+  cmp A,0
+  negv 41f
+  jump 9f
+41:
   ld(A,C,8)
   invoke(Lflatten)
   untag A

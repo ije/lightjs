@@ -685,15 +685,16 @@ Lintl_date_year:
   calendar_div 10
   jump Lintl_date_digits
 6:
-  imm(E,2)
-  cmp D,117
-  ne 5f
-  imm(E,1)
-5:
   ld(A,R,32)
   cmp C,7
-  eq Lintl_date_digits
+  eq 5f
   ld(A,R,40)
+5:
+  imm(E,1)
+  cmp D,117
+  eq 3b
+  imm(E,2)
+  jump Lintl_date_digits
 
 // Append the leap month mark at E.
 .macro mark_leap

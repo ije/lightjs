@@ -41,6 +41,14 @@ Ljit_analyze_op:
 82:
   str x11,[CTX,JIT_CAPTURE]
 8:
+  cmp w12,OP_SaveArgs
+  mov w1,OP_Argument
+  ccmp w12,w1,4,NE
+  mov w1,OP_Forward
+  ccmp w12,w1,4,NE
+  b.NE 84f
+  str x11,[CTX,JIT_ARGS]
+84:
   cbz w15,10f
   cmp w15,5
   b.EQ 5f

@@ -114,13 +114,6 @@ Lwasm_proto:
   ne 6f
   wasm_method Lwasm_is_key,WasmExceptionIs
   wasm_method Lwasm_arg_key,WasmExceptionArg
-  keep(C,R)
-  literal Tag+Error
-  mov C,A
-  string_key Lproto_key
-  invoke(Llookup)
-  take(C,R)
-  st(A,C,PROTO)
   addr(G,Lwasm_exception_tag)
   jump 1f
 6:

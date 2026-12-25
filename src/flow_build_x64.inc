@@ -248,10 +248,9 @@ Lflow_start:
   mov A,[R+FT_G]
   mov [R+FL_AREA_AT],A
   jit_poll
-  // A frame that lives long would keep alive what its unused words refer to:
-  // those of the inlined frames and of slots that are never written.
-  cmp qword ptr [R+FL_LOOPS],0
-  je 3f
+  // Unused words of the frame would keep alive what they refer to: those of
+  // the inlined frames and of slots that are never written. A short call can
+  // find the same old words on the stack every time.
   mov byte ptr [J],0xe9      // jmp to the end, where the area is known
   add J,5
   mov [R+FL_CLEAR],J

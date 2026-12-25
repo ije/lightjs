@@ -169,7 +169,16 @@ Lopt_exit:
   opt_emit blr x16
   b 12f
 11:
+  ldr x1,[CTX,OPT_STACK]
+  cbnz x1,13f
   opt_emit cbz x11,.+24
+  b 14f
+13:
+  opt_emit cbz x11,.+28
+  opt_ins add sp,sp,0
+  orr w0,w0,w1,lsl 10
+  str w0,[J],4
+14:
   opt_emit mov x30,x11
   ldr x1,[CTX,JIT_FRAME]
   opt_ins add x11,x21,0

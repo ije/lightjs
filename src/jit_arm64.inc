@@ -76,6 +76,7 @@
 #define JIT_LEAVE    408   // 1: the next exit is the planned end of loop code
 #define JIT_POLY     416   // last checked receiver value, epoch and shape list
 #define JIT_OUTLINE  432   // receiver and epoch, shape, vector value and register
+#define JIT_ARGS     0x1d8 // the code reads incoming arguments in slots that are not live
 #define JIT_ESCAPE   0x1e0 // registers read directly, outside Ldar
 #define JIT_CAPTURE  0x1e8 // the context can change or eval can inspect locals
 #define JIT_LAZY     0x1f0 // a local may hold a deferred closure

@@ -329,6 +329,9 @@ Lmake_holes:
   minus(D,1)
   jump 2b
 4:
+  // E points behind the array, where an old cell can start. The collector
+  // scans saved registers.
+  imm(E,0)
   tag_array A,C
   leave
 

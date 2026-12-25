@@ -168,12 +168,12 @@ Lduration_compare:
   imm(A,0)
 4:
   keep(A,B)
-  invoke(Lduration_elapsed)
+  invoke(Lduration_measure)
   take(B,C)
   keep(A,G)
   mov R,C
   mov A,B
-  invoke(Lduration_elapsed)
+  invoke(Lduration_measure)
   take(B,D)
   cmp B,A
   ne 4f
@@ -187,6 +187,79 @@ Lduration_compare:
   leave
 5:
   imm(A,0xbff0000000000000)
+  leave
+
+// Measure a duration for a comparison. Only the date units of one with a
+// plain anchor move it through the calendar, so the time can be any length.
+// In: R = duration, A = relative date or zero
+// Out: A = seconds, G = signed nanoseconds
+// Clobbers: B, C, D, E, F, H, T
+// Preserves: P, K, J, S, R
+Lduration_measure:
+  cmp A,0
+  eq Lduration_elapsed
+  ld(B,A,8)
+  cmp B,TmZoned
+  eq Lduration_elapsed
+  ld(B,R,DURATION_SIGN)
+  cmp B,0
+  eq Lduration_elapsed
+  entry
+  keep(A,R)
+  imm(B,DURATION_BYTES)
+  invoke(Lallocate_object)
+  mov H,C
+  // Take the time units first.
+  imm(E,32)
+1:
+  mov B,R
+  plus(B,E)
+  ld(D,B,0)
+  cmp E,64
+  hs 2f
+  imm(D,0)
+2:
+  mov B,H
+  plus(B,E)
+  st(D,B,0)
+  plus(E,8)
+  cmp E,DURATION_BYTES
+  lo 1b
+  keep(H,H)
+  invoke(Lduration_seconds)
+  take(H,F)
+  keep(A,G)
+  // Then the date units, with the sign.
+  imm(E,32)
+3:
+  mov B,R
+  plus(B,E)
+  ld(D,B,0)
+  cmp E,64
+  lo 4f
+  cmp E,DURATION_SIGN
+  eq 4f
+  imm(D,0)
+4:
+  mov B,H
+  plus(B,E)
+  st(D,B,0)
+  plus(E,8)
+  cmp E,DURATION_BYTES
+  lo 3b
+  mov R,H
+  ld(A,SP,16)
+  invoke(Lduration_elapsed)
+  take(B,D)
+  plus(A,B)
+  plus(G,D)
+  take(B,D)
+  imm(B,0x1fffffffffffff)
+  mov D,A
+  plus(D,B)
+  shlq(B,1)
+  cmp D,B
+  hi Lthrow_range_error
   leave
 
 Lduration_total:

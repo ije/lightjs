@@ -152,8 +152,10 @@ Ljit_op_ResourceClose:
 // Paths that only the interpreter takes, such as a catch, also get here.
 Ljit_op_suspend:
   str x30,[sp,-16]!
-  mov w0,1
+  // The saved frame needs private closures too.
+  mov w0,0
   bl Ljit_sync_acc
+  bl Ljit_clear_dead
   mov w1,21
   sub x2,BCP,2
   bl Ljit_imm
@@ -186,5 +188,41 @@ Ljit_op_suspend:
   b Ljit_resumed
 1:
   str xzr,[CTX,JIT_LIVE]
+  ldr x30,[sp],16
+  ret
+
+// Clear the homes that are dead before and after a suspension. The saved
+// frame would keep their old values alive.
+// In: BCP = operands of the instruction
+// Clobbers: x0-x5, x9-x11 and flags
+Ljit_clear_dead:
+  str x30,[sp,-16]!
+  // Dead slots can hold incoming arguments.
+  ldr x9,[CTX,JIT_ARGS]
+  cbnz x9,9f
+  ldr x11,[CTX,JIT_NREGS]
+1:
+  subs x11,x11,1
+  b.MI 9f
+  ldr x9,[CTX,JIT_CODE]
+  sub x9,BCP,x9
+  mov x0,x11
+  sub x2,x9,2
+  bl Ljit_live_at
+  cbnz w0,1b
+  ldurh w10,[BCP,-2]
+  adr x2,Lop_length
+  ldrb w10,[x2,x10]
+  mov x0,x11
+  add x2,x9,x10
+  bl Ljit_live_at
+  cbnz w0,1b
+  mov x0,x11
+  bl Ljit_homeoff
+  mov w1,31
+  mov w2,21
+  jit_mem str x0,[x0]
+  b 1b
+9:
   ldr x30,[sp],16
   ret

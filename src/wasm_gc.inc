@@ -1,8 +1,32 @@
 // Non-moving heap. Each 16-byte boundary has a byte in a sparse start map.
 // Headers before the value hold size, work list link, JS wrapper and pin link.
-// Free chunks below 1 KiB sit in exact 16-byte size lists, larger ones in a
-// first-fit list, all in GcLists of the script's state record.
+// Free chunks below 1 KiB sit in exact 16-byte size lists, larger ones in
+// four lists per power of two, all in GcLists of the script's state record.
 #define GcLargeBin 64
+#define GcBins (GcLargeBin + 4 * 22) // up to GcCapacity
+#define GcTries 8 // chunks to try in a list that can hold smaller ones
+
+// Turn the size in C into the number of its list. Clobbers D and flags.
+.macro gc_bin
+  shrq(C,GcShift)
+  cmp C,GcLargeBin
+  lo 991f
+  // The two bits below the highest one select the list.
+#ifdef __aarch64__
+  clz D,C
+  eor D,D,63
+  minus(D,2)
+  lsr C,C,D
+#else
+  bsr D,C
+  minus(D,2)
+  shr C,cl
+#endif
+  shlq(D,2)
+  plus(C,D)
+  plus(C,44)
+991:
+.endm
 
 // S = instance, B = aligned size, D = end of the live operand stack.
 // Return the object in A. Keep S, J, P, K and R. Scratch B-H, T and flags.
@@ -230,7 +254,7 @@ Lgc_sweep:
   mov A,S
   plus(A,GcLists)
   imm(E,0)
-  imm(F,GcLargeBin+1)
+  imm(F,GcBins)
 1:
   st(E,A,0)
   plus(A,8)
@@ -284,34 +308,44 @@ Lgc_trim:
 Lgc_retry:
   ld(B,SP,0)
 Lgc_find:
-  mov G,B
-  shrq(G,GcShift)
-1:
+  mov C,B
+  gc_bin
+  mov G,C
   cmp G,GcLargeBin
-  ls Lgc_find_bin
-  imm(G,GcLargeBin)
-Lgc_find_bin:
+  lo Lgc_find_bin
+  // Only this list can hold chunks that are too small. A bounded search
+  // keeps allocation fast when there are many.
   mov E,G
   shlq(E,3)
   plus(E,S)
   plus(E,GcLists)
+  imm(H,GcTries)
+1:
   ld(F,E,0)
-  cmp G,GcLargeBin
-  eq Lgc_first_fit
   cmp F,0
-  ne Lgc_unlink
-  plus(G,1)
-  jump Lgc_find_bin
-Lgc_first_fit:
-  cmp F,0
-  eq Lgc_no_fit
+  eq 2f
   ld(C,F,-GcSize)
   cmp C,B
   hs Lgc_unlink
   mov E,F
   minus(E,GcLink)
+  minus(H,1)
+  cmp H,0
+  ne 1b
+2:
+  plus(G,1)
+Lgc_find_bin:
+  cmp G,GcBins
+  hs Lgc_no_fit
+  mov E,G
+  shlq(E,3)
+  plus(E,S)
+  plus(E,GcLists)
   ld(F,E,0)
-  jump Lgc_first_fit
+  cmp F,0
+  ne Lgc_unlink
+  plus(G,1)
+  jump Lgc_find_bin
 Lgc_unlink:
   ld(C,F,-GcLink)
   st(C,E,0)
@@ -395,14 +429,12 @@ Lgc_store:
   take(S,J)
   leave
 
-// Push the free chunk F on its size list.
+// Push the free chunk F on its size list. Clobbers C, E and flags.
 Lgc_push:
   ld(C,F,-GcSize)
-  shrq(C,GcShift)
-  cmp C,GcLargeBin
-  ls 1f
-  imm(C,GcLargeBin)
-1:
+  keep(D,D)
+  gc_bin
+  take(D,E)
   shlq(C,3)
   plus(C,S)
   plus(C,GcLists)

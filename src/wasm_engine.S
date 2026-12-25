@@ -230,6 +230,7 @@ Lbody_end:
   cmp S,A
   hi Llimit
   st(S,J,CodeEnd)
+  invoke(Lcatch_index)
   ld(A,J,CatchCursor)
   st(A,J,TypePool)
   jump Lsection_end

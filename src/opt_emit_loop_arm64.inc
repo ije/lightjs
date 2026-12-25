@@ -526,6 +526,7 @@ Lopt_loop_next:
   ldr w9,[x10,NODE_NEXT]
   cbnz w9,Lopt_loop_scan
 Lopt_loop_body:
+  bl Lopt_clear_homes
   bl Ljit_here
   str x0,[CTX,OPT_BODY]
   // Rotate a loop with a leading test. Enter at the test, then use a
@@ -558,3 +559,64 @@ Lopt_loop_body:
 2:
   bl Ljit_poll
   b Lopt_advance
+
+// Clear the frame slots that a loop never reads again. They would keep old
+// values alive for as long as it runs, such as the start of a growing list.
+// Each exit from the loop stores the slots that the interpreter reads.
+// Clobbers: x0-x5, x9-x11 and flags
+Lopt_clear_homes:
+  str x30,[sp,-16]!
+  // A leaf function has no frame.
+  ldr w0,[CTX,JIT_LEAF]
+  tbnz w0,0,9f
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,9f
+  ldr x9,[CTX,OPT_HEAD]
+1:
+  // The loop variables were loaded before the header.
+  opt_node x10,x9
+  cmp x10,STA
+  b.EQ 3f
+  ldrh w0,[x10,NODE_OP]
+  cmp w0,SSAOP_SLOT
+  b.NE 2f
+  ldrb w0,[x10,NODE_FLAGS]
+  tbz w0,1,2f
+  ldr x0,[x10,NODE_IMM]
+  bl Lopt_clear_home
+2:
+  ldr w9,[x10,NODE_NEXT]
+  cbnz w9,1b
+3:
+  // A function that starts at its entry has no dead values yet.
+  ldr x0,[CTX,OPT_LOOP]
+  cmp x0,1
+  b.NE 9f
+  // Dead slots can hold incoming arguments.
+  ldr x0,[CTX,JIT_ARGS]
+  cbnz x0,9f
+  ldr x11,[CTX,JIT_NREGS]
+4:
+  subs x11,x11,1
+  b.MI 9f
+  mov x0,x11
+  ldr x2,[CTX,JIT_ENTRY]
+  bl Ljit_live_at
+  cbnz w0,4b
+  mov x0,x11
+  bl Lopt_clear_home
+  b 4b
+9:
+  ldr x30,[sp],16
+  ret
+
+// In: x0 = slot
+// Clobbers: x0-x5 and flags
+Lopt_clear_home:
+  str x30,[sp,-16]!
+  bl Ljit_homeoff
+  mov w1,31
+  mov w2,21
+  opt_mem str x0,[x0]
+  ldr x30,[sp],16
+  ret

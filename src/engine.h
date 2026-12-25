@@ -1237,7 +1237,7 @@ _\name:
 #define SCOPE_VARS      16   // variable list
 #define SCOPE_REFS      24   // unresolved references
 #define SCOPE_KIND      32
-#define SCOPE_DECLS     40   // block: next, name, kind. Function: next, parameter, body variable
+#define SCOPE_DECLS     40   // block or eval: next, name, kind. Function: next, parameter, body variable
 #define SCOPE_HOISTED   48   // functions initialized on entry to the scope
 #define SCOPE_HOISTED_TAIL 56
 #define SCOPE_EVAL      64   // visible to a direct eval

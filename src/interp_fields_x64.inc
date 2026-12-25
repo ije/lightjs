@@ -673,11 +673,14 @@ Linterp_learn_primitive:
   mov C,[C+32]
   jmp 1b
 1:
-  mov [J+16],A
   interp_key
   call Lscan_prototype
   test D,D
   jz Linterp_get_named
+  // Until here the slot can hold the property of another function.
+  movsx T,word ptr [J]
+  mov A,[K+T*8]
+  mov [J+16],A
   mov dword ptr [J+4],IC_VALUE_SLOT
   jmp Linterp_cache_slot
 2:

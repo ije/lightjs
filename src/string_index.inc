@@ -340,6 +340,11 @@ Lstring_index:
   mov A,R
   invoke(Lflatten)
   // Only a rope joining split surrogates retains its children.
+  ld(E,B,16)
+  mov F,E
+  low32 F
+  shlq(E,3)
+  shrq(E,35)
   ld(C,B,0)
   jz(C,1b)
   mov R,A

@@ -514,13 +514,7 @@ Lregexp_set_operand:
 1:
   minus(P,2)
 2:
-  regexp_alloc D,32,E,F
-  ld(E,R,16)
-  st(E,D,0)
-  st(A,D,8)
-  st(B,D,16)
-  st(C,D,24)
-  st(D,R,16)
+  invoke(Lregexp_set_member)
   jump Lregexp_set_next
 3:
   keep(A,B)
@@ -539,14 +533,40 @@ Lregexp_set_operand:
   imm(A,1)
   jump 2b
 4:
-  ld(D,K,8)
-  mask(D,REGEXP_U+REGEXP_V)
-  cmp D,0
+  // Annex B: an escape makes the hyphen a member like both of its sides.
+  ld(E,K,8)
+  mask(E,REGEXP_U+REGEXP_V)
+  cmp E,0
   ne Lregexp_invalid
-  mov P,E
-  minus(P,2)
+  keep(C,D)
+  mov C,B
+  invoke(Lregexp_set_member)
+  imm(A,REGEXP_CHAR)
+  imm(B,45)
+  mov C,B
+  invoke(Lregexp_set_member)
+  take(B,A)
   mov C,B
   jump 2b
+
+// Add a member to the set in the frame of Lregexp_set_list.
+// In: A = kind, B = first unit or operand, C = last unit
+// Clobbers: D, E, F
+// Preserves: A, B, C, P, K, J, S, R
+Lregexp_set_member:
+  entry
+  keep(A,B)
+  keep(C,C)
+  regexp_alloc D,32,E,F
+  take(C,F)
+  take(A,B)
+  ld(E,R,16)
+  st(E,D,0)
+  st(A,D,8)
+  st(B,D,16)
+  st(C,D,24)
+  st(D,R,16)
+  leave
 
 // Set operators combine single operands. A union, a range, or a different
 // operator must be nested in its own brackets.

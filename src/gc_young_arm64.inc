@@ -74,6 +74,8 @@ Lyoung_old:
   str E,[S,YOUNG_END]
   b Lreserve_tag
 1:
+  // A can point into the next run. The collector scans saved registers.
+  mov A,0
   ldr C,[S,HEAP]
   add C,C,7
   and C,C,-8

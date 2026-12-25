@@ -542,6 +542,9 @@ Ljit_merge_paths:
   ldr x0,[sp,16]
   mov x1,x9
   bl Ljit_conform
+  ldr x0,[sp,16]
+  ldr x1,[sp,8]
+  bl Ljit_clear_homes
 31:
   bl Ljit_here
   str x0,[sp,56]
@@ -609,6 +612,71 @@ Ljit_merge_paths:
 Ljit_merge_done:
   ldr x30,[sp]
   add sp,sp,96
+  ret
+
+// Clear the frame homes that a loop does not keep up to date. They would keep
+// old values alive for as long as it runs, such as the start of a growing
+// list. An inner loop clears only its variables, since it can start often.
+// In: x0 = common state, x1 = its merge record
+// Clobbers: x0-x7, x9-x13 and flags
+Ljit_clear_homes:
+  ldr x9,[x1,JIT_MARK_FLAGS]
+  tbz x9,JIT_MARK_HEADER_BIT,9f
+  stp x30,x0,[sp,-16]!
+  ldr x12,[x1,JIT_MARK_POS]
+  ldr x13,[x1,JIT_MARK_END]
+  ldr x9,[CTX,JIT_LOOPS]
+  mov w10,0
+1:
+  // x10 = 1 inside another loop
+  cbz x9,2f
+  ldr x1,[x9,JIT_MARK_POS]
+  ldr x2,[x9,JIT_MARK_END]
+  cmp x1,x12
+  ccmp x2,x13,0,LO
+  cinc w10,w10,HI
+  ldr x9,[x9,JIT_MARK_NEXT]
+  b 1b
+2:
+  // Dead slots can hold incoming arguments.
+  ldr x9,[CTX,JIT_ARGS]
+  orr x10,x10,x9
+  mov x11,0
+3:
+  ldr x9,[CTX,JIT_NREGS]
+  cmp x11,x9
+  b.HS 8f
+  ldr x9,[sp,8]
+  mov x0,SLOT_SIZE
+  madd x9,x11,x0,x9
+  add x9,x9,STATE_SLOTS
+  ldp w0,w1,[x9,SLOT_VALUE]
+  cbnz w1,7f
+  cbz w0,4f
+  ldr x1,[CTX,JIT_VALUES]
+  add x1,x1,x0,lsl 4
+  ldr w1,[x1,JIT_VAL_FLAGS]
+  mov w2,JIT_VAL_FLAG_NUM|JIT_VAL_FLAG_BOOL|JIT_VAL_FLAG_CONST
+  tst w1,w2
+  b.NE 7f
+  b 5f
+4:
+  cbnz x10,7f
+  mov x0,x11
+  bl Ljit_live
+  cbnz w0,7f
+5:
+  mov x0,x11
+  bl Ljit_homeoff
+  mov w1,31
+  mov w2,21
+  jit_mem str x0,[x0]
+7:
+  add x11,x11,1
+  b 3b
+8:
+  ldp x30,x0,[sp],16
+9:
   ret
 
 #include "jit_merge_moves_arm64.inc"

@@ -818,7 +818,16 @@ Lrxj_drop:
   plus(P,B)
   jump Lrxj_trace
 Lrxj_fork:
+  mov A,B
   plus(B,P)
+  cmp A,0
+  negv 1f
+  jump 2f
+1:
+  keep(B,B)
+  invoke(Lrxj_check_stack)
+  take(B,C)
+2:
   imm(A,0)
   invoke(Lrxj_push)
   jump Lrxj_trace
@@ -833,6 +842,7 @@ Lrxj_fork_back:
   take(P,C)
   jump Lrxj_trace
 // Pushes between two jumps back are bounded, so only those test the stack.
+// A lazy loop goes back when its exit fails, which keeps the undo entries.
 Lrxj_check_stack:
   entry
   invoke(Lrxo_stack)
@@ -873,8 +883,15 @@ Lrxj_check_stack:
   bits(B,F)
 .endm
 Lrxj_choice:
+  mov A,B
   plus(B,P)
   st(B,R,RXJ_TEMP)
+  cmp A,0
+  negv 1f
+  jump 2f
+1:
+  invoke(Lrxj_check_stack)
+2:
   rxj_choice choice_any
   // Units are ready from here on.
   ld(A,R,RXJ_LOADED)

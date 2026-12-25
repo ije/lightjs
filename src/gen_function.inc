@@ -860,6 +860,10 @@ Lgen_init_super:
 7:
   ld(R,SP,0)
   ld(R,R,FUNC_SCOPE)
+  // The scope of eval code lists names for early errors there.
+  ld(A,R,SCOPE_KIND)
+  cmp A,SCOPE_EVAL_CODE
+  eq 73f
   ld(R,R,SCOPE_DECLS)
 72:
   jz(R,73f)

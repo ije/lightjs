@@ -176,6 +176,61 @@ Lcatch_ready:
   st(S,A,8)
   leave
 
+// Replace the list of protected ranges by an array in code order: a count,
+// then the ranges. Link each range to the one around it. The pool has room,
+// since a range takes at least four bytes of source.
+// In: J = module
+// Clobbers: A, B, C, D, E, F, G, H, flags
+// Preserves: P, K, J, S, R
+Lcatch_index:
+  ld(E,J,Handlers)
+  cmp E,0
+  eq 6f
+  mov A,E
+  imm(B,0)
+1:
+  plus(B,1)
+  ld(A,A,0)
+  cmp A,0
+  ne 1b
+  ld(D,J,CatchCursor)
+  st(D,J,Handlers)
+  st(B,D,0)
+  mov C,B
+  shlq(C,3)
+  plus(C,D)
+  mov A,C
+  plus(A,8)
+  st(A,J,CatchCursor)
+2:
+  st(E,C,0)
+  minus(C,8)
+  ld(E,E,0)
+  cmp E,0
+  ne 2b
+  imm(F,0)
+3:
+  plus(C,8)
+  ld(E,C,0)
+  ld(G,E,16)
+4:
+  // Leave the ranges that end before this one.
+  cmp F,0
+  eq 5f
+  ld(H,F,16)
+  cmp H,G
+  hs 5f
+  ld(F,F,0)
+  jump 4b
+5:
+  st(F,E,0)
+  mov F,E
+  minus(B,1)
+  cmp B,0
+  ne 3b
+6:
+  ret
+
 // A throw captures the payload before unwinding any guest frames.
 Lmake_exception:
   enter_vm
@@ -237,6 +292,37 @@ Lfind_catch:
   minus(T,8)
   ld(C,C,Module)
   ld(E,C,Handlers)
+  cmp E,0
+  eq 8f
+  // Find the last range that starts before the PC. Its links lead to all
+  // ranges that can hold the PC, from the inside out.
+  imm(G,0)
+  ld(F,E,0)
+10:
+  cmp G,F
+  hs 12f
+  mov C,G
+  plus(C,F)
+  shrq(C,1)
+  mov H,C
+  shlq(H,3)
+  plus(H,E)
+  ld(H,H,8)
+  ld(H,H,8)
+  cmp H,B
+  hs 11f
+  mov G,C
+  plus(G,1)
+  jump 10b
+11:
+  mov F,C
+  jump 10b
+12:
+  cmp G,0
+  eq 8f
+  shlq(G,3)
+  plus(E,G)
+  ld(E,E,0)
   ld(H,A,16)
 1:
   cmp E,0

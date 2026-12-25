@@ -32,8 +32,7 @@ Lwasm_describe:
   ld(B,A,CustomFirst)
   st(B,R,0)
   ld(A,G,-32)
-  invoke(Lto_text)
-  untag A
+  invoke(Lwasm_text)
   st(A,R,40)
   jump Lwasm_custom
 1:

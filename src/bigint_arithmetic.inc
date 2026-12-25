@@ -90,7 +90,9 @@ Lbigint_binary:
   eq Lbigint_shift_size
   cmp R,42
   ne Lbigint_sized
+  // The magnitude of a negative power of two can need one more limb.
   plus(C,D)
+  plus(C,2)
 Lbigint_sized:
   ld(E,S,BIG_N)
   cmp C,E

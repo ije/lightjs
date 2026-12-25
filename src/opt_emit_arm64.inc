@@ -196,6 +196,7 @@ Lopt_emit:
   csel w1,w1,wzr,EQ
 3:
   str xzr,[CTX,OPT_STACK]
+  str x1,[sp,-16]!
   mov x0,0
   bl Lopt_exit
   bl Lopt_check_globals
@@ -244,6 +245,13 @@ Lopt_emit:
   add x11,x11,16
   cmp x11,x10
   b.LO 13b
+1:
+  // Later guards without a snapshot must give the stack back.
+  ldr x1,[sp],16
+  ldr x0,[CTX,OPT_STACK]
+  cbz x0,1f
+  mov x0,0
+  bl Lopt_exit
 1:
   ldr w0,[CTX,JIT_LEAF]
   cbnz w0,Lopt_lower_start
