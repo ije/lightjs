@@ -293,6 +293,18 @@ pool_scan words,8
   eq \label
 .endm
 
+// Branch if REG is another realm than S and opened memory since its mark.
+.macro if_collectable reg,tmp,label
+  cmp \reg,S
+  eq 9f
+  ld(\tmp,\reg,POOL_FREE)
+  cmp \tmp,-1
+  eq 9f
+  ld(\tmp,\reg,POOL_USED)
+  jnz(\tmp,\label)
+9:
+.endm
+
 // Call C during a mark. Set the vector constant of Lpool_words again.
 .macro mark_system name,words=0
   keep(C,D)
@@ -428,17 +440,79 @@ Lrealm_roots:
   invoke(Lpool_packed)
   ld(A,K,POOL_FREE)
   cmp A,-1
-  eq 3f
-  ld(B,K,POOL_FRESH)
-  ld(A,K,POOL_END)
-  cmp A,B
-  ne 1f
-  ld(B,K,POOL_TOP)
+  eq Lreturn_value
+  keep(P,J)
+  ld(P,K,POOL_MARK)
+  ld(A,K,POOL_FRESH)
+  ld(B,K,POOL_START)
+  minus(A,B)
+  shrq(A,3)
+  plus(A,P)
+  keep(A,A)
+  // P is the next tag and J the start of a run of live cells, or 0.
+  imm(J,0)
+Lrealm_cell:
+  ld(A,SP,0)
+  cmp P,A
+  hs Lrealm_flush
+  byte(h,P,0)
+  cmp H,0
+  eq Lrealm_flush
+  cmp H,128
+  hs 1f
+  // The sweep has not freed the dead cells from here on.
+  ld(T,K,POOL_SWEEP)
+  cmp T,0
+  eq 1f
+  cmp P,T
+  hs Lrealm_flush
 1:
-  ld(A,K,POOL_START)
-  invoke(Lpool_words)
+  invoke(Lrealm_address)
+  cmp J,0
+  ne 2f
+  mov J,B
+2:
+  mask(H,127)
+  cmp H,127
+  ne 3f
+  ld32(h,B,0)
 3:
+  plus(P,H)
+  jump Lrealm_cell
+Lrealm_flush:
+  cmp J,0
+  eq 4f
+  mov A,J
+  invoke(Lrealm_address)
+  invoke(Lpool_words)
+  imm(J,0)
+4:
+  ld(A,SP,0)
+  cmp P,A
+  hs 6f
+  ld(B,P,0)
+  cmp B,0
+  eq 5f
+  plus(P,1)
+  jump Lrealm_cell
+5:
+  plus(P,8)
+  jump Lrealm_cell
+6:
+  take(A,B)
+  take(P,J)
   leave
+
+// Out: B = cell of tag P in realm K
+// Clobbers: T, flags
+Lrealm_address:
+  mov B,P
+  ld(T,K,POOL_MARK)
+  minus(B,T)
+  shlq(B,3)
+  ld(T,K,POOL_START)
+  plus(B,T)
+  ret
 
 // Keep everything that the machine code of realm P refers to: watched
 // prototypes and function literals in vm_cell.object, and the eval code in
@@ -655,6 +729,67 @@ Lpool_probe:
   lo 8b
   mov A,J
   leave
+
+// Mark this pool. Dead cells of realms that opened memory since their last
+// mark would keep ours alive, and ours would keep theirs. Mark this pool,
+// then those realms, then this pool again.
+// In: S = realm with no pending sweep
+// Clobbers: everything else
+// Preserves: S, R
+Lpool_collect:
+  entry
+  ld(K,S,REALM_ROOT)
+  ld(A,K,REALM_NEXT)
+  jz(A,Lcollect_last)
+  // The setup of a new realm runs on a stack without the callers' frames.
+  ld(A,K,STACK_TOP)
+  minus(A,BP)
+  cmp A,LAUNCH_SPACE
+  hi Lcollect_last
+1:
+  if_collectable K,A,2f
+  ld(K,K,REALM_NEXT)
+  jnz(K,1b)
+  jump Lcollect_last
+2:
+  invoke(Lpool_mark)
+  invoke(Lsweep_rest)
+  ld(K,S,REALM_ROOT)
+  keep(S,S)
+1:
+  ld(S,SP,0)
+  if_collectable K,A,2f
+  jump 3f
+2:
+  keep(K,K)
+  mov S,K
+  invoke(Lsweep_rest)
+  invoke(Lpool_mark)
+  take(K,A)
+3:
+  ld(K,K,REALM_NEXT)
+  jnz(K,1b)
+  take(S,A)
+  // The budget depends on the work since the first mark of this pool.
+  mark_ticks A
+  ld(B,S,GC_TICKS)
+  minus(A,B)
+  st(A,S,GC_CLOCK)
+  ld(A,S,GC_OPENED)
+  st(A,S,POOL_USED)
+Lcollect_last:
+  invoke(Lpool_mark)
+  leave
+
+// Finish a pending sweep so the new marks start from clean tags.
+// Preserves: S, R
+Lsweep_rest:
+  entry
+1:
+  ld(A,S,POOL_SWEEP)
+  jz(A,Lreturn_value)
+  invoke(Lpool_sweep)
+  jump 1b
 
 // Mark everything reachable and start a lazy sweep.
 Lpool_mark:

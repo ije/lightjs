@@ -628,3 +628,34 @@ Lgen_to_temp:
   invoke(Lgen_op_reg)
   mov A,R
   leave
+
+#ifdef __x86_64__
+// Before an outermost loop, clear the free registers that earlier code used.
+// The baseline JIT has no liveness, so an old value would stay alive for as
+// long as the loop runs, such as the start of a growing list.
+// Clobbers: A, B, C
+// Preserves: everything else but J, which advances
+Lgen_clear_temps:
+  ld(B,S,GEN_LOOP)
+1:
+  jz(B,2f)
+  ld(A,B,CONTROL_KIND)
+  cmp A,CONTROL_LOOP
+  eq 9f
+  ld(B,B,CONTROL_PARENT)
+  jump 1b
+2:
+  ld(B,S,GEN_TEMP)
+  ld(C,S,GEN_MAX_REG)
+  cmp B,C
+  hs 9f
+  gen_op OP_LdaUndefined
+3:
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  plus(B,1)
+  cmp B,C
+  lo 3b
+9:
+  ret
+#endif

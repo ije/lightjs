@@ -593,7 +593,7 @@ Lpool_open:
   st(A,S,POOL_BUDGET)
   jump 1b
 81:
-  invoke(Lpool_mark)
+  invoke(Lpool_collect)
   ld(A,S,POOL_SWEEP)
   jz(A,2f)
 6:

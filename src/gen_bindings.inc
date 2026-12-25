@@ -651,7 +651,7 @@ Lgen_for:
 1:
   imm(B,1)
   invoke(Lgen_loop_bindings)
-  gen_loop_begin
+  gen_loop_enter
   keep(J,J)
   ld(A,R,AST_B)
   jz(A,2f)
@@ -685,7 +685,7 @@ Lgen_for:
 
 Lgen_while:
   invoke(Lgen_reset_completion)
-  gen_loop_begin
+  gen_loop_enter
   keep(J,J)
   ld(A,R,AST_A)
   invoke(Lgen_unless)
@@ -705,7 +705,7 @@ Lgen_while:
 
 Lgen_do:
   invoke(Lgen_reset_completion)
-  gen_loop_begin
+  gen_loop_enter
   keep(J,J)
   ld(A,R,AST_A)
   invoke(Lgen_statement)

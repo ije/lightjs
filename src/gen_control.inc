@@ -799,7 +799,7 @@ Lgen_forin:
 // The jump on exhaustion is patched after the optional iterator close.
 Lgen_for_each:
   entry
-  gen_loop_begin
+  gen_loop_enter
   keep(J,J)
   ld(B,R,AST_D)
   ld32(a,R,AST_KIND)

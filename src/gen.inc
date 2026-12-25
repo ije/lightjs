@@ -89,6 +89,12 @@
   mov A,SP
   st(A,S,GEN_LOOP)
 .endm
+.macro gen_loop_enter
+#ifdef __x86_64__
+  invoke(Lgen_clear_temps)
+#endif
+  gen_loop_begin
+.endm
 .macro gen_loop_end
   take(A,B)
   st(A,S,GEN_LOOP)

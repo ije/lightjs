@@ -834,8 +834,17 @@ static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
   if (REALM_WORD(s, MODULE_HOST)) realm_words(t, p + COMPILED_START, (char *)REALM_WORD(s, COMPILED_END), 1);
   realm_words(t, start + POOL_SPACE, (char *)REALM_WORD(s, HEAP), 1);
   if (!pool || REALM_WORD(s, POOL_FREE) == UINTPTR_MAX) return;
-  size_t end = REALM_WORD(s, REALM_WORD(s, POOL_END) == REALM_WORD(s, POOL_FRESH) ? POOL_TOP : POOL_FRESH);
-  realm_words(t, start, (char *)end, 8);
+  // Skip free and dead cells. From the sweep position on, only marked cells are live.
+  const unsigned char *tags = (void *)REALM_WORD(s, POOL_MARK), *sweep = (void *)REALM_WORD(s, POOL_SWEEP);
+  size_t count = (REALM_WORD(s, POOL_FRESH) - (uintptr_t)start) / 8;
+  for (size_t i = 0; i < count;) {
+    size_t size = tags[i] & 127;
+    if (!size) { i++; continue; }
+    char *p = start + i * 8;
+    if (size == 127) size = *(uint32_t *)p;
+    if (tags[i] & 128 || !sweep || tags + i < sweep) realm_words(t, p, p + size * 8, 8);
+    i += size;
+  }
 }
 
 // Scan the blocks that the mark of S reached since the last call.
