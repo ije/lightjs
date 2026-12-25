@@ -200,8 +200,9 @@
   \row OP_Wide,4,0,1,0,0,0
   \row OP_IsNumber,0,0,1,0,Ljit_op_IsNumber,3
   \row OP_JmpArrays,4,5,0,0,Ljit_op_JmpArrays,2
-  \row OP_GetPrivate,4,1,1,0,Ljit_op_GetPrivate,0
+  \row OP_GetPrivate,4,1,1,0,Ljit_op_GetPrivate,3
   \row OP_SetPrivate,6,2,1,0,Ljit_op_SetPrivate,0
+  \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2

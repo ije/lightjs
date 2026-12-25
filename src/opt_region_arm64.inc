@@ -343,6 +343,8 @@ Lopt_plain_op:
   b.LS 801f
   cmp w28,OP_TDZ
   b.EQ 801f
+  cmp w28,OP_GetPrivate
+  b.EQ 801f
   ldr x0,[CTX,OPT_LOOP]
   cmp x0,0
   mov w0,OP_SetKeyed

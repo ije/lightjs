@@ -471,15 +471,21 @@
 #define FIRST_OWN    0   // PROP_SETTER of the head of a function's list with nothing but its first properties
 #define PROP_SIZE   40
 
-// Private fields of an ordinary object. A negative NONEXT word holds the
-// record above its flags: the end of the entries, its size, then pairs of a
-// name and a value. A site remembers the offset of its entry. The low bit of
-// that offset marks a method, whose entry holds the table of the class.
+// Private fields of an object. A negative NONEXT word holds the record above
+// its flags: the end of the entries, its size, then pairs of a name and a
+// value. A site remembers the offset of its entry. The low bits of that offset
+// mark a method, whose entry holds the table of the class, and the kind of the
+// receiver. The kind is the tag of the receiver xor that of an object.
 #define PRIVATE_USED 0
 #define PRIVATE_SIZE 8
 #define PRIVATE_FIRST 16
 #define PRIVATE_VALUE 8
 #define PRIVATE_ENTRY 16
+#define PRIVATE_METHOD 1
+#define PRIVATE_FUNCTION 2
+#define PRIVATE_BOX 3    // listed
+#define PRIVATE_ARRAY 6  // the record belongs to the object in ARR_BACKING
+#define PRIVATE_KIND 6
 #define PRIVATE_LIMIT 512  // more fields go to the property list
 
 // Property index in the NONEXT word, above the flag bits.
@@ -1543,12 +1549,13 @@ _\name:
 #define OP_JmpArrays 186      // j: jump if no script changed how arrays iterate
 #define OP_GetPrivate 187     // r object, u16 offset in its private record, name in acc
 #define OP_SetPrivate 188     // r object, r name, u16 offset
+#define OP_HasPrivate 189     // r name, object in acc
 #ifdef __aarch64__
-#define OP_ApplyArgs 189      // r receiver, resolved method in acc
-#define OP_LocalClosure 190   // function descriptor
-#define OP_COUNT 191
+#define OP_ApplyArgs 190      // r receiver, resolved method in acc
+#define OP_LocalClosure 191   // function descriptor
+#define OP_COUNT 192
 #else
-#define OP_COUNT 189
+#define OP_COUNT 190
 #endif
 
 #ifdef __ASSEMBLER__

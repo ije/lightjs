@@ -59,6 +59,31 @@ Lopt_load_same:
   opt_emit ldr x16,[x17]
   b Lopt_tagged
 
+Lopt_load_private:
+  ldr w0,[STA,NODE_SNAP]
+  mov w1,0
+  bl Lopt_exit
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  cbnz w1,Lopt_fail
+  mov w8,w0
+  ldr w0,[STA,NODE_B]
+  mov w1,13
+  bl Lopt_src
+  cbnz w1,Lopt_fail
+  mov w1,w0
+  mov w2,w8
+  ldr w3,[STA,NODE_IMM]
+  bl Ljit_private_entry
+  ldr w3,[STA,NODE_IMM]
+  bic w3,w3,PRIVATE_KIND
+  add w3,w3,PRIVATE_VALUE
+  mov w1,16
+  mov w2,16
+  opt_mem ldr x0,[x0]
+  b Lopt_tagged
+
 Lopt_load_method:
   ldr w0,[STA,NODE_SNAP]
   cbz w0,9f

@@ -1,18 +1,30 @@
 // Private fields in baseline code.
 
 // Check the private record of the receiver against the offset at the site.
-// w1 = emitted register with the name, w2 = receiver, w3 = offset.
-// x16 in the code gets the record. A miss takes the current cold path.
+// w1 = emitted register with the name, w2 = receiver, w3 = offset with the
+// kind of the receiver. x16 in the code gets the record. A miss takes the
+// current cold path.
 Ljit_private_entry:
   stp x30,x1,[sp,-32]!
-  str x3,[sp,16]
+  and x4,x3,PRIVATE_KIND
+  bic x3,x3,PRIVATE_KIND
+  stp x3,x4,[sp,16]
   mov w1,0
   mov w3,0
   jit_rrr eor x16,x0,x27
-  jit_emit sub x17,x16,x22
-  jit_emit cmp x17,x24
-  jit_ins b.HS .
-  bl Ljit_bcold
+  ldr x4,[sp,24]
+  cbz x4,1f
+  cmp x4,PRIVATE_ARRAY
+  b.EQ 2f
+  jit_emit eor x16,x16,PRIVATE_FUNCTION<<48
+  b 1f
+2:
+  jit_emit eor x16,x16,PRIVATE_ARRAY<<48
+  bl Ljit_private_range
+  jit_emit ldr x16,[x16,ARR_BACKING]
+  jit_emit eor x16,x16,x27
+1:
+  bl Ljit_private_range
   jit_emit ldr x16,[x16,NONEXT]
   jit_emit cmp x16,0
   jit_ins b.GE .
@@ -41,6 +53,15 @@ Ljit_private_entry:
   bl Ljit_bcold
   ldp x30,x1,[sp],32
   ret
+// Emit a miss unless x16 in the code is an address in this realm.
+Ljit_private_range:
+  str x30,[sp,-16]!
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  jit_ins b.HS .
+  bl Ljit_bcold
+  ldr x30,[sp],16
+  ret
 
 Ljit_op_GetPrivate:
   str x30,[sp,-48]!
@@ -61,6 +82,7 @@ Ljit_op_GetPrivate:
   tbnz w3,0,1f
   bl Ljit_private_entry
   ldrh w3,[BCP,2]
+  bic w3,w3,PRIVATE_KIND
   add w3,w3,PRIVATE_VALUE
   mov w1,w24
   mov w2,16
@@ -76,11 +98,12 @@ Ljit_op_GetPrivate:
   mov w1,30
   ldr x2,[sp,8]
   ldrh w3,[BCP,2]
-  sub w3,w3,1
+  sub w3,w3,PRIVATE_METHOD
   bl Ljit_private_entry
   jit_emit ldr x17,[x23,SYMBOL_METHOD]
   ldrh w3,[BCP,2]
-  add w3,w3,PRIVATE_VALUE-1
+  bic w3,w3,PRIVATE_KIND+PRIVATE_METHOD
+  add w3,w3,PRIVATE_VALUE
   mov w1,16
   mov w2,16
   jit_mem ldr x0,[x0]
@@ -140,6 +163,7 @@ Ljit_op_SetPrivate:
   ldr x2,[sp,8]
   bl Ljit_private_entry
   ldrh w3,[BCP,4]
+  bic w3,w3,PRIVATE_KIND
   add w3,w3,PRIVATE_VALUE
   mov w1,w24
   mov w2,16
@@ -168,6 +192,51 @@ Ljit_op_SetPrivate:
   bl Ljit_private_end
   ldr x30,[sp],32
   ret
+
+// The name in the first operand, then the object in the accumulator.
+Ljit_op_HasPrivate:
+  str x30,[sp,-48]!
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,24]
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  ldr x3,[sp,24]
+  mov w1,17
+  mov w2,0
+  jit_rrr mov x0,x0
+  bl Ljit_next_stub
+  far_addr x2,Linterp_jit_private_test
+  mov w1,30
+  bl Ljit_imm
+  jit_emit blr x30
+  jit_ins b.HI .
+  bl Ljit_bcold
+  bl Ljit_here
+  str x0,[sp,24]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  ldrsh x0,[BCP]
+  jit_idx x0
+  mov w1,1
+  bl Ljit_argslot
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,2
+  bl Ljit_argslot
+  far_addr x2,Linterp_jit_private_has
+  bl Ljit_private_call
+  jit_emit add x17,x25,3
+  jit_emit cmp x16,x17
+  ldr x0,[sp,24]
+  bl Ljit_private_end
+  str xzr,[sp,8]
+  add x9,BCP,2
+  b Ljit_branch_result
 
 Ljit_private_receiver:
   ldrsh x0,[BCP]

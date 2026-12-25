@@ -57,6 +57,8 @@
   b.LS Lopt_context
   cmp w28,OP_GetTypedField
   b.EQ Lopt_array
+  cmp w28,OP_GetPrivate
+  b.EQ Lopt_private
   cmp w28,OP_GetNamed
   b.NE Lopt_fail
 Lopt_predict:

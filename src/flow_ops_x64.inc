@@ -1117,7 +1117,7 @@ Lflow_op_set_element:
   \row OP_ArgLength,Lflow_op_unknown,FC_UNKNOWN
   \row OP_ArgAt,Lflow_op_unknown,FC_UNKNOWN
   \row OP_IsNumber,Lflow_op_is_number
-  \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,2
+  \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,3
 .endm
 .macro flow_handler_row op,name,class=FC_PLAIN,count=1
   .rept \op-Lflow_seq

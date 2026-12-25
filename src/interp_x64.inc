@@ -324,6 +324,7 @@ Linterp_ops:
   interp_case OP_JmpArrays,Linterp_op_JmpArrays
   interp_case OP_GetPrivate,Linterp_op_GetPrivate
   interp_case OP_SetPrivate,Linterp_op_SetPrivate
+  interp_case OP_HasPrivate,Linterp_op_HasPrivate
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

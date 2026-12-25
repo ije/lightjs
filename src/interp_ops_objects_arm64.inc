@@ -490,7 +490,8 @@ interp_op GetPrivate,OP_GetPrivate
   ldrsh x9,[PC]
   ldrh w10,[PC,2]
   ldr x0,[K,x9,lsl 3]
-  tbnz w10,0,Linterp_private_method
+  tst w10,PRIVATE_KIND+PRIVATE_METHOD
+  b.NE Linterp_private_other
   private_entry x0,ACC,x10,Linterp_private_get
   ldr ACC,[x3,PRIVATE_VALUE]
   add PC,PC,4
@@ -501,9 +502,19 @@ interp_op SetPrivate,OP_SetPrivate
   ldr x0,[K,x9,lsl 3]
   ldr x5,[K,x10,lsl 3]
   ldrh w10,[PC,4]
+  tst w10,PRIVATE_KIND
+  b.NE Linterp_private_other_set
   private_entry x0,x5,x10,Linterp_private_set
   str ACC,[x3,PRIVATE_VALUE]
   add PC,PC,6
+  interp_next
+interp_op HasPrivate,OP_HasPrivate
+  interp_reg B
+  mov C,ACC
+  bl Lprivate_test
+  cmp D,1
+  b.HI Linterp_private_has
+  interp_bool EQ
   interp_next
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12

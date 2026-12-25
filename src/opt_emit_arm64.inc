@@ -590,6 +590,8 @@ Lopt_lower:
   b.EQ Lopt_check_object
   cmp w28,OP_GetNamedSame
   b.EQ Lopt_load_same
+  cmp w28,OP_GetPrivate
+  b.EQ Lopt_load_private
   cmp w28,OP_GetNamedStr
   b.EQ Lopt_load_method
   sub w0,w28,OP_GetNamedArray

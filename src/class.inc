@@ -58,10 +58,7 @@ Lclass_member_ready:
   eq Lclass_record
   cmp C,5
   eq Lclass_auto
-  cmp R,8
-  hs 2f
   if_private B,D,Lclass_brand
-2:
   take(E,F)
   cmp R,8
   hs 1f
@@ -73,8 +70,6 @@ Lclass_member_ready:
   imm(C,OwnNamed)
 1:
   invoke(Lbinary)
-  ld(F,D,8)
-  if_private F,G,Lprivate_method
   ld(E,D,24)
   mask(E,-5)
   st(E,D,24)
@@ -153,12 +148,14 @@ Lauto_set:
   invoke(Lset_index_value)
   jump Lreturn_undefined
 
-// Add a private instance method to the table of its class. Instances only
-// store the table, so their size does not depend on the number of methods.
+// Add a private method to the table of its class for instances or for the
+// class itself. Instances only store the table, so their size does not depend
+// on the number of methods.
 // A = method, B = private name, R = kind. The class is on the stack.
 Lclass_brand:
   keep(A,B)
   keep(R,R)
+  mask(R,7)
   imm(C,OwnNamed)
   jz(R,1f)
   imm(C,OwnData)
@@ -168,10 +165,16 @@ Lclass_brand:
   invoke(Lkey_name)
   ld(R,SP,32)
   untag R
+  ld(D,SP,0)
+  cmp D,8
+  lo 1f
+  plus(R,STATIC_LIST-INSTANCE_LIST)
+1:
   ld(R,R,INSTANCE_LIST)
 1:
   jz(R,2f)
   ld(A,R,24)
+  mask(A,7)
   jz(A,3f)
   ld(R,R,0)
   jump 1b
@@ -189,6 +192,8 @@ Lclass_brand:
   st(D,A,METHODS_USED)
   st(B,A,METHODS_SIZE)
   mov B,R
+  ld(D,SP,0)
+  mask(D,8)
   ld(E,SP,32)
   invoke(Lclass_methods)
   mov R,C
@@ -240,6 +245,7 @@ Lclass_brand:
   plus(H,D)
   mov C,R
   take(R,A)
+  mask(R,7)
   take(A,B)
   jz(R,6f)
   imm(B,ACCESSOR)
@@ -252,11 +258,11 @@ Lclass_brand:
   take(E,F)
   leave
 
-// In: A = table, B = brand, E = class
-// Out: C = new record at the front of the instance list
+// In: A = table, B = brand, D = 0 for instances or 8 for the class, E = class
+// Out: C = new record at the front of the list
 Lclass_methods:
   entry
-  imm(R,0)
+  mov R,D
   keep(E,E)
 
 Lclass_record:
@@ -278,18 +284,18 @@ Lclass_record:
   cmp D,0
   eq 7f
   // Private methods are installed before the first field initializer.
-  cmp R,3
-  lo 2f
   mov F,R
   mask(F,7)
+  cmp F,3
+  lo 2f
   cmp F,6
   ne 1f
   mov F,E
 4:
   ld(A,D,24)
+  mask(A,7)
   cmp A,3
   lo 5f
-  mask(A,7)
   cmp A,6
   ne 6f
 5:
@@ -323,6 +329,7 @@ Lclass_next_field:
   keep(B,R)
   ld(A,B,16)
   ld(C,B,24)
+  mask(C,7)
   cmp C,3
   lo Lclass_method
   keep(A,R)
@@ -470,12 +477,6 @@ Ldefine_field:
   tagged D,3
   cmp A,D
   ne Lthrow_type_error
-  leave
-
-Lprivate_method:
-  ld(E,D,24)
-  mask(E,ACCESSOR)
-  st(E,D,24)
   leave
 
 Lclass_inherit:

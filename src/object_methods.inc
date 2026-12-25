@@ -184,6 +184,7 @@ Lcopy_own:
   mov E,D
   untag E
   ld(B,E,0)
+  jz(B,9f)
   mov H,B
 #ifdef __aarch64__
   // A transition layout promises its root's capacity.

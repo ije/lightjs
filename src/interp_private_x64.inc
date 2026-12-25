@@ -1,5 +1,26 @@
 // Private fields through the offset that a site remembers.
 
+// Turn receiver C of the kind in offset A into the object with its record.
+// Out: A = offset without the kind. Clobbers: D, T and flags
+Linterp_private_holder:
+  mov D,A
+  and D,PRIVATE_KIND
+  xor A,D
+  mov T,D
+  shl T,48
+  xor C,T
+  cmp D,PRIVATE_ARRAY
+  jne 1f
+  mov D,ObjTag
+  xor D,C
+  mov T,D
+  sub T,S
+  cmp T,SCRIPT_SIZE
+  jae 1f
+  mov C,[D+ARR_BACKING]
+1:
+  ret
+
 // Find the entry at offset A of the private record of receiver C.
 // Out: C = record. Clobbers: D, T and flags
 .macro private_entry name,miss
@@ -27,7 +48,11 @@ Linterp_private_load:
   movsx T,word ptr [J]
   mov C,[K+T*8]
   movzx eax,word ptr [J+2]
-  test eax,1
+  test eax,PRIVATE_KIND
+  jz 2f
+  call Linterp_private_holder
+2:
+  test eax,PRIVATE_METHOD
   jnz 1f
   private_entry R,9f
   mov R,[C+A+PRIVATE_VALUE]
@@ -58,6 +83,10 @@ Linterp_private_store:
   movsx T,word ptr [J+2]
   mov B,[K+T*8]
   movzx eax,word ptr [J+4]
+  test eax,PRIVATE_KIND
+  jz 1f
+  call Linterp_private_holder
+1:
   private_entry B,9b
   mov [C+A+PRIVATE_VALUE],R
   ret
@@ -90,6 +119,26 @@ Linterp_op_SetPrivate:
   add J,6
   jmp Linterp_dispatch
 
+// In: J = operand of HasPrivate, R = object
+// Out: D as from Lprivate_test
+Linterp_private_probe:
+  movsx T,word ptr [J]
+  mov B,[K+T*8]
+  mov C,R
+  jmp Lprivate_test
+Linterp_op_HasPrivate:
+  call Linterp_private_probe
+  cmp D,1
+  ja 1f
+  add J,2
+  mov R,Tag+2
+  add R,D
+  jmp Linterp_dispatch
+1:
+  interp_reg B
+  mov C,InOp
+  jmp Linterp_bin
+
 // The same from native code with J at the opcode. A miss runs the bytecode.
 Ljit_get_private:
   add J,2
@@ -102,4 +151,13 @@ Ljit_set_private:
   call Linterp_private_store
   lea J,[J-2]
   jne Ljit_step
+  ret
+Ljit_has_private:
+  add J,2
+  call Linterp_private_probe
+  sub J,2
+  cmp D,1
+  ja Ljit_step
+  mov R,Tag+2
+  add R,D
   ret

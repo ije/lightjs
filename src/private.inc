@@ -1,6 +1,8 @@
 // Private elements are own slots, never inherited and never proxy traps. Most
-// objects hold them in a record, so their layout stays shared. Arrays,
-// functions and objects with a property index list them as properties.
+// objects hold them in a record, so their layout stays shared. An array has
+// the record on the object with its named properties. Built-in functions,
+// wrapper objects and objects with a property index list private elements as
+// properties.
 
 // Load the record from NONEXT word reg. Branch if there is none.
 .macro private_record reg,none
@@ -9,6 +11,72 @@
   untag \reg
   mask(\reg,-8)
 .endm
+
+// Find the object that can have the private record of a receiver.
+// In: C = tagged receiver
+// Out: C = raw object or 0, E = kind of the receiver as in PRIVATE_KIND
+// Clobbers: F
+// Preserves: A, B, D, G, H, T, P, K, J, S, R
+Lprivate_holder:
+  mov E,C
+  imm(F,ObjTag)
+  xorq(E,F)
+  shrq(E,48)
+  untag C
+  jz(E,2f)
+  cmp E,PRIVATE_BOX
+  ls 2f
+  cmp E,PRIVATE_ARRAY
+  ne 1f
+  ld(C,C,ARR_BACKING)
+  untag C
+  ret
+1:
+  imm(C,0)
+2:
+  ret
+
+// Test a receiver for a private name without the generic lookup.
+// In: B = private name, C = tagged receiver
+// Out: D = 1 if it has the name, 0 if not, 2 if only Lprivate_has can tell
+// Clobbers: B, C, E, F
+// Preserves: A, G, H, T, P, K, J, S, R
+Lprivate_test:
+  entry
+  // An instance method is found through the brand of its class.
+  mov E,B
+  cell_ptr E
+  ld(E,E,SYMBOL_BRAND)
+  jz(E,1f)
+  mov B,E
+1:
+  invoke(Lprivate_holder)
+  jz(C,2f)
+  invoke(Lprivate_find)
+  jnz(D,4f)
+  // Neither a layout nor an empty list has private names.
+  ld(E,C,OBJ_KIND)
+  shrq(E,48)
+  minus(E,SHAPE_KIND)
+  cmp E,OUTLINE_KIND-SHAPE_KIND
+  ls 3f
+  ld(E,C,OBJ_HEAD)
+  jz(E,3f)
+  addr(F,Lclosure_lazy)
+  cmp E,F
+  eq 3f
+  imm(D,2)
+  leave
+2:
+  imm(D,2)
+  cmp E,PRIVATE_ARRAY
+  ne 3f
+  imm(D,0)
+3:
+  leave
+4:
+  imm(D,1)
+  leave
 
 // In: B = private name, C = raw object
 // Out: D = address of the value in its record, or 0
@@ -40,15 +108,12 @@ Lprivate_find:
 // Clobbers: F
 // Preserves: A, B, C, D, G, H, T, P, K, J, S, R
 Lprivate_learn:
-  imm(E,ObjTag)
-  xorq(E,C)
-  mov F,E
-  shrq(F,48)
-  jnz(F,4f)
   entry
   keep(B,C)
-  keep(D,D)
-  mov C,E
+  invoke(Lprivate_holder)
+  keep(D,E)
+  imm(E,0)
+  jz(C,3f)
   // A method is found through the brand of its class.
   mov F,B
   cell_ptr F
@@ -66,7 +131,7 @@ Lprivate_learn:
   plus(F,R)
   ld(F,F,PROP_FLAGS-PROP_VALUE)
   jnz(F,3f)
-  imm(R,1)
+  imm(R,PRIVATE_METHOD)
 2:
   ld(E,C,NONEXT)
   untag E
@@ -74,16 +139,14 @@ Lprivate_learn:
   minus(D,E)
   minus(D,PRIVATE_VALUE)
   bits(D,R)
-  mov E,D
+  ld(E,SP,8)
+  bits(E,D)
   ld(D,SP,0)
   st16(e,D,0)
 3:
   take(D,F)
   take(B,C)
   leave
-4:
-  imm(E,0)
-  ret
 
 // Add a private name that object C does not have yet.
 // In: A = value, B = private name, C = raw object
@@ -174,7 +237,8 @@ Lprivate_spill:
 2:
   leave
 
-// Install a private name when a constructor initializes its instance.
+// Install a private name when a constructor initializes its instance or a
+// class its static elements.
 // In: A = value, B = private name, C = OwnData or OwnNamed, E = receiver
 // Clobbers: A, B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
@@ -190,6 +254,10 @@ Lclass_private_install:
   imm(F,COMPACT_SIZE)
   cmp G,F
   lo Lbinary
+  imm(G,ObjTag)
+  xorq(G,E)
+  shrq(G,48)
+  jnz(G,1f)
   // A returned built-in function has its fields on its property object.
   ld(F,D,OBJ_KIND)
   cmp F,ModuleMarker
@@ -198,15 +266,19 @@ Lclass_private_install:
   eq Lthrow_type_error
   cmp F,GlobalThis
   eq Lbinary
-  imm(G,ObjTag)
-  xorq(G,E)
-  shrq(G,48)
-  cmp G,0
-  ne Lbinary
+1:
+  cmp G,PRIVATE_BOX
+  eq Lbinary
   entry
   mov R,C
+  mov C,E
+  imm(D,ErrorTag)
+  cmp C,D
+  hs 1f
+  invoke(Larray_backing)
+1:
+  untag C
   cmp R,OwnNamed
-  mov C,D
   ne 1f
   keep(A,B)
   keep(C,C)
@@ -220,7 +292,7 @@ Lclass_private_install:
   ld(E,C,OBJ_KIND)
   shrq(E,48)
   minus(E,SHAPE_KIND)
-  cmp E,2
+  cmp E,OUTLINE_KIND-SHAPE_KIND
   ls 1f
   invoke(Lscan_own)
   jnz(D,Lthrow_type_error)
@@ -267,21 +339,12 @@ Lprivate_element:
   mov B,D
   ld(R,E,SYMBOL_METHOD)
 1:
-  imm(D,ObjTag)
-  cmp C,D
-  hs 11f
   imm(D,ArrTag)
   cmp C,D
   lo 3f
-  imm(D,ErrorTag)
-  cmp C,D
-  hs 2f
-  untag C
-  ld(C,C,24)
-  cmp C,0
-  eq 2f
 11:
-  untag C
+  invoke(Lprivate_holder)
+  jz(C,2f)
   invoke(Lprivate_find)
   jnz(D,Lprivate_value)
   invoke(Lscan_own)

@@ -418,6 +418,14 @@ Lgen_expr_binary:
   ld(A,R,AST_C)
   invoke(Lgen_expr)
   take(B,C)
+  ld(A,R,AST_B)
+  ld32(a,A,AST_KIND)
+  cmp A,AST_PRIVATE
+  ne 5f
+  imm(A,OP_HasPrivate)
+  invoke(Lgen_op_reg)
+  jump 4f
+5:
   ld(A,R,AST_A)
   invoke(Lgen_emit_binary)
 4:

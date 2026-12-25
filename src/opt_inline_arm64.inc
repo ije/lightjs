@@ -128,6 +128,14 @@ Lopt_inline_scan:
   b.NE 18f
   orr w17,w17,0x10000
 18:
+  cmp w0,OP_GetPrivate
+  b.NE 17f
+  // Only a field that the site has found has a guarded form.
+  ldrh w1,[x10,2]
+  cbz w1,Lopt_invoke
+  tbnz w1,0,Lopt_invoke
+  b 2f
+17:
   sub w1,w0,OP_Jmp
   cmp w1,OP_JmpIfFalse-OP_Jmp
   cinc w17,w17,LS

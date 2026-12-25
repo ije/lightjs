@@ -127,6 +127,8 @@ Ljit_baseline:
   je Ljit_private
   cmp A,OP_SetPrivate
   je Ljit_private
+  cmp A,OP_HasPrivate
+  je Ljit_private_in
   cmp A,OP_SpreadCall
   je Ljit_exit
   cmp A,OP_SpreadNew
@@ -260,6 +262,10 @@ Ljit_tdz:
 Ljit_instance_of:
   jit_pc K
   jit_runtime Ljit_instance
+  jmp Ljit_next
+Ljit_private_in:
+  jit_pc K
+  jit_runtime Ljit_has_private
   jmp Ljit_next
 Ljit_is_number:
   jit_template_begin

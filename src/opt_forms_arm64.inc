@@ -271,6 +271,8 @@ Lopt_tagged_form:
   b.EQ Lopt_load_form
   cmp w14,OP_LdaLate
   b.EQ Lopt_load_form
+  cmp w14,OP_GetPrivate
+  b.EQ Lopt_load_form
   cmp w14,OP_GetNamedOwn
   b.EQ Lopt_load_form
   cmp w14,OP_LdaGlobal

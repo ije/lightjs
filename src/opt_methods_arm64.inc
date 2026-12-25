@@ -813,6 +813,24 @@ Lopt_dict_store:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 
+// Load a private field at the offset that the site found last. The check stays
+// at the read, because a call can replace the record of any object.
+Lopt_private:
+  cbz x24,Lopt_fail
+  ldrh w4,[BCP,4]
+  cbz w4,Lopt_fail
+  tbnz w4,0,Lopt_fail
+  ldr x0,[CTX,OPT_MUTABLE]
+  cbz x0,Lopt_mutate
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  mov x2,x24
+  ldrh w4,[BCP,4]
+  mov w0,w28
+  bl Lopt_binary
+  b Lopt_result
+
 Lopt_same:
   ldr x0,[CTX,OPT_DICTIONARY]
   tbnz x0,63,Lopt_fail

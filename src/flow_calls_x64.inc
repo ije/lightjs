@@ -557,6 +557,8 @@ Lflow_op_generic:
   je 9f
   cmp A,OP_SetPrivate
   je 10f
+  cmp A,OP_HasPrivate
+  je 11f
   cmp A,OP_Add
   jb 6f
   cmp A,OP_Shr
@@ -586,6 +588,9 @@ Lflow_op_generic:
   jmp Lflow_resume
 10:
   flow_call Ljit_set_private
+  jmp Lflow_resume
+11:
+  flow_call Ljit_has_private
   jmp Lflow_resume
 8:
   flow_call Ljit_instance
