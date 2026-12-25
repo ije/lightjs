@@ -436,8 +436,21 @@ Lgen_array:
   st(A,S,GEN_TEMP)
   leave
 3:
-  keep(R,R)
-  ld(R,R,AST_A)
+  take(A,B)
+  ld(A,R,AST_A)
+  ld(B,R,AST_B)
+  invoke(Lgen_exact_array)
+  leave
+
+// Build an array from expressions and holes that first go to registers.
+// In: A = first element, B = number of elements, all without spread
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R, GEN_TEMP
+Lgen_exact_array:
+  entry
+  mov R,A
+  ld(A,S,GEN_TEMP)
+  keep(A,B)
 1:
   jz(R,4f)
   ld32(b,R,AST_KIND)
@@ -457,15 +470,13 @@ Lgen_array:
   ld(R,R,AST_NEXT)
   jump 1b
 4:
-  take(R,A)
   ld(B,SP,0)
   imm(A,OP_Array)
   invoke(Lgen_op_reg)
-  ld(A,R,AST_B)
-  st16(a,J,0)
-  plus(J,2)
   take(A,B)
   st(A,S,GEN_TEMP)
+  st16(b,J,0)
+  plus(J,2)
   leave
 
 Lgen_object:

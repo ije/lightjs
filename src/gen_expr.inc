@@ -488,7 +488,7 @@ Lgen_expr_update:
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
   ld(A,R,AST_A)
-  invoke(Lgen_spread_array)
+  invoke(Lgen_super_arguments)
   take(B,C)
   st(B,S,GEN_TEMP)
   plus(B,1)

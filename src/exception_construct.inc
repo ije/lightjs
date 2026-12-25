@@ -294,6 +294,7 @@ Lconstruct_result:
   hs 7f
   ldr A,[R,8]
 7:
+  bl Llearn_layout
   leave
 
 Lconstruct_derived:
@@ -301,6 +302,7 @@ Lconstruct_derived:
   bl Lfresh_instance
   ldp A,B,[sp]
   bl Linvoke_ctor
+  bl Llearn_layout
   ldr B,[sp],16
   bl Lplan_template
   mov D,R
@@ -312,6 +314,43 @@ Lconstruct_list:
   instance_list B
   bl Lclass_fields
   b Lconstruct_call
+
+// Size later instances of a prototype by the fields of its first one. An
+// object that outgrows its cell raises the capacity again.
+// In: A = result of a constructor, [R,8] = tagged receiver
+// Clobbers: E, F, G, x9, x10
+// Preserves: A, B, C, D, H, T, P, K, J, S, R
+Llearn_layout:
+  ldr G,[R,8]
+  cmp A,G
+  ne 1f
+  eor G,G,OBJECT_TAG
+  ldp x9,x10,[G,OBJ_KIND]
+  shape_hint E,x10,F
+  ldr F,[E]
+  cmp F,x10
+  eq 1f
+  mov F,0
+  mov G,EMPTY_KIND
+  cmp x9,G
+  eq 2f
+  lsr F,x9,48
+  cmp F,SHAPE_KIND
+  ne 1f
+  and x9,x9,0xffffffffffff
+  ldr F,[x9]
+  // Five to eight fields fit the default.
+  cmp F,SHAPE_FIELDS*4
+  hi 1f
+2:
+  add G,S,SHAPE_ROOTS
+  add G,G,24
+  add x9,G,32
+  cmp F,SHAPE_FIELDS*2
+  csel G,G,x9,LS
+  stp x10,G,[E]
+1:
+  ret
 
 // Allocate an empty object for prototype x15 and store it in [R,8].
 Lfresh_instance:

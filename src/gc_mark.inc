@@ -577,9 +577,95 @@ Lcode_forget:
   take(P,K)
   leave
 
+// Find out whether a first mark would be short. Trace a limited number of
+// cells, then clear their marks. Weak references count as strong.
+// Out: A = 1 if little memory is reachable, else 0
+// Clobbers: B, C, D, E, F, G, H, T, P, K, J
+// Preserves: S, R
+Lpool_probe:
+  entry
+  ld(C,S,POOL_START)
+  ld(D,S,POOL_FRESH)
+  minus(D,C)
+  ld(E,S,POOL_MARK)
+  invoke(Lpool_roots)
+  // J counts bytes and P traced cells.
+  imm(J,0)
+  imm(P,0)
+1:
+  cmp R,F
+  hs 5f
+  minus(F,8)
+  ld(A,F,0)
+  byte(b,A,0)
+  mask(B,127)
+  minus(A,E)
+  shlq(A,3)
+  plus(A,C)
+  plus(P,1)
+  cmp B,127
+  ne 2f
+  // The top bits of a size word can hold flags.
+  ld(B,A,0)
+  shlq(B,32)
+  shrq(B,32)
+2:
+  shlq(B,3)
+  plus(J,B)
+  cmp J,GC_PROBE_BYTES
+  hi 6f
+  mov K,A
+  plus(B,A)
+3:
+  // One large array can reach many cells, so check the limit often.
+  mov A,B
+  minus(A,4096)
+  cmp A,K
+  hs 4f
+  mov A,K
+4:
+  keep(A,A)
+  invoke(Lpool_words)
+  take(B,A)
+  mov G,F
+  minus(G,R)
+  shrq(G,3)
+  plus(G,P)
+  cmp G,GC_PROBE_CELLS
+  hi 6f
+  cmp B,K
+  ne 3b
+  jump 1b
+5:
+  imm(J,1)
+  jump 7f
+6:
+  imm(J,0)
+7:
+  mov A,E
+  shrq(D,3)
+  plus(D,E)
+  imm(H,0x7f7f7f7f7f7f7f7f)
+8:
+  ld(G,A,0)
+  mask(G,H)
+  st(G,A,0)
+  plus(A,8)
+  cmp A,D
+  lo 8b
+  mov A,J
+  leave
+
 // Mark everything reachable and start a lazy sweep.
 Lpool_mark:
   entry
+  mark_ticks A
+  ld(B,S,GC_CLOCK)
+  st(A,S,GC_CLOCK)
+  minus(A,B)
+  st(A,S,GC_TICKS)
+  ld(A,S,POOL_USED)
+  st(A,S,GC_OPENED)
   pool_forget
   st(A,S,POOL_SMALL)
   st(A,S,POOL_LARGE)
@@ -971,8 +1057,8 @@ Lpool_mark_done:
   take(E,F)
   take(C,D)
 6:
-  // The next mark waits for eight times a small live size. A large heap
-  // grows by a smaller factor.
+  // C and E stay in use. J is the most that the budget can be. Later A is
+  // what the time of this mark asks for.
   mov P,J
   mov A,J
   plus(A,A)
@@ -983,11 +1069,51 @@ Lpool_mark_done:
   ls 3f
   mov J,A
 3:
-  imm(A,GC_MIN_BUDGET)
-  cmp J,A
+  keep(C,D)
+  mark_ticks A
+  take(C,D)
+  ld(B,S,GC_CLOCK)
+  st(A,S,GC_CLOCK)
+  minus(A,B)
+  // A large heap would save little for its longer marks.
+  imm(B,GC_MAX_BUDGET)
+  cmp J,B
+  hi 4f
+  mov J,B
+  ld(B,S,GC_TICKS)
+  ld(D,S,GC_OPENED)
+#ifdef __aarch64__
+  ucvtf d0,A
+  ucvtf d1,D
+  ucvtf d2,B
+  fmul d0,d0,d1
+  fdiv d0,d0,d2
+  // This saturates.
+  fcvtzu A,d0
+  mov B,1<<40
+  cmp A,B
+  csel A,A,B,LO
+#else
+  cvtsi2sd xmm0,A
+  cvtsi2sd xmm1,D
+  cvtsi2sd xmm2,B
+  mulsd xmm0,xmm1
+  divsd xmm0,xmm2
+  mov B,1<<40
+  cvtsi2sd xmm1,B
+  minsd xmm0,xmm1
+  cvttsd2si A,xmm0
+#endif
+  shlq(A,GC_MUTATOR_SHIFT)
+  imm(B,GC_MIN_BUDGET)
+  cmp A,B
   hs 3f
-  mov J,A
+  mov A,B
 3:
+  cmp J,A
+  ls 4f
+  mov J,A
+4:
   st(J,S,POOL_BUDGET)
   ld(A,S,HEAP)
   st(A,S,POOL_HEAP)

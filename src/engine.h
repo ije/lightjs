@@ -11,12 +11,21 @@
 #endif
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
-// Mark after opening this much since the last mark, or eight times the live
-// size if larger, but at most twice the live size plus GC_GROWTH. Mark a full
-// pool again only after reusing GC_RECLAIM bytes of it or moving a quarter of
-// the budget or GC_LINEAR bytes to the linear heap.
-#define GC_MIN_BUDGET 0x2000000
+// Mark after opening eight times the live size since the last mark, but at
+// most twice the live size plus GC_GROWTH and at least GC_MAX_BUDGET. If this
+// gives GC_MAX_BUDGET, a quick mark can lower it to what the script allocates
+// in 1 << GC_MUTATOR_SHIFT times the time of that mark, or to GC_MIN_BUDGET.
+// The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
+// reaches everything. Mark a full pool again only after reusing GC_RECLAIM
+// bytes of it or moving a quarter of the budget or GC_LINEAR bytes to the
+// linear heap.
+#define GC_MUTATOR_SHIFT 6
+#define GC_MIN_BUDGET 0x1000000
+#define GC_FIRST_BUDGET 0x2000000
+#define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0xc000000
+#define GC_PROBE_BYTES 0x800000
+#define GC_PROBE_CELLS 0x4000
 #define GC_PARALLEL 0x4000000 // share the mark of a pool from this size
 #define GC_RECLAIM 0x800000
 // Release the pages of free runs from this size, and use them again in chunks.
@@ -150,6 +159,11 @@
 #define LAZY_END (LAZY_NEXT + 8) // during compilation, bytes to reserve
 // The collector scans the compiled heap up to this field.
 #define COMPILED_END LAZY_START
+// Processor ticks at the last mark, then the ticks before that mark and the
+// bytes that the script opened in them.
+#define GC_CLOCK 0x2108
+#define GC_TICKS (GC_CLOCK + 8)
+#define GC_OPENED (GC_CLOCK + 16)
 #define APPEND_END 0x2140
 // Two weak rows about memory that machine code has checked: its address and
 // bytes, then for each element kind a typed array over all of it. ObjTag
@@ -986,6 +1000,7 @@ _\name:
 // Hidden registers and temporaries stay below MAX_REGISTERS.
 #define LOCAL_REGISTERS   0x6000
 #define MAX_REGISTERS     0x7000
+#define SUPER_REGISTERS   64      // arguments of super that go through registers
 
 // Single-character tokens use their ASCII codes.
 #define TOK_EOF        0

@@ -212,6 +212,24 @@ Lgen_arguments:
   take(R,A)
   leave
 
+// Build the argument array of super. Without spread it gets its exact size.
+// In: A = first argument or 0
+Lgen_super_arguments:
+  mov C,A
+  imm(B,0)
+1:
+  jz(C,2f)
+  ld32(d,C,AST_KIND)
+  cmp D,AST_SPREAD
+  eq Lgen_spread_array
+  plus(B,1)
+  ld(C,C,AST_NEXT)
+  jump 1b
+2:
+  cmp B,SUPER_REGISTERS
+  hi Lgen_spread_array
+  jump Lgen_exact_array
+
 // Build a literal or argument list, consuming each iterable before
 // evaluating the next element.
 Lgen_spread_array:

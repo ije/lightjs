@@ -1,5 +1,16 @@
 // Allocation from the pool and the linear heap.
 
+// Read a counter that runs at a constant rate. Clobbers on x64: A, C
+.macro mark_ticks dst
+#ifdef __aarch64__
+  mrs \dst,cntvct_el0
+#else
+  rdtsc
+  shl C,32
+  or A,C
+#endif
+.endm
+
 // Pooled allocations use one size byte per eight
 // bytes, with the high bit reserved for marking.
 // In: B = size in bytes
@@ -398,6 +409,8 @@ Lpool_split:
   st(A,S,POOL_SWEEP)
   st(A,S,POOL_USED)
   st(A,S,POOL_HEAP)
+  mark_ticks A
+  st(A,S,GC_CLOCK)
   imm(A,GC_MIN_BUDGET)
   st(A,S,POOL_BUDGET)
   ld(A,S,POOL_START)
@@ -567,6 +580,19 @@ Lpool_open:
   system(memset)
   jump 2f
 8:
+  // Mark a new pool early only if that is cheap.
+  ld(A,S,POOL_HEAP)
+  jnz(A,81f)
+  ld(A,S,POOL_BUDGET)
+  imm(B,GC_MIN_BUDGET)
+  cmp A,B
+  ne 81f
+  invoke(Lpool_probe)
+  jnz(A,81f)
+  imm(A,GC_FIRST_BUDGET)
+  st(A,S,POOL_BUDGET)
+  jump 1b
+81:
   invoke(Lpool_mark)
   ld(A,S,POOL_SWEEP)
   jz(A,2f)
