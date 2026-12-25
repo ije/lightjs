@@ -52,7 +52,12 @@ Lresize_array:
   untag E
   ld(F,E,SPARSE_LENGTH)
   cmp F,B
-  ls 3f
+  hi 1f
+  // The dense part has outgrown the sparse one.
+  imm(F,0)
+  st(F,E,SPARSE_LENGTH)
+  jump 3f
+1:
   cmp D,F
   hs 4f
   keep(B,C)

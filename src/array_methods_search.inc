@@ -277,8 +277,8 @@ Larray_search:
   imm(E,0xffe0000000000000)
   cmp D,E
   ls 5f
-  ld(E,R,ARRAY_METHOD_ID)
-  cmp E,ARRAY_METHOD_includes
+  ld(F,R,ARRAY_METHOD_ID)
+  cmp F,ARRAY_METHOD_includes
   ne Larray_minus_one
   ld(F,C,0)
   ld(G,C,16)

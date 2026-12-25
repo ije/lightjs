@@ -315,6 +315,17 @@ static void external(void) {
 }
 
 // The host can pass what an entry gave it to the next one, also in place.
+static void arrays(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "[[30], [1, 2, 3], [1.5], [1,, 2], ['a'], [], [NaN], [1, NaN]].map(a => +a.includes(NaN)).join('')", &out));
+  CHECK(is_text(out, "00000011"));
+  // The length of an array that was sparse before.
+  CHECK(!eval(s, "var a = [], b = []; a[5000] = 1; a.length = 2; a[1] = 7; a.length = 1;"
+    "b[9000] = 1; b.length = 3; b[2] = 5; b.pop(); a.length + '/' + b.length", &out) && is_text(out, "1/2"));
+  ljs_free(s);
+}
+
 static void echoes(void) {
   ljs_value out, *more;
   const ljs_value *args;
@@ -1702,7 +1713,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"arrays", arrays}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
