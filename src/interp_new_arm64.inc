@@ -31,7 +31,8 @@ Linterp_record_target:
   cmp x15,x16
   ccmp x16,0,4,EQ
   csel x15,xzr,x15,NE
-  cbnz x15,2f
+  cbnz x15,3f
+0:
   ldr x16,[S,POOL_START]
   cmp x14,x16
   b.LO 1f
@@ -71,6 +72,29 @@ Linterp_record_target:
   mov x15,-1
   str x15,[x9]
   b Linterp_call
+3:
+  // Before it was fused, a default constructor called that of its parent.
+  sub x17,x16,S
+  cmp x17,x24
+  b.HS 2b
+  ldr x17,[x11,FRAME_CALLEE]
+4:
+  eor x17,x17,FUNCTION_TAG
+  ldr x16,[x17,8]
+  cmp x16,x15
+  b.EQ 0b
+  ldr x16,[x16,FNDESC_FUSED]
+  cmp x16,x15
+  b.EQ 0b
+  sub x12,x16,S
+  cmp x12,x24
+  b.HS 2b
+  ldr x16,[x16,ENTRY_PC]
+  adr x12,Lclass_default
+  cmp x16,x12
+  b.NE 2b
+  ldr x17,[x17,PROTO]
+  b 4b
 // x11 = callee frame, x10 = argc: any constructor. The object comes back
 // in the accumulator.
 Linterp_new_generic:
