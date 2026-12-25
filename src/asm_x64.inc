@@ -120,6 +120,10 @@
 .macro imm32 reg,n
   mov \reg,\n
 .endm
+// Add the word at BASE + OFFSET to REG.
+.macro plus_at reg,base,offset
+  add \reg,[\base+\offset]
+.endm
 .macro to_double r
   pxor xmm0,xmm0
   cvtsi2sd xmm0,\r

@@ -33,8 +33,8 @@ Lref_compile:
   plus(B,1)
   st(B,J,RefImm)
   shlq(A,FuncShift)
-  plus(A,VmFuncs)
-  ld(A,J,A)
+  plus_at A,J,AtFuncs
+  ld(A,A,0)
   minus(A,J)
   minus(A,VmTypes)
   shrq(A,5)
@@ -131,8 +131,8 @@ Lgc_op:
   plus(G,VmTypes)
   plus(G,J)
   shlq(A,3)
-  plus(A,TypeInfo)
-  byte(a,J,A)
+  plus_at A,J,AtTypeInfo
+  byte(a,A,0)
   cmp H,6
   hs Larray_op
   cmp A,0x5f
@@ -314,8 +314,8 @@ Larray_bulk:
   st32(a,J,RefImm+4)
   mov T,A
   shlq(A,3)
-  plus(A,TypeInfo)
-  byte(a,J,A)
+  plus_at A,J,AtTypeInfo
+  byte(a,A,0)
   cmp A,0x5e
   ne Lbad
   mov B,T
@@ -362,8 +362,7 @@ Larray_segment:
   cmp A,B
   hs Lbad
   shlq(A,5)
-  plus(A,VmElements)
-  plus(A,J)
+  plus_at A,J,AtElements
   ld32(b,A,12)
   mov A,G
   invoke(Lmatch_type)
@@ -524,8 +523,7 @@ Ltable_op:
   hs Lbad
   st32(a,J,RefImm)
   shlq(A,6)
-  plus(A,VmTables)
-  plus(A,J)
+  plus_at A,J,AtTables
   ld(G,A,TableType)
   byte(b,A,Table64)
   imm(T,127)
@@ -548,8 +546,7 @@ Ltable_op:
   ne 5f
   ld32(b,J,RefImm+4)
   shlq(B,5)
-  plus(B,VmElements)
-  plus(B,J)
+  plus_at B,J,AtElements
   ld32(b,B,12)
   mov A,G
   invoke(Lmatch_type)
@@ -575,8 +572,7 @@ Ltable_copy:
   hs Lbad
   st32(a,J,RefImm+4)
   shlq(A,6)
-  plus(A,VmTables)
-  plus(A,J)
+  plus_at A,J,AtTables
   ld(B,A,TableType)
   byte(c,A,Table64)
   mov A,G
@@ -603,8 +599,7 @@ Limported_global:
   plus(C,VmGlobals)
   st(C,J,RefImm)
   shlq(A,3)
-  plus(A,GlobalTypes)
-  plus(A,J)
+  plus_at A,J,AtGlobalTypes
   ld32(c,A,4)
   ld32(a,A,0)
   mov D,B

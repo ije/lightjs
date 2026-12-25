@@ -39,13 +39,11 @@ wasm_entry js_wasm_import
   hs Lwasm_guest_call
   mov G,C
   shlq(G,FuncShift)
-  plus(G,VmFuncs)
   ld(B,D,Module)
-  plus(G,B)
+  plus_at G,B,AtFuncs
   ld(G,G,0)
   shlq(C,3)
-  plus(C,VmBindings)
-  plus(C,D)
+  plus_at C,D,AtBindings
   ld(C,C,0)
   // Keep the arguments and the results alive while JS runs.
   ld(E,G,8)
@@ -183,14 +181,13 @@ Lwasm_guest_call:
   st(F,R,16)
   st(C,R,24)
   ld(B,F,VmNext)
-  mov G,F
-  plus(G,StackLimit)
+  ld(G,F,AtStackLimit)
   cmp B,G
   hi Lwasm_guest_overflow
   ld(G,F,Module)
   shlq(C,FuncShift)
-  plus(C,VmFuncs)
-  ld(G,G,C)
+  plus_at C,G,AtFuncs
+  ld(G,C,0)
   ld(C,G,8)
   shrq(C,32)
   shlq(C,3)
@@ -264,7 +261,7 @@ Lwasm_callback_throw:
   ld(E,D,Module)
   ld(E,E,TagCount)
   low32 E
-  plus(D,VmTagObjects)
+  ld(D,D,AtTagObjects)
   imm(F,0)
 1:
   cmp F,E

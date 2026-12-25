@@ -67,7 +67,7 @@
   b.hs Llimit
 .endm
 
-// x6 = VmFuncs record, x19..x20 = body, x21 = module, x22 = code.
+// x6 = function record, x19..x20 = body, x21 = module, x22 = code.
 // Lop consumes the body. Lend returns to Lbody_end with x22 advanced.
 Lcompile:
   mov x28, x6

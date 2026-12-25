@@ -619,22 +619,59 @@
 #define ITER_STRING_PROTO 4032
 
 // Wasm module and instance mappings.
-// Fixed tables come first. The records of all functions follow, 32 bytes each,
-// then the element items and the type pool of a module. Tables that only the
+// A header of fixed fields comes first. It has the addresses (At*) of the tables,
+// which follow in the sizes that the module needs. Tables that only the
 // compiler uses lie before the module. js_wasm_compile frees them.
 #define WASM_SCRATCH 0x800000
-#define WASM_FUNCTIONS 0xf80000
-#define MaxFuncs 0x100000
+#define MaxFuncs 0x100000    // above any function index
 #define WASM_CODE_SIZE 0x4000000
 #define WASM_POOL 64
 #define TypePool 112
 #define ElementPool 288
-#define InstanceSize 296
+#define ElementEnd 296
 #define WASM_CODE_END 136
 #define WASM_PREVIOUS 256
 #define TypeNew 272
-#define TypeBuckets 0xc00000
+#define TypeBuckets 0x10000
 #define TypeBucketBytes 0x80000
+
+// Counts in modules
+#define ModuleTypes 0
+#define ModuleFuncs 4
+#define ModuleImports 8
+#define ModuleTables 12
+#define ModuleGlobals 20
+#define ModuleTags 24
+#define ModuleElements 40
+#define ModuleData 100
+
+// Addresses of tables. Modules and instances share the first four.
+#define AtTables 0x420
+#define AtElements 0x428
+#define AtSegments 0x430
+#define AtFuncs 0x438        // instances: instance, function index and cached JS function
+#define AtGlobals 0x440      // initial values
+#define AtGlobalTypes 0x448
+#define AtTypeInfo 0x450
+#define AtTypeIds 0x458
+#define AtTags 0x460
+#define AtImports 0x468
+#define AtExports 0x470      // name slots in declaration order
+#define AtNames 0x478
+#define AtBindings 0x440
+#define AtGlobalObjects 0x448
+#define AtTagObjects 0x450
+#define AtItems 0x458        // element items
+#define AtStack 0x460
+#define AtStackLimit 0x468   // Frames start below it.
+#define VmTypes 0x2000       // types of a module
+#define VmGlobals 0x500      // globals of an instance
+#define VmModule 96
+#define VmNext 152
+#define VmOwner 184
+#define WASM_STACK 0x780000
+#define WASM_MAX_COUNT 10000001     // above the limit of every section
+#define WASM_STACK_MARGIN 0x100000  // more than the largest frame, see MaxSlots
 
 // Each realm with Wasm has one state record. It owns the mappings and the
 // guest heap, and heads the instance list. The interned type groups of all
@@ -671,40 +708,37 @@ _\name:
 \name:
 #endif
 .endm
-#define Types 0
-#define Funcs 4
-#define Imports 8
-#define Tables 12
+#define Types ModuleTypes
+#define Funcs ModuleFuncs
+#define Imports ModuleImports
+#define Tables ModuleTables
 #define HasMemory 16
-#define Globals 20
-#define TagCount 24
+#define Globals ModuleGlobals
+#define TagCount ModuleTags
 #define Handlers 32
-#define Elements 40
+#define Elements ModuleElements
 #define ExportCount 48
 #define Start 52
 #define Bodies 56
 #define DataCount 60
 #define Pool WASM_POOL
-#define Module 96
-#define DataSeen 100
+#define Module VmModule
+#define DataSeen ModuleData
 #define CodeEnd WASM_CODE_END
 // Memory descriptors in modules and live memory records use the same layout.
-#define MaxMemories 32
+#define MaxMemories 100
 #define MaxMemoryPages (1 << 20)
-#define MemSpecs 0x400
+#define MemSpecs 0x500
 #define ImportCount 28
 #define ImportGlobals 224
 #define ImportTables 228
 #define Options 232
 #define CustomFirst 240
 #define CustomLast 248
-#define VmImports 0xc80000
-#define VmBindings 0x10000
-#define VmNext 152
 #define VmCaller 160
 #define VmOverflow 168
 #define VmJsTag 176
-#define GcOwner 184       // the script's state record
+#define GcOwner VmOwner   // the script's state record
 #define VmAnchor 200      // JS cell that keeps the instance alive
 #define VmException 208   // JS exception being thrown into the guest
 #define MemBound 0          // Declared maximum + 1, or zero for no maximum.
@@ -739,14 +773,11 @@ _\name:
 #define InitFlags -0x180000
 #define InitList -0x170000
 #define Declared -0x140000   // One bit per function.
-#define GlobalTypes 0x900000
-#define TypeInfo 0x980000
 #define TypeRoot 264
 #define TypeSerial 280  // identity of the next interned type
 #define TypeGroups 120
 #define TypeLimit 124
 #define GroupStart 128
-#define TypeIds 0xb80000
 #define RefBase 164
 #define RefDead 168
 #define RefOpcode 172
@@ -757,8 +788,6 @@ _\name:
 #define RefTaken 196
 #define RefField 304   // type of the accessed field or element
 #define RefObject 308  // actual type of the object operand
-#define VmTables 0xa0000
-#define VmElements 0x480000
 #define TableSize 0
 #define TableMax 8
 #define TableData 16
@@ -768,8 +797,13 @@ _\name:
 #define Table64 48
 #define TableBound 52
 #define TableInit 56
-#define MaxTables 1024
 // Limits of the WebAssembly JavaScript API.
+#define MaxTables 100000
+#define MaxTypes 1000000
+#define MaxEntries 1000000   // imports, exports, globals or tags
+#define MaxSegments 100000
+#define MaxElements 10000000
+#define MaxBranches 65520
 #define MaxTableEntries 10000000
 #define MaxSignature 1000  // parameters or results
 #define MaxFields 10000    // fields of a struct or operands of array.new_fixed
@@ -779,23 +813,16 @@ _\name:
 // Global records: type, mutable, instance, slot address and the slot of JS globals.
 #define GlobalValue 32
 #define GLOBAL_BYTES 40
-#define VmTagObjects 0x400000
-#define VmTags 0xa00000
-#define VmHandlers 0xa80000
 #define Thrown 144
 #define CatchCursor 216
-#define VmGlobals 0x100000
-#define VmExports 0x200000  // Ordered export name slots in modules.
-#define VmGlobalObjects 0x280000
-#define VmSegments 0x300000
-#define VmFuncRefs WASM_FUNCTIONS // Instance, function index and cached JS function.
-#define VmStack 0x500000
-// Frames hold at most MaxSlots slots and start below StackLimit.
+// Frames hold at most MaxSlots slots.
 #define MaxSlots 0xf000
-#define StackLimit (VmStack + 0x780000)
-#define VmFuncs WASM_FUNCTIONS
-#define VmTypes 0x500000
-#define VmNames 0x700000
+// An indirect call packs the table index + 1 above the type index. Zero is call_ref.
+// The first word of a guest object has its type index below the instance address,
+// which is a multiple of 16.
+#define TypeBits 20
+#define TypeIndexMask ((1 << TypeBits) - 1)
+#define OwnerShift (TypeBits - 4)
 #endif
 
 // Shared layout of the bytecode pipeline: tokens, AST, scopes, bytecode

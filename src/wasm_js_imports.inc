@@ -7,22 +7,12 @@ Lwasm_new_instance:
   mov R,SP
   mov A,S
   ld(B,R,24)
-  ld(B,B,InstanceSize)
-  imm(C,MAP_INSTANCE)
-  imm(D,0x10000)
-  system(js_wasm_alloc)
+  system(js_wasm_instance)
   cmp A,0
   eq Lthrow_limit
   st(A,R,16)
-  st(S,A,VmScript)
-  ld(B,S,WASM_STATE)
-  st(B,A,GcOwner)
-  mov B,A
-  plus(B,VmStack)
-  st(B,A,VmNext)
   ld(B,R,24)
-  st(B,A,Module)
-  plus(B,VmImports)
+  ld(B,B,AtImports)
   st(B,R,0)
   imm(B,WasmGcMarker)
   invoke(Lwasm_cell)
@@ -37,8 +27,7 @@ Lwasm_imports:
   shlq(G,1)
   plus(E,G)
   shlq(E,4)
-  plus(E,VmImports)
-  plus(E,C)
+  plus_at E,C,AtImports
   cmp B,E
   eq Lwasm_defined_memories
   ld(A,B,32)
@@ -158,9 +147,9 @@ Lwasm_import_function:
   shlq(B,8)
   mov C,H
   shlq(C,FuncShift)
-  plus(C,VmFuncs)
   ld(E,R,24)
-  ld(C,E,C)
+  plus_at C,E,AtFuncs
+  ld(C,C,0)
   minus(C,E)
   minus(C,VmTypes)
   shrq(C,5)
@@ -175,9 +164,8 @@ Lwasm_import_function:
   // Imported Wasm functions keep their original identity and guest ABI.
   mov C,H
   shlq(C,5)
-  plus(C,VmFuncRefs)
   ld(D,R,16)
-  plus(C,D)
+  plus_at C,D,AtFuncs
   st(A,C,16)
   untag A
   ld(B,A,8)
@@ -189,7 +177,7 @@ Lwasm_import_function:
 Lwasm_bind_function:
   ld(B,R,16)
   shlq(H,3)
-  plus(B,VmBindings)
+  ld(B,B,AtBindings)
   plus(B,H)
   st(A,B,0)
   jump Lwasm_import_next
@@ -204,7 +192,7 @@ Lwasm_import_table:
   ne Lwasm_link_error
   ld(A,A,32)
   shlq(H,6)
-  plus(H,VmTables)
+  ld(C,C,AtTables)
   plus(C,H)
   keep(A,C)
   keep(H,H)
@@ -235,6 +223,7 @@ Lwasm_import_table:
   cmp E,F
   lo Lwasm_link_error
   ld(B,R,16)
+  ld(B,B,AtTables)
   plus(B,H)
   st(A,B,TableInit)
   jump Lwasm_import_next
@@ -242,7 +231,7 @@ Lwasm_import_table:
 Lwasm_import_global:
   mov B,H
   shlq(B,3)
-  plus(C,GlobalTypes)
+  ld(C,C,AtGlobalTypes)
   plus(C,B)
   ld(C,C,0)
   imm(E,ObjTag)
@@ -272,7 +261,7 @@ Lwasm_import_global:
   take(E,B)
   take(A,H)
   ld(C,R,16)
-  plus(C,VmGlobalObjects)
+  ld(C,C,AtGlobalObjects)
   plus(C,B)
   st(A,C,0)
   ld(A,E,24)

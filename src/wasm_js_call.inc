@@ -79,8 +79,7 @@ Lwasm_call:
   st(E,R,24)
   ld(A,K,PARENT)
   ld(B,A,VmNext)
-  mov C,A
-  plus(C,StackLimit)
+  ld(C,A,AtStackLimit)
   cmp B,C
   hi Lthrow_range_error
   mov A,B

@@ -69,7 +69,7 @@ Lbr:
 // Each case jumps through a table to its own result moves and jump.
 Lbr_table:
   call Lu32
-  cmp eax,65535
+  cmp eax,MaxBranches
   ja Llimit
   mov ebx,eax
   mov eax,r10d

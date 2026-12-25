@@ -55,8 +55,7 @@ Lexpr_global:
   st32(b,S,0)
 1:
   shlq(A,3)
-  plus(A,GlobalTypes)
-  plus(A,J)
+  plus_at A,J,AtGlobalTypes
   ld32(b,A,4)
   cmp B,0
   ne Lbad
@@ -169,8 +168,7 @@ Lexpr_run:
   entry
   keep(P,K)
   mov K,A
-  mov R,J
-  plus(R,VmStack)
+  ld(R,J,AtStack)
 Lconst_eval_next:
   ld32(b,K,0)
   cmp B,0
@@ -193,8 +191,7 @@ Lconst_eval_next:
   ne 2f
   minus(C,1)
   shlq(C,5)
-  plus(C,VmFuncRefs)
-  plus(C,J)
+  plus_at C,J,AtFuncs
   jump 8f
 2:
   cmp B,ExprImport

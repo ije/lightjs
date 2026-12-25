@@ -142,8 +142,7 @@ Lwasm_global_object:
   entry
   mov R,A
   shlq(F,3)
-  mov E,A
-  plus(E,VmGlobalObjects)
+  ld(E,A,AtGlobalObjects)
   plus(E,F)
   ld(A,E,0)
   cmp A,0
@@ -153,7 +152,7 @@ Lwasm_global_object:
   invoke(Lzero_cell)
   ld(F,SP,8)
   ld(B,R,Module)
-  plus(B,GlobalTypes)
+  ld(B,B,AtGlobalTypes)
   plus(B,F)
   ld(B,B,0)
   mov C,B

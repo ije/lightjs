@@ -43,7 +43,7 @@ Lmemory_op:
   address_type w28
   ldr w1, [x21, #MemIndex]
   template ldr x0, [x21, #MemStates]
-  orr w16, w16, w1, lsl #10
+  add w16, w16, w1, lsl #10
   str w16, [x22], #4
   emit add x0, x0, #Pages
   template ldar w0, [x0]
@@ -106,7 +106,7 @@ Lmemory_address:
   // Select the indexed base for this access only. A shared size needs acquire.
   emit stp x22, x23, [sp, #-16]!
   template ldr x0, [x21, #MemStates]
-  orr w16, w16, w11, lsl #10
+  add w16, w16, w11, lsl #10
   str w16, [x22], #4
   emit ldr x22, [x0, #Memory]
   emit add x23, x0, #Pages

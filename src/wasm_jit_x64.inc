@@ -147,7 +147,7 @@ Llink:
   mov [rsi],r15
   ret
 
-// r10 = VmFuncs record, r12..r13 = body, r14 = module, r15 = code.
+// r10 = function record, r12..r13 = body, r14 = module, r15 = code.
 // Replace r10 with the slot count and r11 with the function frame.
 // Lop consumes the body. Lend returns to Lbody_end with r15 advanced.
 Lcompile:
@@ -368,8 +368,7 @@ LTreturn:
   ret
 LTreturn_end:
 LTentry:
-  lea rax,[rdi+StackLimit]
-  cmp rsi,rax
+  cmp rsi,[rdi+AtStackLimit]
   ja 1f
   cmp rsp,[rbp+StackFloor]
   ja 2f

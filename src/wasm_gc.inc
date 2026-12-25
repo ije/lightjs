@@ -65,8 +65,7 @@ Lgc_roots:
   ne 1f
   ld(D,SP,8)
 1:
-  mov C,J
-  plus(C,VmStack)
+  ld(C,J,AtStack)
   invoke(Lgc_scan)
   mov C,J
   plus(C,VmGlobals)
@@ -94,8 +93,7 @@ Lgc_imported_global:
 Lgc_tables:
   ld(E,J,Module)
   ld32(f,E,Tables)
-  mov E,J
-  plus(E,VmTables)
+  ld(E,J,AtTables)
 Lgc_table:
   cmp F,0
   eq Lgc_elements
@@ -116,8 +114,7 @@ Lgc_next_table:
 Lgc_elements:
   ld(E,J,Module)
   ld32(f,E,Elements)
-  mov E,J
-  plus(E,VmElements)
+  ld(E,J,AtElements)
 Lgc_element:
   cmp F,0
   eq Lgc_next_instance

@@ -229,9 +229,9 @@ Lwasm_trace:
   eq 4f
   ld(A,P,-GcLink)
   st(A,K,GcFound)
-  // The first word holds the instance below the type index.
   ld(A,P,0)
-  untag A
+  shrq(A,TypeBits)
+  shlq(A,4)
   invoke(Lwasm_ref)
   mov A,P
   minus(A,GcWrapper)
@@ -269,11 +269,18 @@ Lwasm_trace:
   leave
 
 .macro wasm_span from,count,shift
+  mov A,P
+  plus(A,\from)
+  wasm_count \count,\shift
+.endm
+.macro wasm_table_span at,count,shift
+  ld(A,P,\at)
+  wasm_count \count,\shift
+.endm
+.macro wasm_count count,shift
   ld(B,P,Module)
   ld32(b,B,\count)
   shlq(B,\shift)
-  mov A,P
-  plus(A,\from)
   plus(B,A)
   invoke(Lwasm_words)
 .endm
@@ -308,18 +315,17 @@ Lwasm_mapping:
   plus(B,8)
   invoke(Lwasm_words)
   wasm_span MemStates,HasMemory,3
-  wasm_span VmBindings,Imports,3
+  wasm_table_span AtBindings,Imports,3
   wasm_span VmGlobals,Globals,GlobalShift
-  wasm_span VmGlobalObjects,Globals,3
-  wasm_span VmTagObjects,TagCount,3
-  wasm_span VmFuncRefs,Funcs,5
+  wasm_table_span AtGlobalObjects,Globals,3
+  wasm_table_span AtTagObjects,TagCount,3
+  wasm_table_span AtFuncs,Funcs,5
   mov A,P
   plus(A,VmAnchor)
   mov B,A
   plus(B,VmException+8-VmAnchor)
   invoke(Lwasm_words)
-  mov A,P
-  plus(A,VmStack)
+  ld(A,P,AtStack)
   ld(B,P,VmNext)
   invoke(Lwasm_words)
   // Imported globals hold the address of their slot.
@@ -350,7 +356,7 @@ Lwasm_mapping:
   hs 1f
   keep(A,P)
   shlq(A,6)
-  plus(A,VmTables)
+  ld(P,P,AtTables)
   plus(P,A)
   invoke(Lwasm_table_words)
   take(A,P)
@@ -365,8 +371,7 @@ Lwasm_mapping:
   hs 1f
   keep(A,A)
   shlq(A,5)
-  plus(A,VmElements)
-  plus(A,P)
+  plus_at A,P,AtElements
   ld(B,A,8)
   ld(A,A,0)
   shlq(B,3)

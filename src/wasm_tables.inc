@@ -4,14 +4,14 @@ Ltable_type:
   cmp R,0
   eq Lsection_end
   ld32(a,J,Tables)
-  cmp A,MaxTables
+  imm32 B,MaxTables
+  cmp A,B
   hs Llimit
   mov S,A
   plus(A,1)
   st32(a,J,Tables)
   shlq(S,6)
-  plus(S,VmTables)
-  plus(S,J)
+  plus_at S,J,AtTables
   cmp T,0
   eq 1f
   st32(a,J,ImportTables)
@@ -94,13 +94,10 @@ Ltable_type:
 
 // A null funcref is zero. Function indices are stored one-based.
 Lelements:
-  cmp R,16384
-  hi Llimit
   st32(r,J,Elements)
   cmp R,0
   eq Lsection_end
-  mov S,J
-  plus(S,VmElements)
+  ld(S,J,AtElements)
   ld(T,J,ElementPool)
 Lelement:
   invoke(Lu32)
@@ -127,8 +124,7 @@ Lelement:
   hs Lbad
   st(A,S,16)
   shlq(A,6)
-  plus(A,VmTables)
-  plus(A,J)
+  plus_at A,J,AtTables
   byte(b,A,Table64)
   imm(A,127)
   minus(A,B)
@@ -162,11 +158,10 @@ Lelement:
 8:
   st32(a,S,12)
   ld(B,S,16)
-  cmp B,MaxTables
+  cmp B,-2
   hs 9f
   shlq(B,6)
-  plus(B,VmTables)
-  plus(B,J)
+  plus_at B,J,AtTables
   mov C,A
   ld(A,B,TableType)
   mov B,C
@@ -178,8 +173,7 @@ Lelement:
   st32(g,S,8)
   shlq(A,3)
   plus(A,T)
-  minus(A,J)
-  st(A,J,InstanceSize)
+  st(A,J,ElementEnd)
   // Each item takes at least one byte, so the pool has room.
   mov B,K
   minus(B,P)
@@ -221,8 +215,8 @@ Lfunction_ref:
   mov D,A
   plus(D,1)
   shlq(A,FuncShift)
-  plus(A,VmFuncs)
-  ld(B,J,A)
+  plus_at A,J,AtFuncs
+  ld(B,A,0)
   minus(B,J)
   minus(B,VmTypes)
   shrq(B,5)
@@ -234,8 +228,7 @@ Lfunction_ref:
 Lcheck_call_table:
   entry
   shlq(A,6)
-  plus(A,VmTables)
-  plus(A,J)
+  plus_at A,J,AtTables
   ld(B,A,TableType)
   byte(c,A,Table64)
   imm(A,0x70)
@@ -244,28 +237,27 @@ Lcheck_call_table:
   minus(A,C)
   leave
 
-// The table index 0xffff denotes a call_ref with a function on the stack.
+// C = packed table and type index of an indirect call
 Lresolve:
   mov A,arg0
   ld(E,D,Module)
   mov F,C
-  mask(F,65535)
+  mask(F,TypeIndexMask)
   shlq(F,5)
   plus(F,VmTypes)
   plus(F,E)
   ld32(b,F,12)
   shlq(B,3)
   plus(A,B)
-  shrq(C,16)
-  imm(B,65535)
-  cmp C,B
+  shrq(C,TypeBits)
+  cmp C,0
   ne 5f
   ld(A,A,0)
   jump 6f
 5:
+  minus(C,1)
   shlq(C,6)
-  plus(C,VmTables)
-  plus(C,D)
+  plus_at C,D,AtTables
   ld(C,C,TableInit)
   byte(b,C,Table64)
   cmp B,0
@@ -289,8 +281,7 @@ Lresolve:
   ld(E,B,Module)
   ld(A,A,8)
   shlq(A,FuncShift)
-  plus(A,VmFuncs)
-  plus(A,E)
+  plus_at A,E,AtFuncs
   ld(G,A,0)
   ld(A,A,8)
   keep(F,G)

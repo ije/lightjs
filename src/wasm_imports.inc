@@ -3,8 +3,7 @@ Limports:
   st32(r,J,ImportCount)
   cmp R,0
   eq Lsection_end
-  mov T,J
-  plus(T,VmImports)
+  ld(T,J,AtImports)
 Limport:
   invoke(Lname)
   st(B,T,0)
@@ -33,8 +32,7 @@ Limport:
   st32(b,J,ImportGlobals)
   st32(b,J,Globals)
   shlq(G,3)
-  plus(G,GlobalTypes)
-  plus(G,J)
+  plus_at G,J,AtGlobalTypes
   invoke(Lnumeric)
   st32(a,G,0)
   read(b)
@@ -53,8 +51,7 @@ Limport_function:
   st32(b,J,Bodies)
   mov B,G
   shlq(B,FuncShift)
-  plus(B,VmFuncs)
-  plus(B,J)
+  plus_at B,J,AtFuncs
   ld(S,J,CodeEnd)
   st(A,B,FuncType)
   st(S,B,FuncEntry)
@@ -150,8 +147,8 @@ Lbuiltin_import:
   ne Lbad
   ld(A,T,40)
   shlq(A,3)
-  plus(A,GlobalTypes)
-  ld(A,J,A)
+  plus_at A,J,AtGlobalTypes
+  ld(A,A,0)
   mask(A,-129)
   cmp A,111
   ne Lbad
@@ -190,8 +187,8 @@ Lbuiltin_check_string:
   ne Lbad
   ld(A,T,40)
   shlq(A,FuncShift)
-  plus(A,VmFuncs)
-  ld(A,J,A)
+  plus_at A,J,AtFuncs
+  ld(A,A,0)
   ld32(b,A,24)
   cmp B,1
   ne Lbad
@@ -221,8 +218,8 @@ Lbuiltin_check_string:
   minus(A,1)
   shlq(A,3)
   mov B,A
-  plus(B,TypeInfo)
-  byte(b,J,B)
+  plus_at B,J,AtTypeInfo
+  byte(b,B,0)
   cmp B,0x5e
   ne Lbad
   shlq(A,2)

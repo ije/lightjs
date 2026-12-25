@@ -35,7 +35,7 @@ Lthrow:
   bl Lspill
   index TagCount
   add w27, w0, #1
-  add x1, x21, #VmTags
+  ldr x1, [x21, #AtTags]
   ldr x2, [x1, x0, lsl #3]
   bl Lpop_types
 Lemit_throw:
@@ -94,7 +94,7 @@ Lblock:
   ldr w1, [x21, #Types]
   cmp x0, x1
   b.hs Lbad
-  add x1, x21, #TypeInfo
+  ldr x1, [x21, #AtTypeInfo]
   add x1, x1, x0, lsl #3
   ldrb w1, [x1]
   cmp w1, #0x60
@@ -340,8 +340,9 @@ Lbranch:
   cmp w26, #OpBrTable
   b.ne Lbranch_first_case
   bl Lu32
-  cmp w0, #65536
-  b.hs Llimit
+  mov w1, #MaxBranches
+  cmp w0, w1
+  b.hi Llimit
   mov w7, w0
   mov w27, w23
   cbz w7, Lbranch_first_case

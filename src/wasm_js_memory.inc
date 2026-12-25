@@ -146,15 +146,13 @@ wasm_entry js_wasm_memory
 
 Lwasm_drop:
   shlq(C,4)
-  plus(C,D)
-  plus(C,VmSegments)
+  plus_at C,D,AtSegments
   imm(A,0)
   st(A,C,8)
   jump Lwasm_mem_ok
 Lwasm_init_data:
   shlq(C,4)
-  plus(C,D)
-  plus(C,VmSegments)
+  plus_at C,D,AtSegments
   ld(B,C,0)
   ld(E,C,8)
   jump 1f

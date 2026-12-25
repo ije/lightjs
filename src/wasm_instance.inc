@@ -8,8 +8,7 @@ wasm_entry js_wasm_init
   st(B,J,VmPrevious)
   st(J,A,VmPrevious)
   ld32(r,S,Funcs)
-  mov P,J
-  plus(P,VmFuncRefs)
+  ld(P,J,AtFuncs)
   imm(A,0)
 1:
   cmp A,R
@@ -30,8 +29,7 @@ wasm_entry js_wasm_init
   shlq(A,4)
   cmp R,0
   eq 2f
-  mov P,S
-  plus(P,VmGlobals)
+  ld(P,S,AtGlobals)
   mov K,J
   plus(K,VmGlobals)
   plus(K,A)
@@ -50,10 +48,8 @@ wasm_entry js_wasm_init
   ld32(r,S,Tables)
   cmp R,0
   eq Lelement_init
-  mov P,S
-  plus(P,VmTables)
-  mov K,J
-  plus(K,VmTables)
+  ld(P,S,AtTables)
+  ld(K,J,AtTables)
 1:
   ld(A,K,TableInit)
   cmp A,0
@@ -105,16 +101,15 @@ Lelement_init:
   ld32(r,S,Elements)
   cmp R,0
   eq Ldata_init
-  mov P,S
-  plus(P,VmElements)
-  mov K,J
-  plus(K,VmElements)
+  ld(P,S,AtElements)
+  ld(K,J,AtElements)
 1:
   ld(B,P,0)
   ld32(c,P,8)
   mov D,B
-  minus(D,S)
-  plus(D,J)
+  ld(T,S,ElementPool)
+  minus(D,T)
+  plus_at D,J,AtItems
   st(D,K,0)
   st(C,K,8)
   cmp C,0
@@ -125,8 +120,7 @@ Lelement_init:
   hi 5f
   minus(A,1)
   shlq(A,5)
-  plus(A,VmFuncRefs)
-  plus(A,J)
+  plus_at A,J,AtFuncs
   jump 3f
 5:
   keep(B,C)
@@ -158,8 +152,7 @@ Lelement_init:
   take(B,C)
   ld(A,P,16)
   shlq(A,6)
-  plus(A,VmTables)
-  plus(A,J)
+  plus_at A,J,AtTables
   ld(A,A,TableInit)
   ld(E,A,TableSize)
   cmp D,E
@@ -182,10 +175,8 @@ Ldata_init:
   ld32(r,S,DataSeen)
   cmp R,0
   eq Lstart
-  mov P,S
-  plus(P,VmSegments)
-  mov K,J
-  plus(K,VmSegments)
+  ld(P,S,AtSegments)
+  ld(K,J,AtSegments)
 Lsegment:
   ld(B,P,0)
   ld32(c,P,8)

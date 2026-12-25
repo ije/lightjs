@@ -4,14 +4,14 @@ Ltag:
   cmp R,0
   eq Lsection_end
   ld32(a,J,TagCount)
-  cmp A,65536
+  imm32 B,MaxEntries
+  cmp A,B
   hs Llimit
   mov S,A
   plus(A,1)
   st32(a,J,TagCount)
   shlq(S,3)
-  plus(S,J)
-  plus(S,VmTags)
+  plus_at S,J,AtTags
   read(a)
   cmp A,0
   ne Lbad
@@ -42,8 +42,11 @@ Lcatch_table:
   entry
   mov R,A
   invoke(Lu32)
-  cmp A,65536
-  hi Llimit
+  // Each clause takes at least two bytes, so the pool has room.
+  mov B,K
+  minus(B,P)
+  cmp A,B
+  hi Lbad
   mov H,A
   ld(G,J,CatchCursor)
   st(G,R,FrameTarget)
@@ -63,10 +66,6 @@ Lcatch_table:
   plus(C,A)
   shlq(C,3)
   plus(C,G)
-  mov B,J
-  plus(B,TypeIds)
-  cmp C,B
-  hi Llimit
   st(C,J,CatchCursor)
 Lcatch_clause:
   cmp H,0
@@ -122,8 +121,8 @@ Lcatch_clause:
   eq 3f
   minus(T,1)
   shlq(T,3)
-  plus(T,VmTags)
-  ld(T,J,T)
+  plus_at T,J,AtTags
+  ld(T,T,0)
   ld32(a,T,8)
 3:
   cmp A,C
@@ -195,8 +194,8 @@ Lmake_exception:
   mov K,P
   minus(K,1)
   shlq(K,3)
-  plus(K,VmTags)
-  ld(K,J,K)
+  plus_at K,J,AtTags
+  ld(K,K,0)
   ld32(k,K,12)
 4:
   mov B,K
@@ -234,8 +233,7 @@ Lmake_exception:
 // A exception, B return PC, C instance, D guest frame. Return B landing
 // address and C end of the catch operands. A survives unsuccessful searches.
 Lfind_catch:
-  mov T,C
-  plus(T,VmTagObjects)
+  ld(T,C,AtTagObjects)
   minus(T,8)
   ld(C,C,Module)
   ld(E,C,Handlers)

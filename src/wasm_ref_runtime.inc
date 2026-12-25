@@ -164,10 +164,11 @@ Lobject_alloc:
   take(F,B)
   take(C,D)
   take(G,H)
-  // The upper 16 bits identify the type within the owning instance.
   mov B,K
-  shlq(B,48)
-  bits(B,S)
+  mask(B,TypeIndexMask)
+  mov E,S
+  shlq(E,OwnerShift)
+  bits(B,E)
   st(B,A,0)
   st(C,A,8)
   cmp P,RtStructNewDefault
@@ -332,8 +333,7 @@ Larray_from_segment:
   ne Larray_data
 Larray_elements:
   shlq(F,5)
-  plus(F,VmElements)
-  plus(F,S)
+  plus_at F,S,AtElements
   ld(B,F,0)
   ld(E,F,8)
 // Copy C elements of 2^D bytes from index H of the E elements at B to A.
@@ -351,8 +351,7 @@ Lcopy_elements:
 Larray_data:
   // Elements have the layout of the segment, which H indexes by bytes.
   shlq(F,4)
-  plus(F,VmSegments)
-  plus(F,S)
+  plus_at F,S,AtSegments
   ld(B,F,0)
   ld(E,F,8)
   cmp H,E

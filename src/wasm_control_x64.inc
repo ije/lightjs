@@ -36,7 +36,8 @@ Lthrow:
   cmp eax,[r14+TagCount]
   jae Lbad
   lea ebx,[rax+1]
-  mov r9,[r14+rax*8+VmTags]
+  mov r9,[r14+AtTags]
+  mov r9,[r9+rax*8]
   call Lpop_types
   mov edx,[r9+12]
   shl edx,3
@@ -113,7 +114,8 @@ Lblock:
   mov ecx,[r14+Types]
   cmp rax,rcx
   jae Lbad
-  cmp byte ptr [r14+rax*8+TypeInfo],0x60
+  mov rcx,[r14+AtTypeInfo]
+  cmp byte ptr [rcx+rax*8],0x60
   jne Lbad
   shl eax,5
   movdqu xmm0,[r14+rax+VmTypes]

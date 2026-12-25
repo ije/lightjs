@@ -225,8 +225,9 @@ Lglobal:
   mov [r14+RefDead],edx
   jmp Limported_global
 2:
-  mov edx,[r14+rax*8+GlobalTypes]
-  movzx ecx,byte ptr [r14+rax*8+GlobalTypes+4]
+  mov rdx,[r14+AtGlobalTypes]
+  movzx ecx,byte ptr [rdx+rax*8+4]
+  mov edx,[rdx+rax*8]
   shl eax,4
   add eax,VmGlobals+AtRdi
   push rax

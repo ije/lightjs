@@ -81,8 +81,8 @@ Lwasm_import_tag:
   ne Lwasm_link_error
   ld(B,B,32)
   shlq(H,3)
+  ld(C,C,AtTags)
   plus(C,H)
-  plus(C,VmTags)
   ld(C,C,0)
   ld(D,B,16)
   cmp D,0
@@ -100,8 +100,8 @@ Lwasm_import_tag:
   minus(C,E)
   minus(C,VmTypes)
   shrq(C,2)
-  plus(C,TypeIds)
-  ld(C,E,C)
+  plus_at C,E,AtTypeIds
+  ld(C,C,0)
   cmp C,D
   ne Lwasm_link_error
   jump 2f
@@ -126,7 +126,7 @@ Lwasm_import_tag:
   jump 1b
 2:
   ld(B,R,16)
-  plus(B,VmTagObjects)
+  ld(B,B,AtTagObjects)
   plus(B,H)
   st(A,B,0)
   jump Lwasm_import_next
@@ -135,14 +135,14 @@ Lwasm_tag_object:
   entry
   mov R,A
   shlq(F,3)
-  plus(R,VmTagObjects)
+  ld(R,R,AtTagObjects)
   plus(R,F)
   ld(B,A,Module)
   ld(A,R,0)
   cmp A,0
   ne Lreturn_value
   mov E,B
-  plus(B,VmTags)
+  ld(B,B,AtTags)
   plus(B,F)
   ld(B,B,0)
   keep(B,E)
@@ -156,8 +156,8 @@ Lwasm_tag_object:
   minus(B,E)
   minus(B,VmTypes)
   shrq(B,2)
-  plus(B,TypeIds)
-  ld(B,E,B)
+  plus_at B,E,AtTypeIds
+  ld(B,B,0)
   st(B,A,16)
   imm(B,WasmTag)
   invoke(Lwasm_wrap)

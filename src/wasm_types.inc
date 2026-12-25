@@ -3,8 +3,8 @@
 .macro check_func_type
   mov B,A
   shlq(B,3)
-  plus(B,TypeInfo)
-  byte(b,J,B)
+  plus_at B,J,AtTypeInfo
+  byte(b,B,0)
   cmp B,0x60
   ne Lbad
 .endm
@@ -79,8 +79,6 @@ Ltype_group:
   cmp A,0x4e
   ne 1f
   invoke(Lu32)
-  cmp A,65536
-  hi Llimit
   mov R,A
   cmp R,0
   eq Ltype_group
@@ -91,7 +89,8 @@ Ltype_group:
   ld32(a,J,Types)
   st32(a,J,GroupStart)
   plus(A,R)
-  cmp A,65536
+  imm32 B,MaxTypes
+  cmp A,B
   hi Llimit
   st32(a,J,TypeLimit)
 Lsubtype:
@@ -100,8 +99,7 @@ Lsubtype:
   plus(A,1)
   st32(a,J,Types)
   shlq(G,3)
-  plus(G,TypeInfo)
-  plus(G,J)
+  plus_at G,J,AtTypeInfo
   imm(A,1)
   put(a,G,1)
   read(a)
@@ -125,8 +123,7 @@ Lsubtype:
   st32(a,G,4)
   minus(A,1)
   shlq(A,3)
-  plus(A,TypeInfo)
-  plus(A,J)
+  plus_at A,J,AtTypeInfo
   byte(b,A,1)
   cmp B,0
   ne Lbad
@@ -243,8 +240,7 @@ Ltype_done:
 Lgroup_type:
   mov A,P
   shlq(A,3)
-  plus(A,TypeInfo)
-  plus(A,J)
+  plus_at A,J,AtTypeInfo
   ld32(b,A,0)
   ld32(a,A,4)
   ld32(g,S,8)
@@ -279,8 +275,7 @@ Lgroup_type:
   st32(a,R,32)
   mov S,K
   shlq(S,3)
-  plus(S,TypeIds)
-  plus(S,J)
+  plus_at S,J,AtTypeIds
   mov H,T
   minus(H,R)
   st32(h,R,36)
@@ -371,8 +366,8 @@ Lgroup_key:
   hi 1f
   minus(B,1)
   shlq(B,3)
-  plus(B,TypeIds)
-  ld(B,J,B)
+  plus_at B,J,AtTypeIds
+  ld(B,B,0)
   mov C,A
   shrq(C,31)
   bits(B,C)

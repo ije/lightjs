@@ -121,6 +121,11 @@
   mov \reg,(\n)&0xffff
   movk \reg,(\n)>>16,lsl 16
 .endm
+// Add the word at BASE + OFFSET to REG. Clobbers: x16
+.macro plus_at reg,base,offset
+  ldr x16,[\base,\offset]
+  add \reg,\reg,x16
+.endm
 .macro to_double r
   ucvtf d0,\r
   fmov \r,d0

@@ -7,8 +7,7 @@ Lcast_runtime:
   mov A,K
   minus(A,1)
   shlq(A,5)
-  plus(A,VmFuncRefs)
-  plus(A,S)
+  plus_at A,S,AtFuncs
   jump Lref_value
 1:
   ld(A,R,0)
@@ -92,8 +91,8 @@ Lref_cast:
   mov D,C
   ld(A,A,8)
   shlq(A,FuncShift)
-  plus(A,VmFuncs)
-  ld(B,C,A)
+  plus_at A,C,AtFuncs
+  ld(B,A,0)
   minus(B,C)
   minus(B,VmTypes)
   shrq(B,5)
@@ -114,10 +113,10 @@ Lref_cast:
   cmp B,0x6e
   eq 3f
   mov D,B
-  shlq(D,16)
-  shrq(D,16)
+  shrq(D,TypeBits)
+  shlq(D,4)
   ld(D,D,Module)
-  shrq(B,48)
+  mask(B,TypeIndexMask)
   plus(B,1)
   shlq(B,8)
   jump 8f

@@ -10,8 +10,7 @@ Lverify_types:
   minus(R,1)
   mov G,R
   shlq(G,3)
-  plus(G,TypeInfo)
-  plus(G,J)
+  plus_at G,J,AtTypeInfo
   ld32(h,G,4)
   cmp H,0
   eq 1b
@@ -88,8 +87,8 @@ Lref_top:
   shrq(A,8)
   minus(A,1)
   shlq(A,3)
-  plus(A,TypeInfo)
-  byte(a,J,A)
+  plus_at A,J,AtTypeInfo
+  byte(a,A,0)
   cmp A,0x60
   eq 2f
   jump 3f
@@ -203,8 +202,8 @@ Ltest_type:
   mov F,A
   shrq(F,5)
   minus(F,8)
-  plus(F,TypeIds)
-  ld(F,J,F)
+  plus_at F,J,AtTypeIds
+  ld(F,F,0)
   jump 2f
 1:
   imm(F,0)
@@ -215,12 +214,13 @@ Ltest_type:
   mov C,B
   shrq(C,5)
   minus(C,8)
-  plus(C,D)
-  plus(C,TypeIds)
+  plus_at C,D,AtTypeIds
   ld(E,C,0)
   cmp E,F
   eq 8f
-  minus(C,TypeIds-TypeInfo)
+  ld(E,D,AtTypeIds)
+  minus(C,E)
+  plus_at C,D,AtTypeInfo
   ld32(e,C,4)
   cmp E,0
   eq 2f
@@ -254,8 +254,8 @@ Ltest_type:
   lo Lno_subtype
   shrq(A,5)
   minus(A,8)
-  plus(A,TypeInfo)
-  byte(a,J,A)
+  plus_at A,J,AtTypeInfo
+  byte(a,A,0)
   cmp A,0x60
   ne Lno_subtype
   jump 8f
@@ -280,8 +280,8 @@ Ltest_type:
   lo 7f
   shrq(A,5)
   minus(A,8)
-  plus(A,TypeInfo)
-  byte(a,J,A)
+  plus_at A,J,AtTypeInfo
+  byte(a,A,0)
   cmp A,0x60
   eq Lno_subtype
   jump 8f

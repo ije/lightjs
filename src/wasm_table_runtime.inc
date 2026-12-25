@@ -3,16 +3,14 @@ Ltable_runtime:
   shlq(G,32)
   shrq(G,32)
   shlq(G,6)
-  plus(G,VmTables)
-  plus(G,S)
+  plus_at G,S,AtTables
   ld(G,G,TableInit)
   mov H,K
   shrq(H,32)
   cmp P,RtElemDrop
   ne 1f
   shlq(H,5)
-  plus(H,VmElements)
-  plus(H,S)
+  plus_at H,S,AtElements
   imm(A,0)
   st(A,H,8)
   jump Lsuccess
@@ -87,8 +85,7 @@ Ltable_runtime:
   ne 7f
   mov D,H
   shlq(D,6)
-  plus(D,VmTables)
-  plus(D,S)
+  plus_at D,S,AtTables
   ld(D,D,TableInit)
   byte(d,D,Table64)
   cmp D,0
@@ -110,15 +107,13 @@ Ltable_runtime:
   cmp P,RtTableInit
   ne 5f
   shlq(H,5)
-  plus(H,VmElements)
-  plus(H,S)
+  plus_at H,S,AtElements
   ld(B,H,0)
   ld(E,H,8)
   jump 2f
 5:
   shlq(H,6)
-  plus(H,VmTables)
-  plus(H,S)
+  plus_at H,S,AtTables
   ld(H,H,TableInit)
   byte(e,H,Table64)
   cmp E,0

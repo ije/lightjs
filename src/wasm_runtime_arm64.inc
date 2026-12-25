@@ -12,7 +12,7 @@ Lcall_index:
   memory_end
   addr x24, Lcheck_bounds
   add x25, x21, #VmGlobals
-  add x26, x21, #StackLimit >> 12, lsl #12
+  ldr x26, [x21, #AtStackLimit]
   ldr x27, [x21, #VmCaller]
   ldr x27, [x27, #16]
   sub x27, x27, #CALL_BUDGET >> 12, lsl #12
@@ -37,7 +37,7 @@ Lcheck_bounds:
 // x26 last valid frame base, x27 native stack limit, x28 stack overflow trap.
 Linvoke:
   ldr x2, [x21, #Module]
-  add x2, x2, #VmFuncs
+  ldr x2, [x2, #AtFuncs]
   add x2, x2, x0, lsl #FuncShift
   ldr x2, [x2, #FuncEntry]
   br x2

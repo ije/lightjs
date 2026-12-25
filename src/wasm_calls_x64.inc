@@ -125,15 +125,15 @@ size_is LTfunc_j3,LTfunc_end,3
 LTsig:
   lea rdx,[rcx+Patch32]
 LTsig_d:
-  cmp rdx,[rcx+rax+VmFuncs+FuncType]
+  cmp rdx,[rcx+rax+Patch32]
   .byte 0x0f,0x85
   .long 0
 LTsig_j:
 LTsig_end:
 size_is LTsig_d,LTsig_end,14
 LTtarget:
-  movsxd rdx,dword ptr [rcx+rax+VmFuncs+FuncRegOffset]
-  add rdx,[rcx+rax+VmFuncs+FuncEntry]
+  movsxd rdx,dword ptr [rcx+rax+Patch32]
+  add rdx,[rcx+rax+Patch32]
 LTtarget_end:
 LTcall_rdx:
   call rdx
@@ -161,13 +161,13 @@ Lcall:
 1:
   cmp eax,[r14+Types]
   jae Lbad
-  cmp byte ptr [r14+rax*8+TypeInfo],0x60
+  mov rcx,[r14+AtTypeInfo]
+  cmp byte ptr [rcx+rax*8],0x60
   jne Lbad
   mov edi,eax
   cmp ebx,OpCallRef
   jb 2f
   lea ebx,[rbx*2-23]
-  or eax,0xffff0000
   push rax
   lea eax,[rdi+1]
   shl eax,8
@@ -176,9 +176,9 @@ Lcall:
   call Lu32
   cmp eax,[r14+Tables]
   jae Lbad
-  mov edx,eax
-  shl edx,16
-  or edx,edi
+  lea edx,[rax+1]
+  shl rdx,TypeBits
+  or rdx,rdi
   push rdx
   call Lcheck_call_table
 3:
@@ -214,9 +214,9 @@ Lindirect:
   mov eax,[r9-4]
   add eax,r10d
   call Lslot
-  movzx ecx,word ptr [rbp+MemImm+2]
-  cmp ecx,0xffff
-  je 4f
+  mov rcx,[rbp+MemImm]
+  shr rcx,TypeBits
+  jz 4f
   mov ecx,0x8b
   cmp edx,126
   jne 5f
@@ -225,9 +225,13 @@ Lindirect:
   xor edx,edx
   call Lrm
   emit LTtable,LTtable_end
-  movzx eax,word ptr [rbp+MemImm+2]
-  shl eax,6
-  add eax,VmTables+TableInit
+  // The tables follow the globals of the instance.
+  mov rdi,[rbp+MemImm]
+  shr rdi,TypeBits
+  shl edi,6
+  mov eax,[r14+Globals]
+  shl eax,GlobalShift
+  lea eax,[rax+rdi+VmGlobals+TableInit-64]
   mov [r15-21],eax
   lea rcx,[r15-8]
   call Lslow_link
@@ -244,18 +248,26 @@ Lindirect:
   call Lslow_link
   lea rcx,[r15-3]
   call Lslow_link
-  movzx ecx,word ptr [rbp+MemImm+2]
-  cmp ecx,0xffff
-  je 7f
+  mov rcx,[rbp+MemImm]
+  shr rcx,TypeBits
+  jz 7f
   emit LTsig,LTsig_end
-  movzx eax,word ptr [rbp+MemImm]
+  mov eax,[rbp+MemImm]
+  and eax,TypeIndexMask
   shl eax,5
   add eax,VmTypes
   mov [r15-18],eax
+  call Lfuncs_offset
+  mov [r15-10],eax
   lea rcx,[r15]
   call Lslow_link
 7:
   emit LTtarget,LTtarget_end
+  call Lfuncs_offset
+  add eax,FuncEntry
+  mov [r15-4],eax
+  add eax,FuncRegOffset-FuncEntry
+  mov [r15-12],eax
   mov ecx,[r9-4]
   mov eax,Window
   xor r8d,r8d
@@ -293,7 +305,8 @@ Ldirect:
   cmp eax,[r14+Funcs]
   jae Lbad
   shl eax,FuncShift
-  lea r9,[r14+rax+VmFuncs]
+  mov r9,[r14+AtFuncs]
+  add r9,rax
   push r9
   mov r9,[r9+FuncType]
   call Lpop_types
@@ -341,11 +354,16 @@ Ldirect:
   mov rax,[rdx+FuncEntry]
   jmp 3b
 
+// Set rax to the offset of the function records in the module.
+Lfuncs_offset:
+  mov rax,[r14+AtFuncs]
+  sub rax,r14
+  ret
+
 // Index edx and parameter slots ecx of the callee record at [rsp + 8].
 Lfunc_index:
   mov rdx,[rsp+8]
-  sub rdx,r14
-  sub edx,VmFuncs
+  sub rdx,[r14+AtFuncs]
   shr edx,FuncShift
   mov ecx,[r9-4]
   ret

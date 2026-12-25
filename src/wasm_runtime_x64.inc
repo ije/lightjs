@@ -36,7 +36,8 @@ Lcall_index:
   mov eax,esi
   shl eax,FuncShift
   mov rcx,[rdi+Module]
-  mov rax,[rcx+rax+VmFuncs+FuncEntry]
+  add rax,[rcx+AtFuncs]
+  mov rax,[rax+FuncEntry]
   mov rsi,[rdi+VmNext]
   mov rcx,[rdi+VmCaller]
   mov rcx,[rcx+16]

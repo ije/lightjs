@@ -39,7 +39,7 @@ Lcall_ref:
   mov w1, #OpCallIndirect
   add w26, w1, w26, lsl #1
   index Types
-  orr w27, w0, #0xffff0000
+  orr x27, x0, #1 << 63      // call_ref
   b Lcall_signature
 Lcall_op:
   cmp w26, #OpCallIndirect
@@ -50,19 +50,21 @@ Lcall_op:
   index Types
   mov w27, w0
 Lcall_signature:
-  add x1, x21, #TypeInfo
+  ldr x1, [x21, #AtTypeInfo]
   add x1, x1, x0, lsl #3
   ldrb w1, [x1]
   cmp w1, #0x60
   b.ne Lbad
   add x28, x21, #VmTypes
   add x28, x28, x0, lsl #5
-  tbnz w27, #31, 3f
+  tbnz x27, #63, 3f
   index Tables
-  orr w27, w27, w0, lsl #16
+  add w1, w0, #1
+  orr x27, x27, x1, lsl #TypeBits
   bl Lcheck_call_table
   b 4f
 3:
+  mov w27, w0
   add w0, w0, #1
   lsl w0, w0, #8
 4:
@@ -73,7 +75,7 @@ Lcall_signature:
 1:
   index Funcs
   mov w27, w0
-  add x1, x21, #VmFuncs
+  ldr x1, [x21, #AtFuncs]
   add x10, x1, x0, lsl #FuncShift
   ldr x1, [x10, #FuncType]
   mov x28, x1
@@ -137,7 +139,23 @@ Lcall_results:
   mov w23, w28
   b Lop
 
-// call_indirect and call_ref (w27 >> 16 = 0xffff) have spilled all slots.
+// Set REG to the offset of the function records in the module.
+.macro funcs_offset reg
+  ldr \reg, [x21, #AtFuncs]
+  sub \reg, \reg, x21
+.endm
+
+// Emit INST with the low 12 bits of the offset of the function records added to
+// its immediate, which counts units of 1 << SHIFT bytes.
+.macro emit_func_load shift, inst:vararg
+  funcs_offset x1
+  and w1, w1, #4095
+  template \inst
+  add w16, w16, w1, lsl #10-\shift
+  str w16, [x22], #4
+.endm
+
+// call_indirect and call_ref have spilled all slots. x27 has the packed indexes.
 // A defined function of this instance with the exact type takes the register
 // convention. Anything else goes through Lresolve with the same results.
 Lcall_indirect:
@@ -145,15 +163,27 @@ Lcall_indirect:
   ldr w6, [x28, #12]
   add w7, w23, w6
   load_slot w5, w7, 1
-  lsr w0, w27, #16
-  mov w1, #0xffff
-  cmp w0, w1
-  b.eq 2f
-  cmp w0, #511
-  b.hi Lhelper_result
-  emit add x0, x21, #VmTables >> 12, lsl #12
-  template ldr x0, [x0, #TableInit]
-  add w16, w16, w0, lsl #13
+  // Offsets above 24 bits and wide type indexes take the slow path alone.
+  funcs_offset x1
+  ubfx w0, w27, #16, #TypeBits-16
+  orr x0, x0, x1, lsr #24
+  cbnz x0, Lhelper_result
+  lsr x0, x27, #TypeBits
+  cbz x0, 2f
+  // The tables follow the globals of the instance.
+  ldr w1, [x21, #Globals]
+  lsl w1, w1, #GlobalShift
+  add w1, w1, w0, lsl #6
+  add w1, w1, #VmGlobals+TableInit-64
+  lsr w2, w1, #12
+  lsr w0, w2, #12
+  cbnz w0, Lhelper_result
+  template add x0, x21, #0, lsl #12
+  orr w16, w16, w2, lsl #10
+  str w16, [x22], #4
+  and w1, w1, #4095
+  template ldr x0, [x0]
+  orr w16, w16, w1, lsl #7
   str w16, [x22], #4
   emit ldr x2, [x0, #TableSize]
   template cmp x2, w0, uxtw
@@ -189,21 +219,25 @@ Lcall_indirect:
   emit cmp w2, w0
   template b.lo .
   bl Llink_slow
-  emit add x0, x1, #VmFuncs >> 12, lsl #12
+  funcs_offset x2
+  lsr w2, w2, #12
+  template add x0, x1, #0, lsl #12
+  orr w16, w16, w2, lsl #10
+  str w16, [x22], #4
   emit add x0, x0, x2, lsl #FuncShift
   emit add x1, x1, #VmTypes >> 12, lsl #12
   template movz w2, #0
   bfi w16, w27, #5, #16
   str w16, [x22], #4
   emit add x1, x1, x2, lsl #5
-  emit ldr x2, [x0]
+  emit_func_load 3, ldr x2, [x0]
   emit cmp x2, x1
   template b.ne .
   bl Llink_slow
-  emit ldr x2, [x0, #FuncEntry]
+  emit_func_load 3, ldr x2, [x0, #FuncEntry]
   cmp w6, #SlotRegs-3
   b.hi 1f
-  emit ldrsw x1, [x0, #FuncRegOffset]
+  emit_func_load 2, ldrsw x1, [x0, #FuncRegOffset]
   emit add x2, x2, x1
   mov w13, w15
   mov w11, w6

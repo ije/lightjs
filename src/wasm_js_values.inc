@@ -77,9 +77,8 @@ Lwasm_ref_kind:
   shrq(C,8)
   minus(C,1)
   shlq(C,3)
-  plus(C,TypeInfo)
   ld(E,D,Module)
-  plus(C,E)
+  plus_at C,E,AtTypeInfo
   byte(c,C,0)
   cmp C,0x60
   ne 2f
@@ -121,8 +120,7 @@ Lwasm_ref_in:
   ne Lthrow_type_error
   ld(F,A,WASM_INDEX)
   shlq(F,5)
-  plus(F,VmFuncRefs)
-  plus(F,E)
+  plus_at F,E,AtFuncs
   cmp B,256
   hs 6f
   mov A,F
@@ -151,8 +149,9 @@ Lwasm_ref_in:
   ld(A,E,WASM_POINTER)
   ld(B,A,0)
   mov E,B
-  untag E
-  shrq(B,48)
+  shrq(E,TypeBits)
+  shlq(E,4)
+  mask(B,TypeIndexMask)
   plus(B,1)
   shlq(B,8)
   jump 4f

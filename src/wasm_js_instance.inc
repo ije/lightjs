@@ -57,7 +57,7 @@ Lwasm_export:
   st(D,R,8)
   shlq(E,3)
   ld(B,R,24)
-  plus(B,VmExports)
+  ld(B,B,AtExports)
   plus(B,E)
   ld(B,B,0)
   ld(G,B,8)
@@ -69,7 +69,7 @@ Lwasm_export:
   shrq(D,24)
   cmp D,0
   eq 1f
-  mask(F,65535)
+  mask(F,0xffffff)
   cmp D,1
   eq 2f
   cmp D,3
@@ -89,7 +89,7 @@ Lwasm_export:
 2:
   ld(A,R,16)
   shlq(F,6)
-  plus(A,VmTables)
+  ld(A,A,AtTables)
   plus(A,F)
   ld(A,A,TableInit)
   invoke(Lwasm_table_object)
@@ -112,8 +112,7 @@ Lwasm_export:
 Lwasm_function:
   entry
   mov R,A
-  mov E,A
-  plus(E,VmFuncRefs)
+  ld(E,A,AtFuncs)
   mov D,F
   shlq(D,5)
   plus(E,D)
@@ -140,7 +139,7 @@ Lwasm_function:
   st(B,A,WASM_ANCHOR)
   shlq(F,FuncShift)
   ld(B,R,Module)
-  plus(B,VmFuncs)
+  ld(B,B,AtFuncs)
   plus(B,F)
   ld(B,B,0)
   st(B,A,WASM_SIGNATURE)

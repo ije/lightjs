@@ -7,7 +7,7 @@
 #define InitCount 208
 #define GlobalShift 4
 
-// VmFuncs holds one record per function. Compilation replaces the forward
+// AtFuncs holds one record per function. Compilation replaces the forward
 // call chains with the slot window, register entry offset and tail entry.
 #define FuncShift 5
 #define FuncSize (1 << FuncShift)

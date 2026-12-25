@@ -40,7 +40,7 @@ Lwasm_describe:
   ld(B,A,ImportCount)
   low32 B
   st(B,R,8)
-  plus(A,VmImports)
+  ld(A,A,AtImports)
   st(A,R,0)
   jump Lwasm_descriptor
 2:
@@ -48,7 +48,7 @@ Lwasm_describe:
   low32 B
   st(B,R,8)
   shlq(B,3)
-  plus(A,VmExports)
+  ld(A,A,AtExports)
   plus(A,B)
   st(A,R,0)
 Lwasm_descriptor:

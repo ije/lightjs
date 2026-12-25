@@ -584,20 +584,97 @@ static int wasm_publish(struct wasm_state *w, unsigned char *module) {
   return LJS_OK;
 }
 
+#define AT(base, field) (*(unsigned char **)((base) + (field)))
+#define COUNT(module, field) ((size_t)*(const unsigned *)((module) + (field)))
+
+// Entry counts and sizes of the sections by id. The parser rejects a section
+// whose count is above its size or its limit before it stores any entry.
+struct wasm_sections {
+  size_t count[14], size[14];
+};
+
+static void wasm_scan(struct wasm_sections *s, const unsigned char *p, const unsigned char *end) {
+  for (p += 8; p < end; ) {
+    unsigned id = *p++;
+    size_t n[2];
+    const unsigned char *body = NULL;
+    for (int i = 0; i < 2; i++) {
+      n[i] = 0;
+      for (unsigned shift = 0; p < end && shift < 35; shift += 7) {
+        n[i] |= (size_t)(*p & 127) << shift;
+        if (*p++ < 128) break;
+      }
+      if (!i) body = p;
+    }
+    if (id >= 14 || n[0] > (size_t)(end - body)) return;
+    size_t count = n[1] < n[0] ? n[1] : n[0];
+    if (count > WASM_MAX_COUNT) count = WASM_MAX_COUNT;
+    if (count > s->count[id]) s->count[id] = count;
+    if (n[0] > s->size[id]) s->size[id] = n[0];
+    p = body + n[0];
+  }
+}
+
+// Reserve SIZE bytes for the table whose address goes to FIELD of the header.
+static size_t wasm_place(unsigned char *base, unsigned field, size_t at, size_t size) {
+  if (base) AT(base, field) = base + at;
+  return (at + size + 15) & -16;
+}
+
+// Place the tables of a module. Return the offset of its copy of the bytes.
+static size_t wasm_module_layout(unsigned char *m, const struct wasm_sections *s) {
+  // Recursion groups hold any number of types of at least two bytes.
+  size_t types = s->size[1] / 2, imports = s->count[2];
+  size_t globals = imports + s->count[6], at = VmTypes + 32 * types;
+  at = wasm_place(m, AtFuncs, at, 32 * (imports + s->count[3]));
+  at = wasm_place(m, AtTypeInfo, at, 8 * types);
+  at = wasm_place(m, AtTypeIds, at, 8 * types);
+  at = wasm_place(m, AtImports, at, 48 * imports);
+  at = wasm_place(m, AtTables, at, 64 * (imports + s->count[4]));
+  at = wasm_place(m, AtGlobals, at, 16 * globals);
+  at = wasm_place(m, AtGlobalTypes, at, 8 * globals);
+  at = wasm_place(m, AtTags, at, 8 * (imports + s->count[13]));
+  at = wasm_place(m, AtExports, at, 8 * (s->count[7] + 1));
+  // At most half the slots of this power of two are in use.
+  at = wasm_place(m, AtNames, at, 64 * s->count[7]);
+  at = wasm_place(m, AtElements, at, 32 * s->count[9]);
+  at = wasm_place(m, AtSegments, at, 24 * s->count[11]);
+  at = wasm_place(m, ElementPool, at, 8 * s->size[9]);
+  if (m) AT(m, ElementEnd) = AT(m, ElementPool);
+  return at;
+}
+
+// Place the tables of an instance. The guest stack comes last.
+static size_t wasm_instance_layout(unsigned char *p, const unsigned char *m) {
+  size_t globals = COUNT(m, ModuleGlobals), at = VmGlobals + 16 * globals;
+  // Compiled code computes the address of a table from the number of globals.
+  at = wasm_place(p, AtTables, at, 64 * COUNT(m, ModuleTables));
+  at = wasm_place(p, AtBindings, at, 8 * COUNT(m, ModuleImports));
+  at = wasm_place(p, AtGlobalObjects, at, 8 * globals);
+  at = wasm_place(p, AtTagObjects, at, 8 * COUNT(m, ModuleTags));
+  at = wasm_place(p, AtElements, at, 32 * COUNT(m, ModuleElements));
+  at = wasm_place(p, AtSegments, at, 16 * COUNT(m, ModuleData));
+  at = wasm_place(p, AtFuncs, at, 32 * COUNT(m, ModuleFuncs));
+  at = wasm_place(p, AtItems, at, (size_t)(AT(m, ElementEnd) - AT(m, ElementPool)));
+  if (p) AT(p, AtStackLimit) = p + at + WASM_STACK;
+  return wasm_place(p, AtStack, at, 0);
+}
+
 __attribute__((visibility("hidden")))
 int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out, const void *options) {
   if (length < 8) return LJS_INVALID;
   // Guest references can cross realms, so all realms share one type table.
   struct wasm_state *w = wasm_state(s), *types = wasm_state(*(ljs_script **)((char *)s + REALM_ROOT));
-  // Each function or element item takes at least one byte. Type groups and constant
-  // expressions expand into aligned records.
-  size_t items = WASM_FUNCTIONS + 32 * (length < MaxFuncs ? length : MaxFuncs), pool = (items + 8 * length + 15) & -16;
-  struct wasm_map *map = w && types ? wasm_map(pool + 33 * length, WASM_SCRATCH) : NULL;
+  struct wasm_sections sections = {0};
+  wasm_scan(&sections, bytes, (const unsigned char *)bytes + length);
+  // Type groups, constant expressions and catch clauses expand into aligned records.
+  size_t at = wasm_module_layout(NULL, &sections), pool = (at + length + 15) & -16;
+  struct wasm_map *map = w && types ? wasm_map(pool + 32 * length, WASM_SCRATCH) : NULL;
   if (!map) return LJS_LIMIT;
   unsigned char *module = map->data;
-  *(unsigned char **)(module + ElementPool) = module + items;
-  *(unsigned char **)(module + TypePool) = module + pool;
-  void *copy = memcpy(module + pool + 32 * length, bytes, length);
+  wasm_module_layout(module, &sections);
+  AT(module, TypePool) = module + pool;
+  void *copy = memcpy(module + at, bytes, length);
   if (out) *(void **)(module + WASM_PREVIOUS) = types;
   char *code = map->code = jit_begin(WASM_CODE_SIZE);
   int status = LJS_LIMIT;
@@ -620,7 +697,7 @@ int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out,
   munmap((char *)map - WASM_SCRATCH, WASM_SCRATCH);
   status = wasm_publish(types, module);
   if (status) wasm_release(map);
-  else if (!(*out = wasm_own(w, map, MAP_PLAIN, map->code_size + 8 * length + 0x40000))) status = LJS_LIMIT;
+  else if (!(*out = wasm_own(w, map, MAP_PLAIN, map->code_size + 8 * length + 0x10000))) status = LJS_LIMIT;
   return status;
 }
 
@@ -629,6 +706,19 @@ void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes) {
   struct wasm_state *w = wasm_state(s);
   struct wasm_map *map = w ? wasm_map(size, 0) : NULL;
   return map ? wasm_own(w, map, kind, bytes + 0x10000) : NULL;
+}
+
+__attribute__((visibility("hidden")))
+void *js_wasm_instance(ljs_script *s, unsigned char *module) {
+  size_t used = wasm_instance_layout(NULL, module);
+  unsigned char *p = js_wasm_alloc(s, used + WASM_STACK + WASM_STACK_MARGIN, MAP_INSTANCE, used);
+  if (!p) return NULL;
+  wasm_instance_layout(p, module);
+  AT(p, VmNext) = AT(p, AtStack);
+  AT(p, VmModule) = module;
+  *(ljs_script **)(p + WASM_POOL) = s;
+  *(struct wasm_state **)(p + VmOwner) = wasm_state(s);
+  return p;
 }
 
 // Free the mappings that the last mark did not reach.

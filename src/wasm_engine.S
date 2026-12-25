@@ -34,8 +34,8 @@
 
 // Section id indexes both tables. Lorder gives validation order, which
 // differs from the binary id order for tags and data counts.
-#define SectionFunction 3
-#define SectionCode 10
+#define SectionStart 8
+#define SectionDataCount 12
 #define SectionTag 13
 .p2align 3
 Lmagic: .quad 0x16d736100
@@ -45,6 +45,10 @@ Lsections:
   .long Ltables-Lsections, Lmemory-Lsections, Lglobals-Lsections, Lexports-Lsections
   .long Lstart_section-Lsections, Lelements-Lsections, Lcode-Lsections, Ldata-Lsections
   .long Ldata_count-Lsections, Ltags-Lsections
+// The largest first operand of each section
+Lsection_limits:
+  .long 0, MaxTypes, MaxEntries, MaxEntries, MaxTables, MaxMemories, MaxEntries, MaxEntries
+  .long MaxEntries, MaxElements, MaxEntries, MaxSegments, MaxSegments, MaxEntries
 
 // arg0 = module, B = bytes, C = length, D = options. A returns status.
 // P advances to K (section or body end), J holds the module and R the
@@ -57,6 +61,8 @@ wasm_entry js_wasm_parse
   cmp A,0
   ne 1f
   mov A,J
+  imm(E,TypeBuckets-(NewTypeBuckets))
+  minus(A,E)
 1:
   st(A,J,TypeRoot)
   st(D,J,Options)
@@ -110,17 +116,23 @@ Lstandard_section:
   st32(b,J,LastSection)
   mov S,R
   invoke(Lu32)
-  cmp A,65536
-  ls Ldispatch_section
-  // Only function records grow past 2^16. Lfunctions checks the total.
-  cmp S,SectionFunction
-  eq Ldispatch_section
-  cmp S,SectionCode
-  ne Llimit
-Ldispatch_section:
   mov R,A
-  addr(A,Lsections)
   shlq(S,2)
+  addr(A,Lsection_limits)
+  ld32(b,A,S)
+  cmp R,B
+  hi Llimit
+  cmp S,SectionStart*4
+  eq 1f
+  cmp S,SectionDataCount*4
+  eq 1f
+  // Each entry takes at least one byte, so the tables have room.
+  mov B,K
+  minus(B,P)
+  cmp R,B
+  hi Lbad
+1:
+  addr(A,Lsections)
   ld32(b,A,S)
   plus(A,B)
 #ifdef __aarch64__
@@ -140,19 +152,14 @@ Lfunctions:
   ld32(a,J,Imports)
   mov S,A
   plus(A,R)
-  cmp A,MaxFuncs
+  imm32 B,MaxEntries
+  cmp A,B
   hi Llimit
-  // Each function takes at least one byte, so its record has room.
-  mov B,K
-  minus(B,P)
-  cmp R,B
-  hi Lbad
   st32(a,J,Funcs)
   cmp R,0
   eq Lsection_end
   shlq(S,FuncShift)
-  plus(S,J)
-  plus(S,VmFuncs)
+  plus_at S,J,AtFuncs
   ld32(g,J,Types)
 1:
   invoke(Lu32)
@@ -172,7 +179,7 @@ Lfunctions:
 #include "wasm_imports.inc"
 #include "wasm_sections.inc"
 
-// G walks VmFuncs and S advances through the writable code pool.
+// G walks AtFuncs and S advances through the writable code pool.
 // Lbody saves the section limit and count until the JIT reaches Lbody_end.
 Lcode:
   ld32(a,J,Funcs)
@@ -184,8 +191,7 @@ Lcode:
   st32(a,J,Bodies)
   cmp R,0
   eq Lsection_end
-  mov A,J
-  plus(A,VmHandlers)
+  ld(A,J,TypePool)
   st(A,J,CatchCursor)
   ld(S,J,Pool)
   imm(A,WASM_CODE_SIZE)
@@ -194,8 +200,7 @@ Lcode:
   st(A,J,WritableEnd)
   ld(S,J,CodeEnd)
   shlq(G,FuncShift)
-  plus(G,J)
-  plus(G,VmFuncs)
+  plus_at G,J,AtFuncs
 #ifdef __aarch64__
   mov x14,xzr
 #endif
@@ -225,6 +230,8 @@ Lbody_end:
   cmp S,A
   hi Llimit
   st(S,J,CodeEnd)
+  ld(A,J,CatchCursor)
+  st(A,J,TypePool)
   jump Lsection_end
 
 Lready:
@@ -240,11 +247,6 @@ Lready:
   ld32(b,J,Bodies)
   cmp A,B
   ne Lbad
-  ld(B,J,InstanceSize)
-  jnz(B,Lsuccess)
-  shlq(A,FuncShift)
-  plus(A,VmFuncRefs)
-  st(A,J,InstanceSize)
 Lsuccess:
   imm(A,0)
   jump Lreturn

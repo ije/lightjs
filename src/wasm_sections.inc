@@ -77,15 +77,14 @@ Lglobals:
   ld32(g,J,Globals)
   mov S,G
   plus(G,R)
-  cmp G,65536
+  imm32 H,MaxEntries
+  cmp G,H
   hi Llimit
   mov G,S
   shlq(G,3)
-  plus(G,GlobalTypes)
-  plus(G,J)
+  plus_at G,J,AtGlobalTypes
   shlq(S,4)
-  plus(S,VmGlobals)
-  plus(S,J)
+  plus_at S,J,AtGlobals
 1:
   invoke(Lnumeric)
   st32(a,G,0)
@@ -151,8 +150,7 @@ Lprobe:
   mask(D,S)
   mov G,D
   shlq(G,4)
-  plus(G,VmNames)
-  plus(G,J)
+  plus_at G,J,AtNames
   ld(C,G,0)
   cmp C,0
   eq 3f
@@ -175,8 +173,7 @@ Lprobe:
   // The JS bridge reads these slots in declaration order.
   mov C,R
   shlq(C,3)
-  plus(C,VmExports)
-  plus(C,J)
+  plus_at C,J,AtExports
   st(G,C,0)
   st(B,G,0)
   st32(a,G,8)
@@ -212,8 +209,8 @@ Lstart_section:
   hs Lbad
   mov A,R
   shlq(A,FuncShift)
-  plus(A,VmFuncs)
-  ld(A,J,A)
+  plus_at A,J,AtFuncs
+  ld(A,A,0)
   ld32(b,A,8)
   ld32(c,A,24)
   bits(B,C)
@@ -231,8 +228,7 @@ Ldata:
   st32(r,J,DataSeen)
   cmp R,0
   eq Lsection_end
-  mov S,J
-  plus(S,VmSegments)
+  ld(S,J,AtSegments)
 1:
   invoke(Lu32)
   cmp A,1

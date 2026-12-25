@@ -37,9 +37,7 @@ Lvector_global:
   cbz w0, Lbad
   vector_pop 0
 1:
-  template movz w0, #0
-  orr w16, w16, w27, lsl #5
-  str w16, [x22], #4
+  emit_offset 0
   cmp w26, #OpGlobalGet
   b.eq 2f
   emit str q0, [x25, x0, lsl #4]

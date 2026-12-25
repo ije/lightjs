@@ -115,13 +115,13 @@ Lmove_window:
 
 .macro emit_offset reg
   template movz x0, #0
-  orr w16, w16, #\reg
+  add w16, w16, #\reg
   bfi w16, w27, #5, #16
   str w16, [x22], #4
   lsr x8, x27, #16
   cbz x8, 987f
   template movk x0, #0, lsl #16
-  orr w16, w16, #\reg
+  add w16, w16, #\reg
 986:
   bfi w16, w8, #5, #16
   str w16, [x22], #4
@@ -134,8 +134,14 @@ Lmove_window:
 Lhelper_result:
   frame_addr x0
   template movz w1, #0
-  orr w16, w16, w26, lsl #5
+  bfi w16, w26, #5, #16
   str w16, [x22], #4
+  lsr w1, w26, #16
+  cbz w1, 1f
+  template movk w1, #0, lsl #16
+  orr w16, w16, w1, lsl #5
+  str w16, [x22], #4
+1:
   emit_offset 2
   emit blr x20
 Lcall_result:
@@ -274,7 +280,7 @@ Lglobal:
   b Limported_global
 1:
   mov w27, w0
-  add x1, x21, #GlobalTypes
+  ldr x1, [x21, #AtGlobalTypes]
   add x1, x1, x27, lsl #3
   ldr w28, [x1]
   cmp w28, #V128
@@ -282,9 +288,7 @@ Lglobal:
   mov w6, #25
   cmp w27, #2048
   b.lo 1f
-  template movz w0, #0
-  orr w16, w16, w27, lsl #5
-  str w16, [x22], #4
+  emit_offset 0
   emit add x0, x25, x0, lsl #4
   mov w6, #0
   mov w27, #0
