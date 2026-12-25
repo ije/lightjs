@@ -17,6 +17,7 @@
 #include <semaphore.h>
 #include <signal.h>
 #include <ucontext.h>
+#define SIGNAL_STACK 0x10000
 #endif
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
@@ -209,12 +210,46 @@ static void on_signal(int signal, siginfo_t *info, void *context) {
   errno = error;
 }
 
+// The engine keeps live data below sp, where a signal would overwrite it. Handle
+// signals of this thread on another stack, which lasts as long as the thread. The
+// host can have one already.
+static pthread_key_t stack_key;
+static int stack_key_error;
+
+static void free_stack(void *stack) {
+  stack_t current;
+  if (!sigaltstack(NULL, &current) && current.ss_sp == stack) sigaltstack(&(stack_t){.ss_flags = SS_DISABLE}, NULL);
+  free(stack);
+}
+
+static void create_stack_key(void) {
+  stack_key_error = pthread_key_create(&stack_key, free_stack);
+}
+
+static int signal_stack(void) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  stack_t current;
+  if (sigaltstack(NULL, &current)) return 0;
+  if (!(current.ss_flags & SS_DISABLE)) return 1;
+  pthread_once(&once, create_stack_key);
+  if (stack_key_error) return 0;
+  void *stack = pthread_getspecific(stack_key);
+  if (!stack) {
+    stack = malloc(SIGNAL_STACK);
+    if (!stack || pthread_setspecific(stack_key, stack)) {
+      free(stack);
+      return 0;
+    }
+  }
+  return !sigaltstack(&(stack_t){.ss_sp = stack, .ss_size = SIGNAL_STACK}, NULL);
+}
+
 static void sample(struct profile *p) {
   static int ready;
   p->count = p->fresh = 0;
   pthread_mutex_lock(&sampling);
   if (!ready) {
-    struct sigaction action = {.sa_sigaction = on_signal, .sa_flags = SA_SIGINFO | SA_RESTART};
+    struct sigaction action = {.sa_sigaction = on_signal, .sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK};
     sem_init(&done, 0, 0);
     ready = !sigaction(SIGPROF, &action, NULL);
   }
@@ -290,6 +325,9 @@ static void *run_profile(void *data) {
 
 int ljs_profile_start(ljs_script *s, uint32_t interval) {
   if (!s || s != ROOT(s) || !js_host_started(s) || debug_of(s)->profile) return LJS_INVALID;
+#ifndef __APPLE__
+  if (!signal_stack()) return LJS_LIMIT;
+#endif
   struct profile *p = calloc(1, sizeof *p);
   if (!p) return LJS_LIMIT;
   p->script = s;
