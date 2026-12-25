@@ -6,6 +6,15 @@ Linterp_resume_inline:
   bl Linterp_nospec_mark
   bl Linterp_inline_frames
   interp_next
+// Integer arithmetic of an inlined function failed. Mark the instruction
+// itself, so that the next code keeps the call inline.
+// In: x15 = instruction, x17 = its descriptor, PC = where to resume
+Linterp_blame_math:
+  mov x9,x17
+  bl Linterp_nospec_function
+  mov w15,w14
+  bl Linterp_exit_any
+  interp_next
 // The same for a cold arm of the innermost frame, which resumes at the
 // instruction that has no form yet. Bit 31 of PC is set if feedback can help.
 Linterp_cold_inline:

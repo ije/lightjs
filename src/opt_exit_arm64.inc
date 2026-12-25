@@ -377,6 +377,30 @@ Lopt_exit:
 611:
   ldr x0,[sp,16]
   cbz x0,62f
+  opt_node x0,BCP
+  ldrb w1,[x0,NODE_OP]
+  ldrb w2,[x0,NODE_REP]
+  sub w1,w1,OP_Add
+  cmp w1,OP_Mul-OP_Add
+  ccmp w2,REP_INT,0,LS
+  b.NE 612f
+  add x0,CTX,OPT_KEYS
+  add x0,x0,BCP,lsl 3
+  ldp w1,w2,[x0]
+  cbz w2,612f
+  stp x1,x2,[sp,-16]!
+  add x2,x2,S
+  mov w1,15
+  bl Ljit_imm
+  ldp x1,x2,[sp],16
+  add x2,x1,S
+  mov w1,17
+  bl Ljit_imm
+  adr x2,Linterp_blame_math
+  mov w1,16
+  bl Ljit_lit64
+  opt_emit br x16
+  b Lopt_exit_done
 612:
   ldr x1,[CTX,OPT_BLAME]
   ldr w1,[x1,BCP,lsl 2]

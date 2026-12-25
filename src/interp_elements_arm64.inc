@@ -276,6 +276,8 @@ Linterp_set_keyed:
 Linterp_nospec_mark:
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
+// The same for an instruction of the function with descriptor x9.
+Linterp_nospec_function:
   ldr x10,[x9,FNDESC_NOSPEC]
   cbnz x10,1f
   ldr x11,[x9,FNDESC_CODE]
