@@ -1,0 +1,1305 @@
+// Fused constructors. A derived class that is used more than once gets a copy
+// of its bytecode with the field initializers and the body of its parent in
+// place of super(...). The copy is the code of an ordinary base class, so
+// every tier runs it without a dispatch frame, an argument array or a hidden
+// receiver.
+//
+// A fused closure has the new descriptor and an empty INSTANCE_LIST. Its
+// STATIC_LIST has a record with the original list and the fused subclasses.
+// Lunfuse undoes this when the class gets another parent.
+//
+// FNDESC_FUSED counts constructions in the original descriptor (-1 after an
+// attempt) and has the original in a fused one.
+#define FUSE_COUNT       3        // constructions before an attempt
+
+// The end of the area below HEAP_START is scratch memory. The state of one
+// function comes first.
+#define FU_MAP           0        // output position of each source unit
+#define FU_FIXES         8        // jumps: output position, source unit, target unit
+#define FU_NFIX          16
+#define FU_CODE          24
+#define FU_DESC          32
+#define FU_KIND          40
+#define FU_BASE          48       // registers below those of this function
+#define FU_LAST          56       // previous opcode
+#define FU_LEVEL_WORDS   8
+#define FU_STATE         64
+#define FU_CUT           72       // first source unit after super(...)
+#define FU_OUT           80
+#define FU_NCONST        88
+#define FU_SELF          96       // raw closures
+#define FU_PARENT        104
+#define FU_NEXT_BASE     112
+#define FU_REGISTERS     120
+#define FU_ARGS_OUT      128      // output position of the first argument of super
+#define FU_ARGS_FIX      136
+#define FU_ARGC          144      // arguments of super, -1 if they stay in place
+#define FU_SP            152
+#define FU_ARGS          160      // their registers
+#define FU_CONSTS        512
+#define FU_MAPS          0x2000
+#define FU_JUMPS         0x6000
+#define FUSE_SCRATCH     0x8000
+#define FUSE_CODE_BYTES  0x2000   // largest function to copy
+#define FUSE_MAX_CONSTS  960
+#define FUSE_MAX_FIXES   512
+#define FUSE_MAX_ARGS    31
+#define FUSE_MAX_REGS    360
+#define FUSE_POSITIONS   0xf000   // output positions, below the marker of the maps
+#define FUSE_ROOM        128      // output of one instruction and more
+
+#define FUSE_OWN         0
+#define FUSE_BODY        1
+#define FUSE_FIELDS      2
+#define FUSE_BEFORE      0        // before super, in its arguments and after it
+#define FUSE_INSIDE      1
+#define FUSE_AFTER       2
+
+// Descriptor flags that need the frame of the original function.
+#define FUSE_REFUSE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+GENERATOR+RETURNS_CALL+ASYNC_BODY+ASYNC_GEN)
+
+// What to change in the copy of an instruction. Opcodes without FT_OK stay
+// out of fused code.
+#define FT_OK     1
+#define FT_R1     2      // the first operand is a register
+#define FT_R2     4
+#define FT_K1     8      // the first operand is a constant index
+#define FT_K2     16
+#define FT_ENV    32     // uses the context of the closure
+#define FT_JUMP   64
+#define FT_USER   128    // can run other code
+#define FT_CLEAR  256    // forget the cache from byte 6
+#define FT_SET    512    // the same up to the mode word
+#define FT_W1     1024   // writes its first operand
+#define FT_W2     2048
+#define FT_RANGE  4096   // the first operand names several registers
+#define FT_OWN    8192   // only in the constructor itself
+#define FT_GET    (FT_OK+FT_R1+FT_K2+FT_USER+FT_CLEAR)
+#define FT_PUT    (FT_OK+FT_R1+FT_K2+FT_USER+FT_SET)
+#define FT_MATH   (FT_OK+FT_R1+FT_USER)
+
+.macro fuse_row id,len,fmt,acc,token,handler,inline
+  op_check \id
+  .set Lfuse_flags,0
+  .irp op,OP_LdaUndefined,OP_LdaNull,OP_LdaTrue,OP_LdaFalse,OP_LdaSmi,OP_LdaGlobal,OP_Not,OP_Return,OP_Object,OP_TDZ,OP_IsNumber,OP_IsType
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK
+    .endif
+  .endr
+  .irp op,OP_StaGlobal,OP_Inc,OP_Dec,OP_Neg,OP_Unary,OP_ToNumeric,OP_RequireObject
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK+FT_USER
+    .endif
+  .endr
+  .irp op,OP_LdaConst,OP_RegExp,OP_CloneArray,OP_NewObject
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK+FT_K1
+    .endif
+  .endr
+  .irp op,OP_LdaLate,OP_StaLate
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK+FT_K1+FT_USER
+    .endif
+  .endr
+  .irp op,OP_Jmp,OP_JmpIfTrue,OP_JmpIfFalse,OP_JmpIfPresent,OP_JmpIfNullish,OP_JmpArrays
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK+FT_JUMP
+    .endif
+  .endr
+  .if (\id) == OP_JmpLoop
+    .set Lfuse_flags,FT_OK+FT_JUMP+FT_CLEAR
+  .endif
+  .if ((\id) >= OP_Add && (\id) <= OP_TestNe) || (\id) == OP_Binary || ((\id) >= OP_AddAny && (\id) <= OP_TestNeAny) || ((\id) >= OP_BitOrAny && (\id) <= OP_ShrAny)
+    .set Lfuse_flags,FT_MATH
+  .endif
+  .irp op,OP_GetKeyed,OP_KeyPrimitive,OP_HasPrivate,OP_GetPrivate
+    .if (\id) == \op
+      .set Lfuse_flags,FT_MATH
+    .endif
+  .endr
+  .irp op,OP_TestSeq,OP_TestSne,OP_TestSeqAny,OP_TestSneAny,OP_InitField,OP_NewResult
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK+FT_R1
+    .endif
+  .endr
+  .irp op,OP_SetKeyed,OP_SetKeyedStrict,OP_DefineKeyed,OP_SetPrivate
+    .if (\id) == \op
+      .set Lfuse_flags,FT_MATH+FT_R2
+    .endif
+  .endr
+  .irp op,OP_LdaContext,OP_Closure
+    .if (\id) == \op
+      .set Lfuse_flags,FT_OK+FT_ENV
+    .endif
+  .endr
+  .irp op,OP_Call,OP_New
+    .if (\id) == \op
+      .set Lfuse_flags,FT_MATH+FT_CLEAR+FT_RANGE
+    .endif
+  .endr
+  .irp op,OP_DefineNamed,OP_DefineOwn
+    .if (\id) == \op
+      .set Lfuse_flags,FT_MATH+FT_K2
+    .endif
+  .endr
+  .irp op,OP_GetNamed,OP_GetNamedOwn,OP_GetNamedProto,OP_GetNamedChain,OP_GetNamedPoly,OP_GetNamedMega,OP_GetArrayLength,OP_GetNamedOutline,OP_GetNamedSame,OP_GetNamedArray,OP_GetNamedOne,OP_GetNamedFn,OP_GetTypedField,OP_GetNamedStr,OP_GetNamedKind
+    .if (\id) == \op
+      .set Lfuse_flags,FT_GET
+    .endif
+  .endr
+  .irp op,OP_SetNamed,OP_SetNamedOwn,OP_SetNamedAdd,OP_SetNamedOutline,OP_SetNamedPoly
+    .if (\id) == \op
+      .set Lfuse_flags,FT_PUT
+    .endif
+  .endr
+  .if (\id) == OP_StaContext
+    .set Lfuse_flags,FT_OK+FT_ENV
+  .elseif (\id) == OP_Ldar
+    .set Lfuse_flags,FT_OK+FT_R1
+  .elseif (\id) == OP_Star
+    .set Lfuse_flags,FT_OK+FT_R1+FT_W1
+  .elseif (\id) == OP_Mov
+    .set Lfuse_flags,FT_OK+FT_R1+FT_R2+FT_W2
+  .elseif (\id) == OP_Undefs || (\id) == OP_Array
+    .set Lfuse_flags,FT_OK+FT_R1+FT_RANGE
+  .elseif (\id) == OP_InstanceOf
+    .set Lfuse_flags,FT_MATH+FT_CLEAR
+  .elseif (\id) == OP_RestArgs
+    .set Lfuse_flags,FT_OK+FT_R1+FT_OWN
+  .endif
+  .short Lfuse_flags
+.endm
+.p2align 2
+Lfuse_table:
+  op_list fuse_row
+.purgem fuse_row
+.p2align 2
+
+// Load the address of the cursor in the area of the fused constructors.
+.macro fuse_cursor reg
+#ifdef __aarch64__
+  ldr \reg,[S,NAME_AREA]
+  add \reg,\reg,NAME_AREA_NEXT
+  add \reg,\reg,16
+#else
+  mov \reg,[S+HEAP_START]
+  sub \reg,FUSE_BYTES
+#endif
+.endm
+
+// Count a construction with a derived class and fuse it when it is warm.
+// In: A = raw closure of this realm
+// Out: A = 1 if the class is an ordinary base class now, or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lfuse_warm:
+  ld(D,A,8)
+  mov E,D
+  minus(E,S)
+  cmp E,SCRIPT_SIZE
+  hs 1f
+  ld(E,D,FLAGS)
+  mask(E,DERIVED)
+  jz(E,1f)
+  ld(E,D,FNDESC_FUSED)
+  cmp E,-1
+  eq 1f
+  plus(E,1)
+  st(E,D,FNDESC_FUSED)
+  cmp E,FUSE_COUNT
+  hs Lfuse
+1:
+  imm(A,0)
+  ret
+
+// In: A = raw closure of a derived class
+// Out: A = 1 if it is fused, or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lfuse:
+  entry
+  keep(P,J)
+  keep(K,K)
+  mov P,A
+  ld(D,P,8)
+  imm(A,-1)
+  st(A,D,FNDESC_FUSED)
+  ld(E,D,FLAGS)
+  imm32 A,FUSE_REFUSE+METHOD
+  mask(A,E)
+  jnz(A,Lfuse_no)
+  ld(A,D,ENTRY_PC)
+  addr(B,Lclass_default)
+  cmp A,B
+  eq 1f
+  addr(B,Linterp_class_enter)
+  cmp A,B
+  ne Lfuse_no
+1:
+  // The parent has to be a class of this realm, itself fused if derived.
+  ld(C,P,PROTO)
+  imm(A,FnTag)
+  cmp C,A
+  lo Lfuse_no
+  untag C
+  mov A,C
+  minus(A,S)
+  cmp A,SCRIPT_SIZE
+  hs Lfuse_no
+  mov R,C
+  ld(D,R,8)
+  mov A,D
+  minus(A,S)
+  cmp A,SCRIPT_SIZE
+  hs Lfuse_no
+  ld(E,D,FLAGS)
+  mask(E,DERIVED)
+  jz(E,2f)
+  ld(E,D,FNDESC_FUSED)
+  cmp E,-1
+  eq Lfuse_no
+  mov A,R
+  invoke(Lfuse)
+  jz(A,Lfuse_no)
+  ld(D,R,8)
+2:
+  ld(E,D,ENTRY_PC)
+  addr(B,Linterp_class_enter)
+  cmp E,B
+  ne Lfuse_no
+  ld(E,D,FLAGS)
+  imm32 A,FUSE_REFUSE+METHOD+REST_PARAM+DERIVED
+  mask(A,E)
+  jnz(A,Lfuse_no)
+  ld(C,S,HEAP_START)
+  minus(C,FUSE_SCRATCH)
+  fuse_cursor J
+  ld(J,J,0)
+  mov E,J
+  plus(E,FNDESC_SIZE+FUSE_ROOM)
+  cmp E,C
+  hs Lfuse_no
+  st(P,C,FU_SELF)
+  st(R,C,FU_PARENT)
+  mov R,C
+  mov A,SP
+  st(A,R,FU_SP)
+  plus(J,FNDESC_SIZE)
+  st(J,R,FU_OUT)
+  imm(A,0)
+  st(A,R,FU_NCONST)
+  st(A,R,FU_REGISTERS)
+  st(A,R,FU_NEXT_BASE)
+  ld(D,P,8)
+  ld(E,D,ENTRY_PC)
+  addr(B,Lclass_default)
+  cmp E,B
+  ne 3f
+  // A default constructor passes its arguments on where they are.
+  imm(A,-1)
+  st(A,R,FU_ARGC)
+  invoke(Lfuse_super)
+  imm(A,OP_LdaUndefined)
+  st16(a,J,0)
+  imm(A,OP_Return)
+  st16(a,J,2)
+  plus(J,4)
+  jump 4f
+3:
+  ld(A,D,FNDESC_FRAME)
+  shrq(A,3)
+  st(A,R,FU_NEXT_BASE)
+  imm(A,FUSE_BEFORE)
+  st(A,R,FU_STATE)
+  mov A,P
+  imm(B,0)
+  imm(C,FUSE_OWN)
+  invoke(Lfuse_function)
+  ld(A,R,FU_STATE)
+  cmp A,FUSE_AFTER
+  ne Lfuse_fail
+4:
+  invoke(Lfuse_install)
+  imm(A,1)
+  jump Lfuse_done
+// A function that cannot be copied. Nothing refers to the output yet.
+Lfuse_fail:
+  ld(R,S,HEAP_START)
+  minus(R,FUSE_SCRATCH)
+  ld(A,R,FU_SP)
+  mov SP,A
+Lfuse_no:
+  imm(A,0)
+Lfuse_done:
+  take(K,T)
+  take(P,J)
+  leave
+
+// Write the initializers and the body of the parent, then the initializers of
+// the class itself.
+// In: J = output, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lfuse_super:
+  entry
+  keep(P,K)
+  ld(P,R,FU_PARENT)
+  ld(P,P,8)
+  // Parameters that stay in place have to survive the initializers.
+  ld(B,P,FNDESC_FRAME)
+  shrq(B,3)
+  ld(A,R,FU_NEXT_BASE)
+  plus(B,A)
+  ld(A,R,FU_PARENT)
+  invoke(Lfuse_fields)
+  ld(A,R,FU_ARGC)
+  cmp A,-1
+  eq 3f
+  // Missing arguments are undefined.
+  ld(B,P,FNDESC_NPARAMS)
+  cmp B,FUSE_MAX_ARGS
+  hi Lfuse_fail
+  cmp B,A
+  ls 1f
+  minus(B,A)
+  imm(C,OP_Undefs)
+  st16(c,J,0)
+  ld(C,R,FU_NEXT_BASE)
+  plus(C,A)
+  plus(C,1)
+  imm(D,0)
+  minus(D,C)
+  st16(d,J,2)
+  st16(b,J,4)
+  plus(J,6)
+1:
+  // The body reads the other arguments from the registers of the caller,
+  // unless it assigns to the parameter.
+  invoke(Lfuse_writes)
+3:
+  ld(A,R,FU_PARENT)
+  ld(B,R,FU_NEXT_BASE)
+  imm(C,FUSE_BODY)
+  invoke(Lfuse_function)
+  ld(A,R,FU_SELF)
+  ld(B,R,FU_NEXT_BASE)
+  invoke(Lfuse_fields)
+  take(P,K)
+  leave
+
+// Give each parameter that the parent assigns to its own register.
+// In: P = descriptor of the parent, J = output, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lfuse_writes:
+  ld(G,P,FNDESC_CODE)
+  ld(H,P,FNDESC_CODE_END)
+1:
+  cmp G,H
+  hs 9f
+  ld16(a,G,0)
+  cmp A,OP_COUNT
+  hs Lfuse_fail
+  addr(B,Lfuse_table)
+  mov C,A
+  shlq(C,1)
+  plus(B,C)
+  ld16(b,B,0)
+  mov D,G
+  mov C,B
+  mask(C,FT_W1)
+  jnz(C,2f)
+  plus(D,2)
+  mask(B,FT_W2)
+  jz(B,4f)
+2:
+  // Register -i is parameter i.
+  ld16(c,D,2)
+  imm(D,65536)
+  minus(D,C)
+  ld(E,R,FU_ARGC)
+  cmp D,E
+  hi 4f
+  ld(E,P,FNDESC_NPARAMS)
+  cmp D,E
+  hi 4f
+  mov E,D
+  shlq(E,3)
+  plus(E,R)
+  ld(F,E,FU_ARGS-8)
+  jz(F,4f)
+  imm(B,0)
+  st(B,E,FU_ARGS-8)
+  imm(B,OP_Mov)
+  st16(b,J,0)
+  st16(f,J,2)
+  ld(F,R,FU_NEXT_BASE)
+  minus(C,F)
+  st16(c,J,4)
+  plus(J,6)
+4:
+  addr(B,Lop_length)
+  plus(B,A)
+  byte(b,B,0)
+  plus(G,B)
+  plus(G,2)
+  jump 1b
+9:
+  ret
+
+// Copy the field initializers of a class.
+// In: A = raw closure of the class, B = registers in use, J = output, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lfuse_fields:
+  entry
+  keep(P,K)
+  mov K,B
+  ld(P,A,INSTANCE_LIST)
+1:
+  jz(P,9f)
+  // Only functions that define their fields themselves.
+  ld(A,P,8)
+  jnz(A,Lfuse_fail)
+  ld(A,P,32)
+  jnz(A,Lfuse_fail)
+  ld(A,P,24)
+  mask(A,7)
+  cmp A,3
+  lo Lfuse_fail
+  ld(A,P,16)
+  untag A
+  ld(C,A,8)
+  ld(D,C,ENTRY_PC)
+  addr(E,Linterp_enter)
+  cmp D,E
+  ne Lfuse_fail
+  ld(D,C,FLAGS)
+  imm32 E,FUSE_REFUSE
+  mask(D,E)
+  jnz(D,Lfuse_fail)
+  mov B,K
+  imm(C,FUSE_FIELDS)
+  invoke(Lfuse_function)
+  ld(P,P,0)
+  jump 1b
+9:
+  take(P,K)
+  leave
+
+// Copy the bytecode of one function.
+// In: A = raw closure, B = registers in use, C = FUSE_OWN, FUSE_BODY or
+//     FUSE_FIELDS, J = output, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lfuse_function:
+  entry
+  keep(P,K)
+  // The class of the parent runs in the middle of the constructor.
+  imm(D,0)
+1:
+  mov E,R
+  plus(E,D)
+  ld(F,E,0)
+  keep(F,F)
+  plus(D,8)
+  cmp D,FU_LEVEL_WORDS*8
+  lo 1b
+  // Only the closure's own context is at hand.
+  ld(D,R,FU_SELF)
+  ld(D,D,32)
+  ld(E,A,32)
+  xorq(D,E)
+  ld(P,A,8)
+  st(P,R,FU_DESC)
+  // A mismatch sets the high half.
+  imm(E,0)
+  jz(D,2f)
+  imm(E,1)
+  shlq(E,32)
+2:
+  bits(E,C)
+  st(E,R,FU_KIND)
+  st(B,R,FU_BASE)
+  ld(A,P,FNDESC_FRAME)
+  shrq(A,3)
+  plus(A,B)
+  ld(B,R,FU_REGISTERS)
+  cmp A,B
+  ls 3f
+  st(A,R,FU_REGISTERS)
+3:
+  cmp A,FUSE_MAX_REGS
+  hi Lfuse_fail
+  ld(A,P,FNDESC_CONSTS)
+  jz(A,Lfuse_fail)
+  ld(A,A,CODE_HDR_HANDLERS)
+  jnz(A,Lfuse_fail)
+  imm(A,0)
+  st(A,R,FU_NFIX)
+  st(A,R,FU_LAST)
+  mov D,R
+  mov E,R
+  plus(D,FU_MAPS)
+  plus(E,FU_JUMPS)
+  jz(C,4f)
+  plus(D,FUSE_CODE_BYTES)
+  plus(E,FUSE_MAX_FIXES*8)
+4:
+  st(D,R,FU_MAP)
+  st(E,R,FU_FIXES)
+  ld(K,P,FNDESC_CODE_END)
+  ld(P,P,FNDESC_CODE)
+  jz(P,Lfuse_fail)
+  st(P,R,FU_CODE)
+  // No instruction starts at these units yet.
+  mov A,K
+  minus(A,P)
+  cmp A,FUSE_CODE_BYTES
+  hs Lfuse_fail
+  plus(A,D)
+  imm(B,65535)
+5:
+  st16(b,D,0)
+  plus(D,2)
+  cmp D,A
+  ls 5b
+
+Lfuse_next:
+  cmp P,K
+  hs Lfuse_jumps
+  mov A,J
+  plus(A,FUSE_ROOM)
+  cmp A,R
+  hs Lfuse_fail
+  invoke(Lfuse_position)
+  ld16(a,P,0)
+  cmp A,OP_COUNT
+  hs Lfuse_fail
+  addr(B,Lfuse_table)
+  mov C,A
+  shlq(C,1)
+  plus(B,C)
+  ld16(g,B,0)
+  jz(G,Lfuse_fail)
+  ld32(b,R,FU_KIND)
+  jnz(B,2f)
+  invoke(Lfuse_own)
+  jz(A,Lfuse_next)
+  jump 3f
+2:
+  mov C,G
+  mask(C,FT_OWN)
+  jnz(C,Lfuse_fail)
+  cmp A,OP_Return
+  eq Lfuse_leave
+3:
+  st(A,R,FU_LAST)
+  invoke(Lfuse_copy)
+  jump Lfuse_next
+
+// A return continues behind the copied function.
+Lfuse_leave:
+  // Only a plain return: a constructor can also replace its object.
+  ld(B,R,FU_LAST)
+  cmp B,OP_LdaUndefined
+  ne Lfuse_fail
+  st(A,R,FU_LAST)
+  minus(J,2)
+  // Another path cannot bring a value here.
+  mov A,P
+  ld(B,R,FU_CODE)
+  minus(A,B)
+  ld(B,R,FU_MAP)
+  plus(B,A)
+  imm(C,65535)
+  st16(c,B,0)
+  plus(P,2)
+  cmp P,K
+  hs Lfuse_next
+  imm(A,OP_Jmp)
+  st16(a,J,0)
+  mov A,K
+  mov B,P
+  invoke(Lfuse_fix)
+  plus(J,6)
+  jump Lfuse_next
+
+// Point the copied jumps at their targets.
+Lfuse_jumps:
+  invoke(Lfuse_position)
+  ld(C,R,FU_FIXES)
+  ld(D,R,FU_NFIX)
+  ld32(b,R,FU_KIND)
+1:
+  jz(D,5f)
+  ld16(f,C,4)
+  ld16(g,C,6)
+  jnz(B,2f)
+  // No jump enters or leaves the part up to super(...).
+  ld(H,R,FU_CUT)
+  cmp F,H
+  hs 11f
+  cmp G,H
+  hs Lfuse_fail
+  jump 2f
+11:
+  cmp G,H
+  lo Lfuse_fail
+2:
+  ld(E,R,FU_MAP)
+  shlq(G,1)
+  plus(G,E)
+  ld16(g,G,0)
+  cmp G,FUSE_POSITIONS
+  hs Lfuse_fail
+  shlq(G,1)
+  ld32(f,C,0)
+  minus(G,F)
+  minus(G,6)
+  shrq(G,1)
+  ld(E,R,FU_OUT)
+  plus(F,E)
+  st32(g,F,2)
+  plus(C,8)
+  minus(D,1)
+  jump 1b
+5:
+  imm(D,FU_LEVEL_WORDS*8)
+6:
+  minus(D,8)
+  take(F,G)
+  mov E,R
+  plus(E,D)
+  st(F,E,0)
+  cmp D,0
+  ne 6b
+  take(P,K)
+  leave
+
+// Map the source position P to the output position J.
+// Clobbers: A, B, C
+// Preserves: D, E, F, G, H, T, P, K, J, S, R
+Lfuse_position:
+  mov A,P
+  ld(B,R,FU_CODE)
+  minus(A,B)
+  ld(B,R,FU_MAP)
+  plus(B,A)
+  mov C,J
+  ld(A,R,FU_OUT)
+  minus(C,A)
+  shrq(C,1)
+  cmp C,FUSE_POSITIONS
+  hs Lfuse_fail
+  st16(c,B,0)
+  ret
+
+// Record a jump at J.
+// In: A = source address of the target, B = source address of the jump
+// Clobbers: A, B, C, D
+// Preserves: E, F, G, H, T, P, K, J, S, R
+Lfuse_fix:
+  ld(C,R,FU_CODE)
+  cmp A,C
+  lo Lfuse_fail
+  cmp A,K
+  hi Lfuse_fail
+  minus(A,C)
+  shrq(A,1)
+  minus(B,C)
+  shrq(B,1)
+  ld(C,R,FU_NFIX)
+  cmp C,FUSE_MAX_FIXES
+  hs Lfuse_fail
+  mov D,C
+  plus(C,1)
+  st(C,R,FU_NFIX)
+  shlq(D,3)
+  ld(C,R,FU_FIXES)
+  plus(D,C)
+  st16(b,D,4)
+  st16(a,D,6)
+  mov A,J
+  ld(B,R,FU_OUT)
+  minus(A,B)
+  st32(a,D,0)
+  ret
+
+// Recognize super(...), reads of this and returns of the constructor itself.
+// In: A = opcode, G = its flags, P = source, J = output
+// Out: A = 0 if the instruction is done, or unchanged
+// Clobbers: B, C, D, E, F, H, T
+// Preserves: G if A is not 0, K, S, R
+Lfuse_own:
+  ld(D,R,FU_STATE)
+  cmp A,OP_Ldar
+  eq Lfuse_own_load
+  cmp A,OP_Return
+  eq 4f
+  cmp D,FUSE_AFTER
+  eq 9f
+  cmp A,OP_Array
+  ne 1f
+  ld16(b,P,6)
+  cmp B,OP_SuperCall
+  eq Lfuse_own_super
+1:
+  // Other code could change the parent of a class before super reads it.
+  mov B,G
+  mask(B,FT_USER)
+  jz(B,9f)
+  cmp D,FUSE_BEFORE
+  eq Lfuse_fail
+  ld(B,R,FU_PARENT)
+  ld(B,B,8)
+  ld(B,B,FNDESC_FUSED)
+  cmp B,4096
+  negv 9f
+  jump Lfuse_fail
+4:
+  // A base class ignores a primitive result that a derived one rejects.
+  cmp D,FUSE_AFTER
+  ne Lfuse_fail
+  ld(B,R,FU_LAST)
+  cmp B,OP_LdaUndefined
+  ne Lfuse_fail
+9:
+  ret
+
+Lfuse_own_load:
+  ld16(b,P,2)
+  cmp B,FRAME_CALLER/8
+  ne 9b
+  // The dispatch frame of super(...).
+  ld16(b,P,4)
+  cmp B,OP_Star
+  ne 1f
+  cmp D,FUSE_BEFORE
+  ne Lfuse_fail
+  ld16(b,P,8)
+  cmp B,OP_SuperPrepare
+  ne Lfuse_fail
+  ld16(b,P,10)
+  cmp B,OP_Star
+  ne Lfuse_fail
+  imm(A,FUSE_INSIDE)
+  st(A,R,FU_STATE)
+  st(J,R,FU_ARGS_OUT)
+  ld(A,R,FU_NFIX)
+  st(A,R,FU_ARGS_FIX)
+  plus(P,14)
+  imm(A,0)
+  ret
+1:
+  // A checked read of this.
+  cmp B,OP_DerivedThis
+  ne Lfuse_fail
+  cmp D,FUSE_AFTER
+  ne Lfuse_fail
+  ld16(b,P,6)
+  cmp B,OP_JmpIfPresent
+  ne Lfuse_fail
+  ld32(b,P,8)
+  cmp B,2
+  ne Lfuse_fail
+  ld16(b,P,12)
+  cmp B,OP_Unary
+  ne Lfuse_fail
+  ld16(b,P,14)
+  cmp B,Name
+  ne Lfuse_fail
+  plus(P,16)
+Lfuse_load_this:
+  imm(A,OP_Ldar)
+  st(A,R,FU_LAST)
+  st16(a,J,0)
+  imm(A,FRAME_THIS/8)
+  st16(a,J,2)
+  plus(J,4)
+  imm(A,0)
+  ret
+
+Lfuse_own_super:
+  entry
+  cmp D,FUSE_INSIDE
+  ne Lfuse_fail
+  ld16(c,P,4)
+  cmp C,FUSE_MAX_ARGS
+  hi Lfuse_fail
+  st(C,R,FU_ARGC)
+  ld16(b,P,2)
+  imm(D,0)
+1:
+  cmp D,C
+  hs 2f
+  mov E,D
+  shlq(E,3)
+  plus(E,R)
+  mov F,B
+  minus(F,D)
+  st(F,E,FU_ARGS)
+  plus(D,1)
+  jump 1b
+2:
+  // Read the last arguments directly if they are only copies.
+  ld(E,R,FU_ARGS_FIX)
+  ld(F,R,FU_NFIX)
+  cmp E,F
+  ne 5f
+  ld(D,R,FU_ARGS_OUT)
+3:
+  jz(C,5f)
+  mov E,J
+  minus(E,8)
+  cmp E,D
+  lo 5f
+  mov F,C
+  shlq(F,3)
+  plus(F,R)
+  ld16(a,E,0)
+  cmp A,OP_Ldar
+  ne 5f
+  ld16(a,E,4)
+  cmp A,OP_Star
+  ne 5f
+  ld16(a,E,6)
+  ld(H,F,FU_ARGS-8)
+  cmp A,H
+  ne 5f
+  ld16(a,E,2)
+  cmp A,32768
+  lo 5f
+  st(A,F,FU_ARGS-8)
+  mov J,E
+  minus(C,1)
+  jump 3b
+5:
+  plus(P,10)
+  imm(A,FUSE_AFTER)
+  st(A,R,FU_STATE)
+  mov A,P
+  ld(B,R,FU_CODE)
+  minus(A,B)
+  shrq(A,1)
+  st(A,R,FU_CUT)
+  invoke(Lfuse_super)
+  imm(A,OP_Star)
+  st(A,R,FU_LAST)
+  // The value of super(...) is this. Most statements drop it.
+  ld16(a,P,0)
+  minus(A,OP_LdaUndefined)
+  cmp A,OP_Ldar-OP_LdaUndefined
+  ls 6f
+  invoke(Lfuse_load_this)
+6:
+  imm(A,0)
+  leave
+
+// Copy the instruction at P and correct its operands.
+// In: A = opcode, G = flags, P = source, J = output
+// Out: P and J behind the instruction
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: K, S, R
+Lfuse_copy:
+  entry
+  addr(B,Lop_length)
+  plus(B,A)
+  byte(h,B,0)
+  plus(H,2)
+  imm(D,0)
+1:
+  mov E,P
+  plus(E,D)
+  ld16(b,E,0)
+  mov E,J
+  plus(E,D)
+  st16(b,E,0)
+  plus(D,2)
+  cmp D,H
+  lo 1b
+  mov B,G
+  mask(B,FT_ENV)
+  jz(B,2f)
+  ld(B,R,FU_KIND)
+  shrq(B,32)
+  jnz(B,Lfuse_fail)
+2:
+  mov B,G
+  mask(B,FT_R1)
+  jz(B,3f)
+  ld16(a,P,2)
+  invoke(Lfuse_register)
+  st16(a,J,2)
+3:
+  mov B,G
+  mask(B,FT_R2)
+  jz(B,4f)
+  ld16(a,P,4)
+  invoke(Lfuse_register)
+  st16(a,J,4)
+4:
+  mov B,G
+  mask(B,FT_K1)
+  jz(B,5f)
+  ld16(a,P,2)
+  invoke(Lfuse_constant)
+  st16(a,J,2)
+5:
+  mov B,G
+  mask(B,FT_K2)
+  jz(B,6f)
+  ld16(a,P,4)
+  invoke(Lfuse_constant)
+  st16(a,J,4)
+6:
+  mov B,G
+  mask(B,FT_JUMP)
+  jz(B,7f)
+  ld32(a,P,2)
+  // Sign-extend the distance in units.
+  shlq(A,32)
+#ifdef __aarch64__
+  asr A,A,31
+#else
+  sar A,31
+#endif
+  plus(A,P)
+  plus(A,6)
+  mov B,P
+  invoke(Lfuse_fix)
+7:
+  mov B,G
+  mask(B,FT_CLEAR+FT_SET)
+  jz(B,9f)
+  // The copy learns its own caches.
+  mov C,H
+  mask(B,FT_SET)
+  jz(B,8f)
+  imm(C,2+IC_SET-8)
+8:
+  imm(A,0)
+  imm(D,6)
+81:
+  cmp D,C
+  hs 82f
+  mov E,J
+  plus(E,D)
+  st16(a,E,0)
+  plus(D,2)
+  jump 81b
+82:
+  mov B,G
+  mask(B,FT_JUMP)
+  jz(B,84f)
+  imm(A,JIT_LOOP_THRESHOLD)
+  st32(a,J,6)
+84:
+  mov B,G
+  mask(B,FT_K2)
+  jz(B,9f)
+  mov B,G
+  mask(B,FT_SET)
+  imm(A,OP_GetNamed)
+  jz(B,83f)
+  imm(A,0)
+  st32(a,J,2+IC_SET-4)
+  imm(A,OP_SetNamed)
+83:
+  st16(a,J,0)
+9:
+  plus(P,H)
+  plus(J,H)
+  leave
+
+// In: A = register operand, G = flags
+// Out: A = register in the fused frame
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lfuse_register:
+  ld32(d,R,FU_KIND)
+  cmp A,32768
+  hs 1f
+  // Only this and, in the constructor itself, the callee keep their meaning.
+  cmp A,FRAME_THIS/8
+  eq 9f
+  cmp A,FRAME_CALLEE/8
+  ne Lfuse_fail
+  jnz(D,Lfuse_fail)
+9:
+  ret
+1:
+  cmp D,FUSE_BODY
+  ne 2f
+  imm(B,65536)
+  minus(B,A)
+  ld(C,R,FU_ARGC)
+  cmp C,-1
+  eq 2f
+  cmp B,C
+  hi 2f
+  ld(C,R,FU_DESC)
+  ld(C,C,FNDESC_NPARAMS)
+  cmp B,C
+  hi 2f
+  shlq(B,3)
+  plus(B,R)
+  ld(B,B,FU_ARGS-8)
+  jz(B,2f)
+  mov C,G
+  mask(C,FT_RANGE)
+  jnz(C,Lfuse_fail)
+  mov A,B
+  ret
+2:
+  ld(B,R,FU_BASE)
+  minus(A,B)
+  ret
+
+// In: A = constant index of the current function
+// Out: A = index in the fused function
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lfuse_constant:
+  ld(B,R,FU_DESC)
+  ld(B,B,FNDESC_CONSTS)
+  shlq(A,3)
+  plus(B,A)
+  ld(B,B,0)
+  ld(C,R,FU_NCONST)
+  mov D,R
+  plus(D,FU_CONSTS)
+  imm(A,0)
+1:
+  cmp A,C
+  eq 2f
+  ld(E,D,0)
+  cmp E,B
+  eq 3f
+  plus(D,8)
+  plus(A,1)
+  jump 1b
+2:
+  cmp C,FUSE_MAX_CONSTS
+  hs Lfuse_fail
+  st(B,D,0)
+  plus(C,1)
+  st(C,R,FU_NCONST)
+3:
+  ret
+
+// Finish the descriptor and give it to the class.
+// In: J = end of the code, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T, P, K
+// Preserves: S, R
+Lfuse_install:
+  entry
+  ld(P,R,FU_SELF)
+  ld(D,P,8)
+  fuse_cursor H
+  ld(H,H,0)
+  // The header and the constants follow the code.
+  mov K,J
+  plus(K,7)
+  mask(K,-8)
+  mov A,K
+  ld(B,R,FU_NCONST)
+  shlq(B,3)
+  plus(A,B)
+  plus(A,24)
+  cmp A,R
+  hs Lfuse_fail
+  keep(A,D)
+  mov C,D
+  mov E,H
+  imm(F,FNDESC_SIZE/8)
+1:
+  ld(G,C,0)
+  st(G,E,0)
+  plus(C,8)
+  plus(E,8)
+  minus(F,1)
+  jnz(F,1b)
+  st(D,H,FNDESC_FUSED)
+  imm(A,0)
+  st(A,H,FNDESC_JIT)
+  st(A,H,FNDESC_SUPER)
+  st(A,H,FNDESC_DEOPTS)
+  st(A,H,FNDESC_NOSPEC)
+#ifdef __aarch64__
+  st(A,H,FNDESC_ENTRIES)
+#else
+  st(A,H,FNDESC_DIRECT)
+  st(A,H,FNDESC_BASE)
+  st(A,H,FNDESC_BASE_JIT)
+#endif
+  imm(A,JIT_CALL_THRESHOLD)
+  st(A,H,FNDESC_COUNTER)
+  ld(A,H,FLAGS)
+  imm(B,-1-DERIVED-HAS_FIELDS)
+  mask(A,B)
+  st(A,H,FLAGS)
+  ld(A,H,ENTRY_PC)
+  addr(B,Lclass_default)
+  cmp A,B
+  ne 2f
+  addr(B,Linterp_class_enter)
+  st(B,H,ENTRY_PC)
+  // A default constructor takes the parameters of its parent.
+  ld(C,R,FU_PARENT)
+  ld(C,C,8)
+  ld(A,C,FNDESC_NPARAMS)
+  st(A,H,FNDESC_NPARAMS)
+  ld(B,C,ARITY)
+  st(B,H,ARITY)
+  // Active frames find new.target from the size, so it cannot change.
+  shlq(A,3)
+  plus(A,FIRST_SLOT)
+  ld(B,H,FRAME_SIZE)
+  cmp A,B
+  hi Lfuse_fail
+2:
+  ld(A,R,FU_REGISTERS)
+  shlq(A,3)
+  plus(A,15)
+  mask(A,-16)
+  st(A,H,FNDESC_FRAME)
+  ld(A,R,FU_OUT)
+  st(A,H,FNDESC_CODE)
+  st(J,H,FNDESC_CODE_END)
+  st(H,K,0)
+  st(A,K,8)
+  imm(A,0)
+  st(A,K,16)
+  plus(K,24)
+  st(K,H,FNDESC_CONSTS)
+  ld(B,R,FU_NCONST)
+  mov C,R
+  plus(C,FU_CONSTS)
+3:
+  jz(B,4f)
+  ld(A,C,0)
+  st(A,K,0)
+  plus(C,8)
+  plus(K,8)
+  minus(B,1)
+  jump 3b
+4:
+  take(A,D)
+  fuse_cursor B
+  st(A,B,0)
+  // The next closure of the same class can also be fused.
+  imm(A,0)
+  st(A,D,FNDESC_FUSED)
+  record_cell B,FUSE_RECORD
+  ld(A,P,INSTANCE_LIST)
+  st(A,B,FUSE_LIST)
+  imm(A,0)
+  st(A,B,FUSE_CHILDREN)
+  st(B,P,STATIC_LIST)
+  st(A,P,INSTANCE_LIST)
+  st(H,P,8)
+  // A parent that is fused too has to know this class.
+  ld(C,R,FU_PARENT)
+  ld(D,C,8)
+  ld(D,D,FNDESC_FUSED)
+  cmp D,4096
+  negv 5f
+  record_cell B,FUSE_RECORD
+  ld(C,C,STATIC_LIST)
+  ld(A,C,FUSE_CHILDREN)
+  st(A,B,0)
+  st(P,B,8)
+  st(B,C,FUSE_CHILDREN)
+5:
+  forget_descriptors C,D
+  leave
+
+// An object gets another prototype. Undo what depends on the parent of a
+// class.
+// In: A = object, B = the same, raw
+// Clobbers: C, D, F, G, H, T
+// Preserves: A, B, E, P, K, J, S, R
+Lunfuse_object:
+  imm(C,FnTag)
+  cmp A,C
+  lo 9f
+  // The function can belong to another realm.
+  ld(C,S,REALM_ROOT)
+1:
+  mov D,B
+  minus(D,C)
+  cmp D,SCRIPT_SIZE
+  lo 2f
+  ld(C,C,REALM_NEXT)
+  jnz(C,1b)
+  ret
+2:
+  ld(D,B,8)
+  mov F,D
+  minus(F,C)
+  cmp F,SCRIPT_SIZE
+  hs 9f
+  ld(D,D,FNDESC_FUSED)
+  cmp D,4096
+  negv 9f
+  entry
+  keep(A,B)
+  keep(E,E)
+  mov A,B
+  invoke(Lunfuse)
+  take(E,F)
+  take(A,B)
+  leave
+9:
+  ret
+
+// In: A = raw closure of a fused class
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lunfuse:
+  entry
+  mov R,A
+  ld(D,R,8)
+  ld(C,D,FNDESC_FUSED)
+  // One that changes its parent once can do so again.
+  imm(A,-1)
+  st(A,C,FNDESC_FUSED)
+  st(C,R,8)
+  ld(B,R,STATIC_LIST)
+  ld(A,B,FUSE_LIST)
+  st(A,R,INSTANCE_LIST)
+  imm(A,0)
+  st(A,R,STATIC_LIST)
+  ld(B,B,FUSE_CHILDREN)
+  // Machine code depends on the prototype of the instances.
+  addr(C,Lproto_key)
+  ld(D,R,OBJ_HEAD)
+1:
+  jz(D,3f)
+  ld(A,D,PROP_KEY)
+  cmp A,C
+  eq 2f
+  ld(D,D,PROP_NEXT)
+  jump 1b
+2:
+  ld(D,D,PROP_VALUE)
+  untag D
+  keep(B,B)
+  invalidate_prototype D
+  take(B,F)
+3:
+  jz(B,5f)
+  ld(A,B,8)
+  ld(B,B,0)
+  // A subclass can have left on its own.
+  ld(C,A,8)
+  ld(C,C,FNDESC_FUSED)
+  cmp C,4096
+  negv 3b
+  keep(B,B)
+  invoke(Lunfuse)
+  take(B,F)
+  jump 3b
+5:
+  leave

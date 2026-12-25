@@ -503,27 +503,6 @@ Lgen_expr_update:
   mov B,A
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
-#ifdef __aarch64__
-  imm(B,0)
-  ld(C,R,AST_A)
-1:
-  jz(C,2f)
-  ld32(d,C,AST_KIND)
-  cmp D,AST_SPREAD
-  eq 3f
-  plus(B,1)
-  ld(C,C,AST_NEXT)
-  jump 1b
-2:
-  cmp B,SUPER_REGISTERS
-  hi 3f
-  ld(A,SP,0)
-  invoke(Lgen_super_enter)
-  take(B,C)
-  st(B,S,GEN_TEMP)
-  leave
-3:
-#endif
   gen_op OP_SuperPrepare
   invoke(Lgen_temp)
   mov B,A

@@ -170,10 +170,15 @@ Lcompile_modules:
 #ifdef __aarch64__
   str A,[S,NAME_AREA]
   add B,A,NAME_AREA_NEXT
-  add C,B,16
+  add C,B,24
   stp C,xzr,[B]
   add A,A,NAME_AREA_BYTES
+  str A,[B,16]
+#else
+  lea B,[A+8]
+  mov [A],B
 #endif
+  plus(A,FUSE_BYTES)
   st(A,S,HEAP_START)
   mov B,S
   plus(B,STRINGS)

@@ -665,6 +665,7 @@ Lset_proto:
   take(E,F)
   jump 3b
 4:
+  invoke(Lunfuse_object)
   invalidate_prototype B
   st(E,B,PROTO)
   forget_descriptors C,D

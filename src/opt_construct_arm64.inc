@@ -555,3 +555,81 @@ Lopt_new_receiver:
   ldrsh x10,[BCP,2]
   neg x10,x10
   b Lopt_inline
+
+// A site that reads several layouts reads only one from an object of this
+// region. Return the node of its last initializer.
+// In: BCP = operands of the read
+// Out: w0 = node, or 0 if the object may have escaped
+// Clobbers: x1-x17
+// Preserves: x18-x30
+Lopt_fresh_field:
+  stp x24,x30,[sp,-16]!
+  bl Lopt_operand
+  mov w24,w0
+  opt_node x5,x0
+  ldrb w1,[x5,NODE_OP]
+  cmp w1,OP_New
+  b.NE 9f
+  // Initialization must dominate every later use and exit.
+  ldr x1,[CTX,OPT_RECORD]
+  .irp field,OPT_BRANCH,OPT_ARMS,OPT_FILTER_PC,OPT_DIAMOND
+    ldr x2,[CTX,\field]
+    orr x1,x1,x2
+  .endr
+  cbnz x1,9f
+  ldr x3,[x5,NODE_IMM]
+  ldr x9,[x3,56]
+  lsr x1,x9,48
+  cmp x1,EMPTY_KIND>>48
+  b.EQ 9f
+  compare_shape x1
+  b.NE 9f
+  and x3,x9,0xffffffffffff
+  ldr x1,[CTX,OPT_DESC]
+  ldr x1,[x1,FNDESC_CONSTS]
+  ldrh w2,[BCP,4]
+  ldr x1,[x1,x2,lsl 3]
+  and x1,x1,0xffffffffffff
+  bl Lshape_find
+  cbz x3,9f
+  bl Linterp_shape_offset
+  ldr x2,[CTX,OPT_COUNT]
+1:
+  opt_node x5,x2
+  ldrb w1,[x5,NODE_OP]
+  ldp w6,w7,[x5,NODE_A]
+  cmp w1,SSAOP_INIT
+  b.NE 2f
+  cmp w7,w24
+  b.EQ 9f
+  cmp w6,w24
+  b.NE 3f
+  ldr w1,[x5,NODE_IMM]
+  cmp w1,w3
+  b.NE 3f
+  mov w0,w7
+  b 10f
+2:
+  cmp w1,SSAOP_FRESH_PROTO
+  b.EQ 3f
+  cmp w1,SSAOP_DYNOBJ
+  b.EQ 3f
+  opt_scan_end w1,w8,9f
+  cmp w1,OP_SetNamedPoly
+  b.EQ 9f
+  cmp w1,OP_SetNamedOwn
+  b.EQ 9f
+  ldr w8,[x5,NODE_C]
+  cmp w6,w24
+  ccmp w7,w24,4,NE
+  ccmp w8,w24,4,NE
+  b.EQ 9f
+3:
+  sub x2,x2,1
+  cmp x2,x24
+  b.HI 1b
+9:
+  mov w0,0
+10:
+  ldp x24,x30,[sp],16
+  ret

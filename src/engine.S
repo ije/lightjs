@@ -48,6 +48,7 @@ Lthrow_type_error_hop:
 #include "string_append.inc"
 #include "string_grow.inc"
 #include "class.inc"
+#include "fuse.inc"
 #include "private.inc"
 #include "with.inc"
 #include "runtime.inc"

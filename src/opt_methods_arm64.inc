@@ -154,31 +154,6 @@ Lopt_method_end:
   bl Lopt_input
   b Lopt_next
 
-// Keep common reads on one straight-line path.
-.macro opt_scan_end op,tmp,end
-  cmp \op,OP_Call
-  b.EQ \end
-  // A short-circuit predicate skips the final operand on one edge.
-  cmp \op,SSAOP_BOOL
-  b.NE 981f
-  ldr \tmp,[x5,NODE_BASE]
-  cbnz \tmp,\end
-981:
-  cmp \op,SSAOP_EDGE
-  b.EQ \end
-  cmp \op,SSAOP_JOIN
-  b.EQ \end
-  cmp \op,SSAOP_ELSE
-  b.EQ \end
-  cmp \op,SSAOP_SKIP
-  b.EQ \end
-  cmp \op,SSAOP_MEETUP
-  b.EQ \end
-  sub \tmp,\op,SSAOP_INNER
-  cmp \tmp,1
-  b.LS \end
-.endm
-
 // A read before the fork survives both arms of a pure conditional.
 Lopt_before_join:
   ldr x2,[x5,NODE_IMM]
@@ -207,6 +182,8 @@ Lopt_before_join:
 // A method call has one path per cached receiver. Guard the prototype
 // slots in the preheader, then select by kind and prototype.
 Lopt_pick:
+  bl Lopt_fresh_field
+  cbnz w0,Lopt_result
   // A preceding method guard can determine the exact field offset.
   ldr x0,[CTX,OPT_MUTABLE]
   cbnz x0,Lopt_dynamic

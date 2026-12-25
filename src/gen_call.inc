@@ -337,41 +337,6 @@ Lgen_spread:
   st(A,S,GEN_TEMP)
   leave
 
-#ifdef __aarch64__
-// super without spread calls the parent in a frame like that of Lgen_new.
-// The register of the constructor frame is below it.
-// In: A = register of the constructor frame, B = argument count, R = node
-Lgen_super_enter:
-  entry
-  keep(A,B)
-  ld(A,S,GEN_TEMP)
-  plus(A,1)
-  bits(A,1)
-  keep(A,A)
-  plus(A,FRAME_HEADER-1)
-  st(A,S,GEN_TEMP)
-  invoke(Lgen_temp)
-  gen_op OP_SuperPrepare
-  ld(B,SP,0)
-  plus(B,6)
-  imm(A,OP_Star)
-  invoke(Lgen_op_reg)
-  ld(A,R,AST_A)
-  invoke(Lgen_argument_list)
-  take(B,C)
-  plus(B,8)
-  imm(A,OP_SuperEnter)
-  invoke(Lgen_op_reg)
-  take(B,C)
-  st16(c,J,0)
-  mvn A,B
-  st16(a,J,2)
-  plus(J,4)
-  imm(A,OP_SuperBind)
-  invoke(Lgen_op_reg)
-  leave
-#endif
-
 Lgen_new:
   // The frame of the constructor, as for a call.
   ld(A,S,GEN_TEMP)

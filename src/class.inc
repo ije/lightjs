@@ -582,22 +582,6 @@ Lderived_result:
 // Preserves: P, K, J, S, R
 Lsuper_bind:
   entry
-  mov R,A
-  shlq(R,4)
-  plus(R,B)
-  ld(R,R,8)
-  invoke(Lsuper_construct)
-  mov B,R
-  invoke(Lsuper_finish)
-  leave
-
-// Run the parent constructor on the hidden receiver.
-// In: as Lsuper_bind
-// Out: A = object
-// Clobbers: B, C, D, E, F, G, H, T
-// Preserves: P, K, J, S, R
-Lsuper_construct:
-  entry
   keep(K,R)
   mov R,A
   shlq(R,4)
@@ -635,26 +619,21 @@ Lsuper_construct:
 1:
   st(D,R,8)
   invoke(Linvoke_ctor)
-  take(K,R)
-  leave
-
-// Bind this and initialize the fields of the class.
-// In: A = object, B = constructor frame, K = register frame
-// Out: A = this
-// Clobbers: B, C, D, E, F, G, H, T
-// Preserves: P, K, J, S, R
-Lsuper_finish:
-  ld(C,B,RECEIVER)
+  ld(C,K,RECEIVER)
   imm(D,Tag)
   cmp C,D
   ne Lthrow_reference_error
-  st(A,B,RECEIVER)
+  st(A,K,RECEIVER)
   // Bind before running fields: an initializer can call an escaped arrow.
-  st(A,K,FRAME_THIS)
-  ld(C,B,SELF)
+  ld(D,SP,0)
+  st(A,D,FRAME_THIS)
+  ld(C,K,SELF)
   untag C
-  ld(B,C,INSTANCE_LIST)
-  jump Lclass_fields
+  fused_fields B,C,D
+  invoke(Lclass_fields)
+  mov D,R
+  take(K,R)
+  leave
 
 // Default derived constructors forward the argument area unchanged.
 Linvoke_ctor:
@@ -829,7 +808,7 @@ Lderived_proto:
   take(C,R)
   st(C,R,0)
   untag C
-  ld(B,C,INSTANCE_LIST)
+  fused_fields B,C,D
   invoke(Lclass_fields)
   leave
 2:

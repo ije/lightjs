@@ -459,6 +459,11 @@ Lconstruct_prototype:
   mov D,R
   leave
 3:
+  keep(C,C)
+  mov A,D
+  invoke(Lfuse_warm)
+  take(C,D)
+  jnz(A,2b)
   st(C,S,NEW_TARGET)
   take(A,B)
   invoke(Linvoke_ctor)

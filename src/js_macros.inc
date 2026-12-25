@@ -733,3 +733,15 @@
   ne \yes
 989:
 .endm
+
+// The initializers of an activation that began before its class was fused.
+.macro fused_fields dst,closure,tmp
+  ld(\dst,\closure,INSTANCE_LIST)
+  ld(\tmp,\closure,8)
+  ld(\tmp,\tmp,FNDESC_FUSED)
+  cmp \tmp,4096
+  negv 981f
+  ld(\dst,\closure,STATIC_LIST)
+  ld(\dst,\dst,FUSE_LIST)
+981:
+.endm

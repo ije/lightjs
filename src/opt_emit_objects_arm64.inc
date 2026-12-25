@@ -81,11 +81,19 @@ Lopt_check_ctor:
   ldr x10,[x10,24]
   and x10,x10,0xffffffffffff
 3:
+  // The plan checked that the chain ends in Object.prototype.
   bl Ljit_depend
   cbz x0,7f
-  add x10,S,OBJECT_PROTO
-  bl Ljit_depend
-  cbz x0,7f
+  add x0,S,OBJECT_PROTO
+  cmp x10,x0
+  b.EQ 4f
+  ldr x10,[x10,PROTO]
+  eor x10,x10,OBJECT_TAG
+  sub x0,x10,S
+  cmp x0,x24
+  b.LO 3b
+  b 7f
+4:
   ldr x10,[STA,NODE_IMM]
   ldr x10,[x10]
   and x10,x10,0xffffffffffff

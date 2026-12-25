@@ -242,14 +242,29 @@ Ljit_scan_fields:
 2:
   ldrh w0,[x12],2
   ldrsh x2,[x12]
+  cmp x1,x2
+  b.NE Ljit_scan_field_fail
+  mov x3,x12
   cmp w0,OP_SetNamedAdd
-  ccmp x1,x2,0,EQ
+  b.EQ 22f
+  // Below a longer prototype chain the last record has the transition.
+  cmp w0,OP_SetNamedPoly
   b.NE Ljit_scan_field_fail
   ldr w0,[x12,4]
+  cbnz w0,Ljit_scan_field_fail
+  ldr x3,[x12,IC_SET_ADD]
+  cbz x3,Ljit_scan_field_fail
+  tbnz x3,0,Ljit_scan_field_fail
+  ldr w0,[x3]
+  cbz w0,Ljit_scan_field_fail
+  sub x0,x0,1
+  add x3,x3,x0,lsl 6
+22:
+  ldr w0,[x3,4]
   sub x0,x0,32
   cmp x0,x16,lsl 3
   b.NE Ljit_scan_field_fail
-  ldp x0,x1,[x12,8]
+  ldp x0,x1,[x3,8]
   cbnz x16,3f
   lsr x0,x0,48
   cmp x0,SHAPE_KIND+1

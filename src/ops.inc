@@ -210,8 +210,6 @@
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2
-  \row OP_SuperEnter,6,3,2,0,Ljit_op_interp,0
-  \row OP_SuperBind,2,1,1,0,Ljit_op_interp,0
 #endif
   .if Lop_row != OP_COUNT
   .error "opcode count"

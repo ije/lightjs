@@ -269,7 +269,8 @@ Lopt_at_read:
 1:
   cbnz w4,11f
   ldr x6,[CTX,OPT_RESIZE]
-  tbnz x6,0,Lopt_fail
+  tst x6,1
+  b.NE Lopt_fail
   mov x6,2
   str x6,[CTX,OPT_RESIZE]
 11:

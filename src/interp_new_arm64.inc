@@ -13,6 +13,7 @@ Linterp_new:
   ldrh w10,[PC],IC_NEW-2
   interp_save
   add x11,K,x9,lsl 3
+Linterp_new_again:
   mov x9,0
   bl Linterp_new_this
   b.NE Linterp_new_generic
@@ -25,6 +26,11 @@ Linterp_new:
 // Only retain a dynamic descriptor while its calling code keeps the
 // same eval compilation alive. Other sites use the polymorphic path.
 Linterp_record_target:
+  // A fused class replaces the descriptor that this site knows.
+  ldr x16,[x14,FNDESC_FUSED]
+  cmp x15,x16
+  ccmp x16,0,4,EQ
+  csel x15,xzr,x15,NE
   cbnz x15,2f
   ldr x16,[S,POOL_START]
   cmp x14,x16
@@ -82,6 +88,8 @@ Linterp_new_generic:
   mov ACC,A
   interp_next
 0:
+  bl Linterp_new_fused
+  b.EQ Linterp_new_again
   bl Linterp_new_derived
   b.NE 3f
   interp_next
@@ -210,6 +218,7 @@ Linterp_jit_new:
   bl Linterp_new_alloc
   b 2f
 1:
+Linterp_jit_new_again:
   bl Linterp_new_this
   b.NE 3f
 2:
@@ -224,6 +233,9 @@ Linterp_jit_new:
   bl Linterp_empty_array
   b 4f
 1:
+  bl Linterp_new_fused
+  mov x9,0
+  b.EQ Linterp_jit_new_again
   // x23 is the return address here and the result there.
   str x23,[sp,-16]!
   bl Linterp_new_derived
@@ -491,11 +503,28 @@ Linterp_validate_this:
   ldr x3,[x2]
   cbnz x3,Linterp_new_fallback
 21:
-  eor x4,x4,OBJECT_TAG
+  // The chain has to end in Object.prototype after a few dictionaries.
+  mov x1,PLAN_CHAIN
   add x3,S,OBJECT_PROTO
+  cmp x2,x3
+  b.EQ 24f
+23:
+  eor x4,x4,OBJECT_TAG
   cmp x4,x3
-  ccmp x2,x3,4,NE
-  b.NE Linterp_new_fallback
+  b.EQ 24f
+  sub x2,x4,S
+  cmp x2,x24
+  b.HS Linterp_new_fallback
+  cmp x2,COMPACT_SIZE
+  b.LO Linterp_new_fallback
+  ldp x2,x16,[x4]
+  cbz x2,Linterp_new_fallback
+  cbnz x16,Linterp_new_fallback
+  ldr x4,[x4,PROTO]
+  subs x1,x1,1
+  b.NE 23b
+  b Linterp_new_fallback
+24:
   ldr x17,[x9,56]
   str x30,[sp,-16]!
   cbz x17,602f
@@ -504,11 +533,15 @@ Linterp_validate_this:
 6:
   ldr x1,[x17,x16]
   and x2,x15,0xffffffffffff
+59:
   bl Lscan_linear
   cbnz x3,60f
-  add x2,S,OBJECT_PROTO
-  bl Lscan_linear
-  cbz x3,601f
+  add x3,S,OBJECT_PROTO
+  cmp x2,x3
+  b.EQ 601f
+  ldr x2,[x2,PROTO]
+  eor x2,x2,OBJECT_TAG
+  b 59b
 60:
   ldr x4,[x3,24]
   bic x4,x4,ENUMERABLE+CONFIG
@@ -570,13 +603,15 @@ Linterp_validate_this:
   and x2,x15,0xffffffffffff
   ldr x4,[x2,8]
   str x4,[x9,IC_FIELDS_KIND]
-  // A new descriptor on either prototype can hide a writable field.
-  ldr x4,[x2,NONEXT]
+  // A new descriptor on any prototype can hide a writable field.
+  add x3,S,OBJECT_PROTO
+62:
+  ldp x1,x4,[x2,PROTO]
   orr x4,x4,WATCHED_PROTO
   str x4,[x2,NONEXT]
-  ldr x4,[S,OBJECT_PROTO+NONEXT]
-  orr x4,x4,WATCHED_PROTO
-  str x4,[S,OBJECT_PROTO+NONEXT]
+  cmp x2,x3
+  eor x2,x1,OBJECT_TAG
+  b.NE 62b
   cbz x11,8f
   ldp x17,B,[x9,56]
   cbz x17,Linterp_new_forward
@@ -764,6 +799,20 @@ Linterp_new_instance:
   ldr x16,[x14,FLAGS]
   tbnz x16,HAS_FIELDS_BIT,1f
   tbz x16,DERIVED_BIT,Linterp_new_shape
+  stp x9,x10,[sp,-64]!
+  stp x11,x12,[sp,16]
+  stp x13,x15,[sp,32]
+  stp x0,x30,[sp,48]
+  mov A,x13
+  bl Lfuse_warm
+  mov x16,A
+  ldp x9,x10,[sp]
+  ldp x11,x12,[sp,16]
+  ldp x13,x15,[sp,32]
+  ldp x0,x30,[sp,48]
+  add sp,sp,64
+  ldr x14,[x13,8]
+  cbnz x16,Linterp_new_shape
   stp x30,x0,[sp,-16]!
   mov x7,x13
   bl Linterp_default_parent
@@ -948,7 +997,7 @@ Linterp_super_bind:
   mov ACC,x0
   ldr x13,[x2,SELF]
   eor x13,x13,FUNCTION_TAG
-  ldr x1,[x13,INSTANCE_LIST]
+  fused_fields x1,x13,x3
   cbz x1,6f
   ldr x14,[x13,8]
   str x1,[sp,SUPER_PARENT]
@@ -1038,6 +1087,27 @@ Linterp_call_array:
   eor x13,x12,FUNCTION_TAG
   ldr x14,[x13,8]
   b Linterp_call
+
+// In: x12 = constructor
+// Out: EQ if it is a derived class that has just been fused, else NE
+// Clobbers: every register not preserved
+// Preserves: x10-x12, P, K, J, S, x23-x29
+Linterp_new_fused:
+  stp x10,x11,[sp,-32]!
+  stp x12,x30,[sp,16]
+  eor A,x12,FUNCTION_TAG
+  sub x9,A,S
+  cmp x9,x24
+  mov x9,A
+  mov A,0
+  b.HS 1f
+  mov A,x9
+  bl Lfuse_warm
+1:
+  cmp A,1
+  ldp x12,x30,[sp,16]
+  ldp x10,x11,[sp],32
+  ret
 
 #define DERIVED_PAIR  48
 #define DERIVED_FRAME 64

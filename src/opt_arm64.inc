@@ -153,6 +153,30 @@
 .macro opt_node dst,idx
   ssa_address \dst,x26,\idx
 .endm
+// Keep common reads on one straight-line path.
+.macro opt_scan_end op,tmp,end
+  cmp \op,OP_Call
+  b.EQ \end
+  // A short-circuit predicate skips the final operand on one edge.
+  cmp \op,SSAOP_BOOL
+  b.NE 981f
+  ldr \tmp,[x5,NODE_BASE]
+  cbnz \tmp,\end
+981:
+  cmp \op,SSAOP_EDGE
+  b.EQ \end
+  cmp \op,SSAOP_JOIN
+  b.EQ \end
+  cmp \op,SSAOP_ELSE
+  b.EQ \end
+  cmp \op,SSAOP_SKIP
+  b.EQ \end
+  cmp \op,SSAOP_MEETUP
+  b.EQ \end
+  sub \tmp,\op,SSAOP_INNER
+  cmp \tmp,1
+  b.LS \end
+.endm
 // Record a use that is not only a snapshot. Clobbers x5.
 .macro opt_real_use id,pos
   ldr x5,[CTX,OPT_USES]

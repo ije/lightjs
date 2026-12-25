@@ -305,6 +305,12 @@
 // Eight decoded strings: source, UTF-16 data, unit count and source end.
 #define UNIT_VIEWS 0x2c00
 #define UNIT_NEXT 0x2d00
+// Fused constructors (fuse.inc) lie below HEAP_START. The end of the next one
+// is behind the cursor of the names, or in the first word without them.
+#define FUSE_BYTES 0x40000
+#define FUSE_LIST 0          // record of a fused class: the original INSTANCE_LIST
+#define FUSE_CHILDREN 8      // cells with the next cell and a fused subclass
+#define FUSE_RECORD 16
 // Each script runs on its own stack. Running code and a nested compilation
 // can each use STACK_BUDGET. Calls stop earlier to leave room for an error.
 #define STACK_TOP 0x2d18
@@ -607,7 +613,7 @@
 #define REFLECT_THIS 3584
 #define INSTANCE_LIST 48
 #define HOME_OBJECT 48
-#define STATIC_LIST 64
+#define STATIC_LIST 64  // only used to define the class. A fused one keeps its FUSE_* record here
 #define ARRAY_PROTO 3360
 
 // Dense array header. Capacity and element flags share a word.
@@ -1440,12 +1446,14 @@ _\name:
 #ifdef __aarch64__
 #define FNDESC_ENTRIES   176  // JIT_ENTRIES bytecode offsets where optimized code often leaves, in the
                           // shape pool, or 0. The last word is 1 if the baseline lacks one
-#define FNDESC_SIZE      184
+#define FNDESC_FUSED     184  // see fuse.inc
+#define FNDESC_SIZE      192
 #else
 #define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code
 #define FNDESC_BASE_JIT  184
 #define FNDESC_NOSPEC    192  // failed guesses in the shape pool, two bits per bytecode unit, or 0
-#define FNDESC_SIZE      200
+#define FNDESC_FUSED     200  // see fuse.inc
+#define FNDESC_SIZE      208
 #endif
 
 // Interpreter frame, relative to K. Register i is at K-8-8i.
@@ -1504,6 +1512,7 @@ _\name:
 #define IC_FIELDS_KIND    32     // direct prototype's shape, zero for dictionaries
 #define IC_FIELDS_ZERO    40     // one bit per field with a falsy-to-zero default
 #define IC_FIELDS_APPLY   112   // inherited Function.prototype.apply slot
+#define PLAN_CHAIN        8      // prototypes below Object.prototype that a plan can watch
 #define IC_FIELDS_SIZE    120    // then a source instruction per initialized field
 #define INTERP_SLOT_SHIFT 7
 #define FRAME_HEADER    9    // registers a call site reserves in front of the arguments
@@ -1700,9 +1709,7 @@ _\name:
 #ifdef __aarch64__
 #define OP_ApplyArgs 194      // r receiver, resolved method in acc
 #define OP_LocalClosure 195   // function descriptor
-#define OP_SuperEnter 196     // r callee frame, argument count, r constructor frame
-#define OP_SuperBind 197      // r constructor frame, result of its parent in acc
-#define OP_COUNT 198
+#define OP_COUNT 196
 #else
 #define OP_COUNT 194
 #endif
