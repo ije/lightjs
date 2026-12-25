@@ -159,6 +159,10 @@ Lparse_var_next:
   ld(B,R,AST_C)
   invoke(Lparse_pattern)
   keep(A,A)
+  cmp K,58
+  ne 111f
+  invoke(Lparse_variable_type)
+111:
   cmp K,61
   eq 13f
   ld(B,S,PARSE_NO_IN)
@@ -185,6 +189,10 @@ Lparse_var_next:
   ld32(c,B,AST_POS)
   st32(c,A,VAR_INIT)
   invoke(Llex_next)
+  cmp K,58
+  ne 122f
+  invoke(Lparse_variable_type)
+122:
   cmp K,61
   eq 13f
   ld(B,R,AST_C)

@@ -14,32 +14,19 @@ Lparse_expression:
   keep(A,R)
 1:
   invoke(Llex_next)
+  // Only an arrow head can have a trailing comma or a rest parameter. Stop
+  // at the comma, which Lparse_primary_group alone accepts.
   cmp K,41
-  ne 10f
-  // A trailing comma is only valid in the cover grammar of an arrow.
-  ld(B,S,TOK_START)
-  invoke(Lparse_peek)
-  cmp A,TOK_ARROW
-  ne Lcompile_reject
-  take(A,B)
-  leave
-10:
+  eq 10f
   cmp K,TOK_SPREAD
   ne 11f
-  // So is a rest parameter.
-  invoke(Lparse_spread_item)
-  cmp K,41
-  ne Lcompile_reject
-  keep(A,A)
-  ld(B,S,TOK_START)
-  invoke(Lparse_peek)
-  cmp A,TOK_ARROW
-  ne Lcompile_reject
+10:
+  ld(P,S,TOK_START)
+  imm(K,44)
   take(A,B)
-  jump 12f
+  leave
 11:
   invoke(Lparse_assign)
-12:
   ld(B,SP,8)
   st(A,B,AST_NEXT)
   st(A,SP,8)
@@ -115,10 +102,19 @@ Lparse_assign:
   leave
 10:
   ld(R,S,TOK_START)
+  // <T>(x) => x
+  cmp K,60
+  eq 15f
   invoke(Lparse_async_ahead)
+  cmp A,60
+  ne 100f
+  invoke(Lparse_async_generic)
+  jnz(A,14f)
+100:
   cmp A,TOK_NAME
   ne 101f
   ld(B,S,PARSE_NO_IN)
+  mask(B,NO_IN_FOR)
   jz(B,14f)
   // In a for head, distinguish async of => ... from async of <iterable>.
   mov B,R
@@ -297,13 +293,32 @@ Lparse_conditional:
   st(R,A,AST_A)
   mov R,A
   invoke(Llex_next)
-  invoke(Lparse_assign_in)
+  // An optional parameter of an arrow head: x?: T, x?, or x?)
+  cmp K,58
+  eq 8f
+  cmp K,44
+  eq 8f
+  cmp K,41
+  eq 8f
+  ld(B,S,PARSE_NO_IN)
+  keep(B,B)
+  imm(B,NO_IN_COLON)
+  st(B,S,PARSE_NO_IN)
+  invoke(Lparse_assign)
+  take(B,C)
+  st(B,S,PARSE_NO_IN)
   st(A,R,AST_B)
   parse_expect 58
   invoke(Lparse_assign)
   st(A,R,AST_C)
   mov A,R
 9:
+  leave
+8:
+  // Return at the ? for Lparse_arrow_head. No other caller accepts it.
+  ld(P,S,TOK_START)
+  imm(K,63)
+  ld(A,R,AST_A)
   leave
 
 // Operators that bind tighter than A.
@@ -315,6 +330,7 @@ Lparse_binary:
   cmp A,7
   hs Lcompile_reject
   ld(A,S,PARSE_NO_IN)
+  mask(A,NO_IN_FOR)
   jnz(A,Lcompile_reject)
   invoke(Lparse_ident)
   mov R,A
@@ -353,6 +369,7 @@ Lparse_binary_next:
   cmp K,TOK_IN
   ne 3f
   ld(D,S,PARSE_NO_IN)
+  mask(D,NO_IN_FOR)
   jnz(D,3f)
   imm(B,7)
   imm(C,InOp)
@@ -442,8 +459,44 @@ Lparse_binary_next:
   mov A,R
   jump Lparse_binary_next
 Lparse_binary_done:
+  cmp K,TOK_NAME
+  eq Lparse_binary_as
+Lparse_binary_end:
   plus(SP,16)
   leave
+Lparse_binary_as:
+  // x as T and x as const bind like a comparison.
+  ld(D,SP,0)
+  cmp D,7
+  hs Lparse_binary_end
+  ld(D,S,TOK_NL)
+  jnz(D,Lparse_binary_end)
+  mov R,A
+  parse_word Las_word
+  mov A,R
+  ne Lparse_binary_end
+  invoke(Llex_next)
+  cmp K,TOK_CONST
+  ne 1f
+  invoke(Llex_next)
+  jump 2f
+1:
+  invoke(Lparse_type)
+2:
+  // The result is no assignment target or operand of a tighter operator.
+  cmp K,61
+  eq Lcompile_reject
+  cmp K,TOK_ASSIGN_OP
+  eq Lcompile_reject
+  mov A,R
+  cmp K,256
+  hs Lparse_binary_next
+  addr(B,Llex_precedence)
+  plus(B,K)
+  byte(b,B,0)
+  cmp B,7
+  ls Lparse_binary_next
+  jump Lcompile_reject
 
 Lparse_await_flags:
   ld(B,S,PARSE_FN)

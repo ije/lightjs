@@ -41,9 +41,11 @@ Lclass_words:
   .byte 0
 .p2align 2
 Lspan_word:
+  addr(B,Lclass_words)
+// The same for the table of counted words at B.
+Lspan_word_in:
   mov T,D
   minus(D,C)
-  addr(B,Lclass_words)
   imm(A,0)
 1:
   byte(e,B,0)

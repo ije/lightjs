@@ -949,7 +949,9 @@ _\name:
 #define INTERP_PC         0x17d8  // bytecode pc of the innermost frame at its last call out
 #define GEN_HANDLERS      0x17e0  // try ranges of the current function: base, next
 #define GEN_HANDLER_POS   0x17e8
-#define PARSE_NO_IN       0x17f0  // nonzero while parsing a for-init: in ends the expression
+#define PARSE_NO_IN       0x17f0  // tokens that end the expression (NO_IN_*)
+#define NO_IN_FOR         1       // in, while parsing a for-init
+#define NO_IN_COLON       2       // a colon after ), in a conditional or a case
 #define GEN_LABELS        0x17f8  // labels for the next loop or switch record
 #define RT_DISPATCH       0x1800 // interpreter entries for machine code
 #define RT_RETURN         0x1808

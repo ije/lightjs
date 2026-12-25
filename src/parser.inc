@@ -18,7 +18,15 @@
   invoke(Lparse_new_node)
 .endm
 
+// Compare the token's source text with a word.
+.macro parse_word word
+  addr(A,\word)
+  ld(B,S,TOK_START)
+  invoke(Lmodule_spelling)
+.endm
+
 #include "parser_lexer.inc"
+#include "parser_type.inc"
 #include "parser_scope.inc"
 #include "parser_statements.inc"
 #include "parser_class.inc"

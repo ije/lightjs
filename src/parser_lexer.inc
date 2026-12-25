@@ -124,7 +124,28 @@ Llex_lazy_keywords:
   .short 2
   .asciz "arguments"
   .short 0
+// More words for the types of its parameters.
+Llex_type_keywords:
+  .short TOK_TYPEOF
+  .asciz "typeof"
+  .short TOK_VOID
+  .asciz "void"
+  .short TOK_NEW
+  .asciz "new"
+  .short TOK_EXTENDS
+  .asciz "extends"
+  .short TOK_IMPORT
+  .asciz "import"
+  .short 0
 .p2align 2
+
+// Add the keywords of types to the name table of a preparsed function.
+// Preserves: P, K, S, R
+Llex_enter_type_keywords:
+  entry
+  keep(P,K)
+  addr(P,Llex_type_keywords)
+  jump 1f
 
 // Enter keywords in the name table.
 Llex_keywords:

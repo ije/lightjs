@@ -62,6 +62,15 @@ Lparse_statements:
   jz(R,21f)
   cmp K,TOK_STRING
   ne 21f
+  // "use strict" as T and "use strict"! are no directives.
+  ld(B,S,TOK_START)
+  invoke(Lparse_peek)
+  jnz(D,201f)
+  cmp A,33
+  eq 21f
+  cmp A,TOK_NAME
+  eq 21f
+201:
   ld(A,S,TOK_START)
   mov B,P
   minus(B,A)
@@ -277,7 +286,15 @@ Lparse_stmt_class:
   cmp K,64
   eq 11f
   cmp K,TOK_CLASS
-  ne Lparse_stmt_async
+  eq 11f
+  invoke(Lparse_type_head)
+  jz(A,Lparse_stmt_async)
+  cmp A,3
+  eq 11f
+  cmp R,1
+  ne Lcompile_reject
+  invoke(Lparse_type_declaration)
+  leave
 11:
   cmp R,1
   ne Lcompile_reject

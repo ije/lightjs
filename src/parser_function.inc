@@ -364,6 +364,12 @@ Lparse_function_scope:
   imm(A,SCOPE_FUNCTION)
   invoke(Lparse_scope_open)
   st(A,R,FUNC_SCOPE)
+  cmp K,60
+  ne 30f
+  invoke(Lparse_group)
+  cmp K,40
+  ne Lcompile_reject
+30:
   cmp K,40
   eq 31f
   ld(B,R,FUNC_FLAGS)
@@ -385,6 +391,18 @@ Lparse_function_scope:
   jump Lparse_parameters_done
 31:
   parse_expect 40
+  cmp K,TOK_THIS
+  ne 311f
+  // A this parameter only has a type.
+  ld(A,R,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_ARROW)
+  jnz(A,Lcompile_reject)
+  invoke(Llex_next)
+  parse_annotation
+  cmp K,44
+  ne Lparse_parameters_close
+  invoke(Llex_next)
+311:
   cmp K,41
   eq Lparse_parameters_close
 Lparse_parameter_next:
@@ -408,6 +426,7 @@ Lparse_parameter_next:
   invoke(Lparse_primary)
   imm(B,0)
   keep(B,A)
+  parse_annotation
   imm(A,0)
   cmp K,61
   ne 40f
@@ -421,6 +440,18 @@ Lparse_parameter_next:
   imm(B,0)
   keep(A,B)
   invoke(Llex_next)
+  cmp K,63
+  ne 461f
+  // An optional parameter has no initializer and is no rest parameter.
+  ld(B,R,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_REST)
+  jnz(B,Lcompile_reject)
+  invoke(Llex_next)
+  parse_annotation
+  cmp K,61
+  eq Lcompile_reject
+461:
+  parse_annotation
   cmp K,61
   eq 47f
   ld(B,R,FUNC_FLAGS)
@@ -520,6 +551,7 @@ Lparse_parameters_close:
   st(A,R,FUNC_FLAGS)
 50:
   parse_expect 41
+  parse_annotation
 Lparse_parameters_done:
   ld(A,R,FUNC_NLOCALS)
   st(A,R,FUNC_NPARAMS)

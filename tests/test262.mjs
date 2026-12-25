@@ -16,6 +16,9 @@ if (!existsSync(root)) {
   execFileSync('git', ['clone', '--depth', '1', 'https://github.com/tc39/test262.git', checkout], { stdio: 'inherit' })
 }
 
+// Type annotations make this source valid: class X { x: 1 }
+const excluded = join(root, 'staging/sm/syntax/class-error.js')
+
 const files = new Set()
 for (const group of groups.length ? groups : ['.']) {
   const target = resolve(root, group)
@@ -42,7 +45,7 @@ for (const group of groups.length ? groups : ['.']) {
     console.error('No tests in ' + target)
     process.exit(1)
   }
-  for (const file of selected.sort()) files.add(file)
+  for (const file of selected.sort()) if (file !== excluded) files.add(file)
 }
 
 const host = `console.log = function log() {};

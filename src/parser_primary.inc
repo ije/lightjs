@@ -184,6 +184,15 @@ Lparse_primary_name:
   invoke(Lparse_async_function)
   leave
 11:
+  ld(B,S,TOK_START)
+  mov A,P
+  minus(A,B)
+  cmp A,8
+  ne 12f
+  invoke(Lparse_type_head)
+  cmp A,3
+  eq Lparse_primary_class
+12:
   invoke(Lparse_ident)
   jump Lparse_primary_consume
 Lparse_primary_number:
@@ -269,19 +278,21 @@ Lparse_primary_group:
   plus(R,1)
   jump 20b
 21:
-  cmp K,TOK_SPREAD
-  ne 11f
-  invoke(Lparse_spread_item)
-11:
   cmp K,41
+  eq 23f
+  cmp K,TOK_SPREAD
   ne 2f
-  invoke(Llex_next)
-  cmp K,TOK_ARROW
-  ne Lcompile_reject
-  parse_node AST_SEQUENCE,24
-  leave
+  invoke(Lparse_spread_item)
+  jump 23f
 2:
   invoke(Lparse_expression_in)
+  cmp K,41
+  eq 22f
+  jnz(R,Lcompile_reject)
+23:
+  invoke(Lparse_arrow_head)
+  parse_node AST_SEQUENCE,24
+  leave
 22:
   keep(R,R)
   mov R,A
@@ -311,9 +322,15 @@ Lparse_primary_group:
   parse_continue Lparse_expression_in
   jump 22b
 4:
+  cmp K,58
+  ne 5f
+  invoke(Lparse_arrow_type)
+5:
   leave
 Lparse_primary_class:
   cmp K,64
+  eq 11f
+  cmp K,TOK_NAME
   eq 11f
   cmp K,TOK_CLASS
   ne Lparse_primary_function
@@ -523,6 +540,7 @@ Lparse_object_next:
   imm(C,OwnNamed)
   st(C,B,AST_C)
   invoke(Llex_next)
+  invoke(Lparse_method_type)
   cmp K,40
   ne Lcompile_reject
   take(A,B)
@@ -535,6 +553,7 @@ Lparse_object_next:
   ld(D,S,TOK_VALUE)
   keep(K,D)
   invoke(Llex_next)
+  invoke(Lparse_method_type)
   take(C,D)
   ld(B,SP,8)
   cmp C,TOK_NAME
