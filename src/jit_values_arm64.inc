@@ -584,8 +584,10 @@ Ljit_isrc:
 9:
   ldr x30,[sp],16
   ret
-// Convert d[w2] modulo 2^32. On older ARM64, subtract the whole
-// multiples of 2^32 before converting to keep the low bits of large values.
+// Convert d[w2] modulo 2^32 and clear the high half, as fjcvtzs does. On
+// older ARM64 a value of 2^63 or more saturates: the fraction of
+// value / 2^32 then holds its low bits. d[w2] can be d30 or d31 itself, so
+// it takes the quotient while the other one takes the fraction.
 .macro jit_to_int dest
 #ifdef __ARM_FEATURE_JCVT
   jit_ins fjcvtzs w0,d0
@@ -593,27 +595,64 @@ Ljit_isrc:
   orr w0,w0,w2,lsl 5
   str w0,[J],4
 #else
-  jit_ins mov x0,0x3df0000000000000
+  jit_ins fcvtzs x0,d0
   orr w0,w0,\dest
-  str w0,[J],4
-  jit_ins fmov d30,x0
-  orr w0,w0,\dest,lsl 5
-  str w0,[J],4
-  jit_ins fmul d31,d0,d30
   orr w0,w0,w2,lsl 5
   str w0,[J],4
-  jit_emit frintz d31,d31
-  jit_ins mov x0,0x41f0000000000000
-  orr w0,w0,\dest
-  str w0,[J],4
-  jit_ins fmov d30,x0
+  jit_ins cmp x0,1
   orr w0,w0,\dest,lsl 5
   str w0,[J],4
-  jit_ins fmsub d31,d31,d30,d0
-  orr w0,w0,w2,lsl 10
+  jit_ins ccmn x0,1,1,VC
+  orr w0,w0,\dest,lsl 5
   str w0,[J],4
-  jit_ins fcvtzs x0,d31
+  jit_emit b.VC .+48
+  stp x16,x17,[sp,-16]!
+  // w16 = fraction register, w17 = quotient register
+  mov w16,31
+  mov w17,30
+  cmp w2,31
+  csel w16,w17,w16,EQ
+  eor w17,w16,1
+  jit_ins fmov x0,d0
   orr w0,w0,\dest
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+  // 0.25 squared four times is 2^-32.
+  jit_ins fmov d0,0.25
+  orr w0,w0,w16
+  str w0,[J],4
+  jit_ins fmul d0,d0,d0
+  orr w0,w0,w16
+  orr w0,w0,w16,lsl 5
+  orr w0,w0,w16,lsl 16
+  stp w0,w0,[J],8
+  stp w0,w0,[J],8
+  jit_ins fmul d0,d0,d0
+  orr w0,w0,w16
+  orr w0,w0,w2,lsl 5
+  orr w0,w0,w16,lsl 16
+  str w0,[J],4
+  jit_ins frintz d0,d0
+  orr w0,w0,w17
+  orr w0,w0,w16,lsl 5
+  str w0,[J],4
+  jit_ins fsub d0,d0,d0
+  orr w0,w0,w16
+  orr w0,w0,w16,lsl 5
+  orr w0,w0,w17,lsl 16
+  str w0,[J],4
+  jit_ins fmov d0,x0
+  orr w0,w0,w17
+  orr w0,w0,\dest,lsl 5
+  str w0,[J],4
+  jit_ins fcvtzs x0,d0,32
+  orr w0,w0,\dest
+  orr w0,w0,w16,lsl 5
+  str w0,[J],4
+  ldp x16,x17,[sp],16
+  jit_ins mov w0,w0
+  orr w0,w0,\dest
+  orr w0,w0,\dest,lsl 16
   str w0,[J],4
 #endif
 .endm

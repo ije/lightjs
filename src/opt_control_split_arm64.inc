@@ -288,8 +288,13 @@ Lopt_unknown_arm:
   ldr x0,[CTX,OPT_DEPTH]
   cbnz x0,Lopt_untrained_arm
   ldur x0,[BCP,10]
-  cbnz x0,Lopt_invoke
-  b Lopt_untrained_arm
+  cbz x0,Lopt_untrained_arm
+  // The snapshot after the store resumes behind this instruction.
+  ldr x0,[CTX,JIT_CODE]
+  sub x0,BCP,x0
+  str x0,[CTX,JIT_POS]
+  str x0,[CTX,JIT_DPOS]
+  b Lopt_invoke
 // The rest of a function can be cold after a hot return or loop.
 Lopt_cold_tail:
   ldr x0,[CTX,OPT_DEPTH]
