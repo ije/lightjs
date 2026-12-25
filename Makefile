@@ -17,6 +17,8 @@ ifeq ($(OS),Darwin)
   TARGET := -arch $(CPU:x64=x86_64)
 else ifeq ($(CPU),arm64)
   $(OUT)/wasm_engine.o: TARGET := -march=armv8.2-a+dotprod
+  # Values hold 47-bit addresses. Linux loads position-independent code above them.
+  LDFLAGS += -no-pie
 endif
 
 BUILD = $(CC) $(TARGET) $(CPPFLAGS)
@@ -52,10 +54,10 @@ endif
 	mv $@.tmp $@
 
 $(OUT)/bench: tests/bench.c $(LIB)
-	$(BUILD) $(CFLAGS) $^ $(LDLIBS) -o $@
+	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(OUT)/test262: tests/test262.c $(OUT)/engine_test262.o $(HOST)
-	$(BUILD) -DLJS_TEST262 $(CFLAGS) $^ $(LDLIBS) -o $@
+	$(BUILD) -DLJS_TEST262 $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 bench test262: %: $(OUT)/%
 	@$(NODE) tests/$@.mjs

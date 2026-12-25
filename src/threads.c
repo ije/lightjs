@@ -97,7 +97,16 @@ struct threads *js_threads(ljs_script *s, int create) {
     struct threads *g = calloc(1, sizeof *g);
     if (!g) return NULL;
     pthread_mutex_init(&g->lock, NULL);
+#ifdef __APPLE__
     pthread_cond_init(&g->signal, NULL);
+#else
+    // Deadlines must not move when the wall clock is set.
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&g->signal, &attr);
+    pthread_condattr_destroy(&attr);
+#endif
     g->main = root;
     *slot = g;
   }
@@ -140,7 +149,7 @@ static void suspend(struct threads *g, double until) {
   pthread_cond_timedwait_relative_np(&g->signal, &g->lock, &delta);
 #else
   struct timespec t;
-  clock_gettime(CLOCK_REALTIME, &t);
+  clock_gettime(CLOCK_MONOTONIC, &t);
   t.tv_nsec += delta.tv_nsec;
   t.tv_sec += delta.tv_sec + t.tv_nsec / 1000000000;
   t.tv_nsec %= 1000000000;

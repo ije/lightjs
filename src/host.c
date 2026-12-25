@@ -20,6 +20,32 @@
 #endif
 #define MAP_FLAGS (MAP_PRIVATE | MAP_ANON | MAP_NORESERVE)
 
+// Values hold addresses in 47 bits. Linux on ARM64 maps from the top of a
+// larger space unless the hint names a free range, so walk hints below the limit.
+static void *map_pages(size_t size, int prot, int flags) {
+#if defined(__linux__) && defined(__aarch64__)
+  static uintptr_t cursor;
+  // Start at an address that follows the layout of the process.
+  const uintptr_t low = ((uintptr_t)1 << 44) + (((uintptr_t)&cursor >> 12 & 0xfff) << 32);
+  const uintptr_t high = (uintptr_t)1 << 47;
+  uintptr_t step = (size + 0xffff) & ~(uintptr_t)0xffff;
+  if (step < size || step > high - low) return MAP_FAILED;
+  // Threads may race for a hint. The loser maps elsewhere and tries again.
+  // Each miss doubles the stride, so a large foreign mapping costs few tries.
+  for (uintptr_t tries = 0, skip = 0; tries < 256; tries++, skip = skip ? skip * 2 : step) {
+    uintptr_t hint = __atomic_load_n(&cursor, __ATOMIC_RELAXED) + skip;
+    if (hint < low || hint > high - step) hint = low, skip = 0;
+    __atomic_store_n(&cursor, hint + step, __ATOMIC_RELAXED);
+    char *p = mmap((void *)hint, size, prot, flags, -1, 0);
+    if (p == MAP_FAILED || (uintptr_t)p + size <= high) return p;
+    munmap(p, size);
+  }
+  return MAP_FAILED;
+#else
+  return mmap(NULL, size, prot, flags, -1, 0);
+#endif
+}
+
 struct ljs_script {
   const char *source, *start;
 };
@@ -44,7 +70,7 @@ static inline char *jit_begin(size_t capacity) {
   flags |= MAP_JIT;
   prot |= PROT_EXEC;
 #endif
-  char *code = mmap(NULL, capacity, prot, flags, -1, 0);
+  char *code = map_pages(capacity, prot, flags);
   if (code == MAP_FAILED) return NULL;
 #ifdef JIT_THREAD_PROTECTION
   jit_write_begin();
@@ -480,7 +506,7 @@ _Static_assert(offsetof(struct wasm_state, maps) == MapItems && offsetof(struct 
 #define WASM_BUDGET ((size_t)64 << 20)
 
 static void *wasm_reserve(size_t size) {
-  void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  void *p = map_pages(size, PROT_READ | PROT_WRITE, MAP_FLAGS);
   return p == MAP_FAILED ? NULL : p;
 }
 
@@ -848,7 +874,7 @@ struct module_host {
 
 // The compile arena of the bytecode pipeline. Pages are committed on use.
 void *js_vm_arena(size_t size) {
-  void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  void *p = map_pages(size, PROT_READ | PROT_WRITE, MAP_FLAGS);
   return p == MAP_FAILED ? NULL : p;
 }
 
@@ -943,6 +969,10 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   if (!source || (host && !host->root->name)) return LJS_INVALID;
   size_t length = strlen(source);
   if (length > LJS_MAX_SOURCE) return LJS_LIMIT;
+#if defined(__linux__) && defined(__aarch64__)
+  // Static strings must fit in a value too. Link the engine without -pie.
+  if ((uintptr_t)js_compile >> 47) return LJS_LIMIT;
+#endif
   if (host && host->prelude) {
     size_t extra = strlen(host->prelude);
     if (extra > LJS_MAX_SOURCE) return LJS_LIMIT;
@@ -953,7 +983,7 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   // The stack follows the script. A guard page comes before each of them.
   size_t guard = (size_t)sysconf(_SC_PAGESIZE);
   size_t size = SCRIPT_MAPPING + STACK_SPACE + 2 * guard;
-  char *base = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  char *base = map_pages(size, PROT_READ | PROT_WRITE, MAP_FLAGS);
   if (base == MAP_FAILED) return LJS_LIMIT;
   ljs_script *s = (void *)(base + guard);
   if (mprotect(base, guard, PROT_NONE) || mprotect((char *)s + SCRIPT_MAPPING, guard, PROT_NONE)) {

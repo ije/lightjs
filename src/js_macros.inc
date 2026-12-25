@@ -29,9 +29,9 @@
 .endm
 .macro calendar_const reg,n
 #ifdef __aarch64__
-  mov \reg,(\n & 65535)
-  .if \n > 65535
-    movk \reg,((\n >> 16) & 65535),lsl 16
+  mov \reg,((\n) & 65535)
+  .if (\n) > 65535
+    movk \reg,(((\n) >> 16) & 65535),lsl 16
   .endif
 #else
   mov \reg,\n

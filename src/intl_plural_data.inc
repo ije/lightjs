@@ -1,7 +1,8 @@
 // Cardinal and ordinal rules from CLDR. A case holds when all its tests do
 // and the first such case wins. Operands are those of UTS 35, with c for the
 // compact exponent. Values from a million up keep only their last six digits.
-// A language names a rule by its offset, so all rules must fit in 2040 bytes.
+// A language names a rule by its offset in a byte, so the last rule must start
+// within 2040 bytes. Keep the longest rule last.
 .set PLURAL_n,0
 .set PLURAL_i,1
 .set PLURAL_f,2
@@ -408,53 +409,6 @@ plural_rule cy,3
   plural_case PLURAL_MANY
     plural_is(n,0,6,6)
   .byte PLURAL_END
-plural_rule kw,3
-  plural_case PLURAL_ZERO
-    plural_is(n,0,0,0)
-  plural_case PLURAL_ONE
-    plural_is(n,0,1,1)
-  plural_case PLURAL_TWO
-    plural_is(n,3,2,2)
-  plural_case PLURAL_TWO
-    plural_is(n,3,22,22)
-  plural_case PLURAL_TWO
-    plural_is(n,3,42,42)
-  plural_case PLURAL_TWO
-    plural_is(n,3,62,62)
-  plural_case PLURAL_TWO
-    plural_is(n,3,82,82)
-  plural_case PLURAL_TWO
-    plural_is(n,4,0,0)
-    plural_is(n,5,1,20)
-  plural_case PLURAL_TWO
-    plural_is(n,5,40,40)
-  plural_case PLURAL_TWO
-    plural_is(n,5,60,60)
-  plural_case PLURAL_TWO
-    plural_is(n,5,80,80)
-  plural_case PLURAL_TWO
-    plural_is(n,6,100,100)
-  plural_case PLURAL_FEW
-    plural_is(n,3,3,3)
-  plural_case PLURAL_FEW
-    plural_is(n,3,23,23)
-  plural_case PLURAL_FEW
-    plural_is(n,3,43,43)
-  plural_case PLURAL_FEW
-    plural_is(n,3,63,63)
-  plural_case PLURAL_FEW
-    plural_is(n,3,83,83)
-  plural_case PLURAL_MANY
-    plural_is(n,3,1,1)
-  plural_case PLURAL_MANY
-    plural_is(n,3,21,21)
-  plural_case PLURAL_MANY
-    plural_is(n,3,41,41)
-  plural_case PLURAL_MANY
-    plural_is(n,3,61,61)
-  plural_case PLURAL_MANY
-    plural_is(n,3,81,81)
-  .byte PLURAL_END
 plural_rule ordinal_sv,0
   plural_case PLURAL_ONE
     plural_is(n,1,1,2)
@@ -700,6 +654,53 @@ plural_rule ordinal_blo,8
     plural_is(i,0,1,1)
   plural_case PLURAL_FEW
     plural_is(i,0,2,6)
+  .byte PLURAL_END
+plural_rule kw,3
+  plural_case PLURAL_ZERO
+    plural_is(n,0,0,0)
+  plural_case PLURAL_ONE
+    plural_is(n,0,1,1)
+  plural_case PLURAL_TWO
+    plural_is(n,3,2,2)
+  plural_case PLURAL_TWO
+    plural_is(n,3,22,22)
+  plural_case PLURAL_TWO
+    plural_is(n,3,42,42)
+  plural_case PLURAL_TWO
+    plural_is(n,3,62,62)
+  plural_case PLURAL_TWO
+    plural_is(n,3,82,82)
+  plural_case PLURAL_TWO
+    plural_is(n,4,0,0)
+    plural_is(n,5,1,20)
+  plural_case PLURAL_TWO
+    plural_is(n,5,40,40)
+  plural_case PLURAL_TWO
+    plural_is(n,5,60,60)
+  plural_case PLURAL_TWO
+    plural_is(n,5,80,80)
+  plural_case PLURAL_TWO
+    plural_is(n,6,100,100)
+  plural_case PLURAL_FEW
+    plural_is(n,3,3,3)
+  plural_case PLURAL_FEW
+    plural_is(n,3,23,23)
+  plural_case PLURAL_FEW
+    plural_is(n,3,43,43)
+  plural_case PLURAL_FEW
+    plural_is(n,3,63,63)
+  plural_case PLURAL_FEW
+    plural_is(n,3,83,83)
+  plural_case PLURAL_MANY
+    plural_is(n,3,1,1)
+  plural_case PLURAL_MANY
+    plural_is(n,3,21,21)
+  plural_case PLURAL_MANY
+    plural_is(n,3,41,41)
+  plural_case PLURAL_MANY
+    plural_is(n,3,61,61)
+  plural_case PLURAL_MANY
+    plural_is(n,3,81,81)
   .byte PLURAL_END
 Lintl_plural_languages:
   plural_languages other,other,2,"adp","bam","bm","bo","bod","bur","chi","cmn","dz","dzo","ibo","id","ig","ii"
