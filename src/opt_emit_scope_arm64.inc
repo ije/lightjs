@@ -1,5 +1,6 @@
 // x12 keeps a live value of x30 over the allocation.
 Lopt_emit_closure:
+  bl Lopt_handler_state
   ldr x8,[STA,NODE_IMM]
   ldr x0,[x8,FLAGS]
   tst x0,METHOD

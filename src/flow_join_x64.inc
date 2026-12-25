@@ -419,6 +419,13 @@ Lflow_bind:
 // Out: C = uses, D = definitions, 0 in both for an unknown effect
 // Clobbers: A, B, T, flags
 Lflow_effects:
+  push A
+  call Lflow_operands
+  pop A
+  cmp C,-1
+  jne Lflow_super_effects
+  ret
+Lflow_operands:
   lea B,[rip+Lflow_formats]
   movzx esi,byte ptr [B+A]
   mov T,A
@@ -529,38 +536,6 @@ Lflow_effects:
   xor D,D
   ret
 
-// ZF = 1 if no try block of descriptor E reaches into the region. The
-// runtime could not find the handler from an inlined function, so those have
-// no try blocks at all.
-// In: F = code, H = FR_* record
-// Clobbers: A, C, D, T
-Lflow_covered:
-  mov T,[E+FNDESC_CONSTS]
-  mov T,[T+CODE_HDR_HANDLERS]
-  test T,T
-  jz 9f
-  lea A,[R+FL_FRAMES]
-  cmp H,A
-  jne 9f
-  mov C,[R+JIT_FIRST]
-  sub C,F
-  mov D,[R+JIT_END]
-  sub D,F
-1:
-  mov eax,[T+RANGE_START]
-  cmp eax,-1
-  je 9f
-  cmp eax,ecx
-  ja 2f
-  cmp [T+RANGE_END],edx
-  jae 8f
-2:
-  add T,RANGE_SIZE
-  jmp 1b
-8:
-  test T,T
-9:
-  ret
 // Add the slots that the handlers of instruction K need to A.
 // In: E = descriptor, F = code, H = FR_* record
 // Clobbers: B, C, D, T
@@ -611,8 +586,14 @@ Lflow_scan:
   sub B,F
   cmp B,FLOW_BYTES
   ja Lflow_scan_no
-  call Lflow_covered
+  // An inlined function has no exception record of its own.
+  lea T,[R+FL_FRAMES]
+  cmp H,T
+  je 1f
+  mov T,[E+FNDESC_CONSTS]
+  cmp qword ptr [T+CODE_HDR_HANDLERS],0
   jne Lflow_scan_no
+1:
   mov A,[E+FNDESC_FRAME]
   cmp A,FS_ACC*8
   ja Lflow_scan_no
@@ -665,7 +646,8 @@ Lflow_scan_op:
   jb 2f
   cmp K,[R+JIT_END]
   jae 2f
-  test C,C
+  // Nothing falls into a handler, and the runtime continues there.
+  or C,[SP+SC_OPEN]
   jz Lflow_scan_no
   cmp A,OP_JmpLoop
   jne 2f
@@ -720,6 +702,8 @@ Lflow_scan_op:
   cmp A,OP_IterNext
   je 5f
   cmp A,OP_ForIn
+  je 5f
+  cmp A,OP_JmpIfNotSmi
   je 5f
   jmp 9f
 4:
@@ -803,6 +787,8 @@ Lflow_scan_back:
   cmp A,OP_IterNext
   je 21f
   cmp A,OP_ForIn
+  je 21f
+  cmp A,OP_JmpIfNotSmi
   jne 3f
 21:
   cmp B,F

@@ -113,6 +113,7 @@ Latomic_method:
   jump Ldispatch_done
 3:
   ld(E,A,TB_FLAGS)
+  mask(E,1)
   cmp C,SharedMarker+3
   ne 4f
   tagged A,2
@@ -148,9 +149,17 @@ Latomic_method:
   jump Ldispatch_done
 2:
   // The memory of Wasm grows through its own object.
-  ld(B,C,TB_SIZE)
-  cmp A,B
-  ne Lthrow_range_error
+  mov A,S
+  system(js_shared_lock)
+  take(A,C)
+  ld(C,C,TB_OWNER)
+  invoke(Lwasm_grow_shared)
+  keep(A,A)
+  mov A,S
+  system(js_shared_unlock)
+  take(A,B)
+  cmp A,-1
+  eq Lthrow_range_error
   imm(A,Tag)
   jump Ldispatch_done
 
@@ -160,9 +169,9 @@ Latomic_method:
 // Preserves: A, C, D, F, P, K, J, S, R
 Lshared_follow:
   ld(E,A,TB_FLAGS)
-  // Only a growable buffer changes, and the memory of Wasm has its own size.
-  cmp E,1
-  eq 1f
+  // Only a growable buffer changes.
+  mask(E,1)
+  jnz(E,1f)
   ret
 1:
   entry
@@ -171,9 +180,21 @@ Lshared_follow:
   mov R,A
   mov A,S
   system(js_shared_lock)
+  ld(C,R,TB_OWNER)
+  ld(E,R,TB_FLAGS)
+  cmp E,1
+  ne 1f
   ld(A,R,TB_DATA)
   ld(A,A,SHARED_LENGTH)
-  ld(C,R,TB_OWNER)
+  jump 2f
+1:
+  // The memory of Wasm has its own size.
+  ld(A,C,TB_BYTES+16)
+  untag A
+  ld(A,A,WASM_POINTER)
+  ld(A,A,MemRecord)
+  ld32(a,A,Pages)
+  shlq(A,16)
 2:
   ld(B,C,TB_SIZE)
   cmp B,A

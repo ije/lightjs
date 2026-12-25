@@ -66,6 +66,21 @@ Linterp_spread_slots:
   mov G,[R+16]
   mov F,8
   jmp 2f
+Linterp_op_SuperSpread:
+  mov C,A
+  movsx T,word ptr [J]
+  add J,IC_SUPER
+  mov B,[K+T*8+FRAME_CALLEE]
+  jmp Linterp_spread_slots
+Linterp_op_SuperForward:
+  // Lsuper_new takes the parent class from the pair above the arguments.
+  mov C,A
+  add J,IC_SUPER
+  keep(R,R)
+  lea G,[K-8]
+  mov A,[K+FRAME_ARGC]
+  mov F,-8
+  jmp Linterp_stage
 Linterp_op_RestArgs:
   movsx T,word ptr [J]
 Linterp_rest_args:
@@ -125,6 +140,8 @@ Linterp_stage_ready:
   je 5f
   cmp C,OP_New
   je 6f
+  cmp C,OP_SuperNew
+  jae 8f
   cmp C,OP_TailEval
   jae Linterp_tail_call
   call Ldispatch
@@ -132,6 +149,9 @@ Linterp_stage_ready:
 5:
   mov C,ArrayOf
   call Lunary
+  jmp 7f
+8:
+  call Lsuper_new
   jmp 7f
 6:
   call Lconstruct

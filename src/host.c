@@ -271,6 +271,31 @@ static void vm_free_records(ljs_script *s, char *page) {
 }
 #endif
 
+#ifdef __aarch64__
+struct function_record {
+  struct function_record *next;
+  uintptr_t owner;  // descriptor
+  char data[];
+};
+
+void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
+  struct function_record **head = (void *)((char *)s + FUNCTION_RECORDS), *r = calloc(1, sizeof *r + size);
+  if (!r) return NULL;
+  r->next = *head;
+  r->owner = owner;
+  *head = r;
+  return r->data;
+}
+
+void js_free_records(struct function_record *r) {
+  while (r) {
+    struct function_record *next = r->next;
+    free(r);
+    r = next;
+  }
+}
+#endif
+
 static void vm_mark(struct vm_block *b) {
   for (; b && !b->live; b = b->fallback) {
     b->live = 1;
@@ -690,6 +715,8 @@ static size_t wasm_module_layout(unsigned char *m, const struct wasm_sections *s
   at = wasm_place(m, AtFuncs, at, 32 * (imports + s->count[3]));
   at = wasm_place(m, AtTypeInfo, at, 8 * types);
   at = wasm_place(m, AtTypeIds, at, 8 * types);
+  at = wasm_place(m, AtSupers, at, (size_t)types << SuperShift);
+  at = wasm_place(m, AtStubs, at, StubSize * types);
   at = wasm_place(m, AtImports, at, 48 * imports);
   at = wasm_place(m, AtTables, at, 64 * (imports + s->count[4]));
   at = wasm_place(m, AtGlobals, at, 16 * globals);
@@ -710,7 +737,7 @@ static size_t wasm_instance_layout(unsigned char *p, const unsigned char *m) {
   size_t globals = COUNT(m, ModuleGlobals), at = VmGlobals + 16 * globals;
   // Compiled code computes the address of a table from the number of globals.
   at = wasm_place(p, AtTables, at, 64 * COUNT(m, ModuleTables));
-  at = wasm_place(p, AtBindings, at, 8 * COUNT(m, ModuleImports));
+  at = wasm_place(p, AtBindings, at, ((size_t)COUNT(m, ModuleImports) << BindShift));
   at = wasm_place(p, AtMemories, at, 8 * COUNT(m, ModuleMemories));
   at = wasm_place(p, AtGlobalObjects, at, 8 * globals);
   at = wasm_place(p, AtTagObjects, at, 8 * COUNT(m, ModuleTags));
@@ -798,6 +825,7 @@ void *js_wasm_instance(ljs_script *s, unsigned char *module) {
   wasm_instance_layout(p, module);
   AT(p, VmNext) = AT(p, AtStack);
   AT(p, VmModule) = module;
+  AT(p, VmSupers) = AT(module, AtSupers);
   *(ljs_script **)(p + WASM_POOL) = s;
   *(struct wasm_state **)(p + VmOwner) = wasm_state(s);
   return p;
@@ -1018,6 +1046,11 @@ size_t js_wasm_bytes(ljs_script *s) {
 }
 
 static void free_code(ljs_script *s) {
+#ifdef __aarch64__
+  struct function_record **records = (void *)((char *)s + FUNCTION_RECORDS);
+  js_free_records(*records);
+  *records = NULL;
+#endif
   void **workspace = (void *)((char *)s + ARENA_CACHE);
   if (*workspace) {
     munmap(*workspace, ARENA_SIZE);
@@ -1039,6 +1072,7 @@ static void free_code(ljs_script *s) {
 }
 
 #define REALM_SPAN SCRIPT_MAPPING
+#define REALM_GIBS 4  // a realm reaches into this many GiB at most
 
 // A major mark does not scan the shadow realms up front. It scans one when it
 // finds a word that points into it, and frees the ones that it never reached.
@@ -1050,7 +1084,7 @@ struct realm_trace {
   unsigned char seen[POOL_TAGS / 8];  // one bit for each block that was scanned
 };
 
-_Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)2 << 30, "realm map");
+_Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)(REALM_GIBS - 1) << 30, "realm map");
 _Static_assert(REALM_TRACER + 8 <= ARENA_CACHE, "realm state");
 
 static void realm_words(struct realm_trace *t, const char *p, const char *end, size_t step) {
@@ -1060,7 +1094,7 @@ static void realm_words(struct realm_trace *t, const char *p, const char *end, s
     memcpy(&word, p, sizeof word);
     word &= 0x7fffffffffff;
     if (word - low >= span) continue;
-    for (size_t i = word >> 30, n = 0; n < 3 && n <= i; n++) {
+    for (size_t i = word >> 30, n = 0; n < REALM_GIBS && n <= i; n++) {
       ljs_script *r = t->map[i - n];
       if (!r || word - (uintptr_t)r >= REALM_SPAN) continue;
       t->map[i - n] = NULL;
@@ -1184,7 +1218,7 @@ REALM_CALL size_t js_realm_end(ljs_script *s) {
     js_shared_lock(s);
     while ((next = (intptr_t)*link < 0 ? ~*link : *link)) {
       ljs_script *r = NULL;
-      for (size_t i = next >> 30, n = 0; n < 3 && !r; n++)
+      for (size_t i = next >> 30, n = 0; n < REALM_GIBS && !r; n++)
         if (t->map[i - n] && next - (uintptr_t)t->map[i - n] < REALM_SPAN) r = t->map[i - n];
       if (r) *link = REALM_WORD(next, TB_LINK);
       else link = &REALM_WORD(next, TB_LINK);

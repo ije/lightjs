@@ -120,18 +120,39 @@ Linterp_op_TDZ:
   je Lthrow_reference_error
   jmp Linterp_dispatch
 
+// Offset from SP in the area of the object tier: the instruction of the
+// function with the area, if it has try blocks
+#define FLOW_PC 16
+
 // A runtime helper or nested call unwound to the saved exception record.
 wasm_entry js_op_caught
 Linterp_caught:
   sub SP,48
   interrupted Linterp_caught_rethrow
   mov [S+HANDLER],SP
-  mov K,[S+INTERP_TOP]
+  // The record is above its frame. INTERP_TOP can be a function that the
+  // object tier runs in place.
+  lea K,[SP-80]
   mov J,[S+INTERP_PC]
   mov H,[K+FRAME_CONSTS]
   mov G,[H+CODE_HDR_HANDLERS]
   test G,G
   jz Linterp_caught_rethrow
+  // B = SP of the frame without the area of the object tier. T is the status.
+  mov C,[H+CODE_HDR_DESC]
+  mov B,[K+FRAME_ARGC]
+  lea B,[B*8+15]
+  and B,-16
+  cmp B,[C+FNDESC_FRAME]
+  cmovb B,[C+FNDESC_FRAME]
+  neg B
+  add B,K
+  mov C,[K+FRAME_SP]
+  cmp C,B
+  jae 1f
+  mov J,[C+FLOW_PC]
+  add J,2
+1:
   mov H,[H+CODE_HDR_CODE]
   sub J,H
 Linterp_caught_range:
@@ -143,8 +164,10 @@ Linterp_caught_range:
   ja Linterp_caught_next
   mov dj,[G+RANGE_HANDLER]
   add J,H
-  mov SP,[K+FRAME_SP]
-  mov C,SP
+  mov [S+INTERP_TOP],K
+  mov [K+FRAME_SP],B
+  mov SP,B
+  mov C,B
   clear_unwound
   jmp Linterp_result
 Linterp_caught_next:
@@ -331,8 +354,16 @@ Linterp_ops:
   interp_case OP_SetPrivate,Linterp_op_SetPrivate
   interp_case OP_HasPrivate,Linterp_op_HasPrivate
   interp_case OP_Debug,Linterp_debug
+  interp_case OP_SuperBase,Linterp_op_SuperBase
+  interp_case OP_SuperNew,Linterp_op_New
+  interp_case OP_SuperSpread,Linterp_op_SuperSpread
+  interp_case OP_SuperForward,Linterp_op_SuperForward
+  interp_case OP_BindThis,Linterp_op_BindThis
+  interp_case OP_CheckThis,Linterp_check_this
+  interp_case OP_ClassFields,Linterp_class_fields
   interp_case OP_Require,Linterp_require
   interp_case OP_Suppress,Linterp_suppress
+  interp_case OP_SuperSetter,Linterp_op_SuperSetter
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

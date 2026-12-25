@@ -244,6 +244,8 @@ Llimbs_school:
   lo 2b
   leave
 
+#include "bigint_transform.inc"
+
 // Multiply operands of the same size with Karatsuba's algorithm.
 // In: P = target, K, J = operands, R = size, T = scratch of twice the size
 // Clobbers: A-H, T
@@ -251,6 +253,8 @@ Llimbs_karatsuba:
   mov E,R
   cmp R,LIMBS_SPLIT
   lo Llimbs_school
+  cmp R,LIMBS_TRANSFORM
+  hs Llimbs_transform
   entry
   keep(P,K)
   keep(J,T)

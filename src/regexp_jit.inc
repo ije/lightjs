@@ -1313,6 +1313,12 @@ Lrxj_none:
   mask(A,REGEXP_Y)
   cmp A,0
   ne 8f
+  // The caller skips to the arms that end with $.
+  ld(A,K,REGEXP_TAIL)
+  jz(A,2f)
+  ld(A,A,8)
+  jnz(A,8f)
+2:
   ld(A,K,40)
   cmp A,0
   eq 1f

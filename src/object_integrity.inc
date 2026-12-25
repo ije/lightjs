@@ -18,6 +18,18 @@ Lobject_unary:
   ne 3f
   mov C,A
   invoke(Lnative_object)
+  cmp R,Prevent
+  lo 2f
+  cmp R,Freeze
+  hi 2f
+  // Change the object behind a built-in function, but return the function.
+  keep(A,A)
+  mov A,C
+  mov C,R
+  invoke(Lunary)
+  take(A,B)
+  leave
+2:
   mov A,C
   jump 1f
 3:

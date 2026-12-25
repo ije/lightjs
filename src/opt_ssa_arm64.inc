@@ -86,6 +86,15 @@ Lopt_checkpoint:
   mov w4,0
   b 28f
 27:
+  cmp w5,OP_SuperForward
+  b.NE 29f
+  // OP_SuperForward also puts its frame below that of the caller.
+  ldr x4,[x8,24]
+  add x11,x11,x4
+  add x11,x11,FRAME_BYTES/8
+  ldrh w4,[x2,4]
+  b 28f
+29:
   ldrsh x4,[x2,2]
   sub x11,x11,x4
   ldrh w4,[x2,4]
@@ -101,7 +110,18 @@ Lopt_checkpoint:
   ldr x5,[CTX,OPT_NREGS]
 22:
   cmp x4,x5
-  b.HI Lopt_fail
+  b.LS 29f
+  // Only a rest array reads arguments below the registers, and it is
+  // complete here.
+  ldr x4,[CTX,OPT_DESC]
+  cbz x9,1f
+  ldur x4,[x8,-16]
+1:
+  ldr x4,[x4,FNDESC_CODE]
+  ldrh w4,[x4]
+  cmp w4,OP_RestArgs
+  b.NE Lopt_fail
+29:
   // Bit 0 of the resume position marks a frame entered through f.call.
   opt_forwarded x2,4
   cinc x7,x7,EQ
@@ -118,8 +138,12 @@ Lopt_checkpoint:
   b.EQ 25f
   ldrh w4,[x4]
   cmp w4,OP_GetNamed
+  mov w6,OP_SuperForward
+  ccmp w4,w6,4,NE
   b.EQ 25f
   cmp w4,OP_New
+  mov w6,OP_SuperNew
+  ccmp w4,w6,4,NE
   b.NE 24f
   add x4,x5,1
   ldr w6,[x10,x4,lsl 2]
@@ -177,17 +201,66 @@ Lopt_checkpoint:
 6:
   ret
 
-// x0 = bytecode offset. A handler receives the thrown value in the
-// accumulator, so only its live register inputs need saving.
-Lopt_handler_snapshot:
+// Record the state for a handler if the instruction at BCP throws. The
+// handler gets the thrown value in the accumulator, so only its live register
+// inputs need saving. Without a handler the state is only the position, which
+// keeps the unwinder from using an older one. The frame of an inlined function
+// does not exist, so its own handlers cannot run from here.
+// Out: OPT_SNAPSHOT = state for the next node, or 0
+// Clobbers: x0-x7 and flags. Preserves: all others
+Lopt_throws:
+  stp x30,STA,[sp,-16]!
+  str xzr,[CTX,OPT_SNAPSHOT]
+  ldr x1,[CTX,OPT_DESC]
+  mov x2,BCP
+  ldr x3,[CTX,OPT_DEPTH]
+  ldr x4,[CTX,OPT_FRAME]
+1:
+  cbz x3,4f
+  ldr x5,[x1,FNDESC_CODE]
+  sub x2,x2,x5
+  ldr x5,[x1,FNDESC_CONSTS]
+  ldr x5,[x5,CODE_HDR_HANDLERS]
+  cbz x5,3f
+2:
+  ldp w6,w7,[x5],12
+  cmn w6,1
+  b.EQ 3f
+  cmp x2,x6
+  ccmp x2,x7,2,HS
+  b.HS 2b
+  b Lopt_fail
+3:
+  ldp STA,x2,[x4]
+  ldr x1,[x4,16]
+  add x4,x4,32
+  sub x3,x3,1
+  b 1b
+4:
+  ldr x1,[CTX,JIT_TRY]
+  cbz x1,5f
+  ldr x0,[CTX,JIT_CODE]
+  sub x0,x2,x0
+  add x1,x1,x0,lsl 1
+  ldr w2,[x1]
   ldr x1,[CTX,JIT_NREGS]
-  b 10f
+  cmp w2,0
+  csel x1,x1,xzr,NE
+  cbz w2,41f
+  str x1,[CTX,OPT_HANDLED]
+41:
+  bl Lopt_snapshot_slots
+5:
+  ldp x30,STA,[sp],16
+  ret
+
 // x0 = resume offset. Record live ids from STA and w24 in the snapshot
 // at CTX + OPT_SNAPSHOT. Both entries use x0-x7 as scratch.
 Lopt_snapshot:
   ldr x1,[CTX,JIT_NREGS]
   add x1,x1,1
-10:
+// The same for the slots below x1.
+Lopt_snapshot_slots:
   stp x30,x0,[sp,-32]!
   str x1,[sp,16]
   ldr x0,[CTX,JIT_NREGS]
@@ -220,6 +293,9 @@ Lopt_snapshot:
   mov x6,0
   ldr x7,[CTX,JIT_NREGS]
 1:
+  ldr x1,[sp,16]
+  cmp x5,x1
+  b.HS 4f
   mov x0,x5
   ldr x2,[sp,8]
   bl Ljit_live_at
@@ -233,7 +309,7 @@ Lopt_snapshot:
   cmp w2,SSAOP_SLOT
   b.NE 2f
   // A protected call may have replaced the input's original home.
-  ldr x2,[CTX,JIT_TRY]
+  ldr x2,[CTX,OPT_HANDLED]
   cbnz x2,2f
   ldrb w2,[x1,NODE_FLAGS]
   tbnz w2,1,2f
@@ -251,9 +327,8 @@ Lopt_snapshot:
   add x6,x6,1
 3:
   add x5,x5,1
-  ldr x1,[sp,16]
-  cmp x5,x1
-  b.LO 1b
+  b 1b
+4:
   str w6,[x4,SNAP_COUNT]
   ldr x30,[sp],32
   ret
@@ -335,6 +410,8 @@ Lopt_build:
 Lopt_rebuild:
   str xzr,[CTX,OPT_GETTER]
   str xzr,[CTX,OPT_ACCESS]
+  str xzr,[CTX,OPT_HANDLED]
+  str xzr,[CTX,OPT_HAS]
   ldr J,[CTX,JIT_OUT]
   str xzr,[CTX,OPT_NESTED]
   str xzr,[CTX,OPT_WRITTEN]
@@ -453,7 +530,14 @@ Lopt_rebuild:
   ldr x10,[CTX,JIT_CODE]
   add BCP,x10,x9
   bl Ljit_nospec
-  cbnz w0,Lopt_fail
+  cbz w0,71f
+  // Guards before this loop failed. The builder keeps them inside.
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,Lopt_fail
+  ldrh w0,[BCP]
+  opt_no_guess w0,w1
+  b.NE Lopt_fail
+71:
   ldr x9,[CTX,JIT_NREGS]
   mov x10,0
 1:

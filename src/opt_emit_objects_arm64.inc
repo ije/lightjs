@@ -247,6 +247,9 @@ Lopt_emit_new:
   mov x10,x1
   str w10,[x0,NODE_C]
 3:
+  stp x2,x10,[sp,-16]!
+  bl Lopt_handler_state
+  ldp x2,x10,[sp],16
   bl Lopt_allocate
 4:
   opt_emit mov x17,ObjTag
@@ -818,6 +821,7 @@ Lopt_emit_concat:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
+  bl Lopt_handler_state
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_box

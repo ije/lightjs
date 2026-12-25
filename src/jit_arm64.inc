@@ -332,33 +332,10 @@ Lnum_compile:
   add x10,x0,x11
   stp x9,x10,[CTX,JIT_ARENA_PTR]
   stp x10,x10,[CTX,JIT_LIT]
-  ldr x9,[x1,FNDESC_CONSTS]
-  ldr x9,[x9,CODE_HDR_HANDLERS]
-  cbz x9,4f
-  ldp x0,x1,[CTX,JIT_CODE]
-  sub x0,x1,x0
-  lsl x0,x0,1
-  bl Ljit_alloc
+  mov x0,x1
+  bl Ljit_handler_table
   str x0,[CTX,JIT_TRY]
-  // The table is innermost first. A throw in a catch or a finally
-  // continues at the next outer handler.
-1:
-  ldr w1,[x9]
-  cmn w1,1
-  b.EQ 4f
-  ldp w2,w3,[x9,4]
-  add x9,x9,12
-2:
-  cmp x1,x2
-  b.HS 1b
-  add x5,x0,x1,lsl 1
-  ldr w4,[x5]
-  cbnz w4,3f
-  str w3,[x5]
-3:
-  add x1,x1,2
-  b 2b
-4:
+  ldr x7,[CTX,JIT_NSLOTS]
   lsl x0,x7,2
   bl Ljit_alloc
   str x0,[CTX,JIT_FIRST]
@@ -451,12 +428,6 @@ Lnum_compile:
 #ifndef LJS_VM_NOOPT
   ldr x9,[CTX,JIT_ENTRY]
   cbnz x9,4f
-  ldr x9,[CTX,JIT_LOOPS]
-  cbz x9,5f
-54:
-  ldr x10,[CTX,JIT_TRY]
-  cbnz x10,4f
-5:
   ldr x0,[CTX,JIT_CODE]
   ldr x1,[CTX,JIT_END]
   bl Ljit_candidate

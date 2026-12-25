@@ -24,55 +24,46 @@ Ldisplay_names_tables:
   .long Ldisplay_names_en_language-Ldisplay_names_tables
   .long Ldisplay_names_en_region-Ldisplay_names_tables
   .long Ldisplay_names_en_script-Ldisplay_names_tables
-  .long Ldisplay_names_en_currency-Ldisplay_names_tables
   .long Ldisplay_names_en_calendar-Ldisplay_names_tables
   .long Ldisplay_names_en_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_es_language-Ldisplay_names_tables
   .long Ldisplay_names_es_region-Ldisplay_names_tables
   .long Ldisplay_names_es_script-Ldisplay_names_tables
-  .long Ldisplay_names_es_currency-Ldisplay_names_tables
   .long Ldisplay_names_es_calendar-Ldisplay_names_tables
   .long Ldisplay_names_es_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_fr_language-Ldisplay_names_tables
   .long Ldisplay_names_fr_region-Ldisplay_names_tables
   .long Ldisplay_names_fr_script-Ldisplay_names_tables
-  .long Ldisplay_names_fr_currency-Ldisplay_names_tables
   .long Ldisplay_names_fr_calendar-Ldisplay_names_tables
   .long Ldisplay_names_fr_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_de_language-Ldisplay_names_tables
   .long Ldisplay_names_de_region-Ldisplay_names_tables
   .long Ldisplay_names_de_script-Ldisplay_names_tables
-  .long Ldisplay_names_de_currency-Ldisplay_names_tables
   .long Ldisplay_names_de_calendar-Ldisplay_names_tables
   .long Ldisplay_names_de_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_it_language-Ldisplay_names_tables
   .long Ldisplay_names_it_region-Ldisplay_names_tables
   .long Ldisplay_names_it_script-Ldisplay_names_tables
-  .long Ldisplay_names_it_currency-Ldisplay_names_tables
   .long Ldisplay_names_it_calendar-Ldisplay_names_tables
   .long Ldisplay_names_it_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_pt_language-Ldisplay_names_tables
   .long Ldisplay_names_pt_region-Ldisplay_names_tables
   .long Ldisplay_names_pt_script-Ldisplay_names_tables
-  .long Ldisplay_names_pt_currency-Ldisplay_names_tables
   .long Ldisplay_names_pt_calendar-Ldisplay_names_tables
   .long Ldisplay_names_pt_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_ja_language-Ldisplay_names_tables
   .long Ldisplay_names_ja_region-Ldisplay_names_tables
   .long Ldisplay_names_ja_script-Ldisplay_names_tables
-  .long Ldisplay_names_ja_currency-Ldisplay_names_tables
   .long Ldisplay_names_ja_calendar-Ldisplay_names_tables
   .long Ldisplay_names_ja_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_zh_language-Ldisplay_names_tables
   .long Ldisplay_names_zh_region-Ldisplay_names_tables
   .long Ldisplay_names_zh_script-Ldisplay_names_tables
-  .long Ldisplay_names_zh_currency-Ldisplay_names_tables
   .long Ldisplay_names_zh_calendar-Ldisplay_names_tables
   .long Ldisplay_names_zh_dateTimeField-Ldisplay_names_tables
   .long Ldisplay_names_ko_language-Ldisplay_names_tables
   .long Ldisplay_names_ko_region-Ldisplay_names_tables
   .long Ldisplay_names_ko_script-Ldisplay_names_tables
-  .long Ldisplay_names_ko_currency-Ldisplay_names_tables
   .long Ldisplay_names_ko_calendar-Ldisplay_names_tables
   .long Ldisplay_names_ko_dateTimeField-Ldisplay_names_tables
 Ldisplay_names_en_language:
@@ -990,170 +981,6 @@ Ldisplay_names_en_script:
   .asciz "Tayo","Tai Yo"
   .asciz "Tols","Tolong Siki"
   .byte 0
-Ldisplay_names_en_currency:
-  .asciz "AED","United Arab Emirates Dirham"
-  .asciz "AFN","Afghan Afghani"
-  .asciz "ALL","Albanian Lek"
-  .asciz "AMD","Armenian Dram"
-  .asciz "ANG","Netherlands Antillean Guilder"
-  .asciz "AOA","Angolan Kwanza"
-  .asciz "ARS","Argentine Peso"
-  .asciz "AUD","Australian Dollar"
-  .asciz "AWG","Aruban Florin"
-  .asciz "AZN","Azerbaijani Manat"
-  .asciz "BAM","Bosnia-Herzegovina Convertible Mark"
-  .asciz "BBD","Barbadian Dollar"
-  .asciz "BDT","Bangladeshi Taka"
-  .asciz "BGN","Bulgarian Lev"
-  .asciz "BHD","Bahraini Dinar"
-  .asciz "BIF","Burundian Franc"
-  .asciz "BMD","Bermudan Dollar"
-  .asciz "BND","Brunei Dollar"
-  .asciz "BOB","Bolivian Boliviano"
-  .asciz "BRL","Brazilian Real"
-  .asciz "BSD","Bahamian Dollar"
-  .asciz "BTN","Bhutanese Ngultrum"
-  .asciz "BWP","Botswanan Pula"
-  .asciz "BYN","Belarusian Ruble"
-  .asciz "BZD","Belize Dollar"
-  .asciz "CAD","Canadian Dollar"
-  .asciz "CDF","Congolese Franc"
-  .asciz "CHF","Swiss Franc"
-  .asciz "CLP","Chilean Peso"
-  .asciz "CNY","Chinese Yuan"
-  .asciz "COP","Colombian Peso"
-  .asciz "CRC","Costa Rican Colón"
-  .asciz "CUC","Cuban Convertible Peso"
-  .asciz "CUP","Cuban Peso"
-  .asciz "CVE","Cape Verdean Escudo"
-  .asciz "CZK","Czech Koruna"
-  .asciz "DJF","Djiboutian Franc"
-  .asciz "DKK","Danish Krone"
-  .asciz "DOP","Dominican Peso"
-  .asciz "DZD","Algerian Dinar"
-  .asciz "EGP","Egyptian Pound"
-  .asciz "ERN","Eritrean Nakfa"
-  .asciz "ETB","Ethiopian Birr"
-  .asciz "EUR","Euro"
-  .asciz "FJD","Fijian Dollar"
-  .asciz "FKP","Falkland Islands Pound"
-  .asciz "GBP","British Pound"
-  .asciz "GEL","Georgian Lari"
-  .asciz "GHS","Ghanaian Cedi"
-  .asciz "GIP","Gibraltar Pound"
-  .asciz "GMD","Gambian Dalasi"
-  .asciz "GNF","Guinean Franc"
-  .asciz "GTQ","Guatemalan Quetzal"
-  .asciz "GYD","Guyanaese Dollar"
-  .asciz "HKD","Hong Kong Dollar"
-  .asciz "HNL","Honduran Lempira"
-  .asciz "HRK","Croatian Kuna"
-  .asciz "HTG","Haitian Gourde"
-  .asciz "HUF","Hungarian Forint"
-  .asciz "IDR","Indonesian Rupiah"
-  .asciz "ILS","Israeli New Shekel"
-  .asciz "INR","Indian Rupee"
-  .asciz "IQD","Iraqi Dinar"
-  .asciz "IRR","Iranian Rial"
-  .asciz "ISK","Icelandic Króna"
-  .asciz "JMD","Jamaican Dollar"
-  .asciz "JOD","Jordanian Dinar"
-  .asciz "JPY","Japanese Yen"
-  .asciz "KES","Kenyan Shilling"
-  .asciz "KGS","Kyrgyz Som"
-  .asciz "KHR","Cambodian Riel"
-  .asciz "KMF","Comorian Franc"
-  .asciz "KPW","North Korean Won"
-  .asciz "KRW","South Korean Won"
-  .asciz "KWD","Kuwaiti Dinar"
-  .asciz "KYD","Cayman Islands Dollar"
-  .asciz "KZT","Kazakhstani Tenge"
-  .asciz "LAK","Laotian Kip"
-  .asciz "LBP","Lebanese Pound"
-  .asciz "LKR","Sri Lankan Rupee"
-  .asciz "LRD","Liberian Dollar"
-  .asciz "LSL","Lesotho Loti"
-  .asciz "LYD","Libyan Dinar"
-  .asciz "MAD","Moroccan Dirham"
-  .asciz "MDL","Moldovan Leu"
-  .asciz "MGA","Malagasy Ariary"
-  .asciz "MKD","Macedonian Denar"
-  .asciz "MMK","Myanmar Kyat"
-  .asciz "MNT","Mongolian Tugrik"
-  .asciz "MOP","Macanese Pataca"
-  .asciz "MRU","Mauritanian Ouguiya"
-  .asciz "MUR","Mauritian Rupee"
-  .asciz "MVR","Maldivian Rufiyaa"
-  .asciz "MWK","Malawian Kwacha"
-  .asciz "MXN","Mexican Peso"
-  .asciz "MYR","Malaysian Ringgit"
-  .asciz "MZN","Mozambican Metical"
-  .asciz "NAD","Namibian Dollar"
-  .asciz "NGN","Nigerian Naira"
-  .asciz "NIO","Nicaraguan Córdoba"
-  .asciz "NOK","Norwegian Krone"
-  .asciz "NPR","Nepalese Rupee"
-  .asciz "NZD","New Zealand Dollar"
-  .asciz "OMR","Omani Rial"
-  .asciz "PAB","Panamanian Balboa"
-  .asciz "PEN","Peruvian Sol"
-  .asciz "PGK","Papua New Guinean Kina"
-  .asciz "PHP","Philippine Peso"
-  .asciz "PKR","Pakistani Rupee"
-  .asciz "PLN","Polish Zloty"
-  .asciz "PYG","Paraguayan Guarani"
-  .asciz "QAR","Qatari Riyal"
-  .asciz "RON","Romanian Leu"
-  .asciz "RSD","Serbian Dinar"
-  .asciz "RUB","Russian Ruble"
-  .asciz "RWF","Rwandan Franc"
-  .asciz "SAR","Saudi Riyal"
-  .asciz "SBD","Solomon Islands Dollar"
-  .asciz "SCR","Seychellois Rupee"
-  .asciz "SDG","Sudanese Pound"
-  .asciz "SEK","Swedish Krona"
-  .asciz "SGD","Singapore Dollar"
-  .asciz "SHP","St. Helena Pound"
-  .asciz "SLE","Sierra Leonean Leone"
-  .asciz "SLL","Sierra Leonean Leone (1964—2022)"
-  .asciz "SOS","Somali Shilling"
-  .asciz "SRD","Surinamese Dollar"
-  .asciz "SSP","South Sudanese Pound"
-  .asciz "STN","São Tomé & Príncipe Dobra"
-  .asciz "SVC","Salvadoran Colón"
-  .asciz "SYP","Syrian Pound"
-  .asciz "SZL","Swazi Lilangeni"
-  .asciz "THB","Thai Baht"
-  .asciz "TJS","Tajikistani Somoni"
-  .asciz "TMT","Turkmenistani Manat"
-  .asciz "TND","Tunisian Dinar"
-  .asciz "TOP","Tongan Paʻanga"
-  .asciz "TRY","Turkish Lira"
-  .asciz "TTD","Trinidad & Tobago Dollar"
-  .asciz "TWD","New Taiwan Dollar"
-  .asciz "TZS","Tanzanian Shilling"
-  .asciz "UAH","Ukrainian Hryvnia"
-  .asciz "UGX","Ugandan Shilling"
-  .asciz "USD","US Dollar"
-  .asciz "UYU","Uruguayan Peso"
-  .asciz "UZS","Uzbekistani Som"
-  .asciz "VES","Venezuelan Bolívar"
-  .asciz "VND","Vietnamese Dong"
-  .asciz "VUV","Vanuatu Vatu"
-  .asciz "WST","Samoan Tala"
-  .asciz "XAF","Central African CFA Franc"
-  .asciz "XCD","East Caribbean Dollar"
-  .asciz "XCG","Caribbean guilder"
-  .asciz "XDR","Special Drawing Rights"
-  .asciz "XOF","West African CFA Franc"
-  .asciz "XPF","CFP Franc"
-  .asciz "XSU","Sucre"
-  .asciz "YER","Yemeni Rial"
-  .asciz "ZAR","South African Rand"
-  .asciz "ZMW","Zambian Kwacha"
-  .asciz "ZWG","Zimbabwean Gold"
-  .asciz "ZWL","Zimbabwean Dollar (2009–2024)"
-  .byte 0
 Ldisplay_names_en_calendar:
   .asciz "buddhist","Buddhist Calendar"
   .asciz "chinese","Chinese Calendar"
@@ -1265,19 +1092,6 @@ Ldisplay_names_es_script:
   .asciz "Kore","coreano"
   .asciz "Thai","tailandés"
   .byte 0
-Ldisplay_names_es_currency:
-  .asciz "USD","dólar estadounidense"
-  .asciz "EUR","euro"
-  .asciz "CNY","yuan renminbi"
-  .asciz "JPY","yen japonés"
-  .asciz "GBP","libra esterlina"
-  .asciz "SGD","dólar singapurense"
-  .asciz "AUD","dólar australiano"
-  .asciz "CAD","dólar canadiense"
-  .asciz "INR","rupia india"
-  .asciz "BRL","real brasileño"
-  .asciz "KRW","won surcoreano"
-  .byte 0
 Ldisplay_names_es_calendar:
   .asciz "gregory","calendario gregoriano"
   .asciz "iso8601","calendario ISO-8601"
@@ -1378,19 +1192,6 @@ Ldisplay_names_fr_script:
   .asciz "Kore","coréen"
   .asciz "Thai","thaï"
   .byte 0
-Ldisplay_names_fr_currency:
-  .asciz "USD","dollar des États-Unis"
-  .asciz "EUR","euro"
-  .asciz "CNY","yuan renminbi chinois"
-  .asciz "JPY","yen japonais"
-  .asciz "GBP","livre sterling"
-  .asciz "SGD","dollar de Singapour"
-  .asciz "AUD","dollar australien"
-  .asciz "CAD","dollar canadien"
-  .asciz "INR","roupie indienne"
-  .asciz "BRL","réal brésilien"
-  .asciz "KRW","won sud-coréen"
-  .byte 0
 Ldisplay_names_fr_calendar:
   .asciz "gregory","calendrier grégorien"
   .asciz "iso8601","calendrier ISO 8601"
@@ -1478,19 +1279,6 @@ Ldisplay_names_de_script:
   .asciz "Grek","Griechisch"
   .asciz "Deva","Devanagari"
   .asciz "Kore","Koreanisch"
-  .byte 0
-Ldisplay_names_de_currency:
-  .asciz "USD","US-Dollar"
-  .asciz "EUR","Euro"
-  .asciz "CNY","Renminbi Yuan"
-  .asciz "JPY","Japanischer Yen"
-  .asciz "GBP","Britisches Pfund"
-  .asciz "SGD","Singapur-Dollar"
-  .asciz "AUD","Australischer Dollar"
-  .asciz "CAD","Kanadischer Dollar"
-  .asciz "INR","Indische Rupie"
-  .asciz "BRL","Brasilianischer Real"
-  .asciz "KRW","Südkoreanischer Won"
   .byte 0
 Ldisplay_names_de_calendar:
   .asciz "gregory","Gregorianischer Kalender"
@@ -1592,19 +1380,6 @@ Ldisplay_names_it_script:
   .asciz "Kore","coreano"
   .asciz "Thai","thailandese"
   .byte 0
-Ldisplay_names_it_currency:
-  .asciz "USD","dollaro statunitense"
-  .asciz "EUR","euro"
-  .asciz "CNY","yuan cinese"
-  .asciz "JPY","yen giapponese"
-  .asciz "GBP","sterlina britannica"
-  .asciz "SGD","dollaro di Singapore"
-  .asciz "AUD","dollaro australiano"
-  .asciz "CAD","dollaro canadese"
-  .asciz "INR","rupia indiana"
-  .asciz "BRL","real brasiliano"
-  .asciz "KRW","won sudcoreano"
-  .byte 0
 Ldisplay_names_it_calendar:
   .asciz "gregory","Calendario gregoriano"
   .asciz "iso8601","Calendario ISO-8601"
@@ -1692,19 +1467,6 @@ Ldisplay_names_pt_script:
   .asciz "Deva","devanágari"
   .asciz "Kore","coreano"
   .asciz "Thai","tailandês"
-  .byte 0
-Ldisplay_names_pt_currency:
-  .asciz "USD","Dólar americano"
-  .asciz "EUR","Euro"
-  .asciz "CNY","Yuan chinês"
-  .asciz "JPY","Iene japonês"
-  .asciz "GBP","Libra esterlina"
-  .asciz "SGD","Dólar singapuriano"
-  .asciz "AUD","Dólar australiano"
-  .asciz "CAD","Dólar canadense"
-  .asciz "INR","Rupia indiana"
-  .asciz "BRL","Real brasileiro"
-  .asciz "KRW","Won sul-coreano"
   .byte 0
 Ldisplay_names_pt_calendar:
   .asciz "gregory","Calendário Gregoriano"
@@ -1799,19 +1561,6 @@ Ldisplay_names_ja_script:
   .asciz "Deva","デーバナーガリー文字"
   .asciz "Kore","韓国語の文字"
   .asciz "Thai","タイ文字"
-  .byte 0
-Ldisplay_names_ja_currency:
-  .asciz "USD","米ドル"
-  .asciz "EUR","ユーロ"
-  .asciz "CNY","中国人民元"
-  .asciz "JPY","日本円"
-  .asciz "GBP","英国ポンド"
-  .asciz "SGD","シンガポール ドル"
-  .asciz "AUD","オーストラリア ドル"
-  .asciz "CAD","カナダ ドル"
-  .asciz "INR","インド ルピー"
-  .asciz "BRL","ブラジル レアル"
-  .asciz "KRW","韓国ウォン"
   .byte 0
 Ldisplay_names_ja_calendar:
   .asciz "gregory","西暦(グレゴリオ暦)"
@@ -1913,19 +1662,6 @@ Ldisplay_names_zh_script:
   .asciz "Kore","韩文"
   .asciz "Thai","泰文"
   .byte 0
-Ldisplay_names_zh_currency:
-  .asciz "USD","美元"
-  .asciz "EUR","欧元"
-  .asciz "CNY","人民币"
-  .asciz "JPY","日元"
-  .asciz "GBP","英镑"
-  .asciz "SGD","新加坡元"
-  .asciz "AUD","澳大利亚元"
-  .asciz "CAD","加拿大元"
-  .asciz "INR","印度卢比"
-  .asciz "BRL","巴西雷亚尔"
-  .asciz "KRW","韩元"
-  .byte 0
 Ldisplay_names_zh_calendar:
   .asciz "gregory","公历"
   .asciz "iso8601","国际标准历法"
@@ -2014,19 +1750,6 @@ Ldisplay_names_ko_script:
   .asciz "Kore","한국 문자"
   .asciz "Thai","타이 문자"
   .byte 0
-Ldisplay_names_ko_currency:
-  .asciz "USD","미국 달러"
-  .asciz "EUR","유로"
-  .asciz "CNY","중국 위안화"
-  .asciz "JPY","일본 엔화"
-  .asciz "GBP","영국 파운드"
-  .asciz "SGD","싱가포르 달러"
-  .asciz "AUD","호주 달러"
-  .asciz "CAD","캐나다 달러"
-  .asciz "INR","인도 루피"
-  .asciz "BRL","브라질 레알"
-  .asciz "KRW","대한민국 원"
-  .byte 0
 Ldisplay_names_ko_calendar:
   .asciz "gregory","양력"
   .asciz "iso8601","ISO-8601 달력"
@@ -2078,7 +1801,7 @@ Lintl_display:
   eq Lthrow_range_error
   addr(B,Llocale_types)
   invoke(Llocale_alias)
-  imm(G,16)
+  imm(G,12)
   jump Ldisplay_names_lookup
 1:
   keep(C,R)
@@ -2231,7 +1954,7 @@ Ldisplay_names_marks:
   name_marks 0," (",", ",")"
 Ldisplay_names_field:
   untag A
-  imm(G,20)
+  imm(G,16)
   invoke(Ldisplay_names_find)
   cmp B,0
   ne Lreturn_string
@@ -2240,19 +1963,39 @@ Ldisplay_names_currency:
   untag A
   invoke(Ldisplay_names_currency_code)
   untag A
-  imm(G,12)
+  keep(P,K)
+  mov P,A
+  // supportedValuesOf does not have XXX, so it needs the fallback too.
+  ld32(b,P,0)
+  calendar_const C,0x585858
+  cmp B,C
+  eq 1f
+  invoke(Lcurrency_line)
+  jz(A,1f)
+  invoke(Lcurrency_display)
+  take(P,K)
+  jump Lreturn_string
+1:
+  mov A,P
+  take(P,K)
+  invoke(Ldisplay_names_fallback)
+  leave
 Ldisplay_names_lookup:
   invoke(Ldisplay_names_name)
   leave
 
-// In: A code, G table (0 language, 4 region, 8 script, 12 currency,
-// 16 calendar, 20 field), R formatter.
+// In: A code, G table (0 language, 4 region, 8 script, 12 calendar, 16 field),
+// R formatter.
 // Out: A name. A code without a name returns itself or undefined.
 Ldisplay_names_name:
   entry
   invoke(Ldisplay_names_find)
   cmp B,0
   ne Lreturn_string
+  jump 1f
+Ldisplay_names_fallback:
+  entry
+1:
   ld(B,R,INTL_fallback)
   untag B
   byte(b,B,0)
@@ -2274,7 +2017,7 @@ Ldisplay_names_find:
   eq 1f
   byte(a,A,0)
   minus(A,1)
-  calendar_mul A,24
+  calendar_mul A,20
   plus(G,A)
 1:
   plus(G,D)

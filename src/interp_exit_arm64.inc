@@ -32,6 +32,23 @@ Linterp_inline_frames:
   mov x12,IC_GET+2
   b 12f
 11:
+  cmp w9,OP_SuperForward
+  b.NE 13f
+  // The arguments of a default constructor go below its frame. BindThis
+  // reads the object above it.
+  ldr x9,[K,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr x9,[x9,FNDESC_FRAME]
+  sub x11,K,x9
+  sub x11,x11,FRAME_BYTES
+  ldrsh x9,[x15,2]
+  add x9,K,x9,lsl 3
+  ldr x10,[x11,FRAME_THIS]
+  str x10,[x9,FRAME_THIS]
+  ldr x10,[K,FRAME_ARGC]
+  mov x12,IC_SUPER+2
+  b 12f
+13:
   ldrsh x9,[x15,2]
   add x11,K,x9,lsl 3
   ldrh w10,[x15,4]
@@ -45,6 +62,10 @@ Linterp_inline_frames:
   cmp w12,OP_New
   mov w12,14
   mov w9,IC_NEW+2
+  csel x12,x9,x12,EQ
+  ldrh w9,[x15]
+  cmp w9,OP_SuperNew
+  mov w9,IC_SUPER+2
   csel x12,x9,x12,EQ
 12:
   add x15,x15,x12

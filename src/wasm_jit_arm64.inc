@@ -283,38 +283,6 @@ Lref_emit:
   ldr w28, [x21, #RefResult]
   b Lhelper_result
 
-// Cast the object in slot w23 to a struct or array type. One of this instance
-// with the exact type stays where it is. The runtime checks the others.
-Lemit_cast:
-  load_slot w5, w23, 1
-  ldr w27, [x21, #RefImm]
-  lsr w27, w27, #8
-  sub w27, w27, #1
-  emit_offset 0
-  emit add x0, x0, x21, lsl #OwnerShift
-  template tbnz w0, #0, .+20
-  orr w16, w16, w5
-  str w16, [x22], #4
-  template cbz x0, .+16
-  orr w16, w16, w5
-  str w16, [x22], #4
-  template ldr x2, [x0]
-  orr w16, w16, w5, lsl #5
-  str w16, [x22], #4
-  emit cmp x2, x0
-  mov x10, x22
-  emit b.eq .
-  bl Lref_spill
-  bl Lref_call
-  ldr w0, [x21, #RefResult]
-  bl Lpush
-  bl Lreload
-  sub x1, x22, x10
-  ldr w0, [x10]
-  orr w0, w0, w1, lsl #3
-  str w0, [x10]
-  b Lop
-
 // Emit a call of the runtime for the instruction in RefOpcode.
 // Clobbers: x0, x1, x8, x16, w26, x27
 Lref_call:
@@ -435,6 +403,8 @@ Lemit_access:
   b Lop
 
 Lemit_ref_branch:
+  ldr w0, [x21, #RefForm]
+  cbnz w0, Lemit_test_branch
   bl Lref_spill
   bl Lref_call
   ldr w0, [x21, #RefTaken]
@@ -446,6 +416,7 @@ Lemit_ref_branch:
   template ldr x0, [x19]
   mov w17, w23
   bl Lslot_mem
+Lemit_flag_branch:
   mov x12, x22
   emit cbz x0, .
   ldr w0, [x21, #RefDepth]

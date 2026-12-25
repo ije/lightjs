@@ -315,6 +315,21 @@ static void external(void) {
 }
 
 // The host can pass what an entry gave it to the next one, also in place.
+// Arrays iterate with the prototypes of their own realm.
+static void iteration(void) {
+  ljs_value out;
+  ljs_script *s;
+  CHECK(!ljs_compile(&s, "var page = createRealm(), a = page.eval('var closed = 0; [1, 2]');"
+    "function use(a) { let s = [...a].join(); for (const x of a) { s += ':' + x; break } const [y] = a; return s + ':' + y }", NULL));
+  ljs_set_realm_host(s, "globalThis");
+  CHECK(!ljs_start(s, NULL) && !eval(s, "use(a)", &out) && is_text(out, "1,2:1:1"));
+  CHECK(!eval(s, "page.eval('Object.getPrototypeOf([][Symbol.iterator]()).return = () => { closed++; return {} }'); use(a)", &out));
+  CHECK(is_text(out, "1,2:1:1") && !eval(s, "page.closed", &out) && is_number(out, 2));
+  CHECK(!eval(s, "page.eval('Array.prototype[Symbol.iterator] = function* () { yield 7 }'); use(a)", &out));
+  CHECK(is_text(out, "7:7:7") && !eval(s, "use([3, 4])", &out) && is_text(out, "3,4:3:3"));
+  ljs_free(s);
+}
+
 static void arrays(void) {
   ljs_value out;
   ljs_script *s = start("");
@@ -323,6 +338,51 @@ static void arrays(void) {
   // The length of an array that was sparse before.
   CHECK(!eval(s, "var a = [], b = []; a[5000] = 1; a.length = 2; a[1] = 7; a.length = 1;"
     "b[9000] = 1; b.length = 3; b[2] = 5; b.pop(); a.length + '/' + b.length", &out) && is_text(out, "1/2"));
+  ljs_free(s);
+}
+
+// The descriptor of revoke functions once lay over the state of the module loader.
+static void revokers(void) {
+  ljs_value out;
+  ljs_script *s = start("var r = Proxy.revocable({a: 1}, {}), log = [r.proxy.a, typeof r.revoke, r.revoke.name + r.revoke.length];");
+  CHECK(!eval(s, "try { JSON.parse('x') } catch (e) { log.push(e.name) } r.revoke(); try { r.proxy.a } catch (e) { log.push(e.name) } log.join()", &out));
+  CHECK(is_text(out, "1,function,0,SyntaxError,TypeError"));
+  ljs_free(s);
+}
+
+// Objects that convert to ropes.
+static void ropes(void) {
+  ljs_value out;
+  ljs_script *s = start("var x = '1'.repeat(3000), long = {toString() { return x + x }}, bad = {toString() { return x + ',' + x }};");
+  CHECK(!eval(s, "BigInt(long) === BigInt(x + x) && 1n < long && BigInt.asUintN(8, long) === BigInt.asUintN(8, x + x)", &out));
+  CHECK(out.type == LJS_BOOLEAN && out.number == 1);
+  CHECK(!eval(s, "try { BigInt(bad) } catch (e) { e.name }", &out) && is_text(out, "SyntaxError"));
+  ljs_free(s);
+}
+
+// Built-in functions as ordinary objects.
+static void natives(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "[Object.freeze(Math.max) === Math.max, Object.seal(parseInt) === parseInt, Object.isFrozen(Math.max),"
+    "typeof Iterator.from(isNaN) === 'object', [].sort.call(Math.min) === Math.min, [].indexOf.call(Math.min, undefined) === -1,"
+    "!(0 in [].slice.call(Math.min))].every(Boolean)", &out) && out.type == LJS_BOOLEAN && out.number == 1);
+  CHECK(!eval(s, "Math.min.toString = () => 'key', ({key: 5})[Math.min] + Object.keys({[Math.min]: 1})[0]", &out) && is_text(out, "5key"));
+  ljs_free(s);
+}
+
+// Array methods with a callback that no path returns from in optimized code.
+static void callbacks(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "function map(a) { return a.map(k => { var e = k.q.w; return String(k) + (e ? 'v' in e ? 1 : 2 : 3) }) }\n"
+    "function each(a) { var n = 0; a.forEach(k => { if (typeof k == 'number') throw new RangeError(k); n++ }); return n }\n"
+    "function filter(a) { return a.filter(k => { throw k }) }\n"
+    "function reduce(a) { return a.reduce((p, k) => { return p + k.z.y }, 0) }");
+  CHECK(!eval(s, "var n = 0, lists = [[{q: {w: null}}, {q: {w: {v: 1}}}], [1, 2], [], ['a']];"
+    "for (var i = 0; i < 20000; i++) for (var f of [map, each, filter, reduce]) for (var a of lists)"
+    "  try { n += String(f(a)).length } catch (e) { n += e.name ? e.name.length : 1 } n", &out));
+  CHECK(is_number(out, 1900000));
   ljs_free(s);
 }
 
@@ -1713,7 +1773,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"arrays", arrays}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},

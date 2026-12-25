@@ -398,6 +398,7 @@ Lpool_split:
   st(A,S,POOL_SWEEP)
   st(A,S,POOL_USED)
   st(A,S,POOL_STATE)
+  st(A,S,LIMIT_ERROR)
   mark_ticks A
   st(A,S,GC_CLOCK)
   imm(A,GC_MIN_BUDGET)
@@ -510,22 +511,28 @@ Lpool_split:
   lo 7f
   jump 8f
 4:
-  // The pool is full except for the reserve. Once that is gone, only the
-  // RangeError itself can use the linear heap.
-  imm(D,1)
-  ld(A,S,LIMIT_RAISED)
-  jnz(A,Lpool_overflow)
+  // The pool is full except for the reserve.
   cmp E,GC_RECLAIM
   hs 42f
   ld(A,S,POOL_STATE)
+  // The request can be for the RangeError of the last one.
+  ld(D,S,LIMIT_RAISED)
+  jz(D,40f)
+  cmp A,POOL_TIGHT
+  hi Lthrow_limit
+40:
   cmp A,POOL_RETRIED
   eq 41f
   cmp A,POOL_TIGHT
   ne 42f
+  // Small runs cannot keep a program with this much live data going. It can
+  // have dropped references since the last mark, so ask a new one.
+  invoke(Lpool_collect)
   ld(A,S,POOL_LIVE)
   imm(F,POOL_BYTES-2*GC_RECLAIM)
   cmp A,F
-  lo 42f
+  lo 43f
+  invoke(Lsweep_rest)
 41:
   // The handler can drop references, so the next request marks again.
   mov A,SP
@@ -551,6 +558,7 @@ Lpool_split:
   jump Lthrow_limit
 42:
   invoke(Lpool_collect)
+43:
   imm(A,POOL_RETRIED)
   st(A,S,POOL_STATE)
   jump 82f
@@ -627,8 +635,6 @@ Lpool_open:
 6:
   invoke(Lpool_sweep)
 2:
-  imm(D,0)
-Lpool_overflow:
   take(J,R)
   take(P,K)
   take(H,T)
@@ -644,9 +650,4 @@ Lpool_overflow:
 #else
   pop R
 #endif
-  cmp D,0
-  eq Lreserve
-  ld(C,S,HEAP)
-  plus(C,7)
-  mask(C,-8)
-  jump Lreserve_heap
+  jump Lreserve

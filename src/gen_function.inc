@@ -489,6 +489,10 @@ Lgen_init_locals:
   ld(A,R,FUNC_FLAGS)
   mask(A,FUNC_FLAG_SCRIPT)
   jnz(A,102f)
+  // Otherwise super() stores this in the context.
+  mov D,R
+  invoke(Lgen_binds_once)
+  eq 105f
   imm(B,FRAME_CALLER/8)
   jump 103f
 102:
@@ -510,6 +514,7 @@ Lgen_init_locals:
   ld(E,R,FUNC_NCONTEXT)
   minus(E,1)
   invoke(Lgen_context_slot)
+105:
   ld(A,R,FUNC_FLAGS)
   mask(A,FUNC_FLAG_TARGET)
   jz(A,Lgen_init_super)
@@ -763,6 +768,15 @@ Lgen_init_super:
   ld(B,S,GEN_TEMP)
   invoke(Lgen_op_u16)
 59:
+  // A derived class gets its fields from super().
+  ld(A,R,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_DERIVED)
+  jnz(A,591f)
+  ld(A,R,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_FIELDS)
+  jz(A,591f)
+  invoke(Lgen_fields)
+591:
   // Evaluate defaults in source order before any hoisted function.
   ld(A,R,FUNC_NPARAMS)
   ld(R,R,FUNC_DEFAULTS)
@@ -882,6 +896,11 @@ Lgen_init_super:
   ld(B,S,GEN_TEMP)
   invoke(Lgen_op_u16)
 71:
+  ld(A,R,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_DEFAULT)
+  jz(A,74f)
+  invoke(Lgen_default_constructor)
+74:
   ld(A,R,FUNC_BODY)
   invoke(Lgen_statements)
   ld(B,S,GEN_COMPLETION)
@@ -891,9 +910,11 @@ Lgen_init_super:
   invoke(Lgen_op_reg)
   jump Lgen_function_return
 8:
-  gen_op OP_LdaUndefined
+  invoke(Lgen_function_end)
+  jump 81f
 Lgen_function_return:
   gen_op OP_Return
+81:
   ld(R,SP,0)
   ld(A,R,FUNC_LAZY)
   cmp A,LAZY_CHECKED

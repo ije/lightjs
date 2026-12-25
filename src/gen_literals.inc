@@ -278,7 +278,7 @@ Lgen_class:
   take(A,B)
   st(A,S,GEN_TEMP)
   take(A,B)
-  st(B,A,FUNC_FLAGS)
+  invoke(Lgen_restore_flags)
   leave
 
 // Encode literal arrays in a single constant. A child array points to

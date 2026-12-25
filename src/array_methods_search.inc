@@ -30,7 +30,7 @@ Larray_callback:
   st(A,R,ARRAY_METHOD_OUT)
   imm(A,Tag)
   st(A,R,ARRAY_METHOD_Y)
-  jump Larray_next
+  jump Larray_hosted
 5:
   cmp C,ARRAY_METHOD_map
   eq 6f
@@ -38,10 +38,11 @@ Larray_callback:
   cmp C,ARRAY_METHOD_filter
   eq 6f
   cmp C,ARRAY_METHOD_flatMap
-  ne Larray_next
+  ne Larray_hosted
 6:
   invoke(Larray_species)
 
+#include "array_hosted.inc"
 Larray_next:
   ld(A,R,ARRAY_METHOD_I)
   ld(B,R,ARRAY_METHOD_STOP)
@@ -93,6 +94,7 @@ Larray_next:
   mov B,SP
   mov A,F
   invoke(Ldispatch)
+Larray_called:
   mov SP,R
   ld(C,R,ARRAY_METHOD_ID)
   cmp C,ARRAY_METHOD_forEach

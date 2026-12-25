@@ -650,8 +650,48 @@ Lcode_forget:
   ld(K,K,0)
   jump 5b
 7:
+#ifdef __aarch64__
+  bl Lfeedback_forget
+#endif
   take(P,K)
   leave
+
+#ifdef __aarch64__
+// Free the records of dead functions. No code can use them any more.
+// Clobbers: A, B, G, H, T, P, K
+// Preserves: C, D, E, F, J, S, R
+Lfeedback_forget:
+  entry
+  mov P,FUNCTION_RECORDS
+  add P,P,S
+  // The list of dead records.
+  mov B,0
+1:
+  ldr K,[P]
+  cbz K,3f
+  ldr G,[K,8]
+  bl Lweak_block
+  cmp H,128
+  b.LO 2f
+  mov P,K
+  b 1b
+2:
+  ldr A,[K]
+  str A,[P]
+  str B,[K]
+  mov B,K
+  b 1b
+3:
+  cbz B,4f
+  keep(C,D)
+  keep(E,F)
+  mov A,B
+  system(js_free_records)
+  take(E,F)
+  take(C,D)
+4:
+  leave
+#endif
 
 // Find out whether a first mark would be short. Trace a limited number of
 // cells, then clear their marks. Weak references count as strong.

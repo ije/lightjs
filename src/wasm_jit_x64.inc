@@ -75,6 +75,12 @@
   mov [rcx-4],eax
 .endm
 
+// Store eax in the 32-bit field that ends AFTER bytes before the code cursor.
+.macro stub_field after
+  .set Lstub_at,-4-(\after)
+  mov [r15+Lstub_at],eax
+.endm
+
 // Check the size of a template between two labels.
 .macro size_is first,last,n
 .if (\last-\first) != \n
@@ -441,36 +447,6 @@ Lref_emit:
   mov eax,[r14+RefResult]
   jmp Lhelper
 
-// Cast the object in slot rbx to a struct or array type. One of this instance
-// with the exact type stays where it is. The runtime checks the others.
-Lemit_cast:
-  take(G,H)
-  mov r10d,ebx
-  mov eax,ebx
-  mov edx,126
-  call Lloc
-  mov ecx,MovLoad
-  mov edx,1
-  call Lrm
-  mov edx,[r14+RefImm]
-  shr edx,8
-  dec edx
-  push r15
-  emit LTcast,LTcast_end
-  pop rax
-  mov [rax+1],edx
-  push r15
-  lea eax,[r10+1]
-  call Lspill
-  call Lref_call
-  lea eax,[r10+1]
-  call Lreload
-  pop rcx
-  patch_here
-  mov eax,[r14+RefResult]
-  push_type
-  jmp Lop
-
 // Emit a call of the runtime for the instruction in RefOpcode.
 Lref_call:
   mov ebx,[r14+RefOpcode]
@@ -622,19 +598,9 @@ LTentry_get:
   mov rcx,[rcx+TableData]
   mov rax,[rcx+rax*8]
 LTentry_get_end:
-LTcast:
-  mov eax,Patch32
-  mov rdx,rdi
-  shl rdx,OwnerShift
-  add rax,rdx
-  test cl,1
-  jnz LTcast_end
-  test rcx,rcx
-  jz LTcast_end
-  cmp [rcx],rax
-  .byte 0x0f,0x84
-  .long 0
-LTcast_end:
+LTflag:
+  test eax,eax
+LTflag_end:
 LTobject:
   test rcx,rcx
   jnz 1f
@@ -654,6 +620,8 @@ LTindex_end:
 // The runtime stores the operand ref and a flag that selects the branch.
 Lemit_ref_branch:
   take(G,H)
+  cmp dword ptr [r14+RefForm],CAST_RUNTIME
+  jne Lemit_test_branch
   mov eax,r10d
   call Lspill
   mov r10d,ebx
@@ -661,6 +629,7 @@ Lemit_ref_branch:
   call Lref_call
   lea eax,[r10+1]
   call Lreload
+Lemit_flag_branch:
   mov eax,[r14+RefDepth]
   call Ltarget_depth
   call Llabel_types
@@ -672,11 +641,17 @@ Lemit_ref_branch:
   push_type
 1:
   call Lpop_types
+  cmp dword ptr [r14+RefForm],CAST_RUNTIME
+  je 1f
+  emit LTflag,LTflag_end
+  jmp 2f
+1:
   mov eax,[rsp]
   add eax,17
   mov ecx,0x83|RexW|Imm8
   mov edx,7
   call Lrm
+2:
   mov word ptr [r15],0x840f
   mov dword ptr [r15+2],0
   add r15,6

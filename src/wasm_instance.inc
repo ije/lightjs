@@ -19,6 +19,16 @@ wasm_entry js_wasm_init
   st(J,P,0)
   st(A,P,8)
 3:
+  ld(C,P,0)
+  ld(C,C,Module)
+  ld(D,P,8)
+  shlq(D,FuncShift)
+  plus_at D,C,AtFuncs
+  ld(D,D,FuncType)
+  minus(D,C)
+  minus(D,VmTypes)
+  plus_at D,C,AtSupers
+  st(D,P,FuncSupers)
   plus(A,1)
   plus(P,32)
   jump 1b

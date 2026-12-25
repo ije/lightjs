@@ -100,6 +100,31 @@ Lopt_known_test:
   add x4,x4,x0
   b Lopt_known_test
 7:
+  // The token of a finally block is often known on this path.
+  sub w0,w28,OP_TestEq
+  cmp w0,OP_TestSne-OP_TestEq
+  b.HI 70f
+  bl Lopt_operand
+  opt_node x0,x0
+  opt_node x1,x24
+  ldrb w2,[x0,NODE_OP]
+  ldrb w3,[x1,NODE_OP]
+  cmp w2,SSAOP_CONST
+  ccmp w3,w2,0,EQ
+  b.NE 70f
+  ldr d0,[x0,NODE_IMM]
+  ldr d1,[x1,NODE_IMM]
+  fcmp d0,d1
+  b.VS 70f
+  cset w0,EQ
+  // Even opcodes test for one result, odd ones for the other.
+  sub w1,w28,OP_TestEq
+  and w1,w1,1
+  eor w0,w0,w1
+  add x4,JS_TAG,2
+  add x4,x4,x0
+  b Lopt_known_test
+70:
   // A guarded numeric input cannot match an undefined, null or
   // boolean literal. Skip default argument branches on this path.
   cmp w28,OP_TestSeqAny
@@ -186,14 +211,14 @@ Lopt_known_test:
   cmp w0,SSAOP_BOOL
   mov w0,SSAOP_CONST
   ccmp w3,w0,0,EQ
-  b.NE Lopt_fail
+  b.NE Lopt_loose
   ldr x4,[x1,NODE_IMM]
   cmp x4,OP_TestSne-OP_TestLt
-  b.HI Lopt_fail
+  b.HI Lopt_loose
   ldr x2,[x2,NODE_IMM]
   mov x3,0x3ff0000000000000
   cmp x2,x3
-  b.NE Lopt_fail
+  b.NE Lopt_loose
   ldp w1,w2,[x1,NODE_A]
   mov w0,SSAOP_INT_BOOL
   bl Lopt_binary

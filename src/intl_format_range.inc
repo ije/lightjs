@@ -3,13 +3,28 @@ Lintl_range_end: .asciz "endRange"
 Lintl_shared: .asciz "shared"
 Lintl_source: .asciz "source"
 Lintl_dash: .asciz "–"
-Lintl_spaced_dash: .asciz " – "
-Lintl_portuguese_dash: .asciz " - "
-Lintl_portugal: .asciz "pt-PT",""
+// The dash of ranges and the sign of equal endpoints by locale.
+Lintl_range_dashes:
+  .asciz "bg"," – ","bs"," – ","ca","-","da","-","es","-","et","‒","eu","-","fil","-"
+  .asciz "fy","-","gu","-","hr"," – ","it","-","ja","～","jv"," – ","ka","-","kea"," – "
+  .asciz "ko","~","lij","-","mk"," – ","ml","-","my"," - ","nl","-","oc-ES","-"
+  .asciz "pt-PT"," - ","ro"," - ","sk"," – ","sq","-","th","-","to","—","tt","-","vec","-"
+  .asciz "vi","-","yue","-","zh","-",""
+Lintl_range_signs:
+  .asciz "be","≈","bs","≈","de","≈","dsb","≈","eo","≈","et","≈","fr-CA","≈","fr","≃"
+  .asciz "hsb","≈","ja","約","ka","≈","lt","∼","mk","≈","nb","ca.","nn","≈","no","ca."
+  .asciz "rm","≈","ru","≈","sq","≈","yo","dáàṣì",""
 Lintl_date_dash: .asciz " – "
 Lintl_approx: .asciz "~"
 Lintl_approx_type: .asciz "approximatelySign"
 .p2align 2
+
+// An endpoint: its parts, the first ones before the number that are not of a unit,
+// those after it up to a unit, and whether there is an exponent.
+#define RANGE_BEFORE   8
+#define RANGE_AFTER    24
+#define RANGE_EXPONENT 40
+#define RANGE_PARTS     48
 
 // Partition each endpoint once, then merge matching fields by source.
 Lintl_range:
@@ -33,6 +48,32 @@ Lintl_range:
   cmp B,TmTime
   ne Lintl_range_dates
 1:
+  ld(B,R,64)
+  st(B,R,136)
+  ld(C,B,496)
+  ld(D,R,104)
+  cmp D,IntlNumber
+  ne 2f
+  jz(C,2f)
+  // In many languages the unit of a range has the last plural form.
+  keep(A,R)
+  mov R,B
+  invoke(Lintl_plural_rule)
+  byte(c,A,2)
+  mov B,R
+  take(A,R)
+  cmp C,2
+  eq 2f
+  minus(SP,INTL_SIZE)
+  mov C,SP
+  st(C,R,64)
+  keep(A,B)
+  invoke(Lintl_range_copy)
+  take(A,B)
+  ld(B,R,64)
+  addr(C,Lintl_plural_rules)
+  st(C,B,496)
+2:
   invoke(Lintl_range_both)
 Lintl_range_compare:
   invoke(Lintl_start)
@@ -71,12 +112,40 @@ Lintl_range_compare:
   ld(A,R,104)
   cmp A,IntlNumber
   ne 3f
+  // Equal endpoints have the plural form of their number.
+  ld(A,R,136)
+  st(A,R,64)
+  ld(A,R,112)
+  invoke(Lintl_range_parts)
+  st(A,R,0)
+  st(B,R,16)
+  invoke(Lintl_start)
+  // The sign follows a unit before the number.
+  minus(SP,RANGE_PARTS)
+  ld(A,R,0)
+  ld(B,R,16)
+  mov C,SP
+  invoke(Lintl_range_layout)
+  ld(G,R,0)
+  ld(H,SP,RANGE_BEFORE)
+  invoke(Lintl_range_write)
+  ld(A,R,64)
+  addr(B,Lintl_range_signs)
+  invoke(Lintl_local_entry)
+  jnz(B,31f)
   addr(A,Lintl_approx)
+31:
   addr(B,Lintl_approx_type)
   invoke(Lintl_emit)
+  ld(H,R,16)
+  ld(A,SP,RANGE_BEFORE)
+  minus(H,A)
+  plus(SP,RANGE_PARTS)
+  jump 32f
 3:
   ld(G,R,0)
   ld(H,R,16)
+32:
   invoke(Lintl_range_write)
   jump Lintl_finish
 
@@ -255,83 +324,318 @@ Lintl_range_distinct:
   ld(B,R,104)
   cmp B,IntlDateTime
   eq Lintl_date_interval
-  addr(A,Lintl_dash)
-  st(A,R,40)
-  ld(G,R,0)
-  ld(B,G,0)
-  untag B
-  ld(B,B,0)
-  ld(B,B,0)
-  ld(B,B,16)
-  untag B
-  addr(C,Lintl_currency)
-  cmp B,C
-  eq 1f
-  addr(C,Lintl_minus)
-  cmp B,C
-  eq 1f
-  addr(C,Lintl_plus)
-  cmp B,C
-  ne 2f
+  minus(SP,2*RANGE_PARTS)
+  keep(P,K)
+  mov P,SP
+  plus(P,16)
+  mov K,P
+  plus(K,RANGE_PARTS)
+  ld(A,R,0)
+  ld(B,R,16)
+  mov C,P
+  invoke(Lintl_range_layout)
+  ld(A,R,8)
+  ld(B,R,24)
+  mov C,K
+  invoke(Lintl_range_layout)
+  // The endpoints share a unit or name, which has the plural of the range.
+  // They share signs and symbols that are equal and more than one character.
+  imm(D,0)
+  mov C,P
+  plus(C,RANGE_BEFORE)
+  invoke(Lintl_range_points)
+  mov C,P
+  plus(C,RANGE_AFTER)
+  invoke(Lintl_range_points)
+  mov H,D
+  cmp D,2
+  lo 1f
+  imm(A,RANGE_BEFORE)
+  invoke(Lintl_range_same)
+  jz(A,1f)
+  imm(A,RANGE_AFTER)
+  invoke(Lintl_range_same)
+  jz(A,1f)
+  imm(H,0)
+  ld(A,P,RANGE_BEFORE+8)
+  st(A,P,RANGE_BEFORE)
+  ld(A,K,RANGE_BEFORE+8)
+  st(A,K,RANGE_BEFORE)
+  ld(A,K,RANGE_AFTER)
+  st(A,K,RANGE_AFTER+8)
+  ld(A,P,RANGE_AFTER)
+  st(A,P,RANGE_AFTER+8)
 1:
-  addr(A,Lintl_spaced_dash)
+  // Anything that the endpoints repeat sets the dash apart.
+  ld(A,P,RANGE_EXPONENT)
+  bits(H,A)
+  addr(A,Lintl_shared)
+  st(A,R,120)
+  invoke(Lintl_range_dash)
   st(A,R,40)
+  ld(G,K,0)
+  ld(H,K,RANGE_BEFORE)
+  invoke(Lintl_range_write)
+  addr(A,Lintl_range_begin)
+  mov C,P
+  invoke(Lintl_range_endpoint)
+  addr(A,Lintl_shared)
+  st(A,R,120)
+  ld(A,R,40)
+  invoke(Lintl_separator)
+  addr(A,Lintl_range_end)
+  mov C,K
+  invoke(Lintl_range_endpoint)
+  addr(A,Lintl_shared)
+  st(A,R,120)
+  ld(H,R,24)
+  ld(A,K,RANGE_AFTER+8)
+  minus(H,A)
+  invoke(Lintl_range_write)
+  take(P,K)
+  plus(SP,2*RANGE_PARTS)
+  jump Lintl_finish
+
+// Write the parts that an endpoint has alone.
+// In: A = source, C = layout
+// Out: G = rest of the parts
+// Clobbers: A, B, C, D, E, F, H, T
+// Preserves: P, K, J, S, R
+Lintl_range_endpoint:
+  st(A,R,120)
+  ld(G,C,0)
+  ld(H,C,RANGE_BEFORE)
+  ld(A,C,RANGE_AFTER+8)
+  minus(A,H)
+  shlq(H,3)
+  plus(G,H)
+  mov H,A
+  jump Lintl_range_write
+
+// Find the number, its sign and symbols and its unit in the parts of an endpoint.
+// In: A = parts, B = their count, C = layout to fill, R as in Lintl_range
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_range_layout:
+  entry
+  keep(P,K)
+  mov P,A
+  mov K,C
+  mov H,B
+  st(P,K,0)
+  imm(A,0)
+  st(A,K,RANGE_BEFORE)
+  st(A,K,RANGE_EXPONENT)
+  st(B,K,RANGE_AFTER+8)
+  imm(G,-1)
+1:
+  plus(G,1)
+  invoke(Lintl_range_type)
+  addr(A,Lintl_integer)
+  cmp F,A
+  eq 2f
+  addr(A,Lintl_infinite)
+  cmp F,A
+  ne 1b
 2:
-  ld(A,R,64)
-  ld(A,A,40)
-  ld(A,A,LOCALE_BASE)
-  untag A
-  addr(B,Lintl_portugal)
-  invoke(Lintl_member)
-  cmp A,0
-  ne 2f
-  jump 3f
-2:
-  addr(A,Lintl_portuguese_dash)
-  st(A,R,40)
+  st(G,K,RANGE_BEFORE+8)
+  mov G,H
 3:
-  ld(A,R,64)
-  ld(A,A,INTL_style)
-  untag A
-  byte(a,A,0)
-  cmp A,99
-  ne Lintl_interval_write
-  // The end has the only name of a currency. Signs join symbols alone.
+  minus(G,1)
+  invoke(Lintl_range_type)
+  addr(A,Lintl_integer)
+  cmp F,A
+  eq 4f
+  addr(A,Lintl_fraction)
+  cmp F,A
+  eq 4f
+  addr(A,Lintl_infinite)
+  cmp F,A
+  eq 4f
+  addr(A,Lintl_exponent_int)
+  cmp F,A
+  ne 3b
+  st(H,K,RANGE_EXPONENT)
+4:
+  plus(G,1)
+  st(G,K,RANGE_AFTER)
   ld(A,R,64)
   ld(A,A,496)
-  cmp A,0
-  ne Lintl_interval_tail
-  imm(A,0)
-  invoke(Lintl_range_common)
-  addr(B,Lintl_plus)
-  cmp A,B
-  eq 4f
-  addr(B,Lintl_minus)
-  cmp A,B
-  ne 6f
-4:
-  imm(A,1)
-  st(A,R,48)
-  invoke(Lintl_range_common)
-  addr(B,Lintl_currency)
-  cmp A,B
+  jz(A,6f)
+  // The unit comes first or last, next to a space.
+  imm(G,0)
+  invoke(Lintl_range_unit)
   ne 5f
-  imm(A,2)
-  st(A,R,48)
+  plus(G,1)
+  invoke(Lintl_range_type)
+  addr(A,Lintl_literal)
+  cmp F,A
+  ne 41f
+  plus(G,1)
+41:
+  st(G,K,RANGE_BEFORE)
+  jump 6f
 5:
-  ld(A,R,40)
-  addr(B,Lintl_spaced_dash)
-  cmp A,B
+  mov G,H
+  minus(G,1)
+  invoke(Lintl_range_unit)
   ne 6f
-  addr(A,Lintl_dash)
-  st(A,R,40)
+  minus(G,1)
+  invoke(Lintl_range_type)
+  addr(A,Lintl_literal)
+  cmp F,A
+  eq 51f
+  plus(G,1)
+51:
+  st(G,K,RANGE_AFTER+8)
 6:
-  imm(A,-1)
-  invoke(Lintl_range_common)
-  addr(B,Lintl_currency)
-  cmp A,B
-  ne Lintl_interval_write
-  jump Lintl_interval_tail
+  take(P,K)
+  leave
+
+// In: G = index in the parts at P
+// Out: F = raw type
+// Clobbers: none
+Lintl_range_type:
+  mov F,G
+  shlq(F,3)
+  plus(F,P)
+  ld(F,F,0)
+  untag F
+  ld(F,F,0)
+  ld(F,F,0)
+  ld(F,F,16)
+  untag F
+  ret
+
+// Compare the type of part G with a unit or currency. Clobbers A and F.
+Lintl_range_unit:
+  entry
+  invoke(Lintl_range_type)
+  addr(A,Lintl_unit)
+  cmp F,A
+  eq 1f
+  addr(A,Lintl_currency)
+  cmp F,A
+1:
+  leave
+
+// Compare the same parts of both endpoints.
+// In: A = RANGE_BEFORE or RANGE_AFTER, P and K = layouts
+// Out: A = 0 if they differ
+// Clobbers: B, C, D, E, F, G, T
+// Preserves: H, P, K, J, S, R
+Lintl_range_same:
+  entry
+  keep(H,H)
+  mov B,A
+  plus(A,P)
+  plus(B,K)
+  ld(G,A,0)
+  ld(R,A,8)
+  minus(R,G)
+  ld(H,B,0)
+  ld(C,B,8)
+  minus(C,H)
+  cmp C,R
+  ne 2f
+  shlq(G,3)
+  ld(A,P,0)
+  plus(G,A)
+  shlq(H,3)
+  ld(A,K,0)
+  plus(H,A)
+1:
+  jz(R,3f)
+  mov A,G
+  mov B,H
+  keep(G,H)
+  invoke(Lintl_range_equal)
+  take(G,H)
+  jz(A,2f)
+  plus(G,8)
+  plus(H,8)
+  minus(R,1)
+  jump 1b
+2:
+  imm(A,0)
+  jump 4f
+3:
+  imm(A,1)
+4:
+  take(H,T)
+  leave
+
+// Count the characters of parts.
+// In: C = address of the indices of the first part and the end, D = count so far,
+//     P = layout
+// Out: D = new count
+// Clobbers: A, B, C, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lintl_range_points:
+  ld(B,C,0)
+  ld(C,C,8)
+  minus(C,B)
+  shlq(B,3)
+  ld(A,P,0)
+  plus(B,A)
+1:
+  jz(C,3f)
+  ld(A,B,0)
+  untag A
+  ld(A,A,0)
+  ld(A,A,16)
+  untag A
+2:
+  byte(e,A,0)
+  plus(A,1)
+  jz(E,4f)
+  shrq(E,6)
+  cmp E,2
+  eq 2b
+  plus(D,1)
+  jump 2b
+4:
+  plus(B,8)
+  minus(C,1)
+  jump 1b
+3:
+  ret
+
+// Find the dash of a range of numbers.
+// In: H = 0 unless it needs spaces, R as in Lintl_range
+// Out: A = raw text
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_range_dash:
+  entry
+  ld(A,R,64)
+  addr(B,Lintl_range_dashes)
+  invoke(Lintl_local_entry)
+  jnz(B,1f)
+  addr(A,Lintl_dash)
+1:
+  jz(H,3f)
+  byte(b,A,0)
+  cmp B,32
+  eq 3f
+  ld(D,S,HEAP)
+  mov G,D
+  imm(C,32)
+2:
+  put(c,D,0)
+  plus(D,1)
+  byte(c,A,0)
+  plus(A,1)
+  jnz(C,2b)
+  imm(B,32)
+  put(b,D,0)
+  put(c,D,1)
+  plus(D,2)
+  st(D,S,HEAP)
+  mov A,G
+  invoke(Lpool_string)
+3:
+  leave
 
 Lintl_date_interval:
   addr(A,Lintl_date_dash)
@@ -480,6 +784,19 @@ Lintl_range_common:
   ld(D,R,8)
   plus(A,C)
   plus(B,D)
+  invoke(Lintl_range_equal)
+  leave
+3:
+  imm(A,0)
+  leave
+
+// Compare two parts.
+// In: A and B = addresses of the tagged parts
+// Out: A = raw type or 0 if they differ
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_range_equal:
+  entry
   ld(A,A,0)
   ld(B,B,0)
   untag A

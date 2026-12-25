@@ -353,38 +353,52 @@ Lstring_bytes_find:
   literal Tag+2
   jump Lstring_return
 
-// Compare at each character from A back to the start.
+// Search the bytes back from A and count the units on the way.
 Lstring_bytes_last:
-  imm(G,-1)
+  keep(E,T)
+  keep(A,H)
+  mov F,E
   cmp H,C
-  hi 3f
+  ls 1f
+  minus(A,1) // C is inside a character
 1:
-  mov D,B
+  mov C,D
+  mov D,F
+  minus(C,1)
+  minus(C,B)
+  // The last place for a match leaves room for the needle.
+  mov E,A
   mov G,A
+  plus(G,C)
 2:
-  byte(f,D,0)
-  cmp F,0
-  eq 7b
-  byte(c,G,0)
-  plus(D,1)
-  plus(G,1)
-  cmp C,F
-  eq 2b
-  imm(G,-1)
-  cmp H,0
-  eq 8b
+  cmp E,G
+  eq 3f
+  byte(f,E,0)
+  plus(E,1)
+  jnz(F,2b)
+  minus(E,1)
 3:
-  minus(A,1)
-  byte(d,A,0)
+  mov A,E
+  minus(A,C)
+  invoke(Lsearch_bytes_last)
+  take(C,H)
+  take(E,T)
+  imm(G,-1)
+  jz(A,8b)
+4:
+  cmp C,A
+  ls 7b
+  minus(C,1)
+  byte(d,C,0)
   mov F,D
   mask(F,0xc0)
   cmp F,0x80
-  eq 3b
+  eq 4b
   minus(H,1)
   cmp D,240
-  lo 1b
+  lo 4b
   minus(H,1)
-  jump 1b
+  jump 4b
 
 Lstring_search:
   ld(C,SP,24)
@@ -438,7 +452,7 @@ Lstring_find:
   eq 5f
   cmp F,1
   eq Lunits_find
-2:
+  hi 6f
   mov H,E
   shlq(H,1)
   plus(H,C)
@@ -449,27 +463,177 @@ Lstring_find:
   read16(d,A)
   read16(e,H)
   cmp D,E
-  ne 6f
+  ne 7f
   plus(A,2)
   plus(H,2)
   minus(G,1)
-  cmp G,0
-  ne 3b
+  jnz(G,3b)
   take(D,E)
   take(A,C)
   ret
-6:
+7:
   take(D,E)
   take(A,C)
-  cmp F,0
-  eq 4f
-  plus(E,F)
-  cmp E,T
-  ls 2b
 4:
   imm(E,-1)
 5:
   ret
+6:
+  entry
+  keep(A,B)
+  keep(C,D)
+  mov D,C
+  mov C,B
+  mov B,A
+  shlq(C,1)
+  mov A,E
+  shlq(A,1)
+  plus(A,D)
+  invoke(Lsearch_units_last)
+  mov E,A
+  take(C,D)
+  take(A,B)
+  jz(E,7f)
+  minus(E,C)
+  shrq(E,1)
+  leave
+7:
+  imm(E,-1)
+  leave
+
+.macro load_step reg,base,size
+#ifdef __aarch64__
+  .if \size == 1
+    ldrb \reg,[\base]
+  .else
+    ldrh \reg,[\base]
+  .endif
+#else
+  .if \size == 1
+    movzx \reg,byte ptr [\base]
+  .else
+    movzx \reg,word ptr [\base]
+  .endif
+#endif
+.endm
+#ifdef __aarch64__
+#define read_step(r,b) load_step w##r,b,\size
+#else
+#define read_step(r,b) load_step q##r,b,\size
+#endif
+
+// Search back from A for a needle of C bytes at B in steps of \size bytes.
+// Switch to a rolling hash like Lbytes_find.
+// In: A = highest place, B = needle, C = its size, at least one step,
+//   D = lowest place
+// Out: A = last match or 0
+// Clobbers: E, F, G, H, T. Preserves: B, C, D, P, K, J, S, R
+.macro search_last size
+  entry
+  keep(P,K)
+  keep(J,D)
+  mov P,A
+  mov R,A
+  imm(T,0)
+  read_step(j,B)
+1:
+  cmp P,D
+  lo 7f
+  read_step(e,P)
+  minus(P,\size)
+  cmp E,J
+  ne 1b
+  plus(P,\size)
+  mov F,B
+  mov G,P
+  mov H,C
+2:
+  read_step(a,F)
+  read_step(e,G)
+  cmp A,E
+  ne 3f
+  plus(F,\size)
+  plus(G,\size)
+  minus(H,\size)
+  jnz(H,2b)
+  jump 8f
+3:
+  // T is the size of the false candidates.
+  minus(F,B)
+  plus(T,F)
+  minus(P,\size)
+  mov G,R
+  minus(G,P)
+  shlq(G,2)
+  plus(G,4096)
+  cmp T,G
+  ls 1b
+  cmp P,D
+  lo 7f
+  // E and F hash the needle and the text, G is the factor of a leaving step.
+  calendar_const H,0x9e3779b1
+  mov K,C
+  imm(E,0)
+  imm(F,0)
+  imm(G,1)
+4:
+  minus(K,\size)
+  product E,H
+  mov T,B
+  plus(T,K)
+  read_step(j,T)
+  plus(E,J)
+  product F,H
+  mov T,P
+  plus(T,K)
+  read_step(j,T)
+  plus(F,J)
+  product G,H
+  jnz(K,4b)
+5:
+  cmp E,F
+  ne 6f
+  // Compare whole windows. K counts up to the size.
+  imm(K,0)
+51:
+  mov T,B
+  plus(T,K)
+  read_step(j,T)
+  mov T,P
+  plus(T,K)
+  read_step(a,T)
+  cmp J,A
+  ne 6f
+  plus(K,\size)
+  cmp K,C
+  lo 51b
+  jump 8f
+6:
+  mov T,P
+  plus(T,C)
+  minus(T,\size)
+  read_step(j,T)
+  product J,G
+  product F,H
+  minus(F,J)
+  minus(P,\size)
+  cmp P,D
+  lo 7f
+  read_step(j,P)
+  plus(F,J)
+  jump 5b
+7:
+  imm(P,0)
+8:
+  mov A,P
+  take(J,D)
+  take(P,K)
+  leave
+.endm
+Lsearch_bytes_last:
+  search_last 1
+Lsearch_units_last:
+  search_last 2
 
 // Find units like Lbytes_find: switch to a rolling hash when most of the time
 // goes to false candidates.

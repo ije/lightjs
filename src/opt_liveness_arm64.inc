@@ -130,6 +130,8 @@
 31:
   cmp w0,SSAOP_INT_BOOL
   b.EQ Lssa_drop_unused
+  cmp w0,OP_ToNumeric
+  b.EQ Lssa_drop_unused
   cmp w0,SSAOP_FSELECT
   b.EQ Lssa_drop_unused
   cmp w0,SSAOP_BOOL

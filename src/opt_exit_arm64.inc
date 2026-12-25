@@ -78,6 +78,13 @@ Lopt_materialize:
   csinc x2,xzr,x13,EQ
 6:
   stp x1,x2,[x8,16]
+  ldr x0,[CTX,JIT_TRY]
+  cbz x0,61f
+  ldr x2,[CTX,JIT_CODE]
+  add x2,x2,x12
+  add x2,x2,2
+  bl Ljit_throw_pc
+61:
   ldr x2,[x8]
   str x10,[sp,-16]!
   mov x10,0
@@ -336,12 +343,15 @@ Lopt_exit:
   b 51f
 50:
   // Only a guard before the loop has no instruction to blame.
-  ldr x0,[sp,16]
-  orr x0,x0,x14
-  cbnz x0,501f
   ldr x0,[CTX,OPT_LOOP]
   cbz x0,501f
+  ldr x0,[sp,16]
+  orr x0,x0,x14
+  cbnz x0,502f
   opt_emit mov w17,0
+  b 51f
+502:
+  opt_emit mov w17,1
   b 51f
 501:
   opt_emit mov w17,0x7fffffff
@@ -460,3 +470,33 @@ Lopt_exit_done:
   ldr x30,[sp],32
   ret
 
+
+// An exit that rebuilds an object can run out of memory before the values
+// of the frame are back. Keep the objects of a protected snapshot real.
+// In: w0 = snapshot
+// Clobbers: x0-x5 and flags
+Lopt_keep_handled:
+  ldr x1,[CTX,JIT_TRY]
+  cbz x1,3f
+  add x2,CTX,x0
+  ldp w3,w4,[x2,SNAP_PC]
+  add x1,x1,x3,lsl 1
+  ldr w1,[x1]
+  cbz w1,3f
+1:
+  cbz w4,3f
+  sub w4,w4,1
+  ldp w0,w1,[x2,SNAP_ENTRIES]
+  add x2,x2,8
+  tst w0,0xffff0000
+  b.NE 1b
+  opt_node x3,x1
+  ldrb w0,[x3,NODE_OP]
+  cmp w0,OP_New
+  b.NE 1b
+  ldrb w0,[x3,NODE_FLAGS]
+  orr w0,w0,NODE_WRITTEN
+  strb w0,[x3,NODE_FLAGS]
+  b 1b
+3:
+  ret

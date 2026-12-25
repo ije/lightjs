@@ -214,6 +214,11 @@ Lflow_kind:
   ret
 // Guard that the word at register B + C equals T. Clobbers A, B, C, D, T.
 Lflow_same_word:
+  call Lflow_test_word
+  flow_guard CC_NE
+  ret
+// Compare them.
+Lflow_test_word:
   keep(G,H)
   mov G,B
   mov H,C
@@ -237,7 +242,6 @@ Lflow_same_word:
   call Lflow_const
   flow_mem FX_CMP,RG_A,G,H
 2:
-  flow_guard CC_NE
   take(G,H)
   ret
 
@@ -287,8 +291,10 @@ Lflow_cold:
 
 Lflow_op_get:
   call Lflow_nospec
-  test A,A
+  test D,D
   jnz Lflow_op_generic
+  test A,A
+  jnz Lflow_field_ways
   call Lflow_accessor
   jnz Lflow_get_accessor
   mov eax,[K+6]
@@ -307,39 +313,19 @@ Lflow_op_get:
   call Lflow_inherits
   jnz Lflow_op_generic
   call Lflow_get_inherited
-// Load the value of the descriptor in record G.
-Lflow_get_slot:
-  flow_mem FX_LOAD,RG_C,RG_S,G
-  flow_emit
-    test qword ptr [C+PROP_FLAGS],~(WRITABLE+CONFIG+ENUMERABLE)
-  flow_done
-  flow_guard CC_NE
-  call Lflow_result
-  mov E,A
-  mov F,B
-  flow_mem FX_LOAD,F,RG_C,PROP_VALUE
-  flow_mem FX_CMP,F,RG_S,JIT_AT_HOLE
-  flow_guard CC_E
-  mov A,E
-  jmp Lflow_define
+  jmp Lflow_get_slot
 Lflow_get_dictionary:
   cmp qword ptr [K+26],0
   jne Lflow_op_generic
   call Lflow_get_listed
   jmp Lflow_get_slot
 
-// Out: ZF = 1 if a shaped object without a list inherits what K has cached.
-// Clobbers: C
+// Out: ZF = 1 if an object without a list inherits what K has cached. Its
+// kind then tells that it has no such property, like in interp_descriptor.
 Lflow_inherits:
-  cmp qword ptr [K+18],0
-  jne 1f
   cmp qword ptr [K+26],0
   je 2f
-  mov C,[K+10]
-  shr C,48
-  sub C,SHAPE_KIND
-  and C,~1
-1:
+  cmp qword ptr [K+18],0
   ret
 2:
   test SP,SP
@@ -450,7 +436,17 @@ Lflow_get_accessor:
   mov A,[R+FT_B]
   mov C,H
   call Lflow_callee
+  mov D,[R+FL_FRAME]
+  mov D,[D+FR_DESC]
+  movsx T,word ptr [K+2]
+  mov eax,FS_THIS
+  test T,T
+  jz 5f
+  cmp T,[D+FNDESC_HOME]
+  je 6f
+5:
   flow_slot 2
+6:
   call Lflow_get
   mov [R+FT_A],A
   mov G,[R+FT_C]
@@ -489,12 +485,31 @@ Lflow_key:
 Lflow_get_guarded:
   cmp eax,IC_CHAIN_SLOT
   je Lflow_get_chain
+  cmp eax,IC_VALUE_SLOT
+  je Lflow_get_static
+  cmp eax,IC_STRING_SLOT
+  je Lflow_get_static
+  cmp eax,IC_ARRAY_SLOT
+  je Lflow_get_static
   cmp eax,IC_ABSENT_SLOT
   jae Lflow_op_generic
   call Lflow_receiver
   mov C,[K+10]
   call Lflow_kind
   call Lflow_head
+  call Lflow_find_holder
+  call Lflow_result
+  mov E,A
+  mov F,B
+  mov eax,[K+6]
+  and eax,0x7fffffff
+  mov G,A
+  flow_mem FX_LOAD,F,RG_C,G
+  mov A,E
+  jmp Lflow_define
+// Guard the prototypes of the access at K and load the owner of the slot
+// into rdx. In: E, F = receiver. Clobbers: G, H
+Lflow_find_holder:
   mov C,[K+26]
   call Lflow_proto
   mov G,[K+26]
@@ -515,16 +530,6 @@ Lflow_get_guarded:
   untag G
   mov H,[K+42]
 1:
-  call Lflow_holder
-  call Lflow_result
-  mov E,A
-  mov F,B
-  mov eax,[K+6]
-  and eax,0x7fffffff
-  mov G,A
-  flow_mem FX_LOAD,F,RG_C,G
-  mov A,E
-  jmp Lflow_define
 // Load object G into rdx and guard its kind H.
 Lflow_holder:
   mov C,G
@@ -566,8 +571,10 @@ Lflow_get_chain:
 
 Lflow_op_set:
   call Lflow_nospec
-  test A,A
+  test D,D
   jnz Lflow_op_generic
+  test A,A
+  jnz Lflow_field_ways
   flow_slot 2
   call Lflow_get
   flow_value F,A
@@ -597,14 +604,9 @@ Lflow_op_set:
   test eax,eax
   jg Lflow_set_own
   js Lflow_op_generic
-  cmp qword ptr [K+34],0
-  je 3f
-  test C,C
-  jz Lflow_op_generic
-3:
   test D,D
   jnz Lflow_set_add
-  test C,C
+  or C,[K+34]
   jnz Lflow_op_generic
   jmp Lflow_cold
 Lflow_set_own:
@@ -670,6 +672,7 @@ Lflow_set_add:
 
 // The code after an allocation cannot know if there was a collection.
 Lflow_op_object:
+  call Lflow_guard_throw
   mov D,[R+FL_FRAME]
   mov E,[D+FR_DESC]
   mov H,EMPTY_KIND

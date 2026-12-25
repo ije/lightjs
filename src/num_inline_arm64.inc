@@ -315,7 +315,9 @@ Lnum_hold:
 // the accumulator only if the next instruction does not write it first.
 Lnum_live_at:
   ldr x1,[x24,NUM_INNER]
-  cbz x1,Ljit_live_at
+  cbnz x1,9f
+  b Ljit_live_at
+9:
   ldr x1,[CTX,JIT_NREGS]
   cmp x0,x1
   mov w0,1

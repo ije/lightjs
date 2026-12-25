@@ -241,10 +241,10 @@ Lopt_scope:
   b Lopt_next
 Lopt_closure:
   ldr x0,[CTX,OPT_DEPTH]
-  ldr x1,[CTX,JIT_TRY]
-  orr x0,x0,x1
   cbnz x0,Lopt_fail
+  bl Lopt_throws
   ldur x4,[BCP,2]
   mov w0,w28
   bl Lopt_input
+  str xzr,[CTX,OPT_SNAPSHOT]
   b Lopt_result

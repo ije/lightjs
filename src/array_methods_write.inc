@@ -162,13 +162,76 @@ Larray_copy_array:
   st(A,R,ARRAY_METHOD_OUT)
   ld(C,R,ARRAY_METHOD_ID)
   cmp C,ARRAY_METHOD_toReversed
-  ne Larray_read_copy
+  ne 1f
   ld(A,R,ARRAY_METHOD_LEN)
   minus(A,1)
   st(A,R,ARRAY_METHOD_I)
   imm(B,-1)
   st(B,R,ARRAY_METHOD_STEP)
   st(B,R,ARRAY_METHOD_STOP)
+1:
+  ld(A,R,ARRAY_METHOD_I)
+  ld(B,R,ARRAY_METHOD_STEP)
+  ld(D,R,ARRAY_METHOD_LEN)
+  imm(F,0)
+  invoke(Larray_copy_slots)
+  jz(A,Larray_read_copy)
+  ld(C,R,ARRAY_METHOD_ID)
+  cmp C,ARRAY_METHOD_with
+  ne Larray_out
+  ld(A,R,ARRAY_METHOD_Y)
+  ld(D,R,ARRAY_METHOD_POS)
+  shlq(D,3)
+  plus(D,G)
+  st(A,D,0)
+  jump Larray_out
+
+// Copy elements of a plain array to slots of the result, which has enough of
+// them. A hole becomes undefined.
+// In: R = frame, A = first element, B = step, D = count, F = first slot
+// Out: A = 0 if a read or write needs the general path, else G = slots
+// Clobbers: B, C, D, E, F, H, T
+// Preserves: P, K, J, S, R
+Larray_copy_slots:
+  entry
+  ld(C,R,ARRAY_METHOD_OUT)
+  untag C
+  ld(E,C,ARR_BACKING)
+  jnz(E,4f)
+  ld(G,C,16)
+  shlq(F,3)
+  plus(F,G)
+  ld(C,R,ARRAY_METHOD_OBJ)
+  invoke(Larray_plain)
+  ne 4f
+  ld(E,C,ARR_LENGTH)
+  ld(H,R,ARRAY_METHOD_LEN)
+  cmp E,H
+  lo 4f
+  ld(E,C,16)
+  shlq(A,3)
+  plus(E,A)
+  shlq(B,3)
+  tagged H,ArrayHole
+1:
+  jz(D,3f)
+  ld(A,E,0)
+  cmp A,H
+  ne 2f
+  imm(A,Tag)
+2:
+  st(A,F,0)
+  plus(E,B)
+  plus(F,8)
+  minus(D,1)
+  jump 1b
+3:
+  imm(A,1)
+  leave
+4:
+  imm(A,0)
+  leave
+
 Larray_read_copy:
   ld(A,R,ARRAY_METHOD_I)
   ld(B,R,ARRAY_METHOD_STOP)

@@ -82,6 +82,9 @@ Lthrow_type_error_hop:
 #include "reflect.inc"
 #include "proxy.inc"
 #include "array_methods.inc"
+#if !defined(__aarch64__) && !defined(LJS_VM_NOJIT) && !defined(LJS_VM_NOOPT)
+#include "array_flow_x64.inc"
+#endif
 #include "array_from.inc"
 #include "iterator.inc"
 #include "typed_array.inc"
@@ -104,6 +107,8 @@ Lthrow_type_error_hop:
 #include "opt.inc"
 #endif
 #include "embed.inc"
+Lcurrency_data:
+  .incbin "src/intl_currency_data.bin"
 #include "intl_words_data.inc"
 
 #ifndef __APPLE__

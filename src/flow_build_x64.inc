@@ -228,6 +228,9 @@ Lflow_start:
   call Lflow_scan
   test A,A
   jz Lflow_give_up
+  mov A,[P+FNDESC_CONSTS]
+  mov A,[A+CODE_HDR_HANDLERS]
+  mov [R+FL_TRY],A
   mov K,[R+JIT_FIRST]
   mov [H+FR_FIRST],K
   mov A,[R+JIT_END]
@@ -284,6 +287,7 @@ Lflow_start:
     mov [SP+8],K
     mov [SP],R
   flow_done
+  call Lflow_name_pc
   // The accumulator is only live at the start of a loop.
   call Lflow_new
   mov [R+FL_SLOTS+FS_ACC*2],ax

@@ -25,7 +25,10 @@ Lopt_virtual:
   // Track overwritten slots of one fresh object. A branch, snapshot
   // or other observable use must keep the earlier field values.
   ldr w0,[x9,NODE_SNAP]
-  cbnz w0,901f
+  cbz w0,904f
+  bl Lopt_keep_handled
+  b 901f
+904:
   ldrb w0,[x9,NODE_FLAGS]
   tbnz w0,0,903f
   ldrb w0,[x9,NODE_OP]

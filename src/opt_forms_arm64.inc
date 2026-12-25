@@ -92,6 +92,8 @@ Lopt_forms:
   cmp w14,OP_Binary
   mov w0,OP_AddAny
   ccmp w14,w0,4,NE
+  mov w0,SSAOP_LOOKUP
+  ccmp w14,w0,4,NE
   b.EQ Lopt_tagged_form
   cmp w14,SSAOP_INTRINSIC
   b.NE 93f
@@ -128,6 +130,8 @@ Lopt_forms:
   mov w0,OP_GetTypedField
   ccmp w14,w0,4,NE
   mov w0,SSAOP_INT_BOOL
+  ccmp w14,w0,4,NE
+  mov w0,OP_ToNumeric
   ccmp w14,w0,4,NE
   b.NE 90f
   mov w16,REP_INT
@@ -249,12 +253,16 @@ Lopt_element_form:
 3:
   cmp w14,OP_LocalClosure
   b.EQ Lopt_tagged_form
+  cmp w14,OP_SuperBase
+  b.EQ Lopt_tagged_form
   cmp w14,OP_GetNamedProto
   mov w0,OP_GetNamedChain
   ccmp w14,w0,4,NE
   mov w0,OP_GetNamedStr
   ccmp w14,w0,4,NE
   mov w0,OP_GetNamedArray
+  ccmp w14,w0,4,NE
+  mov w0,OP_GetNamedKind
   ccmp w14,w0,4,NE
   mov w0,OP_GetNamedOne
   ccmp w14,w0,4,NE

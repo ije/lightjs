@@ -156,3 +156,224 @@ Lwasm_call:
 5:
   plus(SP,80)
   leave
+
+// Call a function with the converters of its type.
+// In: A = argument count, D = arguments in the order of the converter,
+//     E = function descriptor, F = instance, K = JS environment
+// Out: A = result and B = 1, or B = 0 if the generic call has to run
+// Clobbers: C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lwasm_fast_call:
+  ld(H,E,WASM_STUBS)
+  jz(H,1f)
+  ld(C,E,ARITY)
+  cmp A,C
+  hs 2f
+1:
+  imm(B,0)
+  ret
+2:
+  entry
+  minus(SP,80)
+  mov R,SP
+  st(F,R,0)
+  st(E,R,8)
+  st(H,R,16)
+  ld(B,F,VmNext)
+  ld(G,F,AtStackLimit)
+  cmp B,G
+  hi Lwasm_fast_miss
+  st(B,R,TYPED_DATA)
+  addr(A,Lwasm_convert_in)
+  st(A,R,WASM_CONVERT)
+  mov G,D
+  ld32(d,H,StubHeld)
+  ld(E,H,StubIn)
+  mov H,B
+  cmp D,0
+  eq 3f
+  // The collector sees converted references only on the native stack.
+  plus(C,1)
+  mask(C,-2)
+  shlq(C,3)
+  minus(SP,C)
+  mov H,SP
+3:
+  indirect(E)
+  jz(A,Lwasm_fast_miss)
+  cmp SP,R
+  eq 5f
+  ld(B,R,8)
+  ld(C,B,ARITY)
+  ld(D,R,TYPED_DATA)
+  mov B,SP
+  invoke(Lwasm_copy_words)
+5:
+  ld(A,R,0)
+  ld(B,R,8)
+  ld(B,B,WASM_INDEX)
+  keep(BP,J)
+  keep(K,P)
+  mov C,SP
+  st(C,A,VmCaller)
+  system(js_wasm_invoke)
+  plus(SP,32)
+  cmp A,0
+  ld(A,R,0)
+  ne Lwasm_thrown
+  ld(H,R,16)
+  ld32(a,H,StubResult)
+  cmp A,1
+  hi 7f
+  eq 6f
+  imm(A,Tag)
+  jump 8f
+6:
+  // So are several results.
+  ld(B,R,8)
+  ld(B,B,WASM_SIGNATURE)
+  ld32(c,B,24)
+  st(C,R,24)
+  mov D,C
+  plus(D,1)
+  mask(D,-2)
+  shlq(D,3)
+  minus(SP,D)
+  mov D,SP
+  mov G,SP
+  ld(B,R,TYPED_DATA)
+  invoke(Lwasm_copy_words)
+  ld(C,R,24)
+  shlq(C,4)
+  minus(SP,C)
+  addr(A,Lwasm_convert_out)
+  st(A,R,WASM_CONVERT)
+  ld(E,H,StubResults)
+  mov H,SP
+  indirect(E)
+  ld(A,R,24)
+  mov B,SP
+  imm(C,ArrayOf)
+  invoke(Lunary)
+  jump 8f
+7:
+  ld(D,R,0)
+  invoke(Lwasm_load_value)
+8:
+  imm(B,1)
+  jump 9f
+Lwasm_fast_miss:
+  imm(B,0)
+9:
+  mov SP,R
+  plus(SP,80)
+  leave
+
+// In: B = source, C = number of words, D = destination
+// Clobbers: A, B, C, D
+Lwasm_copy_words:
+  jz(C,2f)
+1:
+  ld(A,B,0)
+  st(A,D,0)
+  plus(B,8)
+  plus(D,8)
+  minus(C,1)
+  jnz(C,1b)
+2:
+  ret
+
+// Convert an i64 or a reference for a converter with the frame R.
+// In: A = JS value, B = type
+// Out: A = guest value and B = 1, or B = 0 if this has side effects or throws
+// Clobbers: C, D, E, F, T
+// Preserves: G, H, P, K, J, S, R
+Lwasm_convert_in:
+  cmp B,0x7e
+  ne 2f
+  big_test A,C
+  ne 1f
+  entry
+  invoke(Lbig_low)
+  imm(B,1)
+  leave
+1:
+  imm(B,0)
+  ret
+2:
+  entry
+  keep(G,H)
+  ld(D,R,0)
+  // Only running out of memory can stop an externref.
+  cmp B,0x6f
+  eq 3f
+  keep(A,B)
+  addr(A,Lwasm_convert_failed)
+  protect
+  ld(A,SP,48)
+  ld(B,SP,56)
+  invoke(Lwasm_ref_in)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,48)
+  jump 4f
+3:
+  invoke(Lwasm_ref_in)
+4:
+  imm(B,1)
+  take(G,H)
+  leave
+Lwasm_convert_failed:
+  plus(SP,16)
+  imm(B,0)
+  take(G,H)
+  leave
+
+// The same for a guest value.
+// In: A = guest value, B = type
+// Out: A = JS value
+// Clobbers: B, C, D, E, F, T
+// Preserves: G, H, P, K, J, S, R
+Lwasm_convert_out:
+  cmp B,0x7e
+  eq 2f
+  mov C,B
+  mask(C,-129)
+  cmp C,0x6f
+  ne 1f
+  // The cell of a JS value, see Lwasm_external_box
+  cmp A,0
+  eq 3f
+  mov C,A
+  mask(C,1)
+  cmp C,0
+  ne 1f
+  ld(C,A,0)
+  cmp C,0x6e
+  ne 1f
+  ld(A,A,8)
+  ret
+3:
+  literal Tag+1
+  ret
+1:
+  entry
+  keep(G,H)
+  st(A,R,WASM_VALUE)
+  mov A,R
+  plus(A,WASM_VALUE)
+  st(A,R,TYPED_DATA)
+  mov A,B
+  ld(D,R,0)
+  invoke(Lwasm_load_value)
+  take(G,H)
+  leave
+2:
+  entry
+  keep(G,H)
+  mov E,A
+  imm(F,BigIntView)
+  invoke(Lbig_value)
+  mov A,E
+  take(G,H)
+  leave

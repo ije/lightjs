@@ -585,7 +585,7 @@ Lregexp_replaced:
   ld(A,K,80)
   cmp A,P
   eq Lregexp_step_input
-  jump Lregexp_attempt
+  jump Lregexp_seek
 Lregexp_replace_end:
   ld(A,K,56)
 #ifdef __aarch64__

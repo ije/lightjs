@@ -109,6 +109,7 @@
 #define OPT_FORK_BIT(op) (1<<(op-SSAOP_SLOT))
 #define OPT_FORKS    (OPT_FORK_BIT(SSAOP_SELECT)|OPT_FORK_BIT(SSAOP_CASE)|OPT_FORK_BIT(SSAOP_COND)|OPT_FORK_BIT(SSAOP_FILTER)|OPT_FORK_BIT(SSAOP_DISPATCH)|OPT_FORK_BIT(SSAOP_INNER))
 #define OPT_CASES    0x3600  // four method records, coldest first
+#define OPT_HAS      0x35f8  // receiver of `key in receiver` while its element is read
 #define OPT_FIELDS   0x3400  // one value per inline field while building New
 #define OPT_ALLOCS   0x30d0  // most recent allocation
 #define OPT_COPY     0x30d8  // load in a forward typed array copy
@@ -136,6 +137,7 @@
 #define OPT_COLD     0x33d8  // header of a loop to leave in its first iteration, it has no feedback yet
 #define OPT_FRESH    0x33e8  // object and undefined for a constructor to inline
 #define OPT_ACCESS   0x33f0  // getter to inline once its lookup is in the graph
+#define OPT_HANDLED  0x33f8  // a node can throw to a handler of this function
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 #define OPT_MAX_SITES 6
 #define OPT_RETURNS  0x3340  // result phi for each of six inline depths
@@ -183,6 +185,14 @@
   ldrh w\tmp,[\pc]
   sub w\tmp,w\tmp,OP_Call
   ccmp w\tmp,0,0,EQ
+.endm
+
+// EQ if the GetNamed at BCP reads a property of super.
+.macro opt_super_site t1,t2
+  ldr \t2,[CTX,OPT_DESC]
+  ldrsh \t1,[BCP,2]
+  ldr \t2,[\t2,FNDESC_HOME]
+  cmp \t2,\t1,sxtw
 .endm
 
 // Follow the path where an object passed to ! is truthy. Its kind
@@ -327,16 +337,14 @@ Ljit_candidate_scan:
   tbz w4,0,3f
   cmp x0,x6
   b.EQ Ljit_candidate_reject
-  // A failed guard before a loop does not concern the rest of the function.
+  // The guards of a loop failed before it. The builder does not hoist them.
   opt_no_guess w3,w4
-  b.NE 7f
-  cbnz w10,3f
-  ldr x4,[CTX,JIT_END]
-  cmp x1,x4
   b.EQ 3f
-7:
-  sub w4,w3,OP_TestEqAny
-  cmp w4,1
+  sub w4,w3,OP_AddAny
+  cmp w4,OP_TestNeAny-OP_AddAny
+  b.LS 3f
+  sub w4,w3,OP_BitOrAny
+  cmp w4,OP_ShrAny-OP_BitOrAny
   b.LS 3f
   sub w4,w3,OP_GetTyped
   cmp w4,5
@@ -347,6 +355,8 @@ Ljit_candidate_scan:
   // A call whose inlined body left stays out of line.
   cmp w3,OP_Call
   mov w7,OP_GetNamed
+  ccmp w3,w7,4,NE
+  mov w7,OP_Unary
   ccmp w3,w7,4,NE
   b.EQ 3f
   // These have no better code in the baseline.
@@ -412,10 +422,16 @@ Ljit_candidate_scan:
   tbnz x4,63,Ljit_candidate_reject
   add x4,x0,x4,lsl 1
   add x4,x4,4
-  // Only a jump at the end of an arm skips conditional code.
+  // Only a jump at the end of an arm skips conditional code. Any other
+  // one skips a handler.
   cmp w3,OP_Jmp
   ccmp x0,x8,0,EQ
+  b.LS 41f
+  cmp x4,x1
   b.HI Ljit_candidate_next
+  mov x0,x4
+  b Ljit_candidate_scan
+41:
   cmp x4,x1
   b.HI Ljit_candidate_next
   cmp x4,x8
@@ -468,6 +484,9 @@ Lopt_supported:
   b.NE 1f
   ldrh w7,[x0,4]
   cmp w7,TOK_APPEND
+  mov w3,InOp
+  ccmp w7,w3,4,NE
+  mov w3,OP_Binary
   csel w4,w4,wzr,EQ
 1:
   cmp w3,OP_Unary
@@ -479,6 +498,9 @@ Lopt_supported:
   mov w3,OP_Unary
   b.EQ 2f
   cmp w7,Typeof
+  mov w3,Template
+  ccmp w7,w3,4,NE
+  mov w3,OP_Unary
   csel w4,w4,wzr,EQ
 2:
   ret

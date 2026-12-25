@@ -23,6 +23,7 @@
 // The exit of this instruction, if the code gets here.
 Lflow_bail:
   mov SP,[R+FL_SP]
+  mov qword ptr [R+FL_WAYS],0
   flow_guard CC_ALWAYS
   mov qword ptr [R+FL_DEAD],1
 Lflow_advance:
@@ -262,14 +263,26 @@ Lflow_op_skip:
 
 // Numbers. A guess that failed before runs the bytecode.
 Lflow_op_math:
-  call Lflow_nospec
-  test A,A
-  jnz Lflow_op_generic
   flow_slot 2
   call Lflow_get
   mov E,A
   flow_acc
   mov F,A
+  call Lflow_nospec
+  cmp word ptr [K],OP_Add
+  jne 2f
+  test D,D
+  jnz Lflow_op_generic
+  test A,A
+  jz 1f
+  mov qword ptr [R+FL_COLD],1
+  jmp Lflow_add_text
+1:
+  call Lflow_has_text
+  je Lflow_add_text
+2:
+  test A,A
+  jnz Lflow_op_generic
   flow_value C,E
   cmp byte ptr [C+V_TYPE],VT_NUMBER
   ja Lflow_op_generic
@@ -723,15 +736,16 @@ Lflow_decide:
   mov byte ptr [J+2],0xc0
   add J,3
 5:
+  // A spill uses rax.
   flow_emit
-    movzx eax,al
-    add A,[S+JIT_AT_FALSE]
+    movzx ecx,al
+    add D,[S+JIT_AT_FALSE]
   flow_done
   call Lflow_result
   mov E,A
   mov F,B
   mov byte ptr [C+V_TYPE],VT_BOOL
-  flow_reg FX_LOAD,F,RG_A
+  flow_reg FX_LOAD,F,RG_D
   mov A,E
   jmp Lflow_define
 // The opposite of condition A. Unordered comparisons are false.
@@ -901,6 +915,43 @@ Lflow_op_nullish:
   mov C,G
   call Lflow_jump
   jmp Lflow_advance
+// The dispatch after a finally block. Most tokens are known here.
+Lflow_op_token:
+  movsxd A,dword ptr [K+4]
+  lea A,[K+A*2+8]
+  call Lflow_target
+  mov G,A
+  mov H,C
+  movsx eax,word ptr [K+2]
+  cvtsi2sd xmm0,eax
+  movq E,xmm0
+  flow_acc
+  mov F,A
+  flow_value C,A
+  test byte ptr [C+V_FLAGS],VF_CONST
+  jz 1f
+  cmp E,[C+V_CONST]
+  je Lflow_advance
+  mov A,G
+  mov C,H
+  jmp Lflow_go
+1:
+  mov A,G
+  mov C,H
+  call Lflow_arrive
+  mov A,F
+  mov B,RG_C
+  call Lflow_tagged
+  mov A,RG_A
+  mov C,E
+  call Lflow_const
+  flow_emit
+    cmp C,A
+  flow_done
+  mov A,CC_NE
+  mov C,G
+  call Lflow_jump
+  jmp Lflow_advance
 Lflow_op_jump:
   cmp word ptr [K],OP_JmpLoop
   jne 1f
@@ -909,6 +960,8 @@ Lflow_op_jump:
   movsxd A,dword ptr [K+2]
   lea A,[K+A*2+6]
   call Lflow_target
+// Go to label A, where C is live.
+Lflow_go:
   mov G,A
   call Lflow_arrive
   mov A,CC_ALWAYS
@@ -919,10 +972,16 @@ Lflow_op_jump:
 
 Lflow_op_length:
   call Lflow_nospec
-  test A,A
+  test D,D
   jnz Lflow_op_generic
+  mov G,A
   flow_slot 2
   call Lflow_get
+  flow_value C,A
+  cmp byte ptr [C+V_TYPE],VT_STRING
+  je Lflow_text_length
+  test G,G
+  jnz Lflow_text_length
   mov C,VT_ARRAY
   call Lflow_raw
   mov E,A
@@ -977,8 +1036,9 @@ Lflow_index_at:
   ret
 Lflow_op_element:
   call Lflow_nospec
-  test A,A
+  test D,D
   jnz Lflow_op_generic
+  mov G,A
   flow_acc
   mov F,A
   flow_value C,A
@@ -986,6 +1046,11 @@ Lflow_op_element:
   ja Lflow_op_generic
   flow_slot 2
   call Lflow_get
+  flow_value C,A
+  cmp byte ptr [C+V_TYPE],VT_STRING
+  je Lflow_text_element
+  test G,G
+  jnz Lflow_text_element
   mov C,VT_ARRAY
   call Lflow_raw
   mov E,A
@@ -1017,8 +1082,9 @@ Lflow_op_element:
   jmp Lflow_define
 Lflow_op_set_element:
   call Lflow_nospec
-  test A,A
+  test D,D
   jnz Lflow_op_generic
+  mov H,A
   flow_slot 4
   call Lflow_get
   mov F,A
@@ -1030,6 +1096,8 @@ Lflow_op_set_element:
   mov C,VT_ARRAY
   call Lflow_raw
   mov E,A
+  test H,H
+  jnz Lflow_store_other
   mov A,F
   call Lflow_index
   // test dword ptr [E+ARR_CAPACITY],flags
@@ -1279,11 +1347,11 @@ Lflow_op_set_typed:
   \row OP_Mod,Lflow_op_mod
   \row OP_BitOr,Lflow_op_bits,FC_PLAIN,6
   \row OP_TestLt,Lflow_op_test,FC_PLAIN,8
-  \row OP_Binary,Lflow_op_generic
+  \row OP_Binary,Lflow_op_binary
   \row OP_Inc,Lflow_op_step,FC_PLAIN,2
   \row OP_Neg,Lflow_op_negate
   \row OP_Not,Lflow_op_not
-  \row OP_Unary,Lflow_op_generic
+  \row OP_Unary,Lflow_op_unary
   \row OP_ToNumeric,Lflow_op_numeric
   \row OP_Jmp,Lflow_op_jump
   \row OP_JmpIfTrue,Lflow_op_branch,FC_PLAIN,2
@@ -1291,7 +1359,7 @@ Lflow_op_set_typed:
   \row OP_Call,Lflow_op_call
   \row OP_Return,Lflow_op_return
   \row OP_Undefs,Lflow_op_undefs
-  \row OP_Closure,Lflow_op_generic
+  \row OP_Closure,Lflow_op_closure
   \row OP_LdaContext,Lflow_op_context
   \row OP_StaContext,Lflow_op_set_context
   \row OP_PushContext,Lflow_op_unknown,FC_UNKNOWN
@@ -1304,6 +1372,7 @@ Lflow_op_set_typed:
   \row OP_Object,Lflow_op_object
   \row OP_DefineNamed,Lflow_op_generic
   \row OP_ForIn,Lflow_op_unknown,FC_UNKNOWN
+  \row OP_JmpIfNotSmi,Lflow_op_token
   \row OP_RegExp,Lflow_op_generic,FC_PLAIN,2
   \row OP_SetKeyedStrict,Lflow_op_set_element
   \row OP_GetArrayLength,Lflow_op_length
@@ -1315,14 +1384,29 @@ Lflow_op_set_typed:
   \row OP_InstanceOf,Lflow_op_generic
   \row OP_CloneArray,Lflow_op_generic,FC_PLAIN,3
   \row OP_SpreadAppend,Lflow_op_unknown,FC_UNKNOWN
+  \row OP_SpreadCall,Lflow_op_generic,FC_PLAIN,2
+  \row OP_IterOpen,Lflow_op_unknown,FC_UNKNOWN
   \row OP_IterNext,Lflow_op_unknown,FC_UNKNOWN
+  \row OP_IterClose,Lflow_op_unknown,FC_UNKNOWN
+  \row OP_RequireObject,Lflow_op_generic
+  \row OP_BindNext,Lflow_op_unknown,FC_UNKNOWN,3
   \row OP_TDZ,Lflow_op_tdz
   \row OP_JmpIfPresent,Lflow_op_nullish,FC_PLAIN,2
+  \row OP_ResetIteration,Lflow_op_unknown,FC_UNKNOWN
+  \row OP_LdaCell,Lflow_op_generic,FC_PLAIN,2
   \row OP_SaveArgs,Lflow_op_unknown,FC_UNKNOWN
   \row OP_ArgLength,Lflow_op_unknown,FC_UNKNOWN
   \row OP_ArgAt,Lflow_op_unknown,FC_UNKNOWN
   \row OP_IsNumber,Lflow_op_is_number
   \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,3
+  \row OP_SuperBase,Lflow_op_super_base
+  \row OP_SuperNew,Lflow_op_super
+  \row OP_SuperSpread,Lflow_op_generic
+  \row OP_SuperForward,Lflow_op_super
+  \row OP_BindThis,Lflow_op_bind_this
+  \row OP_CheckThis,Lflow_op_check_this
+  \row OP_ClassFields,Lflow_op_class_fields
+  \row OP_SuperSetter,Lflow_op_super_setter
 .endm
 .macro flow_handler_row op,name,class=FC_PLAIN,count=1
   .rept \op-Lflow_seq

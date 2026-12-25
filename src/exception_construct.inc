@@ -131,11 +131,12 @@ Lconstruct_prototype:
   tst T,IS_CLASS
   eq 6f
   ldr T,[D,INSTANCE_LIST]
-  cbnz T,Lconstruct_list
+  cbnz T,Lconstruct_dispatch
 6:
+  // The initializers and plans have no new.target.
   ldr T,[E,FLAGS]
   tst T,NEED_TARGET
-  ne Lconstruct_target_call
+  ne Lconstruct_dispatch
   ldr T,[D,40]
   mov x13,F
   mov x16,0
@@ -313,21 +314,6 @@ Lconstruct_derived:
   mov D,R
   leave
 
-Lconstruct_list:
-  bl Lfresh_instance
-  mov A,C
-  instance_list B
-  bl Lclass_fields
-  ldr C,[R]
-  str C,[S,NEW_TARGET]
-  b Lconstruct_call
-
-// A receiver with a layout has no room for new.target.
-Lconstruct_target_call:
-  str C,[S,NEW_TARGET]
-  bl Lfresh_instance
-  b Lconstruct_call
-
 // Size later instances of a prototype by the fields of its first one. An
 // object that outgrows its cell raises the capacity again.
 // In: A = result of a constructor, [R,8] = tagged receiver
@@ -462,14 +448,6 @@ Lconstruct_prototype:
   mov E,[E+FLAGS]
   test E,DERIVED
   jnz 3f
-  test E,IS_CLASS
-  jz 2f
-  mov B,[D+INSTANCE_LIST]
-  test B,B
-  jz 2f
-  invoke(Lclass_fields)
-2:
-  // A receiver with a layout has no room for new.target.
   ld(C,R,0)
   st(C,S,NEW_TARGET)
   take(A,B)

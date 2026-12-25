@@ -138,6 +138,8 @@ Lopt_plain_op:
   b.EQ Lopt_array
   cmp w28,OP_Undefs
   b.EQ Lopt_undefs
+  cmp w28,OP_Jmp
+  b.EQ 791f
   sub w0,w28,OP_TestEqAny
   cmp w0,OP_TestSneAny-OP_TestEqAny
   b.LS Lopt_test
@@ -165,10 +167,13 @@ Lopt_plain_op:
   b.EQ Lopt_array
   cmp w28,OP_Mov
   b.EQ Lopt_test_equality
-  cmp w28,OP_LdaContext
-  b.EQ Lopt_context
+  sub w0,w28,OP_LdaContext
+  cmp w0,1
+  b.LS Lopt_context
   cmp w28,OP_LdaLate
   b.EQ Lopt_late
+  cmp w28,OP_Unary
+  b.EQ Lopt_op_unary
   adr x9,Lopt_inline_ops
   ldrb w0,[x9,x28]
   tbz w0,0,Lopt_fail
@@ -204,16 +209,16 @@ Lopt_plain_op:
   b.LS Lopt_fail
 79:
   ldr x10,[CTX,OPT_DIAMOND]
-  cbnz x10,791f
-  // The end of an arm whose other arm left the loop.
+  cbnz x10,792f
+  // The end of an arm whose other arm left the loop, or a protected range
+  // before its handler.
   cmp w28,OP_Jmp
   b.NE 801f
-  ldr x0,[CTX,OPT_CHILD]
-  cbz x0,801f
-  ldr x0,[x0,LOOP_EXIT]
-  cbnz x0,Lopt_jump
-  b 801f
 791:
+  bl Lopt_jump_target
+  b.LO Lopt_jump
+  b Lopt_fail
+792:
   ldr x11,[x10,DIAMOND_ELSE]
   cbz x11,802f
   cmp BCP,x11
@@ -221,6 +226,9 @@ Lopt_plain_op:
   b.HI Lopt_shared_join
   cmp w28,OP_Jmp
   b.NE 803f
+  bl Lopt_jump_target
+  cmp x0,x11
+  b.LO Lopt_jump
   mov x0,BCP
   bl Lopt_final
   b.NE Lopt_then
@@ -234,11 +242,11 @@ Lopt_plain_op:
   b.HI Lopt_fail
   cmp w28,OP_Jmp
   b.NE 803f
-  ldrsw x0,[BCP,2]
-  add x0,BCP,x0,lsl 1
-  add BCP,x0,6
+  bl Lopt_jump_target
+  mov BCP,x0
   cmp BCP,x11
   b.EQ Lopt_merge
+  b.LO Lopt_bytecode
   // A break in the second arm can bypass the join.
   ldr x0,[CTX,OPT_DEPTH]
   cbnz x0,Lopt_fail
@@ -289,6 +297,8 @@ Lopt_plain_op:
   sub w0,w28,OP_GetNamedArray
   cmp w0,OP_GetNamedFn-OP_GetNamedArray
   b.LS 801f
+  cmp w28,OP_GetNamedKind
+  b.EQ 801f
   cmp w28,OP_GetNamedSame
   b.EQ 801f
   cmp w28,OP_GetNamedStr
@@ -343,6 +353,10 @@ Lopt_plain_op:
   b.LS 801f
   cmp w28,OP_TDZ
   b.EQ 801f
+  cmp w28,OP_SuperBase
+  mov w0,OP_CheckThis
+  ccmp w28,w0,4,NE
+  b.EQ 801f
   cmp w28,OP_GetPrivate
   b.EQ 801f
   ldr x0,[CTX,OPT_LOOP]
@@ -365,8 +379,6 @@ Lopt_plain_op:
   b.NE 7f
   ldr x0,[CTX,OPT_NESTED]
   cbnz x0,Lopt_test_equality
-  ldr x0,[CTX,OPT_LOOP]
-  cbnz x0,7f
   // Without hoisting, each loop iteration has its own guards.
   ldr x0,[CTX,OPT_MUTABLE]
   cbnz x0,Lopt_test_equality
@@ -441,6 +453,15 @@ Lopt_plain_op:
   mov w0,OP_Call
   ccmp w28,w0,4,NE
   b.EQ Lopt_invoke
+  // Operators on other values have a generic form.
+  sub w1,w28,OP_AddAny
+  cmp w1,OP_TestGeAny-OP_AddAny
+  b.LS Lopt_test_equality
+  sub w1,w28,OP_BitOrAny
+  cmp w1,OP_ShrAny-OP_BitOrAny
+  b.LS Lopt_test_equality
+  cmp w28,OP_Unary
+  b.EQ Lopt_op_unary
   // A failed integer specialization can still use double arithmetic.
   sub w1,w28,OP_Add
   cmp w1,OP_Mul-OP_Add
@@ -452,15 +473,23 @@ Lopt_test_equality:
   cmp w28,OP_BitAndAny
   b.NE 4f
   ldr x0,[CTX,OPT_DEPTH]
-  cbnz x0,Lopt_fail
+  cbnz x0,Lopt_loose
   ldr x0,[CTX,OPT_LOOP]
-  cbz x0,Lopt_fail
+  cbz x0,Lopt_loose
+  bl Lopt_marked
+  cbnz w0,Lopt_loose
   b Lopt_test
 4:
+  sub w1,w28,OP_SubAny
+  cmp w1,OP_TestGeAny-OP_SubAny
+  b.LS Lopt_loose
+  sub w1,w28,OP_BitOrAny
+  cmp w1,OP_ShrAny-OP_BitOrAny
+  b.LS Lopt_loose
   cmp w28,OP_InstanceOf
   b.EQ Lopt_instance
   cmp w28,OP_Binary
-  b.EQ Lopt_append_char
+  b.EQ Lopt_operator
   cmp w28,OP_AddAny
   b.EQ Lopt_sum
   cmp w28,OP_IsNumber

@@ -37,76 +37,81 @@ wasm_entry js_wasm_import
   st(B,R,88)
   cmp C,MaxFuncs
   hs Lwasm_guest_call
-  mov G,C
-  shlq(G,FuncShift)
-  ld(B,D,Module)
-  plus_at G,B,AtFuncs
-  ld(G,G,0)
-  shlq(C,3)
+  shlq(C,BindShift)
   plus_at C,D,AtBindings
-  ld(C,C,0)
   // Keep the arguments and the results alive while JS runs.
-  ld(E,G,8)
-  low32 E
-  ld(F,G,24)
-  low32 F
-  cmp E,F
-  hs 1f
-  mov E,F
-1:
-  shlq(E,3)
+  ld32(e,C,BindBytes)
   plus(E,A)
   st(E,D,VmNext)
+  mov G,C
+  ld(C,C,BindTarget)
   cmp C,13
   ls Lwasm_string_builtin
   imm(B,Tag)
   cmp C,B
   lo Lwasm_guest_call
-  st(G,R,16)
-  ld(B,G,8)
-  low32 B
-  st(B,R,24)
-  imm(B,Tag)
-  keep(C,B)
+  ld(H,G,BindType)
+  st(H,R,16)
+  st(G,R,32)
+  ld(E,G,BindOut)
   addr(A,Lwasm_callback_throw)
   protect
-  ld(B,R,-16)
-  imm(C,Tag)
-  keep(B,C)
-  ld(B,R,24)
-  cmp B,0
-  eq 2f
-  ld(G,G,0)
-1:
-  keep(G,B)
-  ld(A,G,0)
-  low32 A
-  ld(D,R,0)
-  invoke(Lwasm_load_value)
-  take(G,B)
-  keep(A,A)
-  ld(C,R,TYPED_DATA)
-  plus(C,8)
-  st(C,R,TYPED_DATA)
-  plus(G,4)
-  minus(B,1)
-  cmp B,0
-  ne 1b
+  imm(B,Tag)
+  keep(C,B)
+  ld32(b,H,8)
+  st(B,R,24)
+  jz(B,2f)
+  shlq(B,4)
+  minus(SP,B)
+  addr(A,Lwasm_convert_out)
+  st(A,R,WASM_CONVERT)
+  ld(G,R,TYPED_DATA)
+  mov H,SP
+  indirect(E)
 2:
   ld(A,R,24)
   mov B,SP
+#ifdef __aarch64__
+  // A bytecode function of this script needs no frame of Ldispatch.
+  ldr E,[R,32]
+  ldr w9,[E,BindLocal]
+  cbz w9,1f
+  ldr C,[E,BindTarget]
+  eor E,C,FUNCTION_TAG
+  ldr x9,[E,8]
+  ldr F,[x9,ENTRY_PC]
+  far_addr G,Linterp_enter
+  cmp F,G
+  b.NE 1f
+  ldr G,[x9,FLAGS]
+  mov F,BOUND+NEED_ARGS+NEED_TARGET+REST_PARAM+IS_CLASS
+  tst G,F
+  b.NE 1f
+  check_stack 1
+  ldr x12,[E,32]
+  mov x13,JS_TAG
+  tbnz G,1,2f
+  tbnz G,14,3f
+  ldr x13,[S,ROOT_ENV+RECEIVER]
+  b 3f
+2:
+  ldr x13,[x12,RECEIVER]
+3:
+  add D,B,A,lsl 4
+  bl Linterp_invoke
+  b 4f
+1:
+#endif
   invoke(Ldispatch)
+4:
   st(A,R,104)
   ld(B,R,16)
-  ld(C,B,24)
-  low32 C
+  ld32(c,B,24)
   cmp C,0
-  eq 5f
+  eq Lwasm_import_returned
   // Value i is at [R+80] - 16 * i: the return value or a collected iterable.
-  mov B,R
-  plus(B,104)
   cmp C,1
-  eq 3f
+  eq Lwasm_single
   minus(SP,32)
   imm(A,0)
   st(A,SP,0)
@@ -135,7 +140,7 @@ wasm_entry js_wasm_import
   cmp A,C
   ne Lthrow_type_error
   minus(B,16)
-3:
+Lwasm_import_results:
   st(B,R,80)
   imm(A,1)
   st(A,R,TYPED_COUNT)
@@ -167,11 +172,74 @@ wasm_entry js_wasm_import
   plus(A,1)
   cmp A,C
   lo 4b
-5:
-  ld(B,R,-64)
+Lwasm_import_returned:
+  ld(B,R,-48)
   st(B,S,HANDLER)
   imm(A,0)
   jump Lwasm_callback_done
+// Store the only result. Numbers need no conversion routine.
+// In: A = value, B = type of the function
+Lwasm_single:
+  ld(B,B,16)
+  ld32(c,B,0)
+  ld(D,R,8)
+  cmp C,0x7f
+  ne 2f
+#ifdef __aarch64__
+  fmov d0,A
+  fcvtzs E,d0
+  scvtf d1,E
+  fcmp d1,d0
+  ccmn E,1,1,EQ
+  b.vs 3f
+  mov we,we
+#else
+  movq xmm0,A
+  cvttsd2si E,xmm0
+  pxor xmm1,xmm1
+  cvtsi2sd xmm1,E
+  ucomisd xmm0,xmm1
+  jne 3f
+  jp 3f
+  mov r8d,r8d
+#endif
+1:
+  st(E,D,0)
+  jump Lwasm_import_returned
+2:
+  mov E,A
+  imm(F,Tag)
+  cmp A,F
+  hs 3f
+  cmp C,0x7c
+  eq 1b
+  cmp C,0x7d
+  ne 3f
+  argfp(A)
+#ifdef __aarch64__
+  fcvt s0,d0
+  fmov we,s0
+#else
+  cvtsd2ss xmm0,xmm0
+  movd r8d,xmm0
+#endif
+  jump 1b
+3:
+  cmp C,0x7e
+  eq 4f
+  cmp C,0x6f
+  ne 5f
+4:
+  mov B,C
+  invoke(Lwasm_convert_in)
+  ld(D,R,8)
+  mov E,A
+  jnz(B,1b)
+5:
+  mov B,R
+  plus(B,104)
+  imm(C,1)
+  jump Lwasm_import_results
 // Pass guest slots directly between instances, including v128 and GC refs.
 Lwasm_guest_call:
   cmp C,-1

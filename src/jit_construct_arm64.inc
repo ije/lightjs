@@ -272,7 +272,8 @@ Ljit_new_plan:
   cbnz x2,5f
   lsl x3,x16,3
   add x3,x3,IC_FIELDS_SIZE
-  interp_pool x2,x3,x4,x5,Ljit_new_initializer
+  ldr x5,[CTX,JIT_DESC]
+  function_record x2,x3,x4,x5,Ljit_new_initializer
   stur x2,[BCP,IC_NEW_PLAN]
   stp xzr,xzr,[x2]
   stp xzr,x14,[x2,IC_FIELDS_KIND]
@@ -461,7 +462,8 @@ Ljit_new_initializer:
   mov x10,x11
 90:
   mov x3,IC_FIELDS_SIZE
-  interp_pool x2,x3,x4,x5,Ljit_new_generic
+  ldr x5,[CTX,JIT_DESC]
+  function_record x2,x3,x4,x5,Ljit_new_generic
   stur x2,[BCP,IC_NEW_PLAN]
   stp xzr,xzr,[x2]
   stp x11,xzr,[x2,48]
@@ -494,7 +496,11 @@ Ljit_forward_new:
   jit_emit blr x16
   jit_emit mov x23,x25
   jit_emit b .+16
+  bl Ljit_fallback_new
   ldr x30,[sp],16
+  ret
+// Call the function that Linterp_jit_new has checked, unless it ran.
+// Clobbers: x0-x5 and flags
 Ljit_fallback_new:
   str x30,[sp,-16]!
   jit_emit cbnz x0,.+12

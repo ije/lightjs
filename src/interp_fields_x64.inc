@@ -314,10 +314,16 @@
   cmp H,9
   jae 987f
 .if \base == OP_SetTyped
-  cmp word ptr [J-\offset],OP_SetKeyedStrict
-  je 987f
   cmp H,2
   je 987f
+  // The new form is strict only if the function is.
+  cmp word ptr [J-\offset],OP_SetKeyedStrict
+  jne 986f
+  mov T,[K+FRAME_CONSTS]
+  mov T,[T+CODE_HDR_DESC]
+  cmp qword ptr [T+FNDESC_STRICT],0
+  je 987f
+986:
 .endif
   add H,\base
   mov [J-\offset],xh
@@ -793,6 +799,27 @@ Linterp_data:
   interp_data Linterp_get_slot
   add J,IC_GET
   jmp Linterp_dispatch
+// Test if a GetNamed reads a property of super, whose getter gets this of the
+// frame.
+// In: J = operands of the load
+// Out: ZF = 1 for super
+// Clobbers: H, T
+Linterp_super_site:
+  mov H,[K+FRAME_CONSTS]
+  mov H,[H+CODE_HDR_DESC]
+  movsx T,word ptr [J]
+  cmp T,[H+FNDESC_HOME]
+  ret
+Linterp_super_value:
+  interp_reg C
+  interp_const B
+  add J,IC_GET-4
+  tagged T,1
+  cmp C,T
+  je Lthrow_type_error
+  mov A,[K+FRAME_THIS]
+  call Llookup_receiver
+  jmp Linterp_result
 // Call the getter of descriptor D. J = the operands of the load.
 Linterp_get_slot:
   test byte ptr [D+PROP_FLAGS],ACCESSOR
@@ -804,8 +831,12 @@ Linterp_get_slot:
   add T,NativeTypeThrow
   cmp A,T
   je Linterp_field_slow
+  mov B,[K+FRAME_THIS]
+  call Linterp_super_site
+  je 1f
   movsx T,word ptr [J]
   mov B,[K+T*8]
+1:
   mov C,A
   mov T,Tag+NativeRef
   sub C,T
@@ -1070,6 +1101,8 @@ Linterp_field_slow:
   mov word ptr [J-2],OP_GetArrayLength
   jmp Linterp_op_GetArrayLength
 Linterp_get_named:
+  call Linterp_super_site
+  je Linterp_super_value
   interp_reg B
   interp_const A
   add J,IC_GET-4

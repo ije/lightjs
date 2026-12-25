@@ -93,8 +93,8 @@ Lset_flat:
   cmp E,0
   ne Larray_set_slow
   ld(E,S,INDEXED_PROTO)
-  cmp E,0
-  ne Larray_set_slow
+  jnz(E,Larray_set_inherited)
+Larray_set_plain:
   ld(E,C,ARR_LENGTH)
   cmp D,E
   hs Larray_set_dense
@@ -148,6 +148,24 @@ Lset_flat:
   plus(E,D)
   st(A,E,0)
   leave
+// The elements of map and filter are defined, whatever a prototype has.
+Larray_set_inherited:
+  ld(E,K,SELF)
+  imm(F,FnTag)
+  cmp E,F
+  lo Larray_set_slow
+  untag E
+  ld(E,E,8)
+  ld(E,E,FLAGS)
+  imm(F,HOSTED_METHOD)
+  mask(E,F)
+  jz(E,Larray_set_slow)
+  ld(E,K,-16)
+  untag E
+  cmp E,C
+  ne Larray_set_slow
+  jump Larray_set_plain
+
 Larray_set_dense:
   ld(B,C,ARR_LENGTH)
   cmp D,B

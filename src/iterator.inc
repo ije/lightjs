@@ -266,7 +266,10 @@ Literator_from:
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
+  hs 1f
+  invoke(Lis_object)
   lo Lthrow_type_error
+1:
   minus(SP,32)
   mov B,SP
   invoke(Literator_flatten)

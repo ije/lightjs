@@ -46,6 +46,70 @@ Lopt_stub_concat:
 2:
   mov x16,0
   ret
+// In:  x12 = receiver, x13 = key, x17 = native id - CollectionMethods
+// Out: x16 = result and EQ, or NE if the receiver has another class
+// Clobbers: as Lopt_stub_concat
+Lopt_stub_lookup:
+  mov x9,ObjTag
+  eor x1,x12,x9
+  lsr x9,x1,48
+  cmp x9,0
+  b.NE 2f
+  ldr x9,[x1,8]
+  mov x10,SetCtor
+  add x10,x10,x17,lsr 4
+  cmp x9,x10
+  b.NE 2f
+  stp x24,x30,[sp,-64]!
+  stp x26,x27,[sp,16]
+  stp x28,x17,[sp,32]
+  mov E,x13
+  bl Lcollection_find
+  ldp x26,x27,[sp,16]
+  ldp x28,x17,[sp,32]
+  ldp x24,x30,[sp],64
+  tbz x17,3,1f
+  mov x16,x25
+  cbz H,3f
+  ldr x16,[H,COLLECTION_VALUE]
+  b 3f
+1:
+  add x16,x25,2
+  cmp H,0
+  cinc x16,x16,NE
+3:
+  cmp x0,x0
+2:
+  ret
+// The same for Array.isArray(x13), with NE for a proxy.
+Lopt_stub_is_array:
+  add x16,x25,2
+  lsr x9,x13,48
+  mov x10,ArrTag>>48
+  cmp x9,x10
+  b.LO 3b
+  mov x10,ErrorTag>>48
+  cmp x9,x10
+  b.LO 1f
+  orr x10,x9,2
+  mov x11,FnTag>>48
+  cmp x10,x11
+  b.NE 3b
+  and x9,x13,0xffffffffffff
+  ldr x10,[x9,8]
+  far_addr x11,Lproxy_marker
+  cmp x10,x11
+  b.EQ 2f
+  mov x10,ARRAY_PROTO
+  add x10,x22,x10
+  cmp x9,x10
+  b.NE 3b
+1:
+  add x16,x16,1
+  b 3b
+2:
+  cmp x25,0
+  ret
 Lopt_stub_grow:
   mov x17,1
   b Lopt_stub_spill

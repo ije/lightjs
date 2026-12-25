@@ -399,6 +399,20 @@
 983:
 .endm
 
+// Bytes for an array header and COUNT elements. An empty array has room for
+// one, or its elements would start at the next cell and keep it alive.
+.macro array_bytes dst,count
+  mov \dst,\count
+  cmp \dst,1
+#ifdef __aarch64__
+  cinc \dst,\dst,LO
+#else
+  adc \dst,0
+#endif
+  shlq(\dst,3)
+  plus(\dst,ARR_HEADER)
+.endm
+
 // FLAGS stores the index of the first default plus one, when present.
 .macro formal_length dst,src
   ld(\dst,\src,FLAGS)

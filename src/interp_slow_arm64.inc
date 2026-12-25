@@ -15,6 +15,9 @@ Linterp_tail_call:
   adr x16,Linterp_enter
   cmp x15,x16
   b.EQ 1f
+  ldr x15,[x14,FLAGS]
+  tst x15,BOUND
+  b.EQ Linterp_call_wasm
   bl Linterp_bind_frame
   b Linterp_tail_call
 1:
@@ -41,18 +44,38 @@ Linterp_tail_call:
   b Linterp_call_body
 
 Linterp_call_bound:
+  ldr x15,[x14,FLAGS]
+  tst x15,BOUND
+  b.EQ Linterp_call_wasm
   bl Linterp_bind_frame
   b Linterp_call_target
 
+// In: x10 = argc, x11 = callee frame, x13 = closure, x14 = descriptor
+Linterp_call_wasm:
+  ldr x15,[x14,ENTRY_PC]
+  far_addr x16,Lwasm_call
+  cmp x15,x16
+  b.NE Linterp_call_generic
+  mov x16,sp
+  add x16,x16,CALL_BUDGET
+  cmp x16,BP
+  b.LO Linterp_call_generic
+  interp_save
+  stp x10,x11,[sp,-16]!
+  mov A,x10
+  mov D,x11
+  mov E,x14
+  ldr F,[x13,32]
+  bl Lwasm_fast_call
+  ldp x10,x11,[sp],16
+  cbz B,Linterp_call_generic
+  b Linterp_native_result
+
 // Change the outgoing frame of a bound function into a call of its target.
-// Any other function goes on to the generic call.
 // In: x10 = argc, x11 = callee frame, x14 = descriptor
 // Out: x10 = argc, x12 = target, both also in the frame
 // Clobbers: x0-x5, x15
 Linterp_bind_frame:
-  ldr x15,[x14,FLAGS]
-  tst x15,BOUND
-  b.EQ Linterp_call_generic
   ldr x15,[x14,80]
   add x0,x10,x15
   cmp x0,255

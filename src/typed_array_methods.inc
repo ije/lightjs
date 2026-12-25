@@ -442,7 +442,18 @@ Ltyped_static:
   mov A,B
   invoke(Ltyped_result_new)
   keep(A,C)
+  // Without a callback, numbers of a plain array need no calls.
   imm(D,0)
+  ld(G,SP,24)
+  jz(G,9f)
+  ld(A,SP,32)
+  imm(B,Tag)
+  cmp A,B
+  ne 7f
+  ld(A,SP,16)
+  ld(E,C,TYPED_DATA)
+  ld(F,C,TYPED_KIND)
+  invoke(Ltyped_store_array)
 7:
   ld(E,SP,24)
   cmp D,E

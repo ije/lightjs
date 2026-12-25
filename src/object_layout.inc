@@ -88,6 +88,12 @@ Lproperty_flat:
   cmp B,D
   lo 3f
   big_test B,D
+  eq 3f
+  // A built-in function can have a toString of its own.
+  mov D,A
+  mov A,B
+  invoke(Lcallable)
+  mov A,D
   ne 5f
 3:
   keep(A,C)

@@ -96,17 +96,28 @@ Lflow_callee:
 
 Lflow_op_call:
   call Lflow_nospec
-  test A,A
+  test D,D
   jnz Lflow_op_generic
+  test A,A
+  jnz Lflow_call_ways
+  flow_slot 2
+  sub A,2
+  call Lflow_get
+  flow_value C,A
+  test byte ptr [C+V_FLAGS],VF_CONST
+  mov C,[C+V_CONST]
+  jnz Lflow_native
   mov C,[K+6]
   test C,C
   jz Lflow_op_generic
-  mov D,FLOW_NO_INLINE
+  mov D,FLOW_NO_INLINE-LEXICAL
   call Lflow_can_inline
   test A,A
   jz Lflow_op_generic
   mov G,A
   mov H,[A+FR_DESC]
+// Inline descriptor H, the record of which is G.
+Lflow_op_inline:
   flow_slot 2
   lea E,[A-2]
   // A sloppy function gets an object as this.
@@ -115,7 +126,7 @@ Lflow_op_call:
   call Lflow_get
   mov [R+FT_A],A
   flow_value F,A
-  test qword ptr [H+FLAGS],STRICT_FN
+  test qword ptr [H+FLAGS],STRICT_FN+LEXICAL
   jnz 3f
   movzx eax,byte ptr [F+V_TYPE]
   cmp A,VT_ANY
@@ -145,22 +156,55 @@ Lflow_op_call:
   mov [R+FT_B],A
   mov C,H
   call Lflow_callee
+  test qword ptr [H+FLAGS],LEXICAL
+  jz 4f
+  call Lflow_lexical_this
+  mov [R+FT_A],A
+4:
   mov qword ptr [G+FR_KIND],FRAME_CALL
   mov qword ptr [G+FR_OBJECT],0
 Lflow_enter:
   call Lflow_params
-  movzx eax,word ptr [K+4]
+  call Lflow_passed
   mov [G+FR_ARGC],A
   call Lflow_push
   jmp Lflow_next
+
+// Out: A = value of this in the arrow function G with the closure FT_B
+Lflow_lexical_this:
+  call Lflow_new
+  mov byte ptr [C+V_TYPE],VT_NIL
+  mov byte ptr [C+V_FLAGS],VF_CONST
+  mov D,Tag
+  mov [C+V_CONST],D
+  mov D,[G+FR_LIVE]
+  mov D,[D]
+  bt D,FS_THIS
+  jnc 1f
+  mov eax,[R+FT_B]
+  flow_value C,A
+  movzx eax,byte ptr [C+V_REG]
+  dec A
+  mov B,A
+  flow_mem FX_LOAD,RG_C,B,32
+  call Lflow_result
+  push A
+  flow_mem FX_LOAD,B,RG_C,RECEIVER
+  pop A
+1:
+  ret
 
 // Put the operands of the call at K for the parameters of descriptor H into
 // FL_ARGV. Clobbers E, F too.
 Lflow_params:
   keep(G,H)
+  call Lflow_passed
+  mov G,A
+  xor F,F
+  cmp word ptr [K],OP_SuperForward
+  je 1f
   flow_slot 2
   lea F,[A+1]
-  movzx dg,word ptr [K+4]
   jmp 1f
 // The same for the read of a getter, which passes no arguments.
 Lflow_no_params:
@@ -169,7 +213,8 @@ Lflow_no_params:
 1:
   xor E,E
 2:
-  cmp E,[H+FNDESC_NPARAMS]
+  call Lflow_arity
+  cmp E,A
   jae 5f
   cmp E,G
   jae 3f
@@ -211,6 +256,20 @@ Lflow_room:
 Lflow_push:
   mov E,[R+FL_FRAME]
   mov [E+FR_CALL],K
+  call Lflow_after
+  mov [E+FR_AFTER],A
+  // Both frames keep the accumulator in the same word.
+  mov F,[R+FL_DEPTH]
+  shl F,6
+  add F,FS_ACC
+  call Lflow_vacate
+  call Lflow_room
+  jmp 7f
+// Out: A = slots that the current frame needs after the call at K
+// Clobbers: B, C, D, T, flags
+Lflow_after:
+  keep(E,F)
+  mov E,[R+FL_FRAME]
   movzx eax,word ptr [K]
   lea C,[rip+Lop_length]
   movzx eax,byte ptr [C+A]
@@ -225,13 +284,19 @@ Lflow_push:
   bts C,FS_THIS
   bts C,FS_CALLEE
 1:
-  mov [E+FR_AFTER],C
-  // Both frames keep the accumulator in the same word.
-  mov F,[R+FL_DEPTH]
-  shl F,6
-  add F,FS_ACC
-  call Lflow_vacate
-  call Lflow_room
+  // A handler can need more than the code after the call.
+  push H
+  mov H,E
+  mov A,C
+  mov F,[H+FR_CODE]
+  mov E,[H+FR_DESC]
+  call Lflow_handled
+  pop H
+  or A,[R+FL_KEEP]
+  mov qword ptr [R+FL_KEEP],0
+  take(E,F)
+  ret
+7:
   // The maps of the new frame
   mov T,[R+FL_MAP]
   add T,FLOW_MAP
@@ -246,7 +311,12 @@ Lflow_push:
   mov [E+FS_THIS*2],ax
   mov A,[R+FT_B]
   mov [E+FS_CALLEE*2],ax
-  mov D,[H+FNDESC_NPARAMS]
+  push K
+  mov C,[R+FL_FRAME]
+  mov K,[C+FR_CALL]
+  call Lflow_arity
+  pop K
+  mov D,A
   lea B,[R+FL_ARGV]
   mov T,E
   rep movsw
@@ -264,6 +334,15 @@ Lflow_push:
   cmp D,64
   jb 4b
   mov qword ptr [G+FR_JOIN],0
+  mov A,[R+FL_WAYS]
+  mov [G+FR_WAYS],A
+  mov qword ptr [R+FL_WAYS],0
+  test A,A
+  jz 5f
+  mov A,[A+WY_JOIN]
+  mov [G+FR_JOIN],A
+  jmp 6f
+5:
   cmp qword ptr [G+FR_RETURNS],1
   je 6f
   mov B,LB_SIZE
@@ -350,12 +429,17 @@ Lflow_op_return:
   cmp A,VT_FUNCTION
   jbe 2f
 1:
+  // A derived class throws.
+  cmp qword ptr [G+FR_OBJECT],0
+  je Lflow_bail
   mov E,[G+FR_OBJECT]
 2:
   call Lflow_rescue
   cmp qword ptr [G+FR_JOIN],0
   jne 3f
   call Lflow_leave
+  cmp qword ptr [G+FR_KIND],FRAME_EACH
+  je Lflow_each_next
   mov A,E
   jmp Lflow_define
 3:
@@ -396,11 +480,21 @@ Lflow_end:
   je Lflow_finish
   mov qword ptr [R+FL_DEAD],1
   call Lflow_leave
+  cmp qword ptr [G+FR_WAYS],0
+  jne Lflow_end_way
   mov A,[G+FR_JOIN]
   test A,A
-  jz Lflow_advance
+  jz 1f
   call Lflow_bind
-  jmp Lflow_advance
+1:
+  // The loop around a callback needs its end even if no path returns.
+  cmp qword ptr [G+FR_KIND],FRAME_EACH
+  jne Lflow_advance
+  cmp qword ptr [R+FL_DEAD],0
+  jne Lflow_each_next
+  flow_acc
+  mov E,A
+  jmp Lflow_each_next
 
 // new F(...) with a plain function. The guard is on the code of F, and the
 // prototype comes from its closure at run time.
@@ -412,14 +506,12 @@ Lflow_op_new:
   test C,C
   jz Lflow_op_generic
   add C,S
-  mov D,FLOW_NO_INLINE-IS_CLASS
-  call Lflow_can_inline
+  call Lflow_find_constructor
   test A,A
   jz Lflow_op_forward
-  mov G,A
-  mov H,[A+FR_DESC]
-  test qword ptr [H+FLAGS],METHOD
-  jnz Lflow_op_generic
+  test qword ptr [H+FLAGS],DERIVED
+  jnz Lflow_new_derived
+  call Lflow_guard_throw
   flow_slot 2
   sub A,2
   call Lflow_get
@@ -432,14 +524,6 @@ Lflow_op_new:
   dec A
   mov B,A
   flow_reg FX_LOAD,RG_C,B
-  test qword ptr [H+FLAGS],IS_CLASS
-  jz 1f
-  // Fields need the full path.
-  flow_emit
-    cmp qword ptr [C+INSTANCE_LIST],0
-  flow_done
-  flow_guard CC_NE
-1:
   flow_call Lflow_construct
   flow_guard CC_NE
   call Lflow_made
@@ -480,6 +564,7 @@ Lflow_op_forward:
   test A,A
   jz Lflow_op_generic
   mov [R+FT_E],A
+  call Lflow_guard_throw
   flow_slot 2
   sub A,2
   call Lflow_get
@@ -533,6 +618,8 @@ Lflow_op_forward:
 // Run the bytecode through the shared routines. All live values go to their
 // homes first and all facts about objects end.
 Lflow_op_generic:
+  // Helpers of a handler can come here, too.
+  mov SP,[R+FL_SP]
   call Lflow_flush
   movzx eax,word ptr [K]
   cmp A,OP_Call
@@ -544,7 +631,37 @@ Lflow_op_generic:
 1:
   call Ljit_call_code
   jmp Lflow_resume
+13:
+  cmp qword ptr [R+FL_DEPTH],0
+  je 14f
+  // Ljit_super reads the number of arguments that it forwards.
+  mov F,[R+FL_FRAME]
+  mov C,[F+FR_ARGC]
+  mov A,RG_A
+  call Lflow_const32
+  mov C,[F+FR_HOME]
+  add C,FRAME_ARGC
+  flow_mem FX_STORE,RG_A,RG_SP,C
+14:
+  flow_call Ljit_super
+  flow_emit
+    mov R,A
+  flow_done
+  jmp Lflow_resume
+12:
+  flow_call Ljit_spread
+  flow_emit
+    mov R,A
+  flow_done
+  jmp Lflow_resume
 2:
+  cmp A,OP_SpreadCall
+  je 12b
+  cmp A,OP_SpreadNew
+  je 12b
+  lea C,[A-OP_SuperNew]
+  cmp C,OP_SuperForward-OP_SuperNew
+  jbe 13b
   cmp A,OP_GetNamed
   je 3f
   cmp A,OP_SetNamed
@@ -599,6 +716,8 @@ Lflow_op_generic:
   flow_call Ljit_operate
 Lflow_resume:
   call Lflow_back
+  cmp qword ptr [R+FL_WAYS],0
+  jne Lflow_last_way
   mov A,E
   jmp Lflow_define
 // Load the first operand into rdx, relative to the run time K.
@@ -607,6 +726,19 @@ Lflow_operand:
   shl G,3
   flow_mem FX_LOAD,RG_C,RG_K,G
   ret
+
+// The code of a new closure is known.
+Lflow_op_closure:
+  call Lflow_flush
+  flow_call Ljit_step
+  call Lflow_back
+  flow_value C,E
+  mov byte ptr [C+V_TYPE],VT_FUNCTION
+  or byte ptr [C+V_FLAGS],VF_KIND
+  mov A,[K+2]
+  mov [C+V_KIND],A
+  mov A,E
+  jmp Lflow_define
 
 // Before a call: write the homes, load the accumulator and let K and J name
 // the current frame and instruction.
@@ -652,7 +784,58 @@ Lflow_flush:
   flow_mem FX_STORE,RG_SP,RG_SP,C
   flow_mem FX_LEA,RG_K,RG_SP,G
 3:
+  call Lflow_name_pc
   jit_pc K
+  ret
+// Write the instruction of the first frame where Linterp_caught finds it.
+// Clobbers: A, B, D, T, flags. At run time A.
+Lflow_name_pc:
+  cmp qword ptr [R+FL_TRY],0
+  je 9f
+  call Lflow_outer
+  jit_address JIT_LEA_A,A
+  flow_emit
+    mov [SP+FLOW_PC],A
+  flow_done
+9:
+  ret
+// Out: A = instruction of the first frame
+Lflow_outer:
+  mov A,K
+  cmp qword ptr [R+FL_DEPTH],0
+  je 1f
+  mov A,[R+FL_FRAMES+FR_CALL]
+1:
+  ret
+// Before an allocation that keeps the values in registers: a handler of this
+// function can catch its RangeError. Clobbers: A, B, C, D, T, xmm0, flags
+Lflow_guard_throw:
+  mov C,[R+FL_TRY]
+  test C,C
+  jz 9f
+  call Lflow_outer
+  sub A,[P+FNDESC_CODE]
+1:
+  mov ecx,[C+RANGE_START]
+  cmp ecx,-1
+  je 9f
+  cmp eax,ecx
+  jb 2f
+  cmp eax,[C+RANGE_END]
+  jb 3f
+2:
+  add C,RANGE_SIZE
+  jmp 1b
+3:
+  mov D,[R+FL_FRAME]
+  mov C,K
+  sub C,[D+FR_CODE]
+  shl C,2
+  add C,[D+FR_LIVE]
+  mov C,[C]
+  call Lflow_sync
+  call Lflow_name_pc
+9:
   ret
 // After it. Out: E = id of the accumulator, in rbx
 Lflow_back:

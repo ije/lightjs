@@ -1,10 +1,11 @@
 // mmap reserves address space on demand. Compact values retain 24-bit
 // arena offsets while ordinary heap addresses use the full pointer.
 #define COMPACT_SIZE 0xff0000
-#define SCRIPT_BYTES 0x70000000
+// x64 has signed 32-bit offsets, so this stays below 2 GB.
+#define SCRIPT_BYTES 0x7f000000
 // Reserved between the compiled data and the runtime bump allocator.
-#define POOL_SPACE 0x58000000
-#define POOL_BYTES 0x3e000000
+#define POOL_SPACE 0x67000000
+#define POOL_BYTES 0x49000000
 #define POOL_TAGS (POOL_BYTES / 8)
 #if defined(__aarch64__) && !defined(LJS_VM_NOYOUNG)
 #define YOUNG_BYTES      0x800000  // pool span for JIT object cells only
@@ -18,8 +19,8 @@
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
-// leave less than GC_RECLAIM bytes. The first failure opens a reserve of
-// GC_RECLAIM bytes.
+// leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
+// bytes at the end of the pool. The sweep takes it back once it is free.
 #define GC_MUTATOR_SHIFT 6
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
@@ -44,7 +45,11 @@
 #define SCRIPT_SIZE SCRIPT_BYTES
 #endif
 #define CONCAT_SIZE 0x8000000
+#ifdef __ASSEMBLER__
 #define SCRIPT_MAPPING (SCRIPT_BYTES + CONCAT_SIZE)
+#else
+#define SCRIPT_MAPPING ((size_t)SCRIPT_BYTES + CONCAT_SIZE)
+#endif
 #define APPEND_CALL 4104
 #define APPEND_OPEN 4112
 #define APPEND_TOP 4120
@@ -352,7 +357,9 @@
 #define ITER_METHOD 0x2dc8  // @@iterator descriptor of Array.prototype
 #define ITER_METHOD_EPOCH 0x2dd0  // MEMBER_EPOCH when it was found
 #define PROMISE_SPECIES_CACHE 0x2dd8  // like ARRAY_SPECIES_CACHE, then the epoch
+#define LIMIT_ERROR 0x2de8  // spare RangeError, or 0
 #define ITERATION_CHANGED 0x2df0  // set once a script changed how arrays iterate
+#define CURRENCY_NAMES 0x2df8  // decoded names of currencies, newest first
 // x64: 32-bit indices of slots that stopped a scan for numeric elements.
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
@@ -447,6 +454,7 @@
 #define INTERRUPT        0x3f90
 #define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
+#define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
 #define INTERRUPTED      2       // in the root realm once code has stopped
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
@@ -533,6 +541,7 @@
 #define NEED_ENV    8
 #define METHOD      16
 #define IS_CLASS    32
+#define DEFAULT_CTOR 64  // forwards its arguments to the parent class
 #define BOUND       128
 #define DERIVED     256
 
@@ -623,6 +632,7 @@
 #define NAMED_FIELD 2048
 #define REST_PARAM 4096
 #define LENGTH_SHIFT 18
+#define HOSTED_METHOD (1 << 40) // array method in JS, its second parameter is the result
 #define FIELD_RECORD 40
 #define ASYNC_GEN 131072
 #define ASYNC_BODY 65536
@@ -630,6 +640,7 @@
 #define INSTANCE_LIST 48
 #define HOME_OBJECT 48
 #define STATIC_LIST 64
+#define CLASS_HOME  STATIC_LIST // prototype of a finished class
 #define ARRAY_PROTO 3360
 
 // An error holds the name of its innermost frame, then a flag for traps,
@@ -667,6 +678,7 @@
 #define NATIVE_CACHE 3472
 #define SYMBOL_REGISTRY 3480
 #define SYMBOL_PROTO 3488
+#define HOSTED_METHODS 3784 // table of array methods compiled for one callback, or 0
 #define NUMBER_PROTO 3808
 #define BOOL_PROTO 3816
 #define BIG_PROTO 3824
@@ -705,6 +717,7 @@
 // its memory object in the first word of its unused data.
 #define WASM_POINTER 32
 #define WASM_BYTES 40
+#define WASM_GROWABLE 48   // of a shared WebAssembly.Memory: first buffer from toResizableBuffer
 // A tag record holds the address and the number of its parameter types and
 // its canonical type id: zero for a tag made by JS, one for the JS tag.
 #define TAG_INSTANCE 24 // the instance that the types refer to, or zero
@@ -721,7 +734,7 @@
 #define STRICT_FN 16384
 #define UNMAPPED_ARGS 32768
 
-#define REVOKER 3728
+#define REVOKER 3664  // 64 bytes: descriptor of the functions that revoke a proxy
 #define MODULE_HOST 3736 // struct module_host
 #define HOST_JSX 88
 #define MODULE_ROOT 3744
@@ -809,13 +822,40 @@
 #define AtImports 0x468
 #define AtExports 0x470      // name slots in declaration order
 #define AtNames 0x478
-#define AtBindings 0x440
+#define AtStubs 0x480        // converters of each type, see wasm_stubs.inc
+#define AtSupers 0x488       // row of supertypes of each type
+
+// Converters of a function type, or zero, and what its calls return.
+#define StubIn 0           // parameters from JS values
+#define StubOut 8          // parameters to JS values
+#define StubResults 16     // several results to JS values
+#define StubResult 24      // type of the only result, 0 for none or 1 for several
+#define StubHeld 28        // nonzero if converted parameters need a root
+#define StubSize 32
+#define StubParams 31      // most parameters that StubIn takes
+
+// Rows of 32-bit words for constant-time casts: the TypeIds of the supertypes
+// of a type, starting at the root, then its own and zeros. Types that are
+// deeper than the row only list the first ones. The last word is the kind.
+#define SuperShift 5
+#define SuperDepth 7
+#define SuperKind (4*SuperDepth)
+
+#define AtBindings 0x440     // a record for each imported function
+#define BindTarget 0       // function record, JS value or number of a string builtin
+#define BindType 8
+#define BindOut 16         // StubOut of its type
+#define BindBytes 24       // size of its parameters or results, whichever is larger
+#define BindLocal 28       // ARM64: nonzero for a function made by this script
+#define BindShift 5
 #define AtGlobalObjects 0x448
 #define AtTagObjects 0x450
 #define AtItems 0x458        // element items
 #define AtStack 0x460
 #define AtStackLimit 0x468   // Frames start below it.
-#define AtMemories 0x470     // the handles of the records in MemStates
+#define VmSupers 0x470       // AtSupers of the module
+#define FuncSupers 24        // in a function record of an instance: row of its type
+#define AtMemories 0x478     // the handles of the records in MemStates
 #define VmTypes 0x2000       // types of a module
 #define VmGlobals 0x500      // globals of an instance
 #define VmModule 96
@@ -967,6 +1007,7 @@ _\name:
 #define RefTaken 196
 #define RefField 304   // type of the accessed field or element
 #define RefObject 308  // actual type of the object operand
+#define RefForm 312    // CAST_* of a cast. RefField is the byte in the row and RefObject the id there.
 #define TableSize 0
 #define TableMax 8
 #define TableData 16
@@ -1060,7 +1101,9 @@ _\name:
 #define JIT_ENTRIES       7       // places in the baseline where whole optimized functions can leave
 #define JIT_DEOPTS        4       // exits that taught something before the machine code is replaced
 #define JIT_RECOMPILES    40    // new code for a function at most this many times
+#define LOOP_HOISTS       6       // builds of a loop whose guards fail before it
 #define JIT_BACKOFF       6        // the exits before new code double this many times at most
+#define ACCESSOR_HOME     2       // like ACCESSOR_ONE for a read of super
 #define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
 #define IC_CHAIN_SIZE     128     // slot, count, 4 x {object, head, kind}, version, flags and owner
 #define IC_CHAIN_VERSION  112  // counts the times the record got other contents: machine code holds a copy
@@ -1437,13 +1480,15 @@ _\name:
 // OUTER_ALL marks functions that link to the context of their parent.
 #define FUNC_OUTER       168
 #define OUTER_ALL        1
-#define FUNC_BYTES       176
+#define FUNC_HOME        176  // FNDESC_HOME
+#define FUNC_BYTES       184
 #define FUNC_FLAG_STRICT    1
 #define FUNC_FLAG_SCRIPT    2
 #define FUNC_FLAG_ARGUMENTS 4    // the body uses the arguments object
 #define FUNC_FLAG_METHOD    8
 #define FUNC_FLAG_EVAL      16   // a direct eval may see the variables: they live in the context
 #define FUNC_FLAG_EVAL_CALL 32   // sloppy direct eval: its declarations go to the eval object
+#define FUNC_FLAG_SUPER     64   // reads properties of super
 #define FUNC_FLAG_ARROW    128
 #define FUNC_FLAG_HAS_ARROW 256  // last context slot holds this for nested arrows
 #define FUNC_FLAG_TARGET   512   // function reads new.target directly or in an arrow
@@ -1465,6 +1510,8 @@ _\name:
 #define FUNC_FLAG_ANONYMOUS 33554432 // Function constructor, no local name binding
 #define FUNC_FLAG_TAIL      134217728 // has a tail call
 #define FUNC_FLAG_WITH      268435456 // closures capture a with environment of this function
+#define FUNC_FLAG_FIELDS    536870912 // constructor of a class with instance elements
+#define FUNC_FLAG_SUPER_DONE 1073741824 // the code that follows runs after super()
 #define FUNC_FLAG_REFLECT   67108864 // code in this script consults caller or arguments
 #define VAR_SELF       1    // immutable name of a function expression
 #define VAR_ARGUMENTS  2    // VAR_KIND of the arguments binding
@@ -1493,7 +1540,7 @@ _\name:
 #define FNDESC_DEOPTS    144  // 32 bits: exits from its machine code
 #define FNDESC_RECOMPILES 148 // 32 bits
 #ifdef __aarch64__
-#define FNDESC_NOSPEC    152  // pointer to two bitmaps in the shape pool, or 0, one bit per bytecode unit:
+#define FNDESC_NOSPEC    152  // pointer to two bitmaps from Lfunction_record, or 0, one bit per bytecode unit:
                           // even bytes mark failed speculations, odd bytes cold arms that
                           // may not leave again. Set by Linterp_nospec_mark
 #else
@@ -1504,14 +1551,16 @@ _\name:
 #define FNDESC_SKIP      168  // 32 bits: contexts between a new closure and the one that it links to
 #ifdef __aarch64__
 #define FNDESC_WORK      172  // 32 bits: bytes that loops ran and no compilation has used up
-#define FNDESC_ENTRIES   176  // JIT_ENTRIES bytecode offsets where optimized code often leaves, in the
-                          // shape pool, or 0. The last word is 1 if the baseline lacks one
-#define FNDESC_SIZE      184
+#define FNDESC_ENTRIES   176  // JIT_ENTRIES bytecode offsets where optimized code often leaves, from
+                          // Lfunction_record, or 0. The last word is 1 if the baseline lacks one
+#define FNDESC_HOME      184  // register slot that only holds the home object's prototype, or 0
+#define FNDESC_SIZE      192
 #else
 #define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code
 #define FNDESC_BASE_JIT  184
 #define FNDESC_NOSPEC    192  // failed guesses, two bits per bytecode unit, or 0
-#define FNDESC_SIZE      200
+#define FNDESC_HOME      200  // register slot that only holds the home object's prototype, or 0
+#define FNDESC_SIZE      208
 #endif
 
 // Interpreter frame, relative to K. Register i is at K-8-8i.
@@ -1759,16 +1808,41 @@ _\name:
 #define OP_SetPrivate 187     // r object, r name, u16 offset
 #define OP_HasPrivate 188     // r name, object in acc
 #define OP_Debug 189          // u32 site: start of a statement in debug code
-#define OP_Require 190        // i: throw a TypeError unless acc is an object (0) or callable (1)
-#define OP_Suppress 191       // r value, r completion token: error in acc, wrapped if the token is a throw
+
+// Super in functions whose this no arrow function or eval captures. Before
+// super() binds it, FRAME_THIS holds no object: undefined, or new.target
+// without its tag if FRAME_CALLER is no dispatch frame.
+#define OP_SuperBase 190      // i SUPER_*: the prototype of the home object or of the callee
+#define OP_SuperNew 191       // r callee frame as for Call, i argc, 8 bytes descriptor; BindThis follows
+#define OP_SuperSpread 192    // like SuperNew with an argument array in acc
+#define OP_SuperForward 193   // like SuperNew with the parent class in acc and all incoming arguments
+#define OP_BindThis 194       // r frame of the call before it: select its result like NewResult, bind this
+#define OP_CheckThis 195      // throw unless acc is an object
+#define OP_ClassFields 196    // acc = the only field initializer, or run all of them for undefined
+#define OP_Require 197        // i: throw a TypeError unless acc is an object (0) or callable (1)
+#define OP_Suppress 198       // r value, r completion token: error in acc, wrapped if the token is a throw
+#define SUPER_METHOD 0        // home object of a method
+#define SUPER_CLASS  1        // home object of a constructor
+#define SUPER_PARENT 2        // parent class of a constructor
+#define IC_SUPER    12
 #ifdef __aarch64__
-#define OP_ApplyArgs 192      // r receiver, resolved method in acc
-#define OP_LocalClosure 193   // function descriptor
-#define OP_SuperEnter 194     // r callee frame, argument count, r constructor frame
-#define OP_SuperBind 195      // r constructor frame, result of its parent in acc
-#define OP_COUNT 196
+#define OP_ApplyArgs 199      // r receiver, resolved method in acc
+#define OP_LocalClosure 200   // function descriptor
+#define OP_SuperSetter 201    // r object where the lookup starts, k key, cache: acc = the setter to call with acc,
+                              // or write acc to the property of this for undefined
+#define IC_SETTER   12        // the cache is the address of a record
+#define SETTER_BASE  0        // object
+#define SETTER_EPOCH 8        // MEMBER_EPOCH
+#define SETTER_SLOT  16       // property, or 0 if the last lookup found no setter to call
+#define SETTER_SIZE  24
+#define OP_COUNT 202
 #else
-#define OP_COUNT 192
+#define OP_SuperSetter 199    // the same with the record in the code
+#define SETTER_BASE  4
+#define SETTER_EPOCH 12
+#define SETTER_SLOT  20
+#define IC_SETTER    28
+#define OP_COUNT 200
 #endif
 
 #ifdef __ASSEMBLER__

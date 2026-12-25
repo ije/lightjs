@@ -65,6 +65,8 @@ Ljit_stage_ready:
   push qword ptr [G+FRAME_CALLEE]
   sub G,8
 2:
+  mov F,-8
+Ljit_stage_slots:
   mov D,SP
   mov H,A
 3:
@@ -72,7 +74,7 @@ Ljit_stage_ready:
   jz 4f
   mov B,[G]
   keep(B,B)
-  sub G,8
+  add G,F
   dec H
   jmp 3b
 4:
@@ -81,11 +83,18 @@ Ljit_stage_ready:
   je 5f
   cmp word ptr [J-2],OP_New
   je 6f
+  cmp word ptr [J-2],OP_SpreadNew
+  je 6f
+  cmp word ptr [J-2],OP_SuperNew
+  jae 8f
   call Ldispatch
   jmp 7f
 5:
   mov C,ArrayOf
   call Lunary
+  jmp 7f
+8:
+  call Lsuper_new
   jmp 7f
 6:
   call Lconstruct
@@ -94,6 +103,39 @@ Ljit_stage_ready:
   sub SP,16
   pop R
   ret
+
+// Call with the arguments of an array.
+// In: J = OP_SpreadCall or OP_SpreadNew, R = array
+// Out: A = result
+Ljit_spread:
+  entry
+  add J,2
+  mov [S+INTERP_PC],J
+  movsx T,word ptr [J]
+  mov B,[K+T*8]
+  mov H,Tag
+  cmp word ptr [J-2],OP_SpreadNew
+  je 1f
+  movsx T,word ptr [J+2]
+  mov H,[K+T*8]
+1:
+  mov G,R
+  untag G
+  mov A,[G]
+  mov G,[G+16]
+  mov F,8
+// In: A = argument count, B = callee, H = this, G = first argument,
+//     F = distance to the next one, J = operands of the instruction
+Ljit_stage_pair:
+  mov T,A
+  shl T,4
+  neg T
+  lea T,[SP+T+CALL_BUDGET-16]
+  cmp T,BP
+  jb Lcall_overflow
+  push H
+  push B
+  jmp Ljit_stage_slots
 
 Ljit_stage_deep:
   add H,CALL_BUDGET-TAIL_SPACE
@@ -140,15 +182,20 @@ Ljit_empty:
 Ljit_new:
   jit_callee [G+FRAME_CALLEE],Ljit_stage,,4f
 3:
-  test byte ptr [E+FNDESC_DIRECT],1
-  jz 7f
+  test qword ptr [E+FLAGS],DERIVED
+  jnz Ljit_new_derived
+  // Object code can run the constructor before it has its own code.
+  test qword ptr [E+FLAGS],NEED_ARGS
+  jnz 7f
   cmp E,[S+HEAP_START]
   jae 1f
   mov T,E
   sub T,S
   mov [J+4],edi
 1:
-  test qword ptr [E+FLAGS],METHOD+GENERATOR+RETURNS_CALL
+  test byte ptr [E+FNDESC_DIRECT],1
+  jz Ljit_stage
+  test qword ptr [E+FLAGS],METHOD+LEXICAL+GENERATOR+RETURNS_CALL
   jnz Ljit_stage
   cmp A,[E+FNDESC_NPARAMS]
   jne Ljit_stage
@@ -183,9 +230,6 @@ Ljit_new:
   mov B,[G+FRAME_CALLEE]
   untag B
   keep(F,R)
-  test qword ptr [E+FLAGS],IS_CLASS
-  jnz 5f
-6:
   call 2f
   take(F,R)
   mov T,ArrTag
@@ -201,26 +245,11 @@ Ljit_new:
   mov H,[E+FNDESC_FRAME]
   jmp Ljit_local_frame
 4:
-  // A base class starts like a function after its instance fields.
+  // A base class starts like a function.
   lea T,[rip+Linterp_class_enter]
   cmp [E+ENTRY_PC],T
   je 3b
   jmp Ljit_stage
-5:
-  mov B,[B+INSTANCE_LIST]
-  test B,B
-  jz 5f
-  keep(G,A)
-  keep(E,E)
-  mov A,F
-  call Lclass_fields
-  take(E,E)
-  take(G,A)
-5:
-  mov F,[SP]
-  mov B,[G+FRAME_CALLEE]
-  untag B
-  jmp 6b
 7:
   call Lflow_learn
   jmp Ljit_stage
@@ -514,9 +543,12 @@ Ljit_local_ready:
   cmp A,[E+FNDESC_NPARAMS]
   jne Ljit_stage
   mov F,[G+FRAME_THIS]
-  test qword ptr [E+FLAGS],IS_CLASS
+  mov T,[E+FLAGS]
+  test T,IS_CLASS
   jnz Ljit_stage
-  test qword ptr [E+FLAGS],STRICT_FN
+  test T,LEXICAL
+  jnz 2f
+  test T,STRICT_FN
   jnz 1f
   cmp dword ptr [G+FRAME_THIS+4],ArrTag>>32
   jae 1f
@@ -525,6 +557,10 @@ Ljit_local_ready:
   cmp T,1
   ja Ljit_stage
   mov F,[S+ROOT_ENV+RECEIVER]
+  jmp 1f
+2:
+  mov F,[B+32]
+  mov F,[F+RECEIVER]
 1:
   mov H,[E+FNDESC_FRAME]
   lea T,[A*8]
@@ -543,7 +579,8 @@ Ljit_local_frame:
   cmp T,BP
   jb Lcall_overflow
   interrupted Linterrupted
-  mov C,[B+32]
+  mov C,FnTag
+  or C,B
   mov D,A
   keep(K,J)
   keep(K,J)
@@ -552,10 +589,11 @@ Ljit_local_frame:
   sub SP,80
   mov T,SP
   sub SP,H
+  mov [T+FRAME_CALLEE],C
+  untag C
+  mov C,[C+32]
   mov [T+FRAME_CONTEXT],C
   mov [T+FRAME_THIS],F
-  mov A,[G+FRAME_CALLEE]
-  mov [T+FRAME_CALLEE],A
   mov A,Tag
   mov [T+FRAME_ARGS],A
   mov [T+FRAME_CALLER],K

@@ -6,7 +6,7 @@ Linterp_new:
   add x11,K,x9,lsl 3
   mov x9,0
   bl Linterp_new_this
-  b.NE Linterp_new_generic
+  b.NE Linterp_new_other
   ldr x16,[S,MEMBER_EPOCH]
   stp x15,x16,[PC,12-IC_NEW]
   ldur x15,[PC,4-IC_NEW]
@@ -56,6 +56,14 @@ Linterp_record_target:
   mov x15,-1
   str x15,[x9]
   b Linterp_call
+Linterp_new_other:
+  bl Linterp_new_derived
+  b.NE Linterp_new_generic
+  ldur x15,[PC,4-IC_NEW]
+  cmp x15,x14
+  b.EQ Linterp_call
+  sub x9,PC,IC_NEW-4
+  b Linterp_record_target
 // x11 = callee frame, x10 = argc: any constructor. The object comes back
 // in the accumulator.
 Linterp_new_generic:
@@ -89,6 +97,10 @@ Linterp_new_generic:
   mov sp,x9
   mov ACC,A
   interp_next
+// A derived constructor returned without calling super().
+Linterp_new_unbound:
+  interp_save
+  b Lthrow_reference_error
 // A constructor returned a value below ArrTag. Only built-in functions
 // replace the new object.
 Linterp_new_primitive:
@@ -97,9 +109,18 @@ Linterp_new_primitive:
   b.HS 1f
   ldursh x9,[PC,-2]
   add x9,K,x9,lsl 3
-  ldr ACC,[x9,FRAME_THIS]
+  ldr x10,[x9,FRAME_THIS]
+  cmp x10,ARRAY_TAG
+  b.LO 2f
+  mov ACC,x10
 1:
   interp_next
+2:
+  // Neither an object nor undefined from a derived constructor.
+  cmp ACC,x10
+  b.EQ Linterp_new_unbound
+  interp_save
+  b Lthrow_type_error
 // Group instances by allocation site. Sites sharing a run keep
 // independent shape checks and field plans.
 .macro interp_instance_slot dst,plan
@@ -203,6 +224,9 @@ Linterp_jit_new:
   mov x0,x9
   ret x23
 3:
+  bl Linterp_new_derived
+  mov x9,0
+  b.EQ 2b
   ldr x12,[x11,FRAME_CALLEE]
   add x13,JS_TAG,ArrayCtor
   cmp x12,x13
@@ -381,9 +405,9 @@ Linterp_validate_this:
   ldr x14,[x13,8]
   ldr x15,[x14,ENTRY_PC]
   adr x16,Linterp_enter
-  adr x2,Linterp_class_enter
+  adr x0,Linterp_class_enter
   cmp x15,x16
-  ccmp x15,x2,4,NE
+  ccmp x15,x0,4,NE
   b.NE Linterp_new_miss
   ldr x15,[x14,FLAGS]
   mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
@@ -595,6 +619,175 @@ Linterp_new_alloc:
 Linterp_new_miss:
   cmp S,0
   ret
+
+// A derived constructor allocates in super(). Pass new.target without its
+// tag as this, unless the constructor needs a dispatch frame to keep it.
+// In: x11 = callee frame of a new
+// Out: EQ with x13 = closure and x14 = descriptor, or NE
+// Clobbers: x12 and x15-x17
+// Preserves: x0-x11
+Linterp_new_derived:
+  ldr x12,[x11,FRAME_CALLEE]
+  eor x13,x12,FUNCTION_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.HS Linterp_new_miss
+  ldr x14,[x13,8]
+  sub x15,x14,S
+  cmp x15,STRINGS
+  b.LO Linterp_new_miss
+  cmp x15,x24
+  b.HS Linterp_new_miss
+  ldr x15,[x14,FLAGS]
+  mov x16,DERIVED+BOUND+ESCAPES+NEED_TARGET
+  and x15,x15,x16
+  cmp x15,DERIVED
+  b.NE Linterp_new_miss
+  ldr x15,[x13,CLASS_HOME]
+  eor x15,x15,OBJECT_TAG
+  sub x15,x15,S
+  cmp x15,x24
+  b.HS Linterp_new_miss
+  str x13,[x11,FRAME_THIS]
+  // The optimizer finds the class here, like the constructors of
+  // Linterp_new_this. Without a tag, that never matches.
+  mov x17,CTOR_CACHE/32
+  bfxil x17,x12,6,4
+  add x17,S,x17,lsl 5
+  ldr x16,[S,MEMBER_EPOCH]
+  stp x13,x16,[x17]
+  ldr x16,[x13,CLASS_HOME]!
+  sub x15,x13,16
+  stp x15,x16,[x17,16]
+  sub x13,x13,CLASS_HOME
+  cmp x0,x0
+  ret
+
+// Prepare the frame of a parent constructor. A base class gets a new object
+// with the prototype of new.target, a derived one gets new.target.
+// In: x11 = callee frame, x12 = callee, K = frame with new.target as this
+// Out: EQ with x13 = closure and x14 = descriptor, or NE
+// Clobbers: A-H, T, x9, x12 and x15-x17
+// Preserves: x10 and x11
+Linterp_super_this:
+  ldr x15,[K,FRAME_THIS]
+  sub x16,x15,S
+  cmp x16,x24
+  b.HS Linterp_new_miss
+  eor x13,x12,FUNCTION_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.HS Linterp_new_miss
+  ldr x14,[x13,8]
+  ldr x9,[x14,ENTRY_PC]
+  adr x16,Linterp_enter
+  adr x17,Linterp_class_enter
+  cmp x9,x16
+  ccmp x9,x17,4,NE
+  b.NE Linterp_new_miss
+  ldr x9,[x14,FLAGS]
+  tbz x9,8,1f
+  mov x16,NEED_TARGET+ESCAPES
+  tst x9,x16
+  b.NE Linterp_new_miss
+  str x15,[x11,FRAME_THIS]
+  ret
+1:
+  mov x16,LEXICAL+METHOD+BOUND+NEED_TARGET+GENERATOR+RETURNS_CALL
+  movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x9,x16
+  b.NE Linterp_new_miss
+  ldr x15,[x15,CLASS_HOME]
+  // The count of fields in the constructor does not cover the subclass.
+  shape_hint E,x15,F
+  ldp F,G,[E]
+  mov B,32+SHAPE_FIELDS*8
+  mov x17,EMPTY_KIND
+  cmp F,x15
+  b.NE Linterp_new_alloc
+  ldr B,[G,-16]
+  add B,B,32
+  orr x17,x17,G
+  b Linterp_new_alloc
+
+// x11 = callee frame, x10 = argc
+Linterp_super_new:
+  ldr x12,[x11,FRAME_CALLEE]
+  interp_save
+  bl Linterp_super_this
+  b.NE 1f
+Linterp_super_ready:
+  ldur x15,[PC,-8]
+  // Machine code runs its own copy of the instruction.
+  sub x16,PC,S
+  cmp x16,x24
+  ccmp x15,x14,4,LO
+  b.EQ Linterp_call
+  sub x9,PC,8
+  b Linterp_record_target
+1:
+  ldr x12,[x11,FRAME_CALLEE]
+  sub x11,x11,8
+// Run any parent constructor.
+// In: x12 = callee, x10 = argc, x11 = first argument
+Linterp_super_stage:
+  sub x13,sp,x10,lsl 4
+  add x13,x13,STACK_BUDGET
+  cmp x13,BP
+  b.LO Lthrow_limit
+  stp x12,JS_TAG,[sp,-16]!
+  mov x13,x10
+2:
+  cbz x13,3f
+  ldr x0,[x11],-8
+  stp x0,x0,[sp,-16]!
+  sub x13,x13,1
+  b 2b
+3:
+  mov A,x10
+  mov B,sp
+  bl Lsuper_new
+  ldr x9,[K,FRAME_SP]
+  mov sp,x9
+  mov ACC,A
+  interp_next
+// The incoming arguments go to a frame below this one. The frame that
+// BindThis reads can overlap them.
+Linterp_super_forward:
+  interp_save
+  ldr x10,[K,FRAME_ARGC]
+  sub x11,sp,FRAME_BYTES
+  sub x9,x11,x10,lsl 3
+  and x9,x9,-16
+  add x14,x9,STACK_BUDGET
+  cmp x14,BP
+  b.LO Linterp_overflow
+  mov sp,x9
+  str ACC,[x11,FRAME_CALLEE]
+  sub x12,K,8
+  mov x13,x11
+  mov x14,x10
+1:
+  cbz x14,2f
+  ldr x9,[x12],-8
+  str x9,[x13,-8]!
+  sub x14,x14,1
+  b 1b
+2:
+  mov x12,ACC
+  bl Linterp_super_this
+  b.NE 3f
+  ldursh x9,[PC,-IC_SUPER]
+  add x9,K,x9,lsl 3
+  ldr x15,[x11,FRAME_THIS]
+  str x15,[x9,FRAME_THIS]
+  b Linterp_super_ready
+3:
+  ldr x9,[K,FRAME_SP]
+  mov sp,x9
+  mov x12,ACC
+  sub x11,K,8
+  b Linterp_super_stage
 
 // Choose the capacity for objects of a new prototype.
 // In: G = number of fields that the constructor adds, or 0 if unknown,

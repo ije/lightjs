@@ -347,6 +347,12 @@ Ltyped_big_raw:
   jump Lraise_error
 2:
   mov H,A
+  invoke(Lbig_low)
+  leave
+// In: A = BigInt
+// Out: A = its low 64 bits
+// Clobbers: B, C, D
+Lbig_low:
   cell_ptr A
   ld(B,A,0)
   ld(C,A,8)
@@ -361,12 +367,15 @@ Ltyped_big_raw:
   mov A,C
   shlq(A,32)
   bits(A,D)
-  leave
+  ret
 
 Ltyped_big_load:
   shlq(D,3)
   plus(E,D)
   ld(E,E,0)
+// In: E = 64 bits, F = BigIntView or BigUintView
+// Out: E = BigInt
+Lbig_value:
   // Repeated atomic reads of small counters must not consume the heap.
   cmp E,15
   hi 4f

@@ -438,6 +438,12 @@ Ljit_op_interp:
   b.EQ 4f
   strh wzr,[J],2
 4:
+  ldurh w9,[BCP,-2]
+  sub w9,w9,OP_SuperNew
+  cmp w9,OP_SuperForward-OP_SuperNew
+  b.HI 5f
+  bl Ljit_forget_frame
+5:
   ldr x30,[sp],16
 // The frame is current and x23 is the accumulator: start again with all
 // values in their homes.

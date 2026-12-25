@@ -25,6 +25,8 @@ Lopt_alloc_node:
   b 97f
 96:
   cmp w0,OP_AddAny
+  mov w1,SSAOP_LOOKUP
+  ccmp w0,w1,4,NE
   mov x0,1<<30
   b.EQ 97f
   ldrb w0,[x10,NODE_OP]
@@ -246,7 +248,7 @@ Lopt_alloc_node:
   b.HI Lopt_remat_tag
   // A parameter untouched by snapshots already has a stable spill home.
   ldr x2,[CTX,OPT_LOOP]
-  ldr x3,[CTX,JIT_TRY]
+  ldr x3,[CTX,OPT_HANDLED]
   orr x2,x2,x3
   ldr x3,[CTX,JIT_CAPTURE]
   orr x2,x2,x3

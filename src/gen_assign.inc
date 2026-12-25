@@ -167,6 +167,14 @@ Lgen_assign_property:
   cmp B,AST_SUPER_GET
   ne 32f
   ld(B,R,AST_A)
+  jnz(B,33f)
+  invoke(Lgen_super_name)
+  jz(A,33f)
+  invoke(Lgen_super_store)
+  jump Lgen_assign_done
+33:
+  ld(A,R,AST_B)
+  ld(B,R,AST_A)
   invoke(Lgen_super_ref)
   keep(A,C)
   ld(B,R,AST_A)

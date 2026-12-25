@@ -476,33 +476,21 @@ Lgen_expr_update:
   eq Lgen_update
   cmp B,AST_SUPER_CALL
   ne Lgen_expr_super_get
+  invoke(Lgen_shares_this)
+  ne 1f
+  ld(A,S,PARSE_FN)
+  ld(A,A,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_DERIVED)
+  jz(A,Lcompile_reject)
+  invoke(Lgen_super_call)
+  leave
+1:
   invoke(Lgen_constructor)
   invoke(Lgen_temp)
   keep(A,A)
   mov B,A
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
-#ifdef __aarch64__
-  imm(B,0)
-  ld(C,R,AST_A)
-1:
-  jz(C,2f)
-  ld32(d,C,AST_KIND)
-  cmp D,AST_SPREAD
-  eq 3f
-  plus(B,1)
-  ld(C,C,AST_NEXT)
-  jump 1b
-2:
-  cmp B,SUPER_REGISTERS
-  hi 3f
-  ld(A,SP,0)
-  invoke(Lgen_super_enter)
-  take(B,C)
-  st(B,S,GEN_TEMP)
-  leave
-3:
-#endif
   gen_op OP_SuperPrepare
   invoke(Lgen_temp)
   mov B,A
@@ -520,8 +508,7 @@ Lgen_expr_super_get:
   cmp B,AST_SUPER_GET
   ne Lgen_expr_this
   mov A,R
-  invoke(Lgen_super_key)
-  gen_op OP_SuperRead
+  invoke(Lgen_super_get)
   leave
 Lgen_expr_this:
   cmp B,AST_THIS
@@ -553,6 +540,11 @@ Lgen_expr_this:
   ld(C,D,FUNC_FLAGS)
   mask(C,FUNC_FLAG_DERIVED)
   jz(C,23f)
+  invoke(Lgen_binds_once)
+  ne 24f
+  gen_op OP_CheckThis
+  leave
+24:
   gen_op OP_DerivedThis
   invoke(Lgen_check_this)
 23:

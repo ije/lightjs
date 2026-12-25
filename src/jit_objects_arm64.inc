@@ -352,8 +352,7 @@ Ljit_literal_array:
   jit_emit mov x23,x16
   b 4f
 5:
-  add x9,x10,4
-  lsl x9,x9,3
+  array_bytes x9,x10
   bl Ljit_bump
   jit_emit mov x23,x16
   mov w1,17

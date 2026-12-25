@@ -87,8 +87,9 @@ Linterp_invalidate:
   ldp x11,x12,[sp,16]
   ldp x9,x10,[sp],80
   ret
-// x16 = valid word, w17 = counter for a restored baseline, or 0 to wait twice
-// as long after each rebuild. A callee may have already replaced this entry or
+// x16 = valid word, w17 = counter for a restored baseline, or to wait twice
+// as long after each rebuild, 0 for a guard before the loop and 1 for one that
+// names the instruction to blame. A callee may have already replaced this entry or
 // invalidated its fallback. Return the entry word in x15 for a range exit.
 Linterp_retire:
 #ifdef LJS_VM_OPT_DEBUG
@@ -106,14 +107,26 @@ Linterp_retire:
   ldp x16,x17,[sp],32
 #endif
   sub x16,x16,JIT_BLOCK_VALID
-  cbnz w17,Linterp_retire_block
+  cmp w17,1
+  b.HI Linterp_retire_block
   // The interpreter learns from the failed guard, so new code can succeed.
   ldr x11,[K,FRAME_CONSTS]
   ldr x11,[x11,CODE_HDR_DESC]
   ldr w12,[x11,FNDESC_RECOMPILES]
-  mov w17,0x7fffffff
   cmp w12,JIT_RECOMPILES
-  b.HS Linterp_retire_block
+  b.HS 2f
+  cmp w12,LOOP_HOISTS
+  ccmp w17,0,0,HS
+  b.NE 1f
+  // The same guard keeps failing. The next graph has it inside the loop.
+  str x30,[sp,-16]!
+  mov x15,PC
+  bl Linterp_nospec_mark
+  ldr x30,[sp],16
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x11,[x11,CODE_HDR_DESC]
+  ldr w12,[x11,FNDESC_RECOMPILES]
+1:
   add w17,w12,1
   str w17,[x11,FNDESC_RECOMPILES]
   mov w17,JIT_BACKOFF
@@ -121,6 +134,9 @@ Linterp_retire:
   csel w12,w12,w17,LO
   mov w17,OPT_LOOP_THRESHOLD
   lsl w17,w17,w12
+  b Linterp_retire_block
+2:
+  mov w17,0x7fffffff
 Linterp_retire_block:
   ldp x11,x15,[x16,JIT_BLOCK_START]
   cbz x15,3f

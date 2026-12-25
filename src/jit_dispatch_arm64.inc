@@ -465,7 +465,13 @@ Ljit_call_done:
   ldr x30,[sp],64
   b Ljit_return_acc
 3:
-  // The callee owns its frame: the registers there hold nothing now.
+  bl Ljit_forget_frame
+  ldr x30,[sp],64
+  b Ljit_resumed
+// The callee owns its frame: the registers there hold nothing now.
+// In: BCP = operands, the first is the frame
+// Clobbers: x9-x11 and flags
+Ljit_forget_frame:
   ldrsh x9,[BCP]
   mvn x9,x9
   subs x9,x9,FRAME_BCP/8
@@ -482,5 +488,4 @@ Ljit_call_done:
   add x9,x9,1
   b 1b
 2:
-  ldr x30,[sp],64
-  b Ljit_resumed
+  ret

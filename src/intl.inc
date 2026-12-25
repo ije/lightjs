@@ -437,6 +437,32 @@ Lintl_alloc:
   lo 1b
   leave
 
+// Look up the locale of a formatter in a list for Llocale_alias, first with its
+// region and then its language.
+// In: A = formatter, B = list
+// Out: A = value, B = 0 if absent
+// Clobbers: C, D, E, F
+// Preserves: G, H, T, P, K, J, S, R
+Lintl_local_entry:
+  entry
+  keep(B,G)
+  keep(H,A)
+  ld(A,A,40)
+  ld(A,A,LOCALE_BASE)
+  untag A
+  invoke(Llocale_alias)
+  jnz(B,1f)
+  ld(A,SP,8)
+  ld(B,SP,16)
+  ld(A,A,40)
+  ld(A,A,LOCALE_LANG)
+  untag A
+  invoke(Llocale_alias)
+1:
+  take(H,C)
+  take(C,G)
+  leave
+
 // Look up a string in a large list with an index like that of Llocale_find.
 Lintl_find:
   byte(c,A,0)

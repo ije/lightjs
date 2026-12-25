@@ -176,6 +176,7 @@ Linterp_get_mega:
   mov x11,D
   mov R,A
   mov x0,B
+  mov x12,B
   bl Linterp_call_getter
   b.EQ Lreturn_value
   mov B,x0

@@ -8,6 +8,8 @@ interp_op NewResult,OP_NewResult
   b.NE Linterp_new_primitive
   add x9,K,x9,lsl 3
   ldr ACC,[x9,FRAME_THIS]
+  cmp ACC,ARRAY_TAG
+  b.LO Linterp_new_unbound
 1:
   interp_next
 interp_op InstanceOf,OP_InstanceOf
@@ -325,9 +327,12 @@ interp_op ClassMember,OP_ClassMember
   bl Lclass_member
   interp_next
 interp_op ClassFinish,OP_ClassFinish
-  interp_reg B
-  and B,B,0xffffffffffff
-  ldr B,[B,STATIC_LIST]
+  interp_reg E
+  sub x9,x9,1
+  ldr C,[K,x9,lsl 3]
+  and E,E,0xffffffffffff
+  ldr B,[E,STATIC_LIST]
+  str C,[E,CLASS_HOME]
   cbz B,1f
   mov A,ACC
   interp_save
@@ -510,6 +515,64 @@ interp_op HasPrivate,OP_HasPrivate
   interp_next
 interp_op Debug,OP_Debug
   b Linterp_debug
+interp_op SuperBase,OP_SuperBase
+  ldrh w9,[PC],2
+  ldr x2,[K,FRAME_CALLEE]
+  and x10,x2,0xffffffffffff
+  cmp w9,SUPER_CLASS
+  b.HI 1f
+  b.EQ 2f
+  ldr x10,[x10,HOME_OBJECT]
+  cbz x10,Linterp_super_homeless
+  and x10,x10,0xffffffffffff
+1:
+  ldr ACC,[x10,PROTO]
+  interp_next
+2:
+  ldr x10,[x10,CLASS_HOME]
+  eor x10,x10,OBJECT_TAG
+  sub x11,x10,S
+  cmp x11,x24
+  b.LO 1b
+  b Linterp_class_home
+interp_op SuperNew,OP_SuperNew
+  ldrsh x9,[PC],2
+  ldrh w10,[PC],10
+  add x11,K,x9,lsl 3
+  b Linterp_super_new
+interp_op SuperSpread,OP_SuperSpread
+  ldrsh x9,[PC],IC_SUPER
+  add x11,K,x9,lsl 3
+  ldr x12,[x11,FRAME_CALLEE]
+  mov x13,JS_TAG
+  adr x15,Lsuper_new
+  b Linterp_spread_call
+interp_op SuperForward,OP_SuperForward
+  ldrsh x9,[PC],IC_SUPER
+  add x11,K,x9,lsl 3
+  b Linterp_super_forward
+interp_op BindThis,OP_BindThis
+  ldrsh x9,[PC],2
+  add x9,K,x9,lsl 3
+  ldr E,[x9,FRAME_THIS]
+  cmp ACC,JS_TAG
+  csel x9,E,ACC,EQ
+  cmp x9,ARRAY_TAG
+  b.LO Linterp_bind_this
+  ldr x10,[K,FRAME_THIS]
+  lsr x11,x10,48
+  cmp x10,JS_TAG
+  ccmp x11,0,4,NE
+  b.NE Linterp_bind_this
+  mov ACC,x9
+  str ACC,[K,FRAME_THIS]
+  interp_next
+interp_op CheckThis,OP_CheckThis
+  cmp ACC,ARRAY_TAG
+  b.LO Linterp_check_this
+  interp_next
+interp_op ClassFields,OP_ClassFields
+  b Linterp_class_fields
 interp_op Require,OP_Require
   interp_save
   b Linterp_require
@@ -529,10 +592,26 @@ Linterp_apply_values:
   b Linterp_apply_materialize
 interp_op LocalClosure,OP_LocalClosure
   b Linterp_op_Closure
-interp_op SuperEnter,OP_SuperEnter
-  b Linterp_super_enter
-interp_op SuperBind,OP_SuperBind
-  b Linterp_super_bind
+interp_op SuperSetter,OP_SuperSetter
+  ldr x12,[PC,4]
+  ldrsh x9,[PC]
+  ldr C,[K,x9,lsl 3]
+  cbz x12,Linterp_find_setter
+  ldp x13,x14,[x12]
+  ldr x16,[S,MEMBER_EPOCH]
+  cmp C,x13
+  ccmp x14,x16,0,EQ
+  b.NE Linterp_find_setter
+  ldr D,[x12,SETTER_SLOT]
+  cbz D,Linterp_super_store
+  ldr x9,[D,PROP_FLAGS]
+  tbz x9,0,Linterp_find_setter
+  ldr x9,[D,PROP_SETTER]
+  cmp x9,FUNCTION_TAG
+  b.LO Linterp_find_setter
+  mov ACC,x9
+  add PC,PC,IC_SETTER
+  interp_next
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

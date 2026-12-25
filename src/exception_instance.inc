@@ -403,12 +403,6 @@ Linit_miss:
 981:
 .endm
 
-.macro instance_list dst
-  ldr \dst,[R]
-  eor \dst,\dst,FUNCTION_TAG
-  ldr \dst,[\dst,INSTANCE_LIST]
-.endm
-
 // One plan per constructor, independent of the call site. Deletion,
 // collection, descriptor changes and prototype relinking end its epoch.
 .macro constructor_plan dst,fn,tmp
@@ -450,17 +444,15 @@ Lplan_template:
   ccmp x9,0,0,LO
   ne 9f
   mov x10,C
-  adr x11,Lclass_default
 1:
   eor x12,x10,FUNCTION_TAG
   sub x13,x12,S
   cmp x13,SCRIPT_SIZE
   hs 9f
   ldr x13,[x12,8]
-  ldp x14,x15,[x13]
   ldr x13,[x13,FLAGS]
-  cmp x14,x11
-  ne Lplan_inherit_learn
+  tst x13,DEFAULT_CTOR
+  eq Lplan_inherit_learn
   ldr x14,[x12,INSTANCE_LIST]
   cbnz x14,9f
   tst x13,DERIVED

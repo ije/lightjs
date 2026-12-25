@@ -158,10 +158,14 @@ Lmember_read:
   // Bytecode entries take the original count and argument pointer in A and D.
   addr(F,Linterp_enter)
   cmp [E+ENTRY_PC],F
-  jne 9f
+  jne Ldispatch_wasm
   mov G,[E+FLAGS]
-  test G,ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+IS_CLASS+DERIVED+REST_PARAM
+  test G,ESCAPES+NEED_ARGS+BOUND+NEED_TARGET+IS_CLASS+DERIVED+REST_PARAM
   jne 9f
+  mov F,[B+32]
+  mov F,[F+RECEIVER]
+  test G,LEXICAL
+  jnz 1f
   mov F,[D+8]
   test G,STRICT_FN
   jnz 1f
@@ -183,6 +187,26 @@ Lmember_read:
   movabs B,Tag
   st(B,K,ARGS)
   call Linterp_run
+  jmp Ldispatch_done
+Ldispatch_wasm:
+  addr(F,Lwasm_call)
+  cmp [E+ENTRY_PC],F
+  jne 9f
+  test H,H
+  jz 9f
+  keep(A,B)
+  keep(C,D)
+  keep(E,H)
+  mov F,[B+32]
+  call Lwasm_fast_call
+  mov F,B
+  mov G,A
+  take(E,H)
+  take(C,D)
+  take(A,B)
+  test F,F
+  jz 9f
+  mov A,G
   jmp Ldispatch_done
 #endif
 9:

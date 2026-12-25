@@ -27,6 +27,8 @@ Lgen_function_metadata:
   ld(C,SP,0)
   ld(A,C,FUNC_NPARAMS)
   st(A,R,FNDESC_NPARAMS)
+  ld(D,C,FUNC_HOME)
+  st(D,R,FNDESC_HOME)
   mov B,A
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_REST)
@@ -135,12 +137,17 @@ Lgen_function_metadata:
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_HAS_ARROW)
   jz(D,52f)
+  keep(C,C)
+  mov D,C
+  invoke(Lgen_binds_once)
+  take(C,D)
+  eq 52f
   bits(A,ESCAPES)
 52:
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_DEFAULT)
   jz(D,51f)
-  addr(B,Lclass_default)
+  bits(A,DEFAULT_CTOR)
 51:
   st(B,R,ENTRY_PC)
 5:

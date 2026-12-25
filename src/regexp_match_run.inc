@@ -419,13 +419,13 @@ Lregexp_decoded:
   ld(B,R,24)
   mask(B,REGEXP_G)
   cmp B,0
-  eq Lregexp_attempt
+  eq Lregexp_seek
   imm(A,0)
   invoke(Lregexp_set_last)
-  jump Lregexp_attempt
+  jump Lregexp_seek
 1:
   cmp C,RegExpSplit
-  ne Lregexp_attempt
+  ne Lregexp_seek
   st(A,K,56)
   imm(C,91)
   invoke(Lunary)
@@ -433,7 +433,7 @@ Lregexp_decoded:
   ld(B,K,72)
   cmp B,0
   eq Lregexp_return
-  jump Lregexp_attempt
+  jump Lregexp_seek
 
 // Read the units of a growing rope or flatten it.
 Lregexp_rope:

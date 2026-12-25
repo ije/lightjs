@@ -417,9 +417,7 @@ Literator_copy:
   untag R
   ld(A,R,ARR_LENGTH)
   minus(A,B)
-  mov C,A
-  shlq(C,3)
-  plus(C,ARR_HEADER)
+  array_bytes C,A
   invoke(Lallocate_cell)
   st(A,C,ARR_LENGTH)
   ld(D,R,ARR_CAPACITY)

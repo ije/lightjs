@@ -191,8 +191,22 @@ Larray_get:
   mov C,E
   jump 6f
 2:
-  mov B,C
   array_method_number A
+  imm(D,StrTag)
+  cmp C,D
+  hs 2f
+  // A built-in function. Its missing indices are holes.
+  keep(A,C)
+  mov B,A
+  mov A,C
+  imm(C,InOp)
+  invoke(Lbinary)
+  tagged E,2
+  cmp A,E
+  take(A,C)
+  eq 7f
+2:
+  mov B,C
   imm(C,At)
   invoke(Lbinary)
   leave
@@ -356,9 +370,7 @@ Larray_species:
   bits(E,A)
   shlq(B,3)
   plus(B,D)
-  mov C,A
-  shlq(C,3)
-  plus(C,32)
+  array_bytes C,A
   invoke(Lallocate_cell)
   mov D,C
   plus(D,32)

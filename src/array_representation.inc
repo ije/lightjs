@@ -169,8 +169,7 @@ Larray_private:
 
 Lclone_array:
   ldr E,[A,8]
-  add B,E,4
-  lsl B,B,3
+  array_bytes B,E
   cmp B,1008
   hi 4f
   reserve_cell 4f
@@ -359,7 +358,7 @@ Larray_unpack:
 
 Lclone_array:
   mov B,[A+8]
-  lea B,[B*8+ARR_HEADER]
+  array_bytes B,B
   cmp B,1008
   ja 1f
   reserve_cell 1f

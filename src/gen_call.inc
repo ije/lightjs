@@ -93,7 +93,7 @@ Lgen_callee_member:
 #define CALLEE_OBJECT 2  // the object that the callee is a member of
 
 // A call lays out the callee's frame header and the arguments in
-// consecutive registers. The base is odd to keep the stack aligned.
+// consecutive registers.
 Lgen_call:
   // For f()() and f()?.(), the inner call can use the same frame.
   ld(A,R,AST_A)
@@ -128,17 +128,11 @@ Lgen_call:
 2:
   imm(B,0)
 3:
-  ld(A,S,GEN_TEMP)
-  keep(A,A)
-#ifdef __aarch64__
-  plus(A,1) // FRAME_BCP above the regular header
-#endif
-  bits(A,1)
+  mov D,B
+  invoke(Lgen_frame)
+  keep(B,B)
+  mov B,D
   keep(A,B)
-  plus(A,FRAME_HEADER-1)
-  st(A,S,GEN_TEMP)
-  invoke(Lgen_temp)
-  ld(B,SP,8)
   jz(B,4f)
   cmp B,CALLEE_OBJECT
   eq 42f
@@ -232,10 +226,31 @@ Lgen_call_eval:
   st(A,S,GEN_TEMP)
   leave
 
+// Reserve the header of a call frame. Its base is odd to align the stack.
+// In: GEN_TEMP = next free register
+// Out: A = first register of the frame, B = old GEN_TEMP
+// Clobbers: C
+// Preserves: D, E, F, G, H, T, P, K, J, S, R
+Lgen_frame:
+  entry
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+#ifdef __aarch64__
+  plus(A,1) // FRAME_BCP above the regular header
+#endif
+  bits(A,1)
+  keep(A,A)
+  plus(A,FRAME_HEADER-1)
+  st(A,S,GEN_TEMP)
+  invoke(Lgen_temp)
+  take(A,B)
+  take(B,C)
+  leave
+
 // Evaluate the arguments of node R into fresh registers.
 Lgen_arguments:
   ld(A,R,AST_B)
-// The same for a list. In: A = first argument or 0
+// In: A = first argument or 0
 Lgen_argument_list:
   entry
   keep(R,R)
@@ -357,53 +372,11 @@ Lgen_spread:
   st(A,S,GEN_TEMP)
   leave
 
-#ifdef __aarch64__
-// super without spread calls the parent in a frame like that of Lgen_new.
-// The register of the constructor frame is below it.
-// In: A = register of the constructor frame, B = argument count, R = node
-Lgen_super_enter:
-  entry
-  keep(A,B)
-  ld(A,S,GEN_TEMP)
-  plus(A,1)
-  bits(A,1)
-  keep(A,A)
-  plus(A,FRAME_HEADER-1)
-  st(A,S,GEN_TEMP)
-  invoke(Lgen_temp)
-  gen_op OP_SuperPrepare
-  ld(B,SP,0)
-  plus(B,6)
-  imm(A,OP_Star)
-  invoke(Lgen_op_reg)
-  ld(A,R,AST_A)
-  invoke(Lgen_argument_list)
-  take(B,C)
-  plus(B,8)
-  imm(A,OP_SuperEnter)
-  invoke(Lgen_op_reg)
-  take(B,C)
-  st16(c,J,0)
-  mvn A,B
-  st16(a,J,2)
-  plus(J,4)
-  imm(A,OP_SuperBind)
-  invoke(Lgen_op_reg)
-  leave
-#endif
-
 Lgen_new:
   // The frame of the constructor, as for a call.
-  ld(A,S,GEN_TEMP)
+  invoke(Lgen_frame)
+  keep(B,B)
   keep(A,A)
-#ifdef __aarch64__
-  plus(A,1)
-#endif
-  bits(A,1)
-  keep(A,A)
-  plus(A,FRAME_HEADER-1)
-  st(A,S,GEN_TEMP)
-  invoke(Lgen_temp)
   ld(A,R,AST_A)
   invoke(Lgen_expr)
   ld(B,SP,0)

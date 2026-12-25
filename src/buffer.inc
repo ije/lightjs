@@ -545,6 +545,20 @@ Lshared_wrapper:
   take(A,C)
   leave
 
+// Give a growable shared buffer and its wrappers a length. The caller holds the
+// lock of shared buffers.
+// In: A = length, C = first buffer of the list
+// Clobbers: A, B, C, D, E
+Lshared_resize:
+  entry
+1:
+  keep(A,C)
+  invoke(Lbuffer_adjust)
+  take(A,C)
+  ld(C,C,TB_NEXT)
+  jnz(C,1b)
+  leave
+
 // Resize or detach the buffer and update the bounds of its live views.
 Lbuffer_adjust:
   entry
@@ -838,8 +852,8 @@ Lbuffer_slice:
   cmp E,F
   ne Lthrow_type_error
   ld(E,C,TB_FLAGS)
-  cmp E,2
-  hs Lthrow_type_error
+  mask(E,TB_IMMUTABLE+2)
+  jnz(E,Lthrow_type_error)
   ld(E,C,TB_SIZE)
   ld(F,SP,8)
   cmp E,F

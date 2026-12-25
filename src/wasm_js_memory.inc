@@ -45,6 +45,22 @@ Lwasm_alloc_memory:
 
 // A is the handle of the memory, B the page delta. Return the old count or -1.
 Lwasm_grow:
+  ld(D,A,MemShared)
+  jz(D,Lwasm_grow_pages)
+  entry
+  keep(A,B)
+  mov A,S
+  system(js_shared_lock)
+  take(A,B)
+  invoke(Lwasm_grow_pages)
+  keep(A,A)
+  mov A,S
+  system(js_shared_unlock)
+  take(A,B)
+  leave
+
+// The same with the lock of shared buffers held if the memory is shared.
+Lwasm_grow_pages:
   entry
   mov R,A
   cmp B,MaxMemoryPages
@@ -77,9 +93,9 @@ Lwasm_grow:
   st(D,C,MapCharge)
   keep(A,A)
   ld(C,R,MemBuffer)
-  jz(C,2f)
   ld(D,R,MemShared)
   jnz(D,4f)
+  jz(C,2f)
   untag C
   ld(D,C,TB_FLAGS)
   mask(D,1)
@@ -90,9 +106,23 @@ Lwasm_grow:
   take(A,B)
   leave
 4:
-  // Old shared views retain their size.
-  imm(E,0)
-  st(E,R,MemBuffer)
+  // Shared buffers of a fixed length retain their size.
+  jz(C,1f)
+  untag C
+  ld(D,C,TB_FLAGS)
+  jnz(D,1f)
+  st(D,R,MemBuffer)
+1:
+  ld(C,R,MemObject)
+  jz(C,2b)
+  untag C
+  ld(C,C,WASM_GROWABLE)
+  jz(C,2b)
+  untag C
+  ld(A,R,MemRecord)
+  ld32(a,A,Pages)
+  shlq(A,16)
+  invoke(Lshared_resize)
   jump 2b
 5:
   ld32(a,R,Pages)
@@ -114,6 +144,83 @@ Lwasm_detach:
   bits(D,2)
   st(D,C,TB_FLAGS)
   invoke(Lbuffer_adjust)
+  leave
+
+// SharedArrayBuffer.prototype.grow for the buffers of a memory. The caller holds
+// the lock of shared buffers.
+// In: C = first growable buffer, A = new length
+// Out: A = -1 on failure
+Lwasm_grow_shared:
+  ld(C,C,TB_BYTES+16)
+  untag C
+  ld(C,C,WASM_POINTER)
+  ld(D,C,MemRecord)
+  ld32(b,D,Pages)
+  shlq(B,16)
+  cmp A,B
+  lo 1f
+  minus(A,B)
+  mov B,A
+  mask(A,65535)
+  jnz(A,1f)
+  shrq(B,16)
+  mov A,C
+  jump Lwasm_grow_pages
+1:
+  imm(A,-1)
+  ret
+
+// Return a growable buffer for the shared memory R. All of them are on the list
+// of the first one, which WASM_GROWABLE of the memory object keeps.
+Lwasm_growable:
+  entry
+  ld(D,R,MemObject)
+  untag D
+  ld(A,D,WASM_GROWABLE)
+  jz(A,1f)
+  untag A
+  invoke(Lshared_wrapper)
+  keep(A,C)
+  mov A,C
+  invoke(Lshared_follow)
+  take(A,C)
+  jump 2f
+1:
+  imm(A,0)
+  imm(B,8)
+  imm(C,0)
+  imm(E,SharedMarker)
+  invoke(Lbuffer_make)
+  ld(D,R,MemRecord)
+  ld(B,D,Memory)
+  st(B,C,TB_DATA)
+  ld(B,D,MemBound)
+  minus(B,1)
+  shlq(B,16)
+  st(B,C,TB_MAX)
+  imm(B,TB_WASM+1)
+  st(B,C,TB_FLAGS)
+  ld(D,R,MemObject)
+  st(D,C,TB_BYTES+16)
+  keep(A,C)
+  mov A,S
+  system(js_shared_lock)
+  take(A,C)
+  ld(D,R,MemRecord)
+  ld32(b,D,Pages)
+  shlq(B,16)
+  st(B,C,TB_SIZE)
+  ld(D,R,MemObject)
+  untag D
+  st(A,D,WASM_GROWABLE)
+  keep(A,C)
+  mov A,S
+  system(js_shared_unlock)
+  take(A,C)
+2:
+  imm(B,1)
+  st(B,C,NONEXT)
+  st(A,R,MemBuffer)
   leave
 
 // ArrayBuffer.prototype.resize for the buffer B of a memory. A = new length.
@@ -484,10 +591,9 @@ Lwasm_buffer:
   minus(C,WasmFixedBuffer)
   cmp C,1
   ne 1f
-  ld(B,R,MemBound)
+  ld(B,R,MemRecord)
+  ld(B,B,MemBound)
   jz(B,Lthrow_type_error)
-  ld(D,R,MemShared)
-  jnz(D,Lthrow_type_error)
   imm32 D,MaxMemoryPages+1
   cmp B,D
   hi Lthrow_range_error
@@ -502,6 +608,8 @@ Lwasm_buffer:
   hi 5f
   cmp D,C
   eq 5f
+  ld(B,R,MemShared)
+  jnz(B,1f)
   keep(C,C)
   invoke(Lwasm_detach)
   take(C,D)
@@ -510,6 +618,7 @@ Lwasm_buffer:
   ld(E,R,MemShared)
   jz(E,Lreturn_value)
   // Another script can grow a shared memory.
+  jnz(D,6f)
   ld(D,R,MemRecord)
   ld32(d,D,Pages)
   shlq(D,16)
@@ -523,6 +632,16 @@ Lwasm_buffer:
   cmp B,0
   eq 2f
   imm(E,SharedMarker)
+  cmp C,1
+  ne 2f
+  take(C,D)
+  invoke(Lwasm_growable)
+  leave
+6:
+  mov A,B
+  invoke(Lshared_follow)
+  ld(A,R,MemBuffer)
+  leave
 2:
   imm(A,0)
   imm(B,8)

@@ -46,16 +46,20 @@ Linterp_op_\name:
   cmp x4,\name
   b.NE \miss
 .endm
-// Permanent memory from the pool of the shapes.
+// Zeroed memory for what the function in frame K learns.
 .macro interp_pool dst,size,t1,t2,fail
-  ldr \dst,[S,SHAPE_NEXT]
-  ldr \t1,[S,SHAPE_BASE]
-  mov \t2,0x1000000-4096
-  sub \t1,\dst,\t1
-  cmp \t1,\t2
-  b.HS \fail
-  add \t1,\dst,\size
-  str \t1,[S,SHAPE_NEXT]
+  ldr \t2,[K,FRAME_CONSTS]
+  ldr \t2,[\t2,CODE_HDR_DESC]
+  function_record \dst,\size,\t1,\t2,\fail
+.endm
+.macro function_record dst,size,t1,owner,fail
+  mov \t1,\size
+  stp \t1,\owner,[sp,-32]!
+  str x30,[sp,16]
+  bl Lfunction_record
+  ldr x30,[sp,16]
+  ldr \dst,[sp],32
+  cbz \dst,\fail
 .endm
 // Before a call that can throw.
 .macro interp_save
@@ -267,6 +271,7 @@ Linterp_caught_rethrow:
 #include "interp_call_arm64.inc"
 #include "interp_native_arm64.inc"
 #include "interp_new_arm64.inc"
+#include "interp_super_arm64.inc"
 #include "interp_elements_arm64.inc"
 #include "interp_get_arm64.inc"
 #include "interp_exit_arm64.inc"
@@ -275,7 +280,6 @@ Linterp_caught_rethrow:
 #include "interp_eval_arm64.inc"
 #include "interp_context.inc"
 #include "interp_class.inc"
-#include "interp_super_arm64.inc"
 #include "interp_eval.inc"
 #include "interp_debug.inc"
 

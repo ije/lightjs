@@ -128,13 +128,6 @@ Lintl_unit_pattern:
   imm(E,0)
   leave
 
-// Find the form of a unit or currency for a plural category.
-// In: A = raw forms, D = PLURAL_* category
-// Out: A = start of the form, E = its end
-// Clobbers: C
-// Preserves: B, D, F, G, H, T, P, K, J, S, R
-Lintl_plural_form:
-  entry
 Lintl_unit_form:
   mov E,A
 4:
@@ -154,6 +147,29 @@ Lintl_unit_form:
   jump 4b
 5:
   leave
+
+// Find the text for a plural category in those of a currency.
+// In: A = raw texts, D = PLURAL_* category
+// Out: A = start of the text, E = its end
+// Clobbers: C, D
+// Preserves: B, F, G, H, T, P, K, J, S, R
+Lintl_currency_text:
+  mov E,A
+1:
+  byte(c,E,0)
+  jz(C,3f)
+  cmp C,126
+  eq 2f
+  plus(E,1)
+  jump 1b
+2:
+  jz(D,3f)
+  minus(D,1)
+  plus(E,1)
+  mov A,E
+  jump 1b
+3:
+  ret
 
 // Emit a label after its number. A leading space becomes a literal.
 // In: A = label, B = part type, E = its end
@@ -360,99 +376,6 @@ Lintl_money:
   invoke(Llocale_alias)
 Lintl_money_end:
   leave
-
-// Build the singular and plural English names of a currency.
-// In: G = raw language or regional locale, R = formatter
-// Out: slots 464 and 496 = names and their plural rule, if names are asked for
-// Clobbers: A, B, C, D, E, F, G, H, T
-// Preserves: P, K, J, S, R
-Lintl_currency_names:
-  entry
-  ld(A,R,40)
-  ld(A,A,LOCALE_LANG)
-  untag A
-  ld32(a,A,0)
-  mask(A,0xffffff)
-  imm(B,0x6e65)
-  cmp A,B
-  ne 3f
-  ld(C,R,INTL_currencyDisplay)
-  untag C
-  ld16(c,C,2)
-  // The other values differ from "name" at its third letter.
-  imm(B,0x656d)
-  cmp C,B
-  ne 3f
-  // The names have the plural rule of the English units.
-  mov A,G
-  invoke(Lintl_unit_table)
-  ld(A,R,INTL_currency)
-  untag A
-  addr(B,Lintl_currency_forms)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 2f
-  addr(B,Ldisplay_names_en_currency)
-  invoke(Llocale_alias)
-  ld(G,S,HEAP)
-  mov D,G
-  mov E,S
-  plus(E,SCRIPT_SIZE)
-  minus(E,256)
-  cmp D,E
-  hs Lthrow_limit
-  keep(A,B)
-  invoke(Lintl_currency_word)
-  take(A,B)
-  cmp B,0
-  eq 1f
-  // The noun is in lower case and the plural only adds a letter.
-  byte(c,F,0)
-  bits(C,32)
-  put(c,F,0)
-  imm(C,126)
-  put(c,D,0)
-  plus(D,1)
-  invoke(Lintl_currency_word)
-  byte(c,F,0)
-  bits(C,32)
-  put(c,F,0)
-  imm(C,115)
-  put(c,D,0)
-  plus(D,1)
-1:
-  imm(C,0)
-  put(c,D,0)
-  plus(D,1)
-  st(D,S,HEAP)
-  mov A,G
-  invoke(Lpool_string)
-2:
-  imm(B,StrTag)
-  bits(A,B)
-  st(A,R,464)
-3:
-  leave
-
-// Append a space and a name.
-// In: A = raw name, D = end of the output
-// Out: D = new end, F = last word in the output
-// Clobbers: A, C
-// Preserves: B, E, G, H, T, P, K, J, S, R
-Lintl_currency_word:
-  imm(C,32)
-1:
-  put(c,D,0)
-  plus(D,1)
-  cmp C,32
-  ne 2f
-  mov F,D
-2:
-  byte(c,A,0)
-  plus(A,1)
-  cmp C,0
-  ne 1b
-  ret
 
 Lintl_number_locale:
   entry

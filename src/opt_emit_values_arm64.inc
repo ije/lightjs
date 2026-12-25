@@ -437,6 +437,25 @@ Lopt_call_regs:
 2:
   ret
 
+// Write the state for a handler to the frame before node STA can throw.
+// A leaf still runs in the frame of its caller and has no handler.
+// Clobbers: x0-x7, x10-x14, d0, flags and the scratch registers of the code
+Lopt_handler_state:
+  ldr w0,[STA,NODE_SNAP]
+  ldr x1,[CTX,JIT_TRY]
+  cbz x1,1f
+  ldr w1,[CTX,JIT_LEAF]
+  cbnz w1,1f
+  str x30,[sp,-16]!
+  bl Lopt_materialize
+  ldr x2,[CTX,JIT_CODE]
+  add x2,x2,x12
+  add x2,x2,2
+  bl Ljit_throw_pc
+  ldr x30,[sp],16
+1:
+  ret
+
 // A callee still in a register can bypass its outgoing stack slot.
 // Out: w2 = register of the tagged callee
 Lopt_callee:
@@ -447,7 +466,7 @@ Lopt_callee:
 0:
   ldr w0,[STA,NODE_A]
   cbz w0,1f
-  ldr x1,[CTX,JIT_TRY]
+  ldr x1,[CTX,OPT_HANDLED]
   cbnz x1,1f
   opt_node x0,x0
   ldrb w2,[x0,NODE_REG]
@@ -461,21 +480,29 @@ Lopt_callee:
 2:
   ret
 
+// The number of a boolean: its lowest bit.
+Lopt_emit_truth:
+  ldr w0,[STA,NODE_A]
+  mov w1,16
+  bl Lopt_src
+  cbnz w1,Lopt_fail
+  mov w2,w0
+  mov w1,w24
+  mov w3,0
+  opt_rrr and w0,w0,1
+  b Lopt_done
+
 // A keyed access or a named store through the runtime. A dense element
-// needs only a call of a small routine that keeps the registers.
+// or arithmetic with numbers needs only a call of a small routine that
+// keeps the registers.
 Lopt_emit_access:
-  str x0,[sp,-32]!
-  ldr x1,[CTX,JIT_OPLEN]
-  ldrb w1,[x1,x0]
-  cmp w1,IC_SET
-  b.EQ 1f
+  stp x0,xzr,[sp,-32]!
+  bl Lopt_quick_access
+  cbz x2,1f
+  str x2,[sp,16]
   bl Ljit_next_stub
   bl Lopt_access_inputs
-  ldr x0,[sp]
-  far_addr x1,Linterp_dense_get
-  far_addr x2,Linterp_dense_set
-  cmp w0,OP_GetKeyed
-  csel x2,x1,x2,EQ
+  ldr x2,[sp,16]
   mov w1,16
   bl Ljit_imm
   opt_emit blr x16
@@ -486,25 +513,27 @@ Lopt_emit_access:
 1:
   opt_ins str x0,[sp]
   bl Lopt_call_regs
-  ldr x1,[CTX,JIT_TRY]
-  cbz x1,2f
-  ldr w0,[STA,NODE_SNAP]
-  bl Lopt_materialize
-  ldr x2,[STA,NODE_IMM]
-  add x2,x2,2
-  bl Ljit_throw_pc
-2:
+  bl Lopt_handler_state
   bl Lopt_access_inputs
   opt_restore
   opt_emit mov x0,x14
   ldr w11,[sp]
-  cmp w11,OP_GetKeyed
-  b.NE 4f
+  ldr x1,[CTX,JIT_OPLEN]
+  ldrb w1,[x1,x11]
+  cmp w1,IC_SET
+  mov w2,OP_SetKeyed
+  ccmp w11,w2,4,NE
+  b.EQ 4f
   opt_emit mov x1,x13
+  bl Lopt_access_token
   mov w1,2
-  mov x2,At
   bl Ljit_imm
+  cmp w11,OP_Unary
+  b.EQ 41f
   opt_emit ldr x16,[x22,BINARY]
+  b 6f
+41:
+  opt_emit ldr x16,[x22,UNARY]
   b 6f
 4:
   opt_emit mov x2,x13
@@ -535,11 +564,8 @@ Lopt_emit_access:
   bl Ljit_base
   opt_ins ldr x0,[sp]
   bl Lopt_call_regs
-  ldr x0,[sp]
-  cmp w0,OP_GetKeyed
-  mov w1,OP_SetKeyed
-  ccmp w0,w1,4,NE
-  b.NE 8f
+  ldr x1,[sp,8]
+  cbz x1,8f
   bl Ljit_here
   ldr x1,[sp,8]
   bl Ljit_fix
@@ -549,6 +575,53 @@ Lopt_emit_access:
 8:
   add sp,sp,32
   b Lopt_call_result
+.macro quick_access op,routine
+  far_addr x1,\routine
+  cmp w0,\op
+  csel x2,x1,x2,EQ
+.endm
+// In:  w0 = opcode of an access, STA = node
+// Out: x2 = routine for its common case, or 0
+// Clobbers: x1
+Lopt_quick_access:
+  mov x2,0
+  quick_access OP_GetKeyed,Linterp_dense_get
+  quick_access OP_SetKeyed,Linterp_dense_set
+  quick_access OP_AddAny,Lquick_AddAny
+  quick_access OP_SubAny,Lquick_SubAny
+  quick_access OP_MulAny,Lquick_MulAny
+  quick_access OP_DivAny,Lquick_DivAny
+  quick_access OP_TestLtAny,Lquick_TestLtAny
+  quick_access OP_TestGtAny,Lquick_TestGtAny
+  quick_access OP_TestLeAny,Lquick_TestLeAny
+  quick_access OP_TestGeAny,Lquick_TestGeAny
+  cmp w0,OP_Unary
+  b.NE 1f
+  ldr x0,[STA,NODE_IMM]
+  ldrh w0,[x0,2]
+  quick_access 43,Lquick_to_number
+  quick_access Template,Lquick_to_string
+1:
+  ret
+// In:  w11 = opcode of a read or of an operator, STA = node
+// Out: x2 = its operator token
+// Clobbers: x0
+Lopt_access_token:
+  mov x2,At
+  cmp w11,OP_GetKeyed
+  b.EQ 1f
+  ldr x2,[STA,NODE_IMM]
+  ldrh w0,[x2,2]
+  ldrh w2,[x2,4]
+  cmp w11,OP_Unary
+  csel w2,w0,w2,EQ
+  mov w0,OP_Binary
+  ccmp w11,w0,4,NE
+  b.EQ 1f
+  adr x0,Ljit_optoken
+  ldrb w2,[x0,x11]
+1:
+  ret
 // Box the key of a store in x12, the receiver in x13 and the key of a
 // read or the stored value in x14.
 Lopt_access_inputs:
@@ -595,14 +668,7 @@ Lopt_emit_mega:
   bl Ljit_cold_begin
   opt_ins str x0,[sp]
   bl Lopt_call_regs
-  ldr x1,[CTX,JIT_TRY]
-  cbz x1,1f
-  ldr w0,[STA,NODE_SNAP]
-  bl Lopt_materialize
-  ldr x2,[STA,NODE_IMM]
-  add x2,x2,2
-  bl Ljit_throw_pc
-1:
+  bl Lopt_handler_state
   // The state of the handler may have used the scratch register.
   ldr w0,[STA,NODE_B]
   mov w1,12
@@ -645,14 +711,7 @@ Lopt_emit_call:
 1:
   opt_ins str x0,[sp]
   bl Lopt_call_regs
-  ldr x1,[CTX,JIT_TRY]
-  cbz x1,2f
-  ldr w0,[STA,NODE_SNAP]
-  bl Lopt_materialize
-  ldr x2,[STA,NODE_IMM]
-  add x2,x2,2
-  bl Ljit_throw_pc
-2:
+  bl Lopt_handler_state
   // Save the callee before x10 and x11 become call arguments.
   ldr w0,[STA,NODE_B]
   cbz w0,19f
@@ -710,8 +769,12 @@ Lopt_emit_call:
   cbz x11,82f
   ldrh w3,[x10,4]
   opt_new_fit x11,x3,x12,82f
+  // The helper prepares the frame of a derived constructor.
+  ldr x0,[x11,FLAGS]
+  tbnz x0,8,85f
   bl Lopt_constructor
   cbnz x0,Lopt_new_known
+85:
   ldur x2,[x10,IC_NEW_PLAN+2]
   ldr x0,[x11,FNDESC_NPARAMS]
   cmp x0,x3
@@ -721,6 +784,7 @@ Lopt_emit_call:
   opt_emit ldr x16,[x22,RT_THIS]
   opt_emit blr x16
   str J,[sp,-16]!
+  str J,[CTX,JIT_NEWFIX]
   opt_emit cbnz x0,.
   bl Ljit_next_stub
   mov w1,16
@@ -1058,6 +1122,9 @@ Lopt_constructor:
   b.EQ 4f
   // Without a hint, five to eight fields or an unknown number of them
   // take the default size. The helper picks a root for the others.
+  // A derived constructor does not count the fields of its parents.
+  ldr x8,[x11,FLAGS]
+  tbnz x8,8,41f
   ldr x8,[x11,FNDESC_CTOR_FIELDS]
   sub x8,x8,1
   cmp x8,4
@@ -1065,6 +1132,7 @@ Lopt_constructor:
   sub x8,x8,SHAPE_FIELDS
   cmp x8,MAX_SHAPE_FIELDS-SHAPE_FIELDS
   b.LO 9f
+41:
   mov x3,0
   b 5f
 4:
@@ -1082,6 +1150,7 @@ Lopt_constructor:
   cbz x0,9f
   sub x4,x4,32
   ldr x1,[x4]
+  orr x1,x1,FnTag
   ldr x0,[x4,16]
   ldr x30,[sp]
   ldp x12,x10,[sp,16]

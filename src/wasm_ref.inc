@@ -386,23 +386,21 @@ Lcast_op:
   mov G,A
   invoke(Lref_top)
   invoke(Lref_pop)
+  invoke(Lcast_form)
   cmp H,22
-  lo Lref_bool
+  hs 5f
+  cmp A,CAST_RUNTIME
+  eq Lref_bool
+  jump Lemit_test
+5:
   mov A,G
   cmp H,23
   eq 1f
   bits(A,128)
 1:
   st32(a,J,RefResult)
-  mov A,G
-  shrq(A,8)
-  cmp A,0
-  eq Lref_emit
-  minus(A,1)
-  shlq(A,3)
-  plus_at A,J,AtTypeInfo
-  byte(a,A,0)
-  cmp A,0x60
+  ld32(a,J,RefForm)
+  cmp A,CAST_RUNTIME
   eq Lref_emit
   jump Lemit_cast
 2:
@@ -442,6 +440,8 @@ Lbranch_null:
   st32(a,J,RefDepth)
   imm(A,0)
   invoke(Lref_pop)
+  imm(B,CAST_NULL)
+  st32(b,J,RefForm)
   bits(A,128)
   imm(B,0)
   ld32(c,J,RefOpcode)
@@ -480,6 +480,7 @@ Lbranch_cast:
   plus(A,RtBrOnCast)
   plus(A,B)
   st32(a,J,RefOpcode)
+  invoke(Lcast_form)
   mov A,T
   mov B,G
   invoke(Lmatch_type)
