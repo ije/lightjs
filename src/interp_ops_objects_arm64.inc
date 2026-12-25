@@ -534,6 +534,12 @@ interp_op Require,OP_Require
 interp_op Suppress,OP_Suppress
   interp_save
   b Linterp_suppress
+interp_op DefinePrivate,OP_DefinePrivate
+  interp_const x5
+  ldrh w10,[PC],2
+  ldrh w11,[PC],2
+  bl Linterp_define_private
+  interp_next
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:

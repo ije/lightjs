@@ -439,6 +439,15 @@ Lconstruct_prototype:
   mov B,[D+INSTANCE_LIST]
   test B,B
   jz 2f
+  keep(C,C)
+  mov A,D
+  invoke(Lfuse_warm)
+  take(C,D)
+  jnz(A,2f)
+  mov D,C
+  untag D
+  ld(A,R,8)
+  mov B,[D+INSTANCE_LIST]
   invoke(Lclass_fields)
 2:
   // A receiver with a layout has no room for new.target.

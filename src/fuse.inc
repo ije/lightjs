@@ -54,6 +54,8 @@
 #define FU_SITE_PC       408
 #define FU_TARGET        FU_SITE_PC // a constructor reads new.target
 #define FU_STATE         FU_SITE_CALL
+#define FU_PRIVATE       FU_SITE_DESC // output position of the first DefinePrivate, or 0
+#define FU_PRIVATE_END   FU_SITE_END  // size of the private record
 #define FU_LEVELS        512      // contexts of the function that stay in registers
 #define FU_SLOTS         516      // slots of all of them
 #define FU_CELLS         520      // which slots have a new cell for each iteration
@@ -78,6 +80,7 @@
 #define FUSE_FIELDS      2
 #define FUSE_SITES       3        // a function whose array callbacks run in place
 #define FUSE_CALLBACK    4
+#define FUSE_VALUE       5        // the initializer of a private field returns its value
 #define FUSE_BEFORE      0        // before super, in its arguments and after it
 #define FUSE_INSIDE      1
 #define FUSE_AFTER       2
@@ -198,6 +201,8 @@
     .set Lfuse_flags,FT_SITE
   .elseif (\id) == OP_NewTarget
     .set Lfuse_flags,FT_OK
+  .elseif (\id) == OP_DefinePrivate
+    .set Lfuse_flags,FT_OK+FT_K1+FT_USER
   .elseif (\id) == OP_RestArgs
     .set Lfuse_flags,FT_OK+FT_R1+FT_OWN
   .endif
@@ -237,12 +242,21 @@ Lfuse_warm:
   mov F,E
   mask(F,IS_CLASS)
   jz(F,1f)
+  ld(F,D,FNDESC_FUSED)
+  cmp F,-1
+  eq 1f
   imm(F,DERIVED+NEED_TARGET)
   mask(E,F)
+  jnz(E,3f)
+  // Private fields also keep a base class from making its objects directly.
+  ld(E,A,INSTANCE_LIST)
+2:
   jz(E,1f)
+  ld(F,E,8)
+  ld(E,E,0)
+  jz(F,2b)
+3:
   ld(E,D,FNDESC_FUSED)
-  cmp E,-1
-  eq 1f
   plus(E,1)
   st(E,D,FNDESC_FUSED)
   cmp E,FUSE_COUNT
@@ -333,6 +347,7 @@ Lfuse:
   imm(A,0)
   st(A,R,FU_NCONST)
   st(A,R,FU_TARGET)
+  st(A,R,FU_PRIVATE)
   st(A,R,FU_CUT)
   st(A,R,FU_REGISTERS)
   st(A,R,FU_NEXT_BASE)
@@ -513,9 +528,12 @@ Lfuse_fields:
   ld(P,A,INSTANCE_LIST)
 1:
   jz(P,9f)
-  // Only functions that define their fields themselves.
+  // Only private fields and functions that define their fields themselves.
   ld(A,P,8)
-  jnz(A,Lfuse_fail)
+  jz(A,2f)
+  if_private A,D,2f
+  jump Lfuse_fail
+2:
   ld(A,P,32)
   jnz(A,Lfuse_fail)
   ld(A,P,24)
@@ -537,12 +555,90 @@ Lfuse_fields:
   mask(D,NEED_TARGET)
   jnz(D,Lfuse_fail)
   mov B,K
+  ld(D,P,8)
+  jnz(D,3f)
   imm(C,FUSE_FIELDS)
   invoke(Lfuse_function)
+  jump 4f
+3:
+  // An anonymous function gets the name of the field.
+  ld(D,C,FLAGS)
+  mask(D,NAMED_FIELD)
+  jnz(D,Lfuse_fail)
+  imm(C,FUSE_VALUE)
+  invoke(Lfuse_function)
+  ld(B,P,8)
+  invoke(Lfuse_private)
+4:
   ld(P,P,0)
   jump 1b
 9:
   take(P,K)
+  leave
+
+// Define a private field with the value in the accumulator.
+// In: B = name, J = output, R = state
+// Out: J behind the instruction
+// Clobbers: A, B, C, D, E
+// Preserves: F, G, H, T, P, K, S, R
+Lfuse_private:
+  entry
+  invoke(Lfuse_live_constant)
+  imm(B,OP_DefinePrivate)
+  st16(b,J,0)
+  st16(a,J,2)
+  ld(A,R,FU_PRIVATE)
+  imm(B,PRIVATE_FIRST)
+  jz(A,1f)
+  ld(B,R,FU_PRIVATE_END)
+1:
+  st16(b,J,4)
+  invoke(Lfuse_private_entry)
+  plus(J,8)
+  leave
+
+// Count the DefinePrivate at J. The first one makes a record for all.
+// In: B = offset of its entry
+// Clobbers: A, B
+// Preserves: C, D, E, F, G, H, T, P, K, J, S, R
+Lfuse_private_entry:
+  plus(B,PRIVATE_ENTRY)
+  cmp B,PRIVATE_LIMIT
+  hi Lfuse_fail
+  st(B,R,FU_PRIVATE_END)
+  st16(b,J,6)
+  ld(A,R,FU_PRIVATE)
+  jnz(A,1f)
+  mov A,J
+  st(A,R,FU_PRIVATE)
+1:
+  st16(b,A,6)
+  ret
+
+// Add a constant that only the fused code can refer to. The compiled constants
+// are not roots.
+// In: B = value
+// Out: A = index in the fused function
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lfuse_live_constant:
+  entry
+  keep(B,B)
+  ld(A,R,FU_NCONST)
+  keep(A,A)
+  invoke(Lfuse_constant_value)
+  take(D,E)
+  take(B,E)
+  ld(C,R,FU_NCONST)
+  cmp C,D
+  eq 1f
+  imm(C,FUSE_RECORD)
+  invoke(Lallocate_cell)
+  ld(D,S,FUSED_CLOSURES)
+  st(D,C,0)
+  st(B,C,8)
+  st(C,S,FUSED_CLOSURES)
+1:
   leave
 
 // A fused constructor that reads new.target only works for the callee. Another
@@ -719,6 +815,8 @@ Lfuse_leave:
   // The result of a callback stays in the accumulator.
   cmp B,FUSE_CALLBACK
   eq 1f
+  cmp B,FUSE_VALUE
+  eq 2f
   // Only a plain return: a constructor can also replace its object.
   ld(B,R,FU_LAST)
   cmp B,OP_LdaUndefined
@@ -743,6 +841,17 @@ Lfuse_leave:
   mov B,P
   invoke(Lfuse_fix)
   plus(J,6)
+  jump Lfuse_next
+2:
+  // Leave out the return at the end of every function.
+  mov A,K
+  minus(A,P)
+  cmp A,6
+  ne 1b
+  ld16(a,P,2)
+  cmp A,OP_LdaUndefined
+  ne 1b
+  mov P,K
   jump Lfuse_next
 
 // Point the copied jumps at their targets.
@@ -1084,6 +1193,15 @@ Lfuse_copy:
   ld16(a,P,2)
   invoke(Lfuse_constant)
   st16(a,J,2)
+  ld16(b,P,0)
+  cmp B,OP_DefinePrivate
+  ne 5f
+  ld32(b,R,FU_KIND)
+  cmp B,FUSE_SITES
+  eq 5f
+  // The fields of the parent come first.
+  ld16(b,P,4)
+  invoke(Lfuse_private_entry)
 5:
   mov B,G
   mask(B,FT_K2)
@@ -1156,7 +1274,7 @@ Lfuse_copy:
 // Copy an instruction that uses the context of a parent.
 // In: A = opcode, G = flags, P = source, J = output
 // Out: A = 0 if the instruction is done, or unchanged
-// Clobbers: B, C, D, E, x9, x10
+// Clobbers: B, C, D, E, x9
 // Preserves: F, G, H, T, K, S, R
 Lfuse_outer:
   tbz w6,5,9f                // FT_ENV
@@ -1171,25 +1289,12 @@ Lfuse_outer:
 1:
   strh w9,[J],2
   entry
-  ldr x9,[R,FU_NCONST]
   orr x1,x1,FUNCTION_TAG
-  keep(x9,B)
-  bl Lfuse_constant_value
-  take(x9,B)
+  bl Lfuse_live_constant
   strh w0,[J],2
   ldur w3,[P,2]
   str w3,[J],4
   add P,P,6
-  // The compiled constants are not roots.
-  ldr x10,[R,FU_NCONST]
-  cmp x9,x10
-  b.EQ 2f
-  mov C,16
-  bl Lallocate_cell
-  ldr D,[S,FUSED_CLOSURES]
-  stp D,B,[C]
-  str C,[S,FUSED_CLOSURES]
-2:
   mov x0,0
   leave
 9:

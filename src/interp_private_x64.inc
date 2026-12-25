@@ -119,6 +119,17 @@ Linterp_op_SetPrivate:
   add J,6
   jmp Linterp_dispatch
 
+Linterp_op_DefinePrivate:
+  movzx T,word ptr [J]
+  mov B,[K+FRAME_CONSTS]
+  mov B,[B+T*8]
+  mov A,R
+  mov C,OwnData
+  mov E,[K+FRAME_THIS]
+  call Lclass_private_install
+  add J,6
+  jmp Linterp_dispatch
+
 // In: J = operand of HasPrivate, R = object
 // Out: D as from Lprivate_test
 Linterp_private_probe:

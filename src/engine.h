@@ -1709,16 +1709,17 @@ _\name:
 #define OP_IsType 191         // u16 TYPE_*: typeof acc == that name
 #define OP_Require 192        // i: throw a TypeError unless acc is an object (0) or callable (1)
 #define OP_Suppress 193       // r value, r completion token: error in acc, wrapped if the token is a throw
+#define OP_DefinePrivate 194  // k name, i offset, i size of the record: give this a private field in fused code
 #ifdef __aarch64__
-#define OP_ApplyArgs 194      // r receiver, resolved method in acc
-#define OP_LocalClosure 195   // function descriptor
-#define OP_IsMethod 196       // r receiver, u16 native id: acc is that array method and can run in place
-#define OP_Unfuse 197         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
-#define OP_LdaOuter 198       // k closure, i depth, i slot: LdaContext from the context of another closure
-#define OP_StaOuter 199
-#define OP_COUNT 200
+#define OP_ApplyArgs 195      // r receiver, resolved method in acc
+#define OP_LocalClosure 196   // function descriptor
+#define OP_IsMethod 197       // r receiver, u16 native id: acc is that array method and can run in place
+#define OP_Unfuse 198         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
+#define OP_LdaOuter 199       // k closure, i depth, i slot: LdaContext from the context of another closure
+#define OP_StaOuter 200
+#define OP_COUNT 201
 #else
-#define OP_COUNT 194
+#define OP_COUNT 195
 #endif
 
 // Results of typeof, in the order of Ltype_names.

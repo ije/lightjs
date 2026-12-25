@@ -43,6 +43,53 @@ Linterp_private_other_set:
   str ACC,[x3,PRIVATE_VALUE]
   add PC,PC,6
   interp_next
+
+// Add a private field to the new object of a fused constructor. The first one
+// makes the record for all of them.
+// In: x5 = name, w10 = its offset, w11 = size of the record, ACC = value
+// Clobbers: every register not preserved
+// Preserves: P, K, J, S, x23-x29
+Linterp_define_private:
+  ldr x1,[K,FRAME_THIS]
+  eor x1,x1,OBJECT_TAG
+  ldr x3,[x1,NONEXT]
+  cmp w10,PRIVATE_FIRST
+  b.NE 1f
+  cbnz x3,3f
+  stp x10,x11,[sp,-32]!
+  str x30,[sp,16]
+  mov x2,x11
+  bl Lallocate_cell
+  ldr x30,[sp,16]
+  ldp x10,x11,[sp],32
+  str x11,[x2,PRIVATE_SIZE]
+  orr x3,x2,0x8000000000000000
+  str x3,[x1,NONEXT]
+  b 2f
+1:
+  // Other code can have added fields or made the object non-extensible.
+  tbz x3,63,3f
+  tst x3,7
+  b.NE 3f
+  and x2,x3,0xfffffffffff8
+  ldp x4,x6,[x2]
+  cmp x4,x10
+  ccmp x10,x6,2,EQ
+  b.HS 3f
+2:
+  add x4,x2,x10
+  stp x5,ACC,[x4]
+  add x10,x10,PRIVATE_ENTRY
+  str x10,[x2,PRIVATE_USED]
+  ret
+3:
+  interp_save
+  mov A,ACC
+  mov B,x5
+  mov C,OwnData
+  ldr E,[K,FRAME_THIS]
+  b Lclass_private_install
+
 Linterp_private_get:
   interp_save
   ldrsh x9,[PC]
