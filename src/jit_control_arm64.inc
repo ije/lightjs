@@ -100,6 +100,17 @@ Ljit_op_JmpArrays:
   jit_emit cmp x16,0
   mov w9,0x54000000
   b Ljit_cond_jump
+Ljit_op_JmpFused:
+  stp x30,x24,[sp,-32]!
+  mov w24,OP_JmpFused
+  mov w1,16
+  ldr x2,[CTX,JIT_DESC]
+  add x2,x2,FNDESC_UNFUSED
+  bl Ljit_imm
+  jit_emit ldr x16,[x16]
+  jit_emit cmp x16,0
+  mov w9,0x54000000
+  b Ljit_cond_jump
 // Jump on the truth of the accumulator, which stays.
 Ljit_op_JmpIf:
   stp x30,x24,[sp,-32]!

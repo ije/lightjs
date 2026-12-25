@@ -547,6 +547,13 @@ interp_op SpreadGuard,OP_SpreadGuard
   bl Lspread_guard
   mov ACC,A
   interp_next
+interp_op JmpFused,OP_JmpFused
+  ldr x9,[K,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr x9,[x9,FNDESC_UNFUSED]
+  cbz x9,Linterp_op_Jmp
+  add PC,PC,4
+  interp_next
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:

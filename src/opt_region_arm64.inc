@@ -74,6 +74,8 @@
 Lopt_plain_op:
   cmp w28,OP_JmpArrays
   b.EQ Lopt_arrays
+  cmp w28,OP_JmpFused
+  b.EQ Lopt_fused
   cmp w28,OP_IsMethod
   b.EQ Lopt_is_method
   ldr x9,[CTX,OPT_DIAMOND]

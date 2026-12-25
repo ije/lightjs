@@ -46,6 +46,18 @@ Ljit_conditional:
 1:
   add J,2
   jmp Ljit_jump_target
+Ljit_fused:
+  movsxd B,dword ptr [K+2]
+  lea B,[K+B*2+6]
+  mov [R+JIT_TMP],B
+  jit_template_begin
+    mov A,[K+FRAME_CONSTS]
+    mov A,[A+CODE_HDR_DESC]
+    cmp qword ptr [A+FNDESC_UNFUSED],0
+  jit_template_end
+  mov word ptr [J],0x840f
+  add J,2
+  jmp Ljit_jump_target
 // Branch on a nullish accumulator.
 Ljit_nullish:
   movsxd B,dword ptr [K+2]

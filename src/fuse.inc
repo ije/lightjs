@@ -69,6 +69,8 @@
 #define FU_LEVEL_LIST    532      // first slot and size of each context
 #define FU_SHIFT         564      // registers between the parameters and the others
 #define FU_CONSTS        576
+#define FU_CHANGES       568      // code before super(...) could change the parent
+#define FU_RECHECK       FU_SITE_SKIP // the jump behind the body of the parent if it did, or 0
 #define FU_MAPS          0x2000
 #define FU_JUMPS         0x6000
 #define FUSE_SCRATCH     0x8000
@@ -92,6 +94,11 @@
 #define FUSE_BEFORE      0        // before super, in its arguments and after it
 #define FUSE_INSIDE      1
 #define FUSE_AFTER       2
+#define FUSE_CHANGES_EARLY 1      // before super reads the parent
+#define FUSE_CHANGES_LATE 2       // in the arguments
+#define FUSE_SLOW_CALL   12       // from the first register of the slow paths to their call
+#define FUSE_SLOW_ARGS   (FUSE_SLOW_CALL+1)
+#define FUSE_SLOW_REGS   20       // registers of Lfuse_recheck besides the arguments
 
 // Descriptor flags that need the frame of the original function.
 #define FUSE_REFUSE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+GENERATOR+RETURNS_CALL+ASYNC_BODY+ASYNC_GEN)
@@ -117,6 +124,17 @@
 #define FT_PUT    (FT_OK+FT_R1+FT_K2+FT_USER+FT_SET)
 #define FT_MATH   (FT_OK+FT_R1+FT_USER)
 
+// The tagged parent of the class.
+.macro fuse_parent dst
+  ld(\dst,R,FU_PARENT)
+  imm(A,FnTag)
+  bits(\dst,A)
+.endm
+.macro native_value dst,id
+  imm(\dst,Tag)
+  plus(\dst,NativeRef+\id)
+.endm
+
 .macro fuse_row id,len,fmt,acc,token,handler,inline
   op_check \id
   .set Lfuse_flags,0
@@ -140,7 +158,7 @@
       .set Lfuse_flags,FT_OK+FT_K1+FT_USER
     .endif
   .endr
-  .irp op,OP_Jmp,OP_JmpIfTrue,OP_JmpIfFalse,OP_JmpIfPresent,OP_JmpIfNullish,OP_JmpArrays
+  .irp op,OP_Jmp,OP_JmpIfTrue,OP_JmpIfFalse,OP_JmpIfPresent,OP_JmpIfNullish,OP_JmpArrays,OP_JmpFused
     .if (\id) == \op
       .set Lfuse_flags,FT_OK+FT_JUMP
     .endif
@@ -357,6 +375,8 @@ Lfuse:
   st(A,R,FU_TARGET)
   st(A,R,FU_PRIVATE)
   st(A,R,FU_CUT)
+  st(A,R,FU_CHANGES)
+  st(A,R,FU_RECHECK)
   st(A,R,FU_REGISTERS)
   st(A,R,FU_NEXT_BASE)
   invoke(Lfuse_spread)
@@ -614,10 +634,247 @@ Lfuse_super:
   ld(B,R,FU_NEXT_BASE)
   imm(C,FUSE_BODY)
   invoke(Lfuse_function)
+  // The slow path of Lfuse_recheck continues here.
+  ld(B,R,FU_RECHECK)
+  jz(B,4f)
+  mov A,J
+  minus(A,B)
+  minus(A,6)
+  shrq(A,1)
+  st32(a,B,2)
+4:
   ld(A,R,FU_SELF)
   ld(B,R,FU_NEXT_BASE)
   invoke(Lfuse_fields)
+  // Its object has the private fields of the parent already.
+  ld(A,R,FU_RECHECK)
+  jz(A,5f)
+  ld(A,R,FU_PRIVATE)
+  jnz(A,Lfuse_fail)
+5:
   take(P,K)
+  leave
+
+// Write one instruction with an operand of 16 bits.
+// In: A = opcode, B = operand, J = output
+// Out: J behind it
+// Preserves: all others
+Lfuse_emit:
+  st16(a,J,0)
+  st16(b,J,2)
+  plus(J,4)
+  ret
+
+// The first register of the slow paths around super(...). The body of the
+// parent uses these registers later. The parent is in the first one. The
+// header of a call takes the registers up to FUSE_SLOW_CALL.
+// In: R = state
+// Out: A = number of the register
+// Clobbers: flags
+// Preserves: all others
+Lfuse_slow_base:
+  ld(A,R,FU_NEXT_BASE)
+  plus(A,2)
+  mask(A,-2)
+  ret
+
+// Load a register, constant or literal and store it.
+// In: A = opcode, B = operand, C = number of the register, J = output
+// Out: J behind the code
+// Clobbers: A, B
+// Preserves: C, D, E, F, G, H, T, P, K, S, R
+Lfuse_load_to:
+  entry
+  invoke(Lfuse_emit)
+  imm(A,OP_Star)
+  imm(B,65536)
+  minus(B,C)
+  invoke(Lfuse_emit)
+  leave
+
+// In: B = value, C = number of the register, J = output, R = state
+// Out: J behind the code
+// Clobbers: A, B, D, E
+// Preserves: C, F, G, H, T, P, K, S, R
+Lfuse_constant_to:
+  entry
+  keep(C,C)
+  invoke(Lfuse_live_constant)
+  mov B,A
+  take(C,D)
+  imm(A,OP_LdaConst)
+  invoke(Lfuse_load_to)
+  leave
+
+// Call a built-in function whose arguments are in place.
+// In: A = tagged function, B = number of arguments, J = output, R = state
+// Out: J behind the call
+// Clobbers: A, B, C, D, E
+// Preserves: F, G, H, T, P, K, S, R
+Lfuse_call_native:
+  entry
+  keep(B,B)
+  mov B,A
+  invoke(Lfuse_slow_base)
+  mov C,A
+  plus(C,FUSE_SLOW_CALL-FRAME_CALLEE/8)
+  invoke(Lfuse_constant_to)
+  imm(A,OP_LdaUndefined)
+  st16(a,J,0)
+  plus(J,2)
+  imm(A,OP_Star)
+  imm(B,65535)
+  minus(B,C)
+  invoke(Lfuse_emit)
+  take(D,E)
+  imm(A,OP_Call)
+  imm(B,65534)
+  minus(B,C)
+  invoke(Lfuse_emit)
+  st16(d,J,0)
+  imm(A,0)
+  st32(a,J,2)
+  st32(a,J,6)
+  plus(J,10)
+  leave
+
+// Keep the parent at the time when super reads it:
+//   LdaConst parent; Star r; JmpFused 1f
+//   r = Reflect.getPrototypeOf(callee)
+// 1:
+// In: J = output, R = state
+// Out: J behind the code
+// Clobbers: A, B, C, D, E
+// Preserves: F, G, H, T, P, K, S, R
+Lfuse_read_parent:
+  entry
+  invoke(Lfuse_slow_base)
+  mov C,A
+  fuse_parent B
+  invoke(Lfuse_constant_to)
+  imm(A,OP_JmpFused)
+  st16(a,J,0)
+  keep(J,J)
+  plus(J,6)
+  plus(C,FUSE_SLOW_ARGS)
+  imm(A,OP_Ldar)
+  imm(B,FRAME_CALLEE/8)
+  invoke(Lfuse_load_to)
+  native_value A,RefGetProto
+  imm(B,1)
+  invoke(Lfuse_call_native)
+  invoke(Lfuse_slow_base)
+  imm(B,65536)
+  minus(B,A)
+  imm(A,OP_Star)
+  invoke(Lfuse_emit)
+  take(C,D)
+  mov A,J
+  minus(A,C)
+  minus(A,6)
+  shrq(A,1)
+  st32(a,C,2)
+  leave
+
+// The arguments of super(...) ran other code. If the class or one of its
+// parents got another parent, construct the object like Lsuper_bind does:
+//   JmpFused 1f
+//   this = Reflect.construct(parent, [arguments], callee); Jmp 2f
+// 1: body of the parent
+// 2:
+// In: J = output, R = state
+// Out: J behind the code, FU_RECHECK = position of the last jump
+// Clobbers: A, B, C, D, E, F
+// Preserves: G, H, T, P, K, S, R
+Lfuse_recheck:
+  entry
+  ld(A,R,FU_ARGC)
+  cmp A,FUSE_MAX_ARGS
+  hi Lfuse_fail
+  // Room for the registers and the frame of the call.
+  mov B,A
+  invoke(Lfuse_slow_base)
+  plus(A,FUSE_SLOW_REGS)
+  plus(A,B)
+  ld(B,R,FU_REGISTERS)
+  cmp A,B
+  ls 1f
+  st(A,R,FU_REGISTERS)
+1:
+  cmp A,FUSE_MAX_REGS
+  hi Lfuse_fail
+  imm(A,OP_JmpFused)
+  st16(a,J,0)
+  keep(J,J)
+  plus(J,6)
+  invoke(Lfuse_slow_base)
+  mov C,A
+  plus(C,FUSE_SLOW_ARGS)
+  imm(D,0)
+2:
+  ld(A,R,FU_ARGC)
+  cmp D,A
+  hs 3f
+  mov E,D
+  shlq(E,3)
+  plus(E,R)
+  ld(B,E,FU_ARGS)
+  imm(A,OP_Ldar)
+  invoke(Lfuse_load_to)
+  mov A,J
+  plus(A,FUSE_ROOM)
+  cmp A,R
+  hs Lfuse_fail
+  plus(C,1)
+  plus(D,1)
+  jump 2b
+3:
+  minus(C,D)
+  imm(A,OP_Array)
+  imm(B,65536)
+  minus(B,C)
+  invoke(Lfuse_emit)
+  st16(d,J,0)
+  plus(J,2)
+  plus(C,1)
+  imm(A,OP_Star)
+  imm(B,65536)
+  minus(B,C)
+  invoke(Lfuse_emit)
+  plus(C,1)
+  imm(A,OP_Ldar)
+  imm(B,FRAME_CALLEE/8)
+  invoke(Lfuse_load_to)
+  minus(C,2)
+  ld(A,R,FU_CHANGES)
+  cmp A,FUSE_CHANGES_EARLY
+  eq 4f
+  fuse_parent B
+  invoke(Lfuse_constant_to)
+  jump 5f
+4:
+  imm(A,OP_Ldar)
+  imm(B,65536)
+  plus(B,FUSE_SLOW_ARGS)
+  minus(B,C)
+  invoke(Lfuse_load_to)
+5:
+  native_value A,RefConstruct
+  imm(B,3)
+  invoke(Lfuse_call_native)
+  imm(A,OP_Star)
+  imm(B,FRAME_THIS/8)
+  invoke(Lfuse_emit)
+  imm(A,OP_Jmp)
+  st16(a,J,0)
+  st(J,R,FU_RECHECK)
+  plus(J,6)
+  take(C,D)
+  mov A,J
+  minus(A,C)
+  minus(A,6)
+  shrq(A,1)
+  st32(a,C,2)
   leave
 
 // Give each parameter that the parent assigns to its own register.
@@ -1151,17 +1408,26 @@ Lfuse_own_plain:
   mov B,G
   mask(B,FT_USER)
   jz(B,9f)
-  cmp D,FUSE_BEFORE
-  eq Lfuse_fail
   // It could also change the iteration of arrays after the test.
   ld(B,R,FU_SPREAD)
   jnz(B,Lfuse_fail)
+  cmp D,FUSE_BEFORE
+  eq 2f
+  // The parent is known now, but its own parent matters if it is fused.
   ld(B,R,FU_PARENT)
   ld(B,B,8)
   ld(B,B,FNDESC_FUSED)
   cmp B,4096
   negv 9f
-  jump Lfuse_fail
+  ld(B,R,FU_CHANGES)
+  jnz(B,9f)
+  imm(B,FUSE_CHANGES_LATE)
+  jump 3f
+2:
+  imm(B,FUSE_CHANGES_EARLY)
+3:
+  st(B,R,FU_CHANGES)
+  ret
 4:
   ld(B,R,FU_PARENT)
   jz(B,9f)
@@ -1171,8 +1437,29 @@ Lfuse_own_plain:
   ld(B,R,FU_LAST)
   cmp B,OP_LdaUndefined
   ne Lfuse_fail
+  ld(B,R,FU_CHANGES)
+  jz(B,9f)
+  // The object of the slow path replaces the one of this frame:
+  //   JmpFused 1f; Ldar this; Return; 1: Return
+  imm(B,OP_JmpFused)
+  st16(b,J,0)
+  imm(B,3)
+  st32(b,J,2)
+  imm(B,OP_Ldar)
+  st16(b,J,6)
+  imm(B,FRAME_THIS/8)
+  st16(b,J,8)
+  imm(B,OP_Return)
+  st16(b,J,10)
+  plus(J,12)
 9:
   ret
+
+Lfuse_early_super:
+  entry
+  invoke(Lfuse_read_parent)
+  invoke(Lfuse_inside)
+  leave
 
 Lfuse_own_load:
   ld16(b,P,2)
@@ -1190,6 +1477,9 @@ Lfuse_own_load:
   ld16(b,P,10)
   cmp B,OP_Star
   ne Lfuse_fail
+  ld(A,R,FU_CHANGES)
+  jnz(A,Lfuse_early_super)
+Lfuse_inside:
   imm(A,FUSE_INSIDE)
   st(A,R,FU_STATE)
   imm(A,0)
@@ -1423,6 +1713,10 @@ Lfuse_own_called:
   minus(A,B)
   shrq(A,1)
   st(A,R,FU_CUT)
+  ld(A,R,FU_CHANGES)
+  jz(A,51f)
+  invoke(Lfuse_recheck)
+51:
   invoke(Lfuse_super)
   imm(A,OP_Star)
   st(A,R,FU_LAST)
@@ -1913,6 +2207,7 @@ Lunfuse:
   // One that changes its parent once can do so again.
   imm(A,-1)
   st(A,C,FNDESC_FUSED)
+  st(A,D,FNDESC_UNFUSED)
   st(C,R,8)
   ld(B,R,STATIC_LIST)
   ld(A,B,FUSE_LIST)

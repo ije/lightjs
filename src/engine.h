@@ -1450,13 +1450,15 @@ _\name:
 #define FNDESC_ENTRIES   176  // JIT_ENTRIES bytecode offsets where optimized code often leaves, in the
                           // shape pool, or 0. The last word is 1 if the baseline lacks one
 #define FNDESC_FUSED     184  // see fuse.inc
-#define FNDESC_SIZE      192
+#define FNDESC_UNFUSED   192  // the class left this fused code
+#define FNDESC_SIZE      200
 #else
 #define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code
 #define FNDESC_BASE_JIT  184
 #define FNDESC_NOSPEC    192  // failed guesses in the shape pool, two bits per bytecode unit, or 0
 #define FNDESC_FUSED     200  // see fuse.inc
-#define FNDESC_SIZE      208
+#define FNDESC_UNFUSED   208  // the class left this fused code
+#define FNDESC_SIZE      216
 #endif
 
 // Interpreter frame, relative to K. Register i is at K-8-8i.
@@ -1711,16 +1713,17 @@ _\name:
 #define OP_Suppress 193       // r value, r completion token: error in acc, wrapped if the token is a throw
 #define OP_DefinePrivate 194  // k name, i offset, i size of the record: give this a private field in fused code
 #define OP_SpreadGuard 195    // acc = array spread runs a script; then the callee is no longer fused
+#define OP_JmpFused 196       // j: jump if no class of this fused code got another parent
 #ifdef __aarch64__
-#define OP_ApplyArgs 196      // r receiver, resolved method in acc
-#define OP_LocalClosure 197   // function descriptor
-#define OP_IsMethod 198       // r receiver, u16 native id: acc is that array method and can run in place
-#define OP_Unfuse 199         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
-#define OP_LdaOuter 200       // k closure, i depth, i slot: LdaContext from the context of another closure
-#define OP_StaOuter 201
-#define OP_COUNT 202
+#define OP_ApplyArgs 197      // r receiver, resolved method in acc
+#define OP_LocalClosure 198   // function descriptor
+#define OP_IsMethod 199       // r receiver, u16 native id: acc is that array method and can run in place
+#define OP_Unfuse 200         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
+#define OP_LdaOuter 201       // k closure, i depth, i slot: LdaContext from the context of another closure
+#define OP_StaOuter 202
+#define OP_COUNT 203
 #else
-#define OP_COUNT 196
+#define OP_COUNT 197
 #endif
 
 // Results of typeof, in the order of Ltype_names.

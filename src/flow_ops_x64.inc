@@ -908,6 +908,19 @@ Lflow_op_nullish:
   mov C,G
   call Lflow_jump
   jmp Lflow_advance
+// Exit if a class of the fused code got another parent.
+Lflow_op_fused:
+  mov C,[R+FL_FRAME]
+  mov C,[C+FR_DESC]
+  add C,FNDESC_UNFUSED
+  mov A,RG_A
+  call Lflow_const
+  flow_mem FX_LOAD,RG_A,RG_A,0
+  flow_emit
+    test A,A
+  flow_done
+  flow_guard CC_NE
+  jmp 1f
 Lflow_op_jump:
   cmp word ptr [K],OP_JmpLoop
   jne 1f
@@ -1136,6 +1149,7 @@ Lflow_op_set_element:
   \row OP_IsNumber,Lflow_op_is_number
   \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,3
   \row OP_IsType,Lflow_op_is_type
+  \row OP_JmpFused,Lflow_op_fused
 .endm
 .macro flow_handler_row op,name,class=FC_PLAIN,count=1
   .rept \op-Lflow_seq

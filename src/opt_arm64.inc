@@ -423,6 +423,8 @@ Ljit_candidate_scan:
 3:
   // Only the jump over the slow path can run in a region.
   cmp w3,OP_JmpArrays
+  mov w7,OP_JmpFused
+  ccmp w3,w7,4,NE
   b.NE 33f
   ldrsw x4,[x0,2]
   add x0,x0,x4,lsl 1

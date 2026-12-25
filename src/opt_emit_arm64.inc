@@ -430,6 +430,19 @@ Lopt_lower:
   opt_guard NE
   b Lopt_advance
 154:
+  cmp w28,OP_JmpFused
+  b.NE 155f
+  ldr w0,[STA,NODE_SNAP]
+  mov w1,0
+  bl Lopt_exit
+  mov w1,16
+  ldr x2,[STA,NODE_IMM]
+  bl Ljit_imm
+  opt_emit ldr x16,[x16]
+  opt_emit cmp x16,0
+  opt_guard NE
+  b Lopt_advance
+155:
   cmp w28,OP_TDZ
   b.NE 15f
   ldr w0,[STA,NODE_SNAP]

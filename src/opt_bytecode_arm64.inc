@@ -304,14 +304,26 @@ Lopt_arrays:
   orr x0,x0,x1
   cbnz x0,Lopt_fail
   bl Lopt_checkpoint
+  mov x4,0
+Lopt_over_slow:
   mov w0,w28
   mov x1,0
-  mov x4,0
   bl Lopt_unary
   ldrsw x0,[BCP,2]
   add BCP,BCP,x0,lsl 1
   add BCP,BCP,6
   b Lopt_bytecode
+
+// The same if a class of the fused code gets another parent.
+Lopt_fused:
+  ldr x4,[CTX,OPT_DESC]
+  ldr x0,[x4,FNDESC_UNFUSED]
+  cbnz x0,Lopt_fail
+  add x4,x4,FNDESC_UNFUSED
+  str x4,[sp,-16]!
+  bl Lopt_checkpoint
+  ldr x4,[sp],16
+  b Lopt_over_slow
 
 // Leave the region if an array method cannot run in place. The original
 // call after this test never runs here.

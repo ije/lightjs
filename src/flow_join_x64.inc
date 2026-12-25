@@ -654,6 +654,8 @@ Lflow_scan_op:
   je 5f
   cmp A,OP_JmpIfNullish
   je 5f
+  cmp A,OP_JmpFused
+  je 5f
   movsxd B,dword ptr [K+4]
   lea B,[K+B*2+8]
   cmp A,OP_IterNext
@@ -735,6 +737,8 @@ Lflow_scan_back:
   cmp A,OP_JmpIfPresent
   je 21f
   cmp A,OP_JmpIfNullish
+  je 21f
+  cmp A,OP_JmpFused
   je 21f
 23:
   movsxd B,dword ptr [K+4]

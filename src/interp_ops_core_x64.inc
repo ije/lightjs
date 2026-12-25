@@ -327,6 +327,13 @@ Linterp_op_JmpArrays:
   jz Linterp_op_Jmp
   add J,4
   jmp Linterp_dispatch
+Linterp_op_JmpFused:
+  mov A,[K+FRAME_CONSTS]
+  mov A,[A+CODE_HDR_DESC]
+  cmp qword ptr [A+FNDESC_UNFUSED],0
+  je Linterp_op_Jmp
+  add J,4
+  jmp Linterp_dispatch
 Linterp_op_JmpLoop:
   interrupted Linterrupted
 #ifndef LJS_VM_NOJIT

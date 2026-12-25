@@ -182,6 +182,14 @@ Lopt_inline_scan:
   cmp w1,OP_Call-OP_Jmp
   b.LS Lopt_invoke
 10:
+  cmp w0,OP_JmpFused
+  b.NE 101f
+  // The slow path never runs here.
+  ldrsw x1,[x10]
+  add x10,x10,x1,lsl 1
+  add x10,x10,4
+  b Lopt_inline_scan
+101:
   sub w1,w0,OP_GetNamedArray
   cmp w1,OP_GetNamedFn-OP_GetNamedArray
   b.LS 2f
