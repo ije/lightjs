@@ -87,32 +87,90 @@ Linterp_bind_frame:
   stp x0,x12,[x11,FRAME_THIS]
   ret
 
-// The argument array is private and dense. Lay it out for generic dispatch.
+// From machine code: x9 = register of the function, x10 = register of this.
+Linterp_jit_spread_call:
+  ldr x12,[K,x9,lsl 3]
+  ldr x13,[K,x10,lsl 3]
+  adr x15,Ldispatch
+// Call or construct with a private dense array of arguments.
+// In: x12 = function, x13 = this, x15 = Ldispatch or Lconstruct,
+//     ACC = array, INTERP_PC
+// Out: ACC = x0 = result
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29
 Linterp_spread_call:
-  interp_save
-  and x9,ACC,0xffffffffffff
-  ldr x0,[x9]
-  ldr x14,[x9,16]
-  sub x10,sp,x0,lsl 4
-  add x10,x10,STACK_BUDGET
-  cmp x10,BP
-  b.LO Linterp_overflow
-  stp x12,x13,[sp,-16]!
-  mov x3,sp
-  mov x10,x0
-  cbz x10,2f
+  eor x3,ACC,ARRAY_TAG
+  ldr x10,[x3,ARR_LENGTH]
+  cmp x10,ARRAY_CALL_MAX
+  b.HI 1f
+  adr x14,Ldispatch
+  cmp x15,x14
+  b.NE 1f
+  // A short array goes to a local closure without a native frame.
+  eor x9,x12,FUNCTION_TAG
+  sub x14,x9,S
+  cmp x14,x24
+  b.HS 1f
+  ldr x9,[x9,8]
+  ldr x9,[x9,ENTRY_PC]
+  adr x16,Linterp_enter
+  cmp x9,x16
+  b.NE 1f
+  str x30,[sp,-16]!
+  mov x0,x13
+  bl Linterp_call_array
+  mov x0,ACC
+  ldr x30,[sp],16
+  ret
 1:
+  stp PC,x30,[sp,-16]!
+  mov PC,sp
+  ldr x14,[x3,ARR_ELEMENTS]
+  sub x9,sp,x10,lsl 4
+  add x9,x9,STACK_BUDGET
+  cmp x9,BP
+  b.LO Lthrow_limit
+  mov x0,x10
+  stp x12,x13,[sp,-16]!
+  cbz x10,3f
+2:
   ldr x11,[x14],8
   stp x11,x11,[sp,-16]!
   subs x10,x10,1
-  b.NE 1b
-2:
+  b.NE 2b
+3:
   mov x1,sp
   blr x15
-  ldr x9,[K,FRAME_SP]
-  mov sp,x9
-  mov ACC,A
-  interp_next
+  mov sp,PC
+  mov ACC,x0
+  ldp PC,x30,[sp],16
+  ret
+
+// Append an iterable to a private array, which is undefined before the first
+// one. A plain array is then copied into an array of the exact size.
+// In: x9 = register of the private array, ACC = iterable, INTERP_PC
+// Out: ACC = x0 = private array
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29
+Linterp_spread_append:
+  stp x30,x9,[sp,-48]!
+  ldr x1,[K,x9,lsl 3]
+  cmp x1,JS_TAG
+  b.NE 1f
+  mov x16,ACC
+  add x17,sp,16
+  bl Linterp_jit_iter_open
+  b.NE 1f
+  add B,sp,16
+  bl Ldestructure_collect
+  b 2f
+1:
+  ldr x9,[sp,8]
+  ldr x1,[K,x9,lsl 3]
+  mov A,ACC
+  bl Lspread_append
+2:
+  ldr x30,[sp],48
+  mov ACC,x0
+  ret
 
 // x0 = left, acc = right, x2 = operator.
 Linterp_binary_slow:

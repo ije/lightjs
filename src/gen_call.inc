@@ -241,6 +241,25 @@ Lgen_spread_array:
   invoke(Lgen_temp)
   keep(A,A)
   mov B,A
+  jz(R,1f)
+  ld32(c,R,AST_KIND)
+  cmp C,AST_SPREAD
+  ne 1f
+  // The first SpreadAppend makes the array.
+  gen_op OP_LdaUndefined
+  ld(B,SP,8)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_A)
+  invoke(Lgen_expr)
+  ld(B,SP,8)
+  imm(A,OP_SpreadAppend)
+  invoke(Lgen_op_reg)
+  ld(B,SP,8)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  jump 4f
+1:
   imm(A,OP_Array)
   invoke(Lgen_op_reg)
   imm(A,0)

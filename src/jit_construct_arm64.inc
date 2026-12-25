@@ -743,38 +743,3 @@ Ljit_op_NewResult:
 1:
   ldr x30,[sp],32
   ret
-
-// The accumulator is the dispatch frame of a derived constructor.
-Ljit_op_SuperPrepare:
-  str x30,[sp,-16]!
-  bl Ljit_acc_16
-  jit_emit ldr x16,[x16,SELF]
-  jit_emit eor x16,x16,x28
-  jit_emit ldr x16,[x16,PROTO]
-  mov w0,0
-  ldr x30,[sp],16
-  b Ljit_result16
-Ljit_op_DerivedThis:
-  str x30,[sp,-16]!
-  bl Ljit_acc_16
-  jit_emit ldr x16,[x16,RECEIVER]
-  jit_emit str x16,[x20,FRAME_THIS]
-  mov w0,0
-  bl Ljit_result16
-  ldr x0,[CTX,JIT_NREGS]
-  add x1,x0,FRAME_THIS/8
-  bl Ljit_copy_slot
-  ldr w0,[x1,STATE_SLOTS+SLOT_VALUE]
-  str w0,[x1,STATE_SLOTS+SLOT_HOME]
-  ldr x30,[sp],16
-  ret
-Ljit_acc_16:
-  str x30,[sp,-16]!
-  ldr x0,[CTX,JIT_NREGS]
-  bl Ljit_greg
-  mov w1,16
-  mov w2,0
-  mov w3,w0
-  jit_rrr mov x0,x0
-  ldr x30,[sp],16
-  ret

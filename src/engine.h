@@ -598,6 +598,8 @@
 #define NEED_TARGET 1024
 #define NAMED_FIELD 2048
 #define REST_PARAM 4096
+#define REST_ROOM 64    // ARM64: frame bytes for rest arguments past the registers
+#define ARRAY_CALL_MAX 32 // ARM64: longer argument arrays take the generic call
 #define LENGTH_SHIFT 18
 #define FIELD_RECORD 40
 #define ASYNC_GEN 131072

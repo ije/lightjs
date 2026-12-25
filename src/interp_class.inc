@@ -101,6 +101,7 @@ Linterp_super_set:
   jnz(C,Lthrow_type_error)
   jump Linterp_dispatch
 
+#ifndef __aarch64__
 // Lsuper_bind binds the hidden receiver on the constructor dispatch frame.
 Linterp_super_call:
   st(J,S,INTERP_PC)
@@ -130,3 +131,4 @@ Linterp_super_call:
   mov SP,D
   mov R,A
   jump Linterp_dispatch
+#endif

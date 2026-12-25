@@ -141,8 +141,8 @@
   \row OP_CloneArray,2,0,2,0,Ljit_op_CloneArray,0
   \row OP_DefineKeyed,6,2,1,0,Ljit_op_interp,0
   \row OP_KeyPrimitive,2,1,1,0,Ljit_op_KeyPrimitive,2
-  \row OP_SpreadAppend,2,1,1,0,Ljit_op_interp,0
-  \row OP_SpreadCall,4,2,1,0,Ljit_op_interp,0
+  \row OP_SpreadAppend,2,1,1,0,Ljit_op_SpreadAppend,0
+  \row OP_SpreadCall,4,2,1,0,Ljit_op_SpreadCall,0
   \row OP_SpreadNew,2,1,1,0,Ljit_op_interp,0
   \row OP_NewTarget,0,0,2,0,Ljit_op_interp,0
   \row OP_TailCall,12,3,2,0,Ljit_op_TailCall,0
@@ -166,7 +166,7 @@
   \row OP_JmpIfNullish,4,5,1,0,Ljit_op_JmpNullish,0
   \row OP_SuperRead,0,0,1,0,Ljit_op_interp,0
   \row OP_SuperPrepare,0,0,1,0,Ljit_op_SuperPrepare,0
-  \row OP_SuperCall,2,1,1,0,Ljit_op_interp,0
+  \row OP_SuperCall,2,1,1,0,Ljit_op_SuperCall,0
   \row OP_GenStart,2,0,2,0,Ljit_op_suspend,0
   \row OP_GenYield,0,0,1,0,Ljit_op_suspend,0
   \row OP_GenDelegate,2,7,1,0,Ljit_op_suspend,0

@@ -194,7 +194,7 @@ Linterp_enter_getter:
   stp x9,xzr,[sp,-16]!
   mov x9,sp
   str x9,[K,FRAME_SP]
-  str x10,[K,FRAME_BCP]
+  interp_throw_pc x10,x9,x12
   sub sp,sp,80
   mov x10,0
   stp x0,x11,[sp,FRAME_THIS]

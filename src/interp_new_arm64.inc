@@ -799,6 +799,43 @@ Linterp_run_fields:
   ldr x30,[sp],32
   ret
 
+// super(...) for both tiers.
+// In: x9 = register of the superclass below the one of the dispatch frame,
+//     ACC = array of arguments, INTERP_PC
+// Out: ACC = x0 = this
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29
+Linterp_jit_super_call:
+  stp PC,x30,[sp,-16]!
+  add x10,K,x9,lsl 3
+  ldp x1,x2,[x10]
+  bl Linterp_super_direct
+  b.EQ 3f
+  mov PC,sp
+  eor x3,ACC,ARRAY_TAG
+  ldr x0,[x3,ARR_LENGTH]
+  ldr x3,[x3,ARR_ELEMENTS]
+  sub x9,sp,x0,lsl 4
+  add x9,x9,STACK_BUDGET
+  cmp x9,BP
+  b.LO Lthrow_limit
+  stp x1,x2,[sp,-16]!
+  mov x9,x0
+  cbz x9,2f
+1:
+  ldr x10,[x3],8
+  stp x10,x10,[sp,-16]!
+  subs x9,x9,1
+  b.NE 1b
+2:
+  mov x1,sp
+  bl Lsuper_bind
+  mov sp,PC
+  mov ACC,x0
+3:
+  mov x0,ACC
+  ldp PC,x30,[sp],16
+  ret
+
 // Call an ordinary parent constructor of this realm from super(). Lsuper_bind
 // does the same for any parent. Lderived_body left the receiver below the
 // locals of the dispatch frame.
@@ -810,7 +847,6 @@ Linterp_run_fields:
 #define SUPER_DISPATCH   32
 #define SUPER_THIS       40
 #define SUPER_PARENT     48
-#define SUPER_MAX_ARGS   32
 Linterp_super_direct:
   eor x13,x1,FUNCTION_TAG
   sub x14,x13,S
@@ -834,7 +870,7 @@ Linterp_super_direct:
   b.NE 9f
   eor x3,ACC,ARRAY_TAG
   ldr x10,[x3,ARR_LENGTH]
-  cmp x10,SUPER_MAX_ARGS
+  cmp x10,ARRAY_CALL_MAX
   b.HI 9f
   mov x4,0
   tst x15,IS_CLASS
@@ -855,46 +891,18 @@ Linterp_super_direct:
   ldr x9,[x9,FRAME_SIZE]
   add x9,x2,x9
   ldur x5,[x9,-8]
-  ldr x9,[K,FRAME_SP]
-  ldr x10,[S,INTERP_PC]
   stp x30,P,[sp,-SUPER_FRAME]!
-  stp PC,x9,[sp,16]
   stp x2,x5,[sp,SUPER_DISPATCH]
   stp x1,ACC,[sp,SUPER_PARENT]
-  mov x9,sp
-  str x9,[K,FRAME_SP]
-  str x10,[K,FRAME_BCP]
   cbz x4,2f
   mov x0,x5
   mov x1,x4
   bl Linterp_run_fields
 2:
-  // Lay out the frame of a call below everything on the stack.
   ldp x0,x12,[sp,SUPER_THIS]
   ldr x3,[sp,SUPER_PARENT+8]
   eor x3,x3,ARRAY_TAG
-  ldr x10,[x3,ARR_LENGTH]
-  ldr x3,[x3,ARR_ELEMENTS]
-  sub x11,sp,80
-  sub x9,x11,x10,lsl 3
-  and x9,x9,-16
-  mov sp,x9
-  stp x0,x12,[x11,FRAME_THIS]
-  eor x13,x12,FUNCTION_TAG
-  ldr x14,[x13,8]
-  mov x9,x11
-  mov x4,x10
-3:
-  cbz x4,4f
-  ldr x5,[x3],8
-  str x5,[x9,-8]!
-  sub x4,x4,1
-  b 3b
-4:
-  bl 7f
-  ldp PC,x9,[sp,16]
-  str x9,[K,FRAME_SP]
-  interp_save
+  bl Linterp_call_array
   mov x0,ACC
   cmp x0,ARRAY_TAG
   b.HS 5f
@@ -929,10 +937,51 @@ Linterp_super_direct:
   ldp x30,P,[sp],SUPER_FRAME
   cmp x0,x0
   ret
-7:
-  orr PC,x30,1
-  b Linterp_call
 8:
   cmp sp,0
 9:
   ret
+
+// Call a local bytecode closure with the elements of a short private dense
+// array. The frame goes below everything on the stack.
+// In: x0 = this, x12 = closure, x3 = raw array of at most ARRAY_CALL_MAX,
+//     INTERP_PC
+// Out: ACC = result
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29
+Linterp_call_array:
+  ldr x9,[K,FRAME_SP]
+  ldr x10,[S,INTERP_PC]
+  stp x30,P,[sp,-48]!
+  stp PC,x9,[sp,16]
+  str x10,[sp,32]
+  mov x9,sp
+  str x9,[K,FRAME_SP]
+  interp_throw_pc x10,x9,x15
+  ldr x10,[x3,ARR_LENGTH]
+  ldr x3,[x3,ARR_ELEMENTS]
+  sub x11,sp,80
+  sub x9,x11,x10,lsl 3
+  and x9,x9,-16
+  mov sp,x9
+  stp x0,x12,[x11,FRAME_THIS]
+  mov x9,x11
+  mov x4,x10
+1:
+  cbz x4,2f
+  ldr x5,[x3],8
+  str x5,[x9,-8]!
+  sub x4,x4,1
+  b 1b
+2:
+  bl 3f
+  ldp PC,x9,[sp,16]
+  ldr x10,[sp,32]
+  str x9,[K,FRAME_SP]
+  str x10,[S,INTERP_PC]
+  ldp x30,P,[sp],48
+  ret
+3:
+  orr PC,x30,1
+  eor x13,x12,FUNCTION_TAG
+  ldr x14,[x13,8]
+  b Linterp_call

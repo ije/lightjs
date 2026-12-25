@@ -161,22 +161,24 @@ interp_op KeyPrimitive,OP_KeyPrimitive
 1:
   interp_next
 interp_op SpreadAppend,OP_SpreadAppend
-  interp_reg x1
+  ldrsh x9,[PC],2
   interp_save
-  mov A,ACC
-  bl Lspread_append
-  mov ACC,A
+  bl Linterp_spread_append
   interp_next
 interp_op SpreadCall,OP_SpreadCall
   interp_reg x12
   interp_reg x13
   adr x15,Ldispatch
-  b Linterp_spread_call
+  interp_save
+  bl Linterp_spread_call
+  interp_next
 interp_op SpreadNew,OP_SpreadNew
   interp_reg x12
   mov x13,JS_TAG
   adr x15,Lconstruct
-  b Linterp_spread_call
+  interp_save
+  bl Linterp_spread_call
+  interp_next
 interp_op NewTarget,OP_NewTarget
   // Only construction through Ldispatch has a target in its host frame.
   mov ACC,JS_TAG
@@ -358,12 +360,9 @@ interp_op SuperPrepare,OP_SuperPrepare
   ldr ACC,[x9,PROTO]
   interp_next
 interp_op SuperCall,OP_SuperCall
-  interp_reg B
-  add x9,x9,1
-  ldr C,[K,x9,lsl 3]
+  ldrsh x9,[PC],2
   interp_save
-  bl Linterp_super_direct
-  b.NE Linterp_super_call
+  bl Linterp_jit_super_call
   interp_next
 interp_op GenStart,OP_GenStart
   interp_save

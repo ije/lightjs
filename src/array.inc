@@ -1,11 +1,21 @@
 // Append the values of an iterable to an array.
-// In: A = iterable, B = tagged dense array
+// In: A = iterable, B = tagged dense array, or undefined for a new one
 // Out: A = the array
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lspread_append:
   entry
   mov R,B
+  imm(D,Tag)
+  cmp B,D
+  ne 3f
+  keep(A,A)
+  imm(A,0)
+  imm(C,91)
+  invoke(Lunary)
+  mov R,A
+  take(A,B)
+3:
   imm(D,0)
   keep(A,D)
   keep(D,D)

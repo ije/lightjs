@@ -30,6 +30,18 @@ Linterp_op_\name:
 // Find the entry of an object's private record. The receiver, name and offset
 // are live again on a miss.
 // Out: x3 = entry. Clobbers: x1, x2, x4 and flags
+// Store the bytecode PC for an exception from a callee. Machine code that runs
+// one instruction in the interpreter has a copy of it and stores its own PC.
+.macro interp_throw_pc pc,tmp,tmp2
+  ldr \tmp,[K,FRAME_CONSTS]
+  ldr \tmp,[\tmp,CODE_HDR_DESC]
+  ldr \tmp2,[\tmp,FNDESC_CODE]
+  ldr \tmp,[\tmp,FNDESC_CODE_END]
+  cmp \pc,\tmp2
+  ccmp \pc,\tmp,2,HS
+  b.HI .+8
+  str \pc,[K,FRAME_BCP]
+.endm
 .macro private_entry receiver,name,offset,miss
   eor x1,\receiver,OBJECT_TAG
   sub x2,x1,S

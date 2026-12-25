@@ -59,8 +59,56 @@ Ljit_op_BindRest:
   mov w0,0
   ldr x30,[sp],16
   b Ljit_result16
+// The accumulator is the dispatch frame of a derived constructor.
+Ljit_op_SuperPrepare:
+  mov w1,1
+  b 1f
+Ljit_op_DerivedThis:
+  mov w1,0
+1:
+  stp x30,x1,[sp,-16]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w24,w0
+  ldr x1,[sp,8]
+  cbz x1,2f
+  jit_ins ldr x17,[x0,SELF]
+  orr w0,w0,w24,lsl 5
+  str w0,[J],4
+  jit_emit eor x17,x17,x28
+  jit_emit ldr x17,[x17,PROTO]
+  b 3f
+2:
+  jit_ins ldr x17,[x0,RECEIVER]
+  orr w0,w0,w24,lsl 5
+  str w0,[J],4
+  jit_emit str x17,[x20,FRAME_THIS]
+3:
+  bl Ljit_allocg
+  mov w24,w0
+  mov w1,w24
+  mov w2,0
+  mov w3,17
+  jit_rrr mov x0,x0
+  mov w0,0
+  bl Ljit_def_g
+  ldr x30,[sp],16
+  ret
+Ljit_op_SuperCall:
+  far_addr x2,Linterp_jit_super_call
+  b Ljit_frame_call
+Ljit_op_SpreadAppend:
+  far_addr x2,Linterp_spread_append
+  b Ljit_frame_call
+Ljit_op_SpreadCall:
+  far_addr x2,Linterp_jit_spread_call
+  b Ljit_frame_call
 Ljit_op_RestArgs:
-  str x30,[sp,-16]!
+  far_addr x2,Linterp_rest_array
+// Call helper x2 with all values in their homes and the registers of up to
+// two operands in x9 and x10. Its result is the accumulator.
+Ljit_frame_call:
+  stp x30,x2,[sp,-16]!
   mov w0,1
   bl Ljit_sync_acc
   mov x2,BCP
@@ -68,7 +116,14 @@ Ljit_op_RestArgs:
   ldrsh x2,[BCP]
   mov w1,9
   bl Ljit_imm
-  far_addr x2,Linterp_rest_array
+  ldurh w0,[BCP,-2]
+  cmp w0,OP_SpreadCall
+  b.NE 1f
+  ldrsh x2,[BCP,2]
+  mov w1,10
+  bl Ljit_imm
+1:
+  ldr x2,[sp,8]
   mov w1,16
   bl Ljit_imm
   jit_emit blr x16

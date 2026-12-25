@@ -1033,6 +1033,15 @@ Lgen_function_return:
 6:
   ld(A,S,GEN_MAX_REG)
   shlq(A,3)
+#ifdef __aarch64__
+  // Room for extra arguments keeps short calls on the direct path.
+  ld(B,SP,0)
+  ld(B,B,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_REST)
+  jz(B,61f)
+  plus(A,REST_ROOM)
+61:
+#endif
   plus(A,15)
   mask(A,-16)
   st(A,R,FNDESC_FRAME)

@@ -144,7 +144,9 @@ interp_op CallEval,OP_CallEval
   tbz x10,15,Linterp_call_any
   ldr x13,[x11,FRAME_THIS]
   adr x15,Ldispatch
-  b Linterp_spread_call
+  interp_save
+  bl Linterp_spread_call
+  interp_next
 interp_op EvalVar,OP_EvalVar
   b Linterp_eval_var
 interp_op SetNamedOutline,OP_SetNamedOutline
