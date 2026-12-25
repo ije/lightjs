@@ -63,6 +63,7 @@ interp_op LdaContext,OP_LdaContext
   ldrh w10,[PC],2
 Linterp_load_context:
   ldr x11,[K,FRAME_CONTEXT]
+Linterp_load_from:
   cbz x9,2f
 1:
   ldr x11,[x11]
@@ -77,6 +78,7 @@ interp_op StaContext,OP_StaContext
   ldrh w10,[PC],2
 Linterp_store_context:
   ldr x11,[K,FRAME_CONTEXT]
+Linterp_store_from:
   cbz x9,2f
 1:
   ldr x11,[x11]

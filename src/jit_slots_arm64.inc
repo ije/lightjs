@@ -224,6 +224,14 @@ Ljit_const_acc:
   bl Ljit_setacc
   ldr x30,[sp],16
   ret
+Ljit_op_NewTarget:
+  ldr x1,[CTX,JIT_DESC]
+  ldr x1,[x1,FLAGS]
+  tst x1,FUSED_TARGET
+  b.EQ Ljit_op_interp
+  mov x0,FRAME_CALLEE/8
+  jit_idx x0
+  b 9f
 Ljit_op_Ldar:
   ldrsh x0,[BCP]
   cmp x0,FRAME_ARGS/8
@@ -456,6 +464,61 @@ Ljit_op_LdaGlobal:
   ldr w0,[BCP]
   orr x0,x0,0x100000000
   b Ljit_binding
+// Closures and contexts do not move, so the code has the address.
+// In: BCP = operands. Out: x16 = context in the code, x3 = offset of the slot
+// Clobbers: x0-x4
+Ljit_outer_context:
+  ldr x2,[CTX,JIT_DESC]
+  ldr x2,[x2,FNDESC_CONSTS]
+  ldrh w0,[BCP]
+  ldr x2,[x2,x0,lsl 3]
+  and x2,x2,0xffffffffffff
+  ldr x2,[x2,32]
+  ldrh w0,[BCP,2]
+1:
+  cbz w0,2f
+  ldr x2,[x2]
+  sub w0,w0,1
+  b 1b
+2:
+  str x30,[sp,-16]!
+  mov w1,16
+  bl Ljit_imm
+  ldrh w3,[BCP,4]
+  add x3,x3,1
+  lsl x3,x3,3
+  mov w2,16
+  ldr x30,[sp],16
+  ret
+Ljit_op_LdaOuter:
+  ldrh w0,[BCP,4]
+  cmp w0,4094
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_outer_context
+  mov w1,w24
+  jit_mem ldr x0,[x0]
+  mov w0,0
+  bl Ljit_def_g
+  ldr x30,[sp],16
+  ret
+Ljit_op_StaOuter:
+  ldrh w0,[BCP,4]
+  cmp w0,4094
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  // The frame can reach the same context.
+  jit_epoch
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w24,w0
+  bl Ljit_outer_context
+  mov w1,w24
+  bl Ljit_heap_field
+  ldr x30,[sp],16
+  ret
 Ljit_op_LdaContext:
   // A load or store reaches 4095 words. The first one is the parent.
   ldrh w0,[BCP,2]

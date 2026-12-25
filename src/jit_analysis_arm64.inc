@@ -462,6 +462,8 @@ Ljit_live_backwards:
 15:
   cmp w12,OP_Return
   ccmp w12,OP_Halt,4,NE
+  mov w0,OP_Unfuse
+  ccmp w12,w0,4,NE
   b.NE 16f
   mov x0,0
 151:

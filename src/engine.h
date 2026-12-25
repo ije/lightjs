@@ -346,6 +346,7 @@
 #define ITER_METHOD 0x2dc8  // @@iterator descriptor of Array.prototype
 #define ITER_METHOD_EPOCH 0x2dd0  // MEMBER_EPOCH when it was found
 #define PROMISE_SPECIES_CACHE 0x2dd8  // like ARRAY_SPECIES_CACHE, then the epoch
+#define FUSED_CLOSURES 0x2df0  // cells that keep the closures in fused constants alive
 // Four rows of source, unit offset and byte address in long flat strings.
 // They let repeated searches start where the last one ended.
 #define STRING_CURSORS 0x2e00
@@ -602,6 +603,8 @@
 #define SCRIPT_BINDINGS 3576
 #define RETURNS_CALL 512  // ARM64: a tail call can replace the frame that holds this
 #define NEED_TARGET 1024
+#define FUSED_TARGET 262144 // new.target is the callee, other targets run the original code
+#define TARGET_FLAGS (NEED_TARGET+FUSED_TARGET)
 #define NAMED_FIELD 2048
 #define REST_PARAM 4096
 #define REST_ROOM 64    // ARM64: frame bytes for rest arguments past the registers
@@ -1710,7 +1713,10 @@ _\name:
 #define OP_ApplyArgs 194      // r receiver, resolved method in acc
 #define OP_LocalClosure 195   // function descriptor
 #define OP_IsMethod 196       // r receiver, u16 native id: acc is that array method and can run in place
-#define OP_COUNT 197
+#define OP_Unfuse 197         // r first, i live registers, u32 offset, i shift: go on in the original of fused code
+#define OP_LdaOuter 198       // k closure, i depth, i slot: LdaContext from the context of another closure
+#define OP_StaOuter 199
+#define OP_COUNT 200
 #else
 #define OP_COUNT 194
 #endif

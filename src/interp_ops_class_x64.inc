@@ -129,6 +129,9 @@ Linterp_push_context:
 Linterp_op_NewTarget:
   mov H,[K+FRAME_CONSTS]
   mov H,[H+CODE_HDR_DESC]
+  mov R,[K+FRAME_CALLEE]
+  test qword ptr [H+FLAGS],FUSED_TARGET
+  jnz Linterp_dispatch
   mov T,[K+FRAME_CALLER]
   add T,[H+FRAME_SIZE]
   mov R,[T-16]

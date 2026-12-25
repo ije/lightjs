@@ -181,12 +181,16 @@ interp_op SpreadNew,OP_SpreadNew
   interp_next
 interp_op NewTarget,OP_NewTarget
   // Only construction through Ldispatch has a target in its host frame.
+  ldr x10,[K,FRAME_CONSTS]
+  ldr x10,[x10,CODE_HDR_DESC]
+  ldr x9,[x10,FLAGS]
+  ldr ACC,[K,FRAME_CALLEE]
+  tst x9,FUSED_TARGET
+  b.NE 1f
   mov ACC,JS_TAG
   ldr x9,[K,FRAME_RETURN]
   cbnz x9,1f
   ldr x9,[K,FRAME_CALLER]
-  ldr x10,[K,FRAME_CONSTS]
-  ldr x10,[x10,CODE_HDR_DESC]
   ldr x10,[x10,FRAME_SIZE]
   add x9,x9,x10
   ldur ACC,[x9,-16]
@@ -559,6 +563,16 @@ interp_op IsMethod,OP_IsMethod
 1:
   interp_bool EQ
   interp_next
+interp_op Unfuse,OP_Unfuse
+  b Linterp_unfuse
+interp_op LdaOuter,OP_LdaOuter
+  ldrh w0,[PC],2
+  bl Linterp_outer_context
+  b Linterp_load_from
+interp_op StaOuter,OP_StaOuter
+  ldrh w0,[PC],2
+  bl Linterp_outer_context
+  b Linterp_store_from
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

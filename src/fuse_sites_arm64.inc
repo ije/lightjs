@@ -1,11 +1,17 @@
 // Array callbacks in place. A hot function gets a copy of its bytecode where
 // a call like a.forEach(x => ...) is a loop around the body of the callback:
 //
-//   if (IsMethod(a, forEach)) { for (...) { ... } } else a.forEach(x => ...)
+//   if (IsMethod(a, forEach)) { for (...) { ... } } else Unfuse
 //
-// The original call stays for every other receiver, so the loop only handles
-// plain arrays. The copy has its own descriptor, as fused classes do.
-// FNDESC_FUSED links the original descriptor and the copy both ways.
+// The loop only handles plain arrays. Unfuse sends the frame back to the
+// original code for every other receiver, and a function that often needs it
+// gets its original code back. If all closures of the function are callbacks
+// like this, nothing else can see its contexts. Then the captured variables
+// stay in registers, and Unfuse is behind code that builds the contexts. These
+// registers follow the parameters, since a callee owns the end of the frame.
+//
+// The copy has its own descriptor, as fused classes do. FNDESC_FUSED links
+// the original descriptor and the copy both ways.
 #define SITE_CODE_BYTES  640      // largest callback
 #define SITE_ROOM        1024     // code of a loop without the callback
 #define SITE_MAX_PARAMS  8
@@ -13,6 +19,9 @@
 #define SITE_REGISTERS   5        // index, length, item, result and count
 #define SITE_FRAME       6        // the same, with aligned call frames above
 #define SITE_REFUSE (ESCAPES+NEED_ARGS+BOUND+NEED_TARGET+GENERATOR+IS_CLASS+DERIVED+ASYNC_BODY+ASYNC_GEN)
+#define SITE_MAX_LEVELS  8
+#define SITE_MAX_SLOTS   16
+#define SITE_UNFUSED     8        // Unfuse counts as this many compilations
 #define SITE_CLOSURE     10       // bytes of OP_Closure
 #define SITE_STAR        4
 #define SITE_CALL        14
@@ -69,24 +78,34 @@ Lfuse_sites:
   str x1,[R,FU_SITE_PC]
   mov P,x5
   ldr K,[x3,FNDESC_CODE_END]
+  str xzr,[R,FU_LEVELS]
+  str xzr,[R,FU_CELLS]
+  str wzr,[R,FU_REFUSED]
+  mov J,0                    // sites
 3:
   cmp P,K
-  b.HS Lfuse_no
+  b.HS 5f
+  bl Lsite_scan
+  add J,J,x0
   ldrh w0,[P]
   cmp w0,OP_COUNT
   b.HS Lfuse_no
-  cmp w0,OP_Closure
-  b.NE 4f
-  bl Lfuse_site_ready
-  cbnz x0,5f
-  mov w0,OP_Closure
-4:
   adr x1,Lop_length
   ldrb w1,[x1,x0]
   add P,P,x1
   add P,P,2
   b 3b
 5:
+  cbz J,Lfuse_no
+  ldr w4,[R,FU_REFUSED]
+  ldr x5,[R,FU_SELF]
+  ldr x5,[x5,8]
+  ldr x5,[x5,FLAGS]
+  and x5,x5,REST_PARAM
+  orr x4,x4,x5
+  cbz x4,6f
+  str xzr,[R,FU_LEVELS]
+6:
   fuse_cursor J
   ldr J,[J]
   add x4,J,FNDESC_SIZE+FUSE_ROOM
@@ -104,6 +123,14 @@ Lfuse_sites:
   str xzr,[R,FU_REGISTERS]
   ldr x4,[x3,FNDESC_FRAME]
   lsr x4,x4,3
+  ldr w5,[R,FU_SLOTS]
+  ldr x6,[x3,FNDESC_NPARAMS]
+  str w6,[R,FU_SLOT_BASE]
+  // Call frames stay aligned.
+  add x5,x5,1
+  and x5,x5,-2
+  str w5,[R,FU_SHIFT]
+  add x4,x4,x5
   str x4,[R,FU_NEXT_BASE]
   mov A,P
   mov B,0
@@ -129,9 +156,105 @@ Lfuse_sites:
   add x1,x1,x4,lsl 1
   b Lfuse_done
 
+// Look for callbacks and for contexts that can stay in registers.
+// In: P = instruction, K = end of the code, R = state
+// Out: x0 = 1 for a callback that can run in place, or 0
+// Clobbers: x1-x17
+// Preserves: P, K, J, S, R
+Lsite_scan:
+  ldrh w0,[P]
+  cmp w0,OP_Closure
+  b.EQ 3f
+  cmp w0,OP_ResetIteration
+  b.EQ 2f
+  cmp w0,OP_PushContext
+  b.NE 9f
+  // Only the entry of a function creates contexts.
+  ldr x1,[R,FU_SELF]
+  ldr x1,[x1,8]
+  ldr x1,[x1,FNDESC_CODE]
+1:
+  cmp x1,P
+  b.EQ 11f
+  ldrh w2,[x1]
+  mov x3,4
+  cmp w2,OP_PushContext
+  b.EQ 12f
+  mov x3,6
+  cmp w2,OP_Undefs
+  b.NE 8f
+12:
+  add x1,x1,x3
+  b 1b
+11:
+  ldrh w2,[P,2]
+  ldr w3,[R,FU_LEVELS]
+  ldr w4,[R,FU_SLOTS]
+  cmp w3,SITE_MAX_LEVELS
+  b.HS 8f
+  add x5,R,x3,lsl 2
+  strh w4,[x5,FU_LEVEL_LIST]
+  strh w2,[x5,FU_LEVEL_LIST+2]
+  add w3,w3,1
+  add w4,w4,w2
+  cmp w4,SITE_MAX_SLOTS
+  b.HI 8f
+  str w3,[R,FU_LEVELS]
+  str w4,[R,FU_SLOTS]
+  b 9f
+2:
+  // The innermost context has a variable of a loop.
+  ldr w3,[R,FU_LEVELS]
+  cbz w3,8f
+  sub w3,w3,1
+  add x5,R,x3,lsl 2
+  ldrh w4,[x5,FU_LEVEL_LIST]
+  ldrh w5,[x5,FU_LEVEL_LIST+2]
+  ldrh w2,[P,2]
+  and w3,w2,32767
+  cmp w3,w5
+  b.HS 8f
+  add w4,w4,w3
+  mov w5,1
+  lsl w5,w5,w4
+  ldr w4,[R,FU_CELLS]
+  orr w4,w4,w5
+  str w4,[R,FU_CELLS]
+  tbnz w2,15,9f
+  // A new variable has to be written at once.
+  ldrh w4,[P,6]
+  ldrh w5,[P,10]
+  cmp w4,OP_LdaConst
+  mov w4,OP_StaCell
+  ccmp w5,w4,0,EQ
+  b.NE 8f
+  ldrh w4,[P,12]
+  ldrh w5,[P,14]
+  cmp w4,0
+  ccmp w5,w3,0,EQ
+  b.EQ 9f
+8:
+  mov w0,1
+  str w0,[R,FU_REFUSED]
+9:
+  mov x0,0
+  ret
+3:
+  entry
+  str wzr,[R,FU_SITE_VALUE]
+  bl Lfuse_site_ready
+  ldr w1,[R,FU_SITE_VALUE]
+  cmp x0,0
+  csinc w1,w1,wzr,NE
+  cbz w1,4f
+  str w1,[R,FU_REFUSED]
+4:
+  leave
+
 // Recognize the call of an array method with a callback made for it.
 // In: P = Closure instruction, K = end of the code, R = state
-// Out: x0 = 1 and the FU_SITE words if the callback can run in place, or 0
+// Out: x0 = 1 and the FU_SITE words if the callback can run in place, or 0.
+//      FU_SITE_VALUE is 1 if the callback creates closures.
 // Clobbers: x1-x17
 // Preserves: P, K, J, S, R
 Lfuse_site_ready:
@@ -250,8 +373,10 @@ Lfuse_site_ready:
   tst w1,w2
   b.NE 9f
   cmp w0,OP_Closure
-  ccmp x17,0,4,EQ
-  b.NE 9f
+  b.NE 50f
+  cbnz x17,9f
+  str w0,[R,FU_SITE_VALUE]
+50:
   // It cannot read this or the callee.
   tbz w1,1,51f
   ldrsh w2,[x9,2]
@@ -322,6 +447,29 @@ Lfuse_site_ready:
   stur w10,[x9,2]
 .endm
 
+// The registers of the function itself, behind Lfuse_register.
+// In: A = register operand. Out: A = the operand in the copy
+// Clobbers: B, C. Preserves: all others
+Lsite_register:
+  tbz w0,15,1f
+  mov w1,65535
+  sub w1,w1,w0
+  ldr x2,[R,FU_DESC]
+  ldr x2,[x2,FNDESC_NPARAMS]
+  cmp x1,x2
+  b.LO 1f
+  ldr w2,[R,FU_SHIFT]
+  sub x0,x0,x2
+1:
+  ret
+
+// The register operand of a slot that is not in a context.
+.macro site_slot dst,slot
+  ldr \dst,[R,FU_SLOT_BASE]
+  add \dst,\dst,\slot
+  mvn \dst,\dst
+.endm
+
 // Continue behind the call.
 // In: J = output. Clobbers: x0-x4, x9, x10. Preserves: P, K, S, R
 Lsite_done:
@@ -353,17 +501,128 @@ Lsite_copy:
   take(K,x9)
   leave
 
-// The original call.
-// In: P = Closure instruction. Clobbers: x0-x17. Preserves: P, K, S, R
-Lsite_original:
-  entry
-  keep(P,P)
-  ldr x0,[R,FU_SITE_CALL]
-  add x0,x0,SITE_CALL
-  bl Lsite_copy
-  take(P,x9)
-  bl Lsite_done
-  leave
+// Go back to the original code, which makes the call.
+// In: P = Closure instruction. Clobbers: x0-x4, x9-x12. Preserves: P, K, S, R
+Lsite_leave:
+  mov x10,0
+1:
+  // Build the contexts, the outermost first.
+  ldr w11,[R,FU_LEVELS]
+  cmp x10,x11
+  b.HS 5f
+  add x9,R,x10,lsl 2
+  ldrh w0,[x9,FU_LEVEL_LIST]
+  ldrh w1,[x9,FU_LEVEL_LIST+2]
+  add x10,x10,1
+  site_op OP_PushContext
+  strh w1,[J],2
+  mov w2,0
+2:
+  cmp w2,w1
+  b.HS 1b
+  add w3,w0,w2
+  mov w4,OP_StaContext
+  ldr w12,[R,FU_CELLS]
+  lsr w12,w12,w3
+  tbz w12,0,3f
+  site_op OP_ResetIteration
+  strh w2,[J],2
+  strh w1,[J],2
+  mov w4,OP_StaCell
+3:
+  site_op OP_Ldar
+  site_slot w9,w3
+  strh w9,[J],2
+  strh w4,[J],2
+  strh wzr,[J],2
+  strh w2,[J],2
+  add w2,w2,1
+  b 2b
+5:
+  site_op OP_Unfuse
+  mov w9,65535
+  strh w9,[J],2
+  // The call needs the registers up to the receiver.
+  ldr w10,[R,FU_SITE_THIS]
+  sub w9,w9,w10
+  add w9,w9,1
+  strh w9,[J],2
+  ldr x9,[R,FU_CODE]
+  sub x9,P,x9
+  str w9,[J],4
+  ldr w9,[R,FU_SHIFT]
+  strh w9,[J],2
+  ret
+
+// Copy an instruction that uses a context whose variables are in registers.
+// In: A = opcode, P = source, J = output, R = state
+// Out: A = 0 if the instruction is done, or unchanged
+// Clobbers: B, C, D, E, x9. Preserves: F, G, H, T, K, S, R
+Lsite_context:
+  ldr w1,[R,FU_KIND]
+  cmp w1,FUSE_SITES
+  b.LO 9f
+  ldr w2,[R,FU_LEVELS]
+  cbz w2,9f
+  mov w3,OP_Ldar
+  cmp w0,OP_LdaContext
+  mov w9,OP_LdaCell
+  ccmp w0,w9,4,NE
+  b.EQ 1f
+  mov w3,OP_Star
+  cmp w0,OP_StaContext
+  mov w9,OP_StaCell
+  ccmp w0,w9,4,NE
+  b.EQ 1f
+  cmp w0,OP_PushContext
+  b.EQ 3f
+  cmp w0,OP_Closure
+  b.EQ Lfuse_fail
+  cmp w0,OP_ResetIteration
+  b.NE 9f
+  // The variable has one register in all iterations.
+  add P,P,6
+  mov x0,0
+  ret
+1:
+  ldrh w4,[P,2]
+  cmp w1,FUSE_CALLBACK
+  b.NE 2f
+  ldr x1,[R,FU_DESC]
+  ldr x1,[x1,FNDESC_SKIP]
+  add w4,w4,w1
+2:
+  ldrh w1,[P,4]
+  add P,P,6
+  cmp w4,w2
+  b.HS 4f
+  sub w2,w2,w4
+  add x2,R,x2,lsl 2
+  ldrh w2,[x2,FU_LEVEL_LIST-4]
+  add w1,w1,w2
+  strh w3,[J],2
+  site_slot w9,w1
+  strh w9,[J],2
+  mov x0,0
+  ret
+3:
+  add P,P,4
+  site_op OP_Undefs
+  site_slot w9,wzr
+  strh w9,[J],2
+  ldr w9,[R,FU_SLOTS]
+  strh w9,[J],2
+  mov x0,0
+  ret
+4:
+  // A context of an outer function.
+  sub w4,w4,w2
+  strh w0,[J],2
+  strh w4,[J],2
+  strh w1,[J],2
+  mov x0,0
+9:
+  ret
 
 // Write the length as an operand, then room for a cache.
 // In: x0 = bytes behind the opcode. Clobbers: x0-x4, x9. Preserves: P, K, S, R
@@ -395,6 +654,9 @@ Lfuse_site:
   b.HS Lfuse_fail
   bl Lfuse_site_ready
   cbz x0,9f
+  ldr w0,[R,FU_SITE_THIS]
+  bl Lsite_register
+  str w0,[R,FU_SITE_THIS]
   ldr w9,[R,FU_NEXT_BASE]
   mov w10,65535
   sub w9,w10,w9
@@ -414,7 +676,7 @@ Lfuse_site:
   ldr w9,[R,FU_SITE_ID]
   strh w9,[J],2
   site_jump OP_JmpIfTrue,FU_SITE_NEXT
-  bl Lsite_original
+  bl Lsite_leave
   site_land FU_SITE_NEXT
   // The second argument.
   keep(P,P)
@@ -479,7 +741,7 @@ Lsite_begin:
   site_put OP_GetKeyed,FU_SITE_THIS
   site_put OP_Star,FU_SITE_VALUE
   site_jump OP_JmpIfPresent,FU_SITE_NEXT
-  bl Lsite_original
+  bl Lsite_leave
   site_land FU_SITE_NEXT
   site_number 1
   b 5f
@@ -719,6 +981,111 @@ Linterp_fuse:
   ldr x4,[x0,FNDESC_CONSTS]
   stp x2,x4,[K,FRAME_SP]
   mov sp,x2
+  // A running loop has its variables in contexts.
+  ldr x2,[x0,FNDESC_CODE]
+  cmp x1,x2
+  b.NE Linterp_load_contexts
 3:
   cmp sp,0
   ret
+// Move the variables of the contexts to their registers, right after the code
+// of the frame K was fused. The contexts are not used any more.
+// Out: NE. Clobbers: x0-x9. Preserves: all others
+Linterp_load_contexts:
+  ldr x0,[S,HEAP_START]
+  sub x0,x0,FUSE_SCRATCH
+  ldr w1,[x0,FU_LEVELS]
+  ldr w2,[x0,FU_SLOT_BASE]
+  ldr w3,[x0,FU_CELLS]
+  // Open the gap behind the parameters, the last register first.
+  ldr w8,[x0,FU_SHIFT]
+  cbz w8,1f
+  ldr x4,[K,FRAME_CONSTS]
+  ldr x4,[x4,CODE_HDR_DESC]
+  ldr x4,[x4,FNDESC_FUSED]
+  ldr x4,[x4,FNDESC_FRAME]
+  sub x4,K,x4
+  sub x5,K,x2,lsl 3
+0:
+  cmp x4,x5
+  b.HS 1f
+  ldr x6,[x4]
+  sub x7,x4,x8,lsl 3
+  str x6,[x7]
+  add x4,x4,8
+  b 0b
+1:
+  sub x2,K,x2,lsl 3
+  ldr x4,[K,FRAME_CONTEXT]
+5:
+  cbz w1,9f
+  sub w1,w1,1
+  add x5,x0,x1,lsl 2
+  ldrh w6,[x5,FU_LEVEL_LIST]
+  ldrh w5,[x5,FU_LEVEL_LIST+2]
+  ldr x9,[x4],8
+2:
+  cbz w5,4f
+  ldr x7,[x4],8
+  // A variable that no iteration has created yet stays undefined.
+  lsr w8,w3,w6
+  tbz w8,0,3f
+  cmp x7,JS_TAG
+  b.EQ 3f
+  ldr x7,[x7]
+3:
+  mvn x8,x6
+  str x7,[x2,x8,lsl 3]
+  add w6,w6,1
+  sub w5,w5,1
+  b 2b
+4:
+  mov x4,x9
+  b 5b
+9:
+  str x4,[K,FRAME_CONTEXT]
+  cmp sp,0
+  ret
+
+// Go on in the original code of a function. All values are in the frame.
+Linterp_unfuse:
+  ldr x9,[K,FRAME_CONSTS]
+  ldr w11,[PC,4]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr x10,[x9,FNDESC_FUSED]
+  ldr x12,[x10,FNDESC_CODE]
+  ldr x13,[x10,FNDESC_CONSTS]
+  str x13,[K,FRAME_CONSTS]
+  // Close the gap behind the parameters.
+  ldrh w14,[PC,8]
+  ldrh w15,[PC,2]
+  cbz w14,3f
+  ldr x13,[x10,FNDESC_NPARAMS]
+  sub x15,x15,x14
+  sub x16,K,x13,lsl 3
+2:
+  cmp x13,x15
+  b.HS 3f
+  sub x17,x16,x14,lsl 3
+  ldur x17,[x17,-8]
+  str x17,[x16,-8]!
+  add x13,x13,1
+  b 2b
+3:
+  add PC,x12,x11
+  ldr w11,[x9,FNDESC_RECOMPILES]
+  add w11,w11,SITE_UNFUSED
+  str w11,[x9,FNDESC_RECOMPILES]
+  cmp w11,JIT_RECOMPILES
+  b.LO 1f
+  // The copy does not fit this function.
+  mov x11,-1
+  str x11,[x10,FNDESC_FUSED]
+  ldr x12,[K,FRAME_CALLEE]
+  and x12,x12,0xffffffffffff
+  ldr x13,[x12,8]
+  cmp x13,x9
+  b.NE 1f
+  str x10,[x12,8]
+1:
+  interp_next

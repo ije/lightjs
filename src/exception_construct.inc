@@ -135,7 +135,7 @@ Lconstruct_prototype:
 6:
   ldr T,[E,FLAGS]
   tst T,NEED_TARGET
-  ne Lconstruct_target_call
+  ne Lconstruct_dispatch
   ldr T,[D,40]
   mov x13,F
   mov x16,0
@@ -289,6 +289,8 @@ Lconstruct_direct:
 Lconstruct_dispatch:
   bl Lfresh_instance
 Lconstruct_call:
+  ldr C,[R]
+  str C,[S,NEW_TARGET]
   take(A,B)
   bl Ldispatch_new
 Lconstruct_result:
@@ -316,14 +318,6 @@ Lconstruct_list:
   mov A,C
   instance_list B
   bl Lclass_fields
-  ldr C,[R]
-  str C,[S,NEW_TARGET]
-  b Lconstruct_call
-
-// A receiver with a layout has no room for new.target.
-Lconstruct_target_call:
-  str C,[S,NEW_TARGET]
-  bl Lfresh_instance
   b Lconstruct_call
 
 // Size later instances of a prototype by the fields of its first one. An

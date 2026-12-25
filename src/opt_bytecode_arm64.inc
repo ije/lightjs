@@ -332,6 +332,16 @@ Lopt_is_method:
   add BCP,BCP,6
   b Lopt_bytecode
 
+// Only a fused constructor knows that this is the callee.
+Lopt_new_target:
+  ldr x0,[CTX,OPT_DESC]
+  ldr x0,[x0,FLAGS]
+  tst x0,FUSED_TARGET
+  b.EQ Lopt_fail
+  mov x0,FRAME_CALLEE/8
+  bl Lopt_slot
+  b Lopt_result
+
 Lopt_ldar:
   bl Lopt_operand
   ldr x1,[CTX,OPT_DEPTH]

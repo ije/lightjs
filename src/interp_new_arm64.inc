@@ -5,7 +5,7 @@
 #define FIELD_KIND  24   // followed by the extra initializers
 #define HAS_FIELDS_BIT 6
 #define DERIVED_BIT 8
-#define NO_DIRECT_DERIVED (ESCAPES+LEXICAL+METHOD+BOUND+NEED_TARGET+GENERATOR+RETURNS_CALL)
+#define NO_DIRECT_DERIVED (ESCAPES+LEXICAL+METHOD+BOUND+TARGET_FLAGS+GENERATOR+RETURNS_CALL)
 
 // new: the callee frame is laid out as for a call.
 Linterp_new:
@@ -792,7 +792,7 @@ Linterp_default_parent:
   ccmp x0,x3,4,NE
   b.NE 9f
   mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
-  movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  movk x16,(ASYNC_BODY+ASYNC_GEN+FUSED_TARGET)>>16,lsl 16
   tst x4,x16
   b.NE 9f
   tst x4,IS_CLASS
@@ -960,7 +960,7 @@ Linterp_super_direct:
   b.NE 9f
   tbnz x15,DERIVED_BIT,Linterp_super_derived
   mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
-  movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  movk x16,(ASYNC_BODY+ASYNC_GEN+FUSED_TARGET)>>16,lsl 16
   tst x15,x16
   b.NE 9f
   // A second call must fail after the parent has run.
@@ -1045,7 +1045,7 @@ Linterp_super_bind:
 
 // The parent is a derived class itself. It binds this and runs its fields.
 Linterp_super_derived:
-  mov x16,NO_DIRECT_DERIVED
+  imm32 x16,NO_DIRECT_DERIVED
   tst x15,x16
   b.NE 9b
   ldr x9,[x2,RECEIVER]
@@ -1167,7 +1167,7 @@ Linterp_new_derived:
 2:
   cmp x0,x6
   b.NE 9f
-  mov x16,NO_DIRECT_DERIVED
+  imm32 x16,NO_DIRECT_DERIVED
   tst x4,x16
   b.NE 9f
   far_addr x1,Lproto_key

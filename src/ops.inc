@@ -144,7 +144,7 @@
   \row OP_SpreadAppend,2,1,1,0,Ljit_op_SpreadAppend,0
   \row OP_SpreadCall,4,2,1,0,Ljit_op_SpreadCall,0
   \row OP_SpreadNew,2,1,1,0,Ljit_op_interp,0
-  \row OP_NewTarget,0,0,2,0,Ljit_op_interp,0
+  \row OP_NewTarget,0,0,2,0,Ljit_op_NewTarget,2
   \row OP_TailCall,12,3,2,0,Ljit_op_TailCall,0
   \row OP_TailEval,14,3,2,0,Ljit_op_interp,0
   \row OP_SpreadTail,4,2,1,0,Ljit_op_interp,0
@@ -211,6 +211,9 @@
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2
   \row OP_IsMethod,4,1,1,0,Ljit_op_IsMethod,2
+  \row OP_Unfuse,10,4,0,0,Ljit_op_Unfuse,0
+  \row OP_LdaOuter,6,0,2,0,Ljit_op_LdaOuter,2
+  \row OP_StaOuter,6,0,1,0,Ljit_op_StaOuter,2
 #endif
   .if Lop_row != OP_COUNT
   .error "opcode count"

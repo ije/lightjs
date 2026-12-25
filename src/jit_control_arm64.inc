@@ -400,6 +400,13 @@ Ljit_op_Undefs:
 2:
   ldr x30,[sp],16
   ret
+// The interpreter goes on in other code and does not come back.
+Ljit_op_Unfuse:
+  str x30,[sp,-16]!
+  bl Ljit_op_interp
+  str xzr,[CTX,JIT_LIVE]
+  ldr x30,[sp],16
+  ret
 // Let the interpreter run this one instruction: a copy of it in the code
 // ends with JitResume, which comes back here.
 Ljit_op_interp:

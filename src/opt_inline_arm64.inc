@@ -226,6 +226,10 @@ Lopt_inline_scan:
   b.EQ 2f
   cmp w0,OP_TDZ
   b.EQ 2f
+  cmp w0,OP_NewTarget
+  b.EQ 2f
+  cmp w0,OP_LdaOuter
+  b.EQ 2f
   cmp w0,OP_LdaContext
   b.EQ 2f
   cmp w0,OP_JmpIfFalse

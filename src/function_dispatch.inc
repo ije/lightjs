@@ -93,6 +93,7 @@ Ldispatch_target:
   ne 9f
   ldr G,[E,FLAGS]
   mov T,BOUND+NEED_ARGS+NEED_TARGET+REST_PARAM
+  movk T,FUSED_TARGET>>16,lsl 16
   orr T,T,H
   ldr x12,[B,32]
   ldr x13,[D,8]
@@ -202,6 +203,12 @@ Lmember_read:
   addr(F,Lproxy_marker)
   cmp E,F
   eq Lproxy_function
+  jnz(H,1f)
+  mov T,B
+  ld(B,D,8)
+  invoke(Ltarget_descriptor)
+  mov B,T
+1:
   ld(F,E,FRAME_SIZE)
   ld(G,E,FLAGS)
   mov T,G
@@ -281,7 +288,8 @@ Lmember_read:
   ld(F,E,FRAME_SIZE)
   plus(F,K)
   ld(G,E,FLAGS)
-  mask(G,NEED_TARGET)
+  imm32 H,TARGET_FLAGS
+  mask(G,H)
   cmp G,0
   eq 1f
   minus(F,16)
@@ -291,8 +299,10 @@ Lmember_read:
   ld(G,D,8)
   untag G
   ld(G,G,8)
-  // A receiver that keeps its layout leaves new.target in the header.
-  cmp G,B
+  // A shaped receiver has no room for new.target. It can also be a native
+  // constructor, which has the lowest tag.
+  imm(H,Tag)
+  cmp G,H
   hs 2f
   ld(G,S,NEW_TARGET)
 2:

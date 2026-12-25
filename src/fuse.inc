@@ -22,8 +22,8 @@
 #define FU_KIND          40
 #define FU_BASE          48       // registers below those of this function
 #define FU_LAST          56       // previous opcode
-#define FU_LEVEL_WORDS   8
-#define FU_STATE         64
+#define FU_CLOSURE       64       // raw closure with another context, or 0
+#define FU_LEVEL_WORDS   9
 #define FU_CUT           72       // first source unit after super(...)
 #define FU_OUT           80
 #define FU_NCONST        88
@@ -52,12 +52,21 @@
 #define FU_SITE_SKIP     496
 #define FU_SITE_LOOP_END 504
 #define FU_SITE_PC       408
-#define FU_CONSTS        512
+#define FU_TARGET        FU_SITE_PC // a constructor reads new.target
+#define FU_STATE         FU_SITE_CALL
+#define FU_LEVELS        512      // contexts of the function that stay in registers
+#define FU_SLOTS         516      // slots of all of them
+#define FU_CELLS         520      // which slots have a new cell for each iteration
+#define FU_SLOT_BASE     524
+#define FU_REFUSED       528      // no context can stay in registers
+#define FU_LEVEL_LIST    532      // first slot and size of each context
+#define FU_SHIFT         564      // registers between the parameters and the others
+#define FU_CONSTS        576
 #define FU_MAPS          0x2000
 #define FU_JUMPS         0x6000
 #define FUSE_SCRATCH     0x8000
 #define FUSE_CODE_BYTES  0x2000   // largest function to copy
-#define FUSE_MAX_CONSTS  960
+#define FUSE_MAX_CONSTS  952
 #define FUSE_MAX_FIXES   512
 #define FUSE_MAX_ARGS    31
 #define FUSE_MAX_REGS    360
@@ -74,7 +83,7 @@
 #define FUSE_AFTER       2
 
 // Descriptor flags that need the frame of the original function.
-#define FUSE_REFUSE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+GENERATOR+RETURNS_CALL+ASYNC_BODY+ASYNC_GEN)
+#define FUSE_REFUSE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+GENERATOR+RETURNS_CALL+ASYNC_BODY+ASYNC_GEN)
 
 // What to change in the copy of an instruction. Opcodes without FT_OK stay
 // out of fused code.
@@ -187,6 +196,8 @@
     .set Lfuse_flags,FT_OK+FT_ENV
   .elseif (\id) == OP_PushContext || (\id) == OP_ResetIteration || (\id) == OP_CopyRest || (\id) == OP_SpreadAppend || (\id) == OP_SpreadCall
     .set Lfuse_flags,FT_SITE
+  .elseif (\id) == OP_NewTarget
+    .set Lfuse_flags,FT_OK
   .elseif (\id) == OP_RestArgs
     .set Lfuse_flags,FT_OK+FT_R1+FT_OWN
   .endif
@@ -210,7 +221,8 @@ Lfuse_table:
 #endif
 .endm
 
-// Count a construction with a derived class and fuse it when it is warm.
+// Count a construction with a class that cannot make its objects directly and
+// fuse it when it is warm.
 // In: A = raw closure of this realm
 // Out: A = 1 if the class is an ordinary base class now, or 0
 // Clobbers: B, C, D, E, F, G, H, T
@@ -222,7 +234,11 @@ Lfuse_warm:
   cmp E,SCRIPT_SIZE
   hs 1f
   ld(E,D,FLAGS)
-  mask(E,DERIVED)
+  mov F,E
+  mask(F,IS_CLASS)
+  jz(F,1f)
+  imm(F,DERIVED+NEED_TARGET)
+  mask(E,F)
   jz(E,1f)
   ld(E,D,FNDESC_FUSED)
   cmp E,-1
@@ -235,7 +251,7 @@ Lfuse_warm:
   imm(A,0)
   ret
 
-// In: A = raw closure of a derived class
+// In: A = raw closure of a class
 // Out: A = 1 if it is fused, or 0
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
@@ -259,6 +275,10 @@ Lfuse:
   cmp A,B
   ne Lfuse_no
 1:
+  imm(R,0)
+  ld(A,D,FLAGS)
+  mask(A,DERIVED)
+  jz(A,21f)
   // The parent has to be a class of this realm, itself fused if derived.
   ld(C,P,PROTO)
   imm(A,FnTag)
@@ -294,6 +314,7 @@ Lfuse:
   imm32 A,FUSE_REFUSE+METHOD+REST_PARAM+DERIVED
   mask(A,E)
   jnz(A,Lfuse_no)
+21:
   ld(C,S,HEAP_START)
   minus(C,FUSE_SCRATCH)
   fuse_cursor J
@@ -311,6 +332,8 @@ Lfuse:
   st(J,R,FU_OUT)
   imm(A,0)
   st(A,R,FU_NCONST)
+  st(A,R,FU_TARGET)
+  st(A,R,FU_CUT)
   st(A,R,FU_REGISTERS)
   st(A,R,FU_NEXT_BASE)
   ld(D,P,8)
@@ -334,6 +357,15 @@ Lfuse:
   st(A,R,FU_NEXT_BASE)
   imm(A,FUSE_BEFORE)
   st(A,R,FU_STATE)
+  ld(A,R,FU_PARENT)
+  jnz(A,31f)
+  // A base class has this from the start.
+  imm(A,FUSE_AFTER)
+  st(A,R,FU_STATE)
+  mov A,P
+  ld(B,R,FU_NEXT_BASE)
+  invoke(Lfuse_fields)
+31:
   mov A,P
   imm(B,0)
   imm(C,FUSE_OWN)
@@ -501,6 +533,9 @@ Lfuse_fields:
   imm32 E,FUSE_REFUSE
   mask(D,E)
   jnz(D,Lfuse_fail)
+  ld(D,C,FLAGS)
+  mask(D,NEED_TARGET)
+  jnz(D,Lfuse_fail)
   mov B,K
   imm(C,FUSE_FIELDS)
   invoke(Lfuse_function)
@@ -509,6 +544,32 @@ Lfuse_fields:
 9:
   take(P,K)
   leave
+
+// A fused constructor that reads new.target only works for the callee. Another
+// new.target needs the original.
+// In: B = receiver made for new.target, C = callee, E = its descriptor
+// Out: E = descriptor to run
+// Clobbers: F, G
+// Preserves: A, B, C, D, H, T, P, K, J, S, R
+Ltarget_descriptor:
+  ld(F,E,FLAGS)
+  imm32 G,FUSED_TARGET
+  mask(F,G)
+  jz(F,1f)
+  mov F,B
+  untag F
+  ld(G,F,OBJ_KIND)
+  // A shaped receiver has no room for new.target.
+  imm(F,Tag)
+  cmp G,F
+  hs 2f
+  ld(G,S,NEW_TARGET)
+2:
+  cmp G,C
+  eq 1f
+  ld(E,E,FNDESC_FUSED)
+1:
+  ret
 
 // Copy the bytecode of one function.
 // In: A = raw closure, B = registers in use, C = FUSE_OWN, FUSE_BODY or
@@ -528,8 +589,9 @@ Lfuse_function:
   plus(D,8)
   cmp D,FU_LEVEL_WORDS*8
   lo 1b
-  mov P,A
   imm(D,0)
+  st(D,R,FU_CLOSURE)
+  mov P,A
   cmp C,FUSE_CALLBACK
   eq 11f
   // Only the closure's own context is at hand.
@@ -538,14 +600,18 @@ Lfuse_function:
   ld(E,A,32)
   xorq(D,E)
   ld(P,A,8)
+  jz(D,11f)
+  st(A,R,FU_CLOSURE)
 11:
   st(P,R,FU_DESC)
   // A mismatch sets the high half.
   imm(E,0)
+#ifndef __aarch64__
   jz(D,2f)
   imm(E,1)
   shlq(E,32)
 2:
+#endif
   bits(E,C)
   st(E,R,FU_KIND)
   st(B,R,FU_BASE)
@@ -641,6 +707,10 @@ Lfuse_next:
   eq Lfuse_leave
 3:
   st(A,R,FU_LAST)
+  cmp A,OP_NewTarget
+  ne 4f
+  st(A,R,FU_TARGET)
+4:
   invoke(Lfuse_copy)
   jump Lfuse_next
 
@@ -808,6 +878,8 @@ Lfuse_own:
   negv 9f
   jump Lfuse_fail
 4:
+  ld(B,R,FU_PARENT)
+  jz(B,9f)
   // A base class ignores a primitive result that a derived one rejects.
   cmp D,FUSE_AFTER
   ne Lfuse_fail
@@ -953,6 +1025,12 @@ Lfuse_own_super:
 // Preserves: K, S, R
 Lfuse_copy:
   entry
+#ifdef __aarch64__
+  invoke(Lsite_context)
+  jz(A,99f)
+  invoke(Lfuse_outer)
+  jz(A,99f)
+#endif
   addr(B,Lop_length)
   plus(B,A)
   byte(h,B,0)
@@ -1071,7 +1149,52 @@ Lfuse_copy:
 9:
   plus(P,H)
   plus(J,H)
+99:
   leave
+
+#ifdef __aarch64__
+// Copy an instruction that uses the context of a parent.
+// In: A = opcode, G = flags, P = source, J = output
+// Out: A = 0 if the instruction is done, or unchanged
+// Clobbers: B, C, D, E, x9, x10
+// Preserves: F, G, H, T, K, S, R
+Lfuse_outer:
+  tbz w6,5,9f                // FT_ENV
+  ldr x1,[R,FU_CLOSURE]
+  cbz x1,9f
+  mov w9,OP_LdaOuter
+  cmp w0,OP_LdaContext
+  b.EQ 1f
+  mov w9,OP_StaOuter
+  cmp w0,OP_StaContext
+  b.NE Lfuse_fail
+1:
+  strh w9,[J],2
+  entry
+  ldr x9,[R,FU_NCONST]
+  orr x1,x1,FUNCTION_TAG
+  keep(x9,B)
+  bl Lfuse_constant_value
+  take(x9,B)
+  strh w0,[J],2
+  ldur w3,[P,2]
+  str w3,[J],4
+  add P,P,6
+  // The compiled constants are not roots.
+  ldr x10,[R,FU_NCONST]
+  cmp x9,x10
+  b.EQ 2f
+  mov C,16
+  bl Lallocate_cell
+  ldr D,[S,FUSED_CLOSURES]
+  stp D,B,[C]
+  str C,[S,FUSED_CLOSURES]
+2:
+  mov x0,0
+  leave
+9:
+  ret
+#endif
 
 // In: A = register operand, G = flags
 // Out: A = register in the fused frame
@@ -1079,8 +1202,10 @@ Lfuse_copy:
 // Preserves: F, G, H, T, P, K, J, S, R
 Lfuse_register:
   ld32(d,R,FU_KIND)
+#ifdef __aarch64__
   cmp D,FUSE_SITES
-  eq 9f
+  eq Lsite_register
+#endif
   cmp A,32768
   hs 1f
   // Only this and, in the constructor itself, the callee keep their meaning.
@@ -1264,8 +1389,14 @@ Lfuse_install:
   imm(A,0)
   st(A,H,FNDESC_SUPER)
   ld(A,H,FLAGS)
-  imm(B,-1-DERIVED-HAS_FIELDS)
-  mask(A,B)
+  imm32 B,DERIVED+HAS_FIELDS+TARGET_FLAGS
+  bits(A,B)
+  xorq(A,B)
+  ld(B,R,FU_TARGET)
+  jz(B,1f)
+  imm32 B,FUSED_TARGET
+  bits(A,B)
+1:
   st(A,H,FLAGS)
   // The next closure of the same class can also be fused.
   imm(A,0)
@@ -1280,6 +1411,7 @@ Lfuse_install:
   st(H,P,8)
   // A parent that is fused too has to know this class.
   ld(C,R,FU_PARENT)
+  jz(C,5f)
   ld(D,C,8)
   ld(D,D,FNDESC_FUSED)
   cmp D,4096

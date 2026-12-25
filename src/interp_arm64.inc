@@ -102,7 +102,19 @@ Linterp_main:
 // [D-16-16i].
 // Direct calls must use Ldispatch to reject class constructors.
 Linterp_class_enter:
-  b Linterp_enter
+  ldr x12,[K,SELF]
+  and x9,x12,0xffffffffffff
+  ldr x9,[x9,8]
+  ldr x10,[x9,FLAGS]
+  tst x10,FUSED_TARGET
+  b.EQ Linterp_run
+  ldr x10,[x9,FRAME_SIZE]
+  add x10,K,x10
+  ldur x10,[x10,-16]
+  cmp x10,x12
+  b.EQ Linterp_run
+  ldr x9,[x9,FNDESC_FUSED]
+  b Linterp_run
 Linterp_enter:
   ldr x9,[K,SELF]
   and x9,x9,0xffffffffffff

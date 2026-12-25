@@ -248,6 +248,18 @@ Linterp_typeof:
   mov ACC,x16
   interp_next
 
+// In: x0 = constant index of a closure, PC = depth and slot
+// Out: x11 = its context, x9 = depth, x10 = slot, PC behind them
+// Clobbers: x0. Preserves: all others
+Linterp_outer_context:
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x11,[x11,x0,lsl 3]
+  and x11,x11,0xffffffffffff
+  ldr x11,[x11,32]
+  ldrh w9,[PC],2
+  ldrh w10,[PC],2
+  ret
+
 // Both tiers call this without saving registers.
 // In: x16 = value
 // Out: x17 = TYPE_*

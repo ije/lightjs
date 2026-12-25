@@ -776,6 +776,10 @@ Lderived_proto:
   mov D,C
   untag D
   ld(E,D,8)
+  keep(A,B)
+  ld(B,R,8)
+  invoke(Ltarget_descriptor)
+  take(A,B)
   ld(F,E,FLAGS)
   mov G,F
   mask(G,BOUND)
@@ -818,6 +822,11 @@ Lderived_proto:
   keep(C,C)
   ld(A,R,8)
   ld(B,D,INSTANCE_LIST)
+  ld(F,D,8)
+  cmp E,F
+  eq 21f
+  fused_fields B,D,F
+21:
   invoke(Lclass_fields)
   take(C,E)
   take(A,B)

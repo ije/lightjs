@@ -1070,6 +1070,35 @@ Lopt_emit_store:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 
+// Like the context of an inlined closure, which is a constant here.
+Lopt_outer:
+  ldur w4,[BCP,4]
+  uxth w0,w4
+  cmp w0,32
+  b.HI Lopt_fail
+  lsr w0,w4,16
+  cmp w0,4095
+  b.HS Lopt_fail
+  str x4,[sp,-16]!
+  ldr x4,[CTX,OPT_DESC]
+  ldr x4,[x4,FNDESC_CONSTS]
+  ldrh w0,[BCP,2]
+  ldr x4,[x4,x0,lsl 3]
+  bl Lopt_new_constant
+  mov x1,x0
+  ldr x4,[sp],16
+  ldr x8,[CTX,OPT_ENV]
+  tbz x8,1,1f
+  ldr x9,[CTX,OPT_MUTABLE]
+  cbz x9,Lopt_fail
+1:
+  mov x9,3
+  orr x8,x8,x9
+  str x8,[CTX,OPT_ENV]
+  sub w28,w28,OP_LdaOuter-OP_LdaContext
+  mov w0,OP_LdaContext
+  mov w2,OP_StaContext
+  b Lopt_memory
 Lopt_context:
   ldur w4,[BCP,2]
   uxth w0,w4

@@ -463,6 +463,11 @@ Lopt_test_equality:
   cbz x0,Lopt_fail
   b Lopt_test
 4:
+  cmp w28,OP_NewTarget
+  b.EQ Lopt_new_target
+  sub w9,w28,OP_LdaOuter
+  cmp w9,1
+  b.LS Lopt_outer
   cmp w28,OP_InstanceOf
   b.EQ Lopt_instance
   cmp w28,OP_Binary

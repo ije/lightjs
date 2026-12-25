@@ -26,7 +26,17 @@ Linterp_main:
   xor A,A
   jmp Linterp_run
 Linterp_class_enter:
-  jmp Linterp_enter
+  mov E,[K+SELF]
+  mov F,E
+  untag E
+  mov E,[E+8]
+  test qword ptr [E+FLAGS],FUSED_TARGET
+  jz Linterp_run
+  mov G,[E+FRAME_SIZE]
+  cmp F,[K+G-16]
+  je Linterp_run
+  mov E,[E+FNDESC_FUSED]
+  jmp Linterp_run
 Linterp_enter:
   mov E,[K+SELF]
   untag E
