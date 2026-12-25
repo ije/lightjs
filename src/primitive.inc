@@ -122,6 +122,7 @@ Lbox_primitive:
   keep(A,P)
   invoke(Llength_number_value)
   invoke(Lto_text)
+  invoke(Lpool_string)
   keep(A,R)
   mov A,P
   imm(B,1)
@@ -135,6 +136,14 @@ Lbox_primitive:
   plus(P,2)
   jump 1b
 2:
+  // The decoded units were scratch. Release them if they still end the heap.
+  ld(A,S,HEAP)
+  cmp A,P
+  ne 4f
+  shlq(K,1)
+  minus(P,K)
+  st(P,S,HEAP)
+4:
   mov C,R
   take(P,K)
 3:

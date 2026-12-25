@@ -1,5 +1,21 @@
-// A generator saves one bytecode frame in a GC cell.
+// A generator saves one bytecode frame in a GC cell. The registers past
+// those in use still hold what earlier calls left there. Clear them, or the
+// saved frame keeps it alive.
 Linterp_gen_start:
+  ld16(b,J,0)
+  plus(J,2)
+  shlq(B,3)
+  mov C,K
+  minus(C,B)
+  ld(D,K,FRAME_SP)
+  imm(A,Tag)
+  jump 2f
+1:
+  st(A,D,0)
+  plus(D,8)
+2:
+  cmp D,C
+  lo 1b
   ld(C,K,FRAME_CALLEE)
   ld(B,K,FRAME_CONSTS)
   ld(B,B,CODE_HDR_DESC)

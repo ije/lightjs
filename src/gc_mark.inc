@@ -774,6 +774,7 @@ Lpool_weak_list:
   ld(A,K,56)
   plus(A,1)
   st(A,K,56)
+  minus(J,48)
   jump 3b
 31:
   ld(G,P,24)
@@ -786,13 +787,17 @@ Lpool_weak_list:
   ld(G,P,8)
   imm(A,Tag)
   cmp G,A
-  eq 6f
+  eq 61f
   invoke(Lweak_block)
   cmp H,128
   hs 6f
   imm(A,Tag)
   st(A,P,8)
   imm(T,1)
+61:
+  // The cleanup job drops this cell. Counted as live, it would only
+  // delay the mark that frees it.
+  minus(J,48)
 6:
   mov B,P
   jump 3b

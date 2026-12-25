@@ -19,6 +19,8 @@ Lregexp_escape_text:
   cmp A,B
   hs Lthrow_type_error
   invoke(Lstring_units)
+  // The decoded input is scratch. Release it with the result.
+  keep(A,A)
   mov F,A
   mov H,B
   ld(R,S,HEAP)
@@ -143,4 +145,5 @@ Lregexp_escape_end:
   plus(D,1)
   st(D,S,HEAP)
   mov A,R
-  jump Lreturn_pooled_result
+  take(B,C)
+  jump Lreturn_pooled_scratch

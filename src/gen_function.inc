@@ -743,7 +743,9 @@ Lgen_init_super:
   imm(B,FUNC_FLAG_ASYNC)
   cmp A,B
   ne 59f
-  gen_op OP_GenStart
+  imm(A,OP_GenStart)
+  ld(B,S,GEN_TEMP)
+  invoke(Lgen_op_u16)
 59:
   // Evaluate defaults in source order before any hoisted function.
   ld(A,R,FUNC_NPARAMS)
@@ -856,7 +858,9 @@ Lgen_init_super:
   ld(A,R,FUNC_FLAGS)
   mask(A,FUNC_FLAG_GENERATOR)
   jz(A,71f)
-  gen_op OP_GenStart
+  imm(A,OP_GenStart)
+  ld(B,S,GEN_TEMP)
+  invoke(Lgen_op_u16)
 71:
   ld(A,R,FUNC_BODY)
   invoke(Lgen_statements)

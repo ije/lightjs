@@ -167,7 +167,7 @@
   \row OP_SuperRead,0,0,1,0,Ljit_op_interp,0
   \row OP_SuperPrepare,0,0,2,0,Ljit_op_interp,0
   \row OP_SuperCall,2,1,1,0,Ljit_op_interp,0
-  \row OP_GenStart,0,0,2,0,Ljit_op_suspend,0
+  \row OP_GenStart,2,0,2,0,Ljit_op_suspend,0
   \row OP_GenYield,0,0,1,0,Ljit_op_suspend,0
   \row OP_GenDelegate,2,7,1,0,Ljit_op_suspend,0
   \row OP_SuperRef,4,1,1,0,Ljit_op_interp,0

@@ -111,6 +111,8 @@ Lto_text:
   plus(D,1)
   st(D,S,HEAP)
   system(memcpy)
+  // The linear heap is never collected. Hand the copy to the pool.
+  invoke(Lpool_string)
   leave
 1:
   imm(B,BoxTag)

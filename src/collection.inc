@@ -684,6 +684,8 @@ Lcollection_insert:
   st(G,H,COLLECTION_VALUE)
 6:
   st(D,H,COLLECTION_HASH)
+  // A collection in record_cell can shrink a weak table. Read its mask again.
+  ld(F,B,COLLECTION_MASK)
   mask(F,D)
   shlq(F,3)
   ld(A,B,COLLECTION_TABLE)

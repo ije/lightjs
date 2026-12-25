@@ -1450,7 +1450,7 @@ _\name:
 #define OP_SuperRead 155      // key in acc
 #define OP_SuperPrepare 156   // constructor frame in acc, load superclass
 #define OP_SuperCall 157      // r superclass, r-1 constructor frame, arguments array in acc
-#define OP_GenStart 158       // suspend after binding the parameters
+#define OP_GenStart 158       // suspend after binding the parameters, i registers in use
 #define OP_GenYield 159       // next jumps past the return path
 #define OP_GenDelegate 160    // r iterator, same completion paths
 #define OP_SuperRef 161       // r base/key pair, i read before assignment

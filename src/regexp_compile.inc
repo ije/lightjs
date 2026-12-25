@@ -70,6 +70,7 @@ Lregexp_compile:
   st(C,K,80)
   st(C,K,88)
   st(C,K,96)
+  st(C,K,104)
   untag B
 1:
   byte(c,B,0)
@@ -115,10 +116,12 @@ Lregexp_compile:
   shlq(B,1)
   plus(B,A)
   st(B,K,40)
-  // The parser may read one unit past the end.
+  // The parser may read one unit past the end. Allocating a cell can
+  // align the heap, so end the pattern on a word for the release below.
   imm(E,0)
   st(E,B,0)
-  plus(B,8)
+  plus(B,15)
+  mask(B,-8)
   st(B,S,HEAP)
   regexp_alloc C,16,D,E
   imm(E,0)
@@ -177,7 +180,8 @@ Lregexp_compile:
   st(B,K,72)
   // Release the decoded pattern unless nodes or names follow it.
   ld(A,K,40)
-  plus(A,8)
+  plus(A,15)
+  mask(A,-8)
   ld(B,S,HEAP)
   cmp A,B
   ne 8f
@@ -189,6 +193,7 @@ Lregexp_compile:
   imm(A,0)
   st(A,K,40)
   st(A,K,88)
+  st(A,K,104)
   ld(A,K,0)
   cmp A,0
   eq 8f
@@ -652,6 +657,11 @@ Lregexp_prefix:
   leave
 
 Lregexp_invalid:
+  // Release the decoded pattern with what the parser left after it.
+  ld(A,K,104)
+  jz(A,1f)
+  st(A,S,HEAP)
+1:
   ld(A,K,64)
   cmp A,0
   ne Lthrow_syntax_error

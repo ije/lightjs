@@ -674,11 +674,97 @@ Ljson_field_done:
   plus(SP,16)
   plus(P,1)
   st(T,S,HEAP)
+  ld(D,S,POOL_AT)
+  cmp R,D
+  hs Ljson_record_pool
   ld(B,J,8)
   mov J,R
   mov C,R
   invoke(Linit_object)
   st(B,C,8)
+  leave
+// The linear heap is never collected. Once the pool is open, move the
+// record and its strings there. The collector scans the staged fields.
+// In: R = staged record, C = end of its fields, T = end of its strings,
+//     J = preceding record
+// Out: A = tagged object, J = raw object
+Ljson_record_pool:
+  keep(P,K)
+  mov K,C
+  mov P,R
+  plus(P,32)
+1:
+  cmp P,K
+  hs 4f
+  ld(A,P,0)
+  imm(B,StrTag)
+  plus(B,K)
+  mov E,A
+  minus(E,B)
+  mov B,T
+  minus(B,K)
+  cmp E,B
+  hs 3f
+  untag A
+  mov E,A
+2:
+  byte(f,E,0)
+  plus(E,1)
+  jnz(F,2b)
+  minus(E,A)
+  mov B,E
+  cmp B,32
+  hs 2f
+  imm(B,32)
+2:
+  invoke(Lreserve)
+  imm(B,StrTag)
+  bits(B,C)
+  st(B,P,0)
+2:
+  byte(f,A,0)
+  put(f,C,0)
+  plus(A,1)
+  plus(C,1)
+  minus(E,1)
+  jnz(E,2b)
+3:
+  plus(P,8)
+  jump 1b
+4:
+#ifdef __aarch64__
+  ldr B,[J,8]
+  untag B
+  ldr B,[B,-24]
+  ldr B,[B,-16]
+  add B,B,32
+#else
+  mov B,K
+  minus(B,R)
+#endif
+  invoke(Lallocate_object)
+  ld(B,J,8)
+  st(B,C,8)
+  mov J,C
+  mov P,R
+  plus(P,32)
+  plus(C,32)
+1:
+  cmp P,K
+  hs 2f
+  ld(B,P,0)
+  st(B,C,0)
+  plus(P,8)
+  plus(C,8)
+  jump 1b
+2:
+  // Release the staging area unless the pool was full and used it.
+  ld(B,S,HEAP)
+  cmp B,T
+  ne 3f
+  st(R,S,HEAP)
+3:
+  take(P,K)
   leave
 Ljson_retry:
   take(P,J)
