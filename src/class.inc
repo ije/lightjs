@@ -268,6 +268,17 @@ Lclass_methods:
 Lclass_record:
   take(E,F)
   untag E
+#ifdef __aarch64__
+  // The body does not show how many fields its instances will have.
+  cmp R,8
+  b.HS 1f
+  ldr C,[E,8]
+  ldr D,[C,FLAGS]
+  tst D,DERIVED
+  b.NE 1f
+  str xzr,[C,FNDESC_CTOR_FIELDS]
+1:
+#endif
   plus(E,INSTANCE_LIST)
   cmp R,8
   lo 1f
