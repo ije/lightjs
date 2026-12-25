@@ -108,6 +108,9 @@ Linterp_call_generic:
   ldr x12,[x11,FRAME_CALLEE]
   // Check the resolved function, including when called through an alias.
   sub C,x12,JS_TAG
+  sub x13,C,StringMethods
+  cmp x13,64
+  b.LO Linterp_string_method
   cmp C,NativeCall
   b.EQ Linterp_forward_native
   cmp C,NativeApply
@@ -122,9 +125,6 @@ Linterp_call_generic:
   b.EQ Linterp_array_method
   cmp C,ArrayMethods+11 // indexOf
   b.EQ Linterp_array_method
-  sub x13,C,StringMethods
-  cmp x13,1
-  b.LS Linterp_string_char
   sub x13,C,CollectionMethods
   cmp x13,CollectionNext-CollectionMethods
   b.LO Linterp_collection
@@ -133,9 +133,13 @@ Linterp_call_generic:
   b.EQ Linterp_regexp_exec
   cmp C,NativeRef+ParseInt
   b.EQ Linterp_parse_int
+  sub C,C,NativeRef
+  cmp C,ToString
+  b.EQ Linterp_string_value
   cmp A,JS_TAG
   b.HS Linterp_call_slow
-  sub C,C,NativeRef
+  cmp C,IsInteger
+  b.EQ Linterp_is_integer
   cmp C,FromChar
   b.EQ Linterp_from_char
   sub x13,C,Abs
@@ -146,6 +150,120 @@ Linterp_call_generic:
   b.HI Linterp_call_slow
 1:
   bl Lmath_number
+  b Linterp_native_result
+// A string converts to itself.
+Linterp_string_value:
+  mov x16,StrTag>>48
+  cmp x16,A,lsr 48
+  b.NE Linterp_call_slow
+  b Linterp_native_result
+Linterp_is_integer:
+  fmov d0,A
+  frintz d1,d0
+  fsub d1,d0,d1
+  // An infinity gives NaN here.
+  fcmp d1,0.0
+  cset A,EQ
+  add A,A,2
+  add A,A,JS_TAG
+  b Linterp_native_result
+// Lower case, trimmed or tested text often needs no new string.
+// In: C = native, x13 = string method, x10 = argc, x11 = callee frame
+Linterp_string_method:
+  cmp x10,1
+  b.HI 3f
+  b.LO 1f
+  cmp x13,1
+  b.LS Linterp_string_char
+  cmp x13,10 // startsWith
+  b.NE Linterp_call_slow
+  // Compare the first bytes of flat text with a short ASCII prefix.
+  ldur T,[x11,-8]
+  ldr A,[x11,FRAME_THIS]
+  mov x16,StrTag
+  eor T,T,x16
+  lsr x16,T,47
+  cbnz x16,Linterp_call_slow
+  mov x16,StrTag>>48
+  cmp x16,A,lsr 48
+  b.NE Linterp_call_slow
+  ascii_text T,F,E,Linterp_call_slow
+  cmp F,16
+  b.HS Linterp_call_slow
+  and B,A,0xffffffffffff
+  tbz A,47,2f
+  and B,A,0x7fffffffffff
+  ldr B,[B,24]
+  cbz B,Linterp_call_slow
+2:
+  and x16,B,4095
+  cmp x16,4080
+  b.HI Linterp_call_slow
+  ldr q0,[B]
+  ldr q1,[E]
+  cmeq v0.16b,v0.16b,v1.16b
+  shrn v0.8b,v0.8h,4
+  fmov E,d0
+  mvn E,E
+  rbit E,E
+  clz E,E
+  cmp F,E,lsr 2
+  cset A,LS
+  add A,A,2
+  add A,A,JS_TAG
+  b Linterp_native_result
+3:
+  cmp x10,2
+  b.NE Linterp_call_slow
+  cmp x13,26 // replace
+  b.EQ Linterp_string_replace
+  b Linterp_call_slow
+1:
+  ldr T,[x11,FRAME_THIS]
+  mov x16,StrTag>>48
+  cmp x16,T,lsr 48
+  b.NE Linterp_call_slow
+  cmp x13,28 // toLowerCase
+  ccmp x13,13,4,NE // trim
+  b.NE Linterp_call_slow
+  mov A,T
+  and T,T,0xffffffffffff
+  ascii_text T,F,E,Linterp_call_slow
+  cbz F,Linterp_native_result
+  cmp x13,13
+  b.NE 2f
+  // Every byte above the space is text here.
+  ldrb wg,[E]
+  add E,E,F
+  ldurb wh,[E,-1]
+  cmp wg,33
+  b.LO Linterp_call_slow
+  cmp wh,33
+  b.LO Linterp_call_slow
+  b Linterp_native_result
+2:
+  // Look for upper case letters, 16 bytes at a time.
+  movi v2.16b,65
+  movi v3.16b,25
+4:
+  ldr q0,[E],16
+  sub v0.16b,v0.16b,v2.16b
+  cmhs v0.16b,v3.16b,v0.16b
+  shrn v0.8b,v0.8h,4
+  fmov G,d0
+  cmp F,16
+  b.LO 5f
+  cbnz G,Linterp_call_slow
+  subs F,F,16
+  b.NE 4b
+  b Linterp_native_result
+5:
+  // Ignore the bytes after the end.
+  mov H,-1
+  lsl F,F,2
+  lsl H,H,F
+  bics xzr,G,H
+  b.NE Linterp_call_slow
   b Linterp_native_result
 // has, and the get of a map, search the entries without a native call.
 Linterp_collection:
@@ -184,8 +302,6 @@ Linterp_binary_math:
   b.NE Linterp_call_slow
   cmp C,NativeRef+ParseInt
   b.EQ Linterp_parse_radix
-  cmp C,StringMethods+26 // replace
-  b.EQ Linterp_string_replace
   sub C,C,NativeRef+Pow
   cmp C,Max-Pow
   b.LS 4f

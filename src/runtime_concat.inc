@@ -231,6 +231,18 @@ Lconcat_text:
   rope_test A,C
   ne Lto_text
   ret
+#ifdef __aarch64__
+// Copy LEN bytes and the terminator to C in blocks of 16.
+// Clobbers: B, C, SRC, v0
+.macro copy_blocks src,len
+  lsr B,\len,4
+991:
+  ldr q0,[\src],16
+  str q0,[C],16
+  subs B,B,1
+  b.HS 991b
+.endm
+#endif
 // Join A and R, each a rope or a flat string pointer. The caller releases
 // text from E to the heap top. A long result is a rope.
 Lconcat_pair:
@@ -268,6 +280,47 @@ Lconcat_pair:
   mov A,C
   b Lreturn_string
 1:
+  // Copy flat ASCII text by blocks. The node after a longer text takes
+  // what the last block writes past it.
+  ascii_text A,F,T,4f
+  ascii_text R,G,x17,4f
+  cbz F,4f
+  cbz G,4f
+  add D,F,G
+  cmp D,ROPE_MIN
+  hs 4f
+  cmp D,STR_NODE_MIN
+  hs 2f
+  mov B,32
+  reserve_cell 4f
+  mov E,C
+  sub sp,sp,64
+  mov C,sp
+  copy_blocks T,F
+  add C,sp,F
+  copy_blocks x17,G
+  ldp q0,q1,[sp],64
+  stp q0,q1,[E]
+  mov A,E
+  b Lreturn_string
+2:
+  mov H,D
+  add B,D,8
+  and B,B,-8
+  reserve_cell 4f
+  mov E,C
+  mov B,32
+  reserve_cell 4f
+  mov R,C
+  mov C,E
+  copy_blocks T,F
+  add C,E,F
+  copy_blocks x17,G
+  orr H,H,H,lsl 32
+  stp xzr,xzr,[R]
+  stp H,E,[R,16]
+  b Lbox_node
+4:
 #endif
   // A shared Latin-1 suffix contributes one unit and one or two bytes.
   // Keep the immutable prefix and its leading surrogate flags.

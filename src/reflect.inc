@@ -3,6 +3,9 @@ Lreflect_names:
   .asciz "apply","construct","defineProperty","deleteProperty","get"
   .asciz "getOwnPropertyDescriptor","getPrototypeOf","has","isExtensible"
   .asciz "ownKeys","preventExtensions","set","setPrototypeOf"
+// Offsets of the names above.
+Ltrap_offsets:
+  .byte 0,6,16,31,46,50,75,90,94,107,115,133,137
 .p2align 2
 Lreflect_object:
   entry

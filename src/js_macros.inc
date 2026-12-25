@@ -100,6 +100,62 @@
   shr \reg,17
 #endif
 .endm
+#ifdef __aarch64__
+// Find the bytes and the length of ASCII text that is flat and
+// shorter than ROPE_MIN. TEXT is a tagged node or a flat string pointer.
+// Go to OTHER for the rest, or if a block read could cross a page.
+// Clobbers: B, H, x16, v0, v1
+.macro ascii_text text,len,bytes,other
+  tbz \text,47,991f
+  and \bytes,\text,0x7fffffffffff
+  ldp \len,\bytes,[\bytes,16]
+  cbz \bytes,\other
+  lsr B,\len,32
+  and x16,\len,0xffffffff
+  cmp B,x16
+  b.NE \other
+  cmp B,ROPE_MIN
+  b.HS \other
+  mov \len,x16
+  and x16,x16,-16
+  add x16,x16,\bytes
+  and x16,x16,4095
+  cmp x16,4080
+  b.HI \other
+  b 994f
+991:
+  mov \bytes,\text
+  mov \len,0
+992:
+  add H,\bytes,\len
+  and x16,H,4095
+  cmp x16,4080
+  b.HI \other
+  ldr q0,[H]
+  cmeq v1.16b,v0.16b,0
+  cmlt v0.16b,v0.16b,0
+  shrn v1.8b,v1.8h,4
+  shrn v0.8b,v0.8h,4
+  fmov H,d1
+  fmov x16,d0
+  cbnz H,993f
+  cbnz x16,\other
+  add \len,\len,16
+  cmp \len,ROPE_MIN
+  b.HS \other
+  b 992b
+993:
+  // Ignore the bytes after the terminator.
+  sub B,H,1
+  bic B,B,H
+  tst x16,B
+  b.NE \other
+  rbit H,H
+  clz H,H
+  add \len,\len,H,lsr 2
+994:
+.endm
+#endif
 // A view has either raw bytes or a flat parent node. A negative offset
 // word stores the unit offset above the byte offset and selects the node.
 .macro view_bytes parent,offset

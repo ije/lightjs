@@ -15,7 +15,15 @@ Lproxy_op:
   eq 3f
   cmp C,RefExtensible
   hs 1f
+  cmp C,RefGet
+  ne 2f
 3:
+  // Flat text is a property key already. An index becomes text.
+  imm(D,StrTag)
+  xorq(D,B)
+  shrq(D,47)
+  jz(D,1f)
+2:
   mov C,A
   invoke(Lfind_own)
   imm(A,Tag)
@@ -49,16 +57,13 @@ Lproxy_op:
   st(B,R,40)
   ld(C,R,32)
   minus(C,RefApply)
-  addr(G,Lreflect_names)
-1:
-  cmp C,0
-  eq 2f
-  invoke(Lskip_name)
-  minus(C,1)
-  jump 1b
-2:
-  imm(A,StrTag)
-  bits(A,G)
+  addr(D,Ltrap_offsets)
+  plus(D,C)
+  byte(c,D,0)
+  addr(A,Lreflect_names)
+  plus(A,C)
+  imm(D,StrTag)
+  bits(A,D)
   imm(C,At)
   invoke(Lbinary)
   imm(B,Tag)
