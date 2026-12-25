@@ -97,6 +97,15 @@ Lopt_inline_body:
   cmp x12,x0
 77:
   b.HI Lopt_invoke
+  stp x10,x11,[sp,-32]!
+  str x15,[sp,16]
+  bl Lopt_callee_scope
+  ldr x15,[sp,16]
+  ldp x10,x11,[sp],32
+  ldr x0,[CTX,OPT_SCOPED]
+  cbz x0,78f
+  cbz x14,Lopt_mutate
+78:
   ldr x12,[CTX,JIT_OPLEN]
   adr x13,Lopt_inline_ops
   mov x7,0
@@ -236,7 +245,7 @@ Lopt_inline_scan:
   b.EQ 2f
   cmp w0,OP_NewTarget
   b.EQ 2f
-  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn
+  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_NewObject,OP_InitField,OP_CloneArray
     cmp w0,\op
     b.EQ 2f
   .endr
@@ -245,7 +254,14 @@ Lopt_inline_scan:
   // Lopt_new_receiver decides about the context of a constructor.
   ldrh w1,[BCP]
   cmp w1,OP_New
-  b.NE 123f
+  b.EQ 124f
+  ldr x1,[CTX,OPT_SCOPED]
+  tbnz x1,0,124f
+  tbz x1,1,123f
+  cmp w0,OP_StaContext
+  b.EQ 2f
+  b 123f
+124:
   .irp op,OP_PushContext,OP_StaContext,OP_Closure,OP_LocalClosure
     cmp w0,\op
     b.EQ 2f
@@ -437,6 +453,13 @@ Lopt_inline:
   ldr x9,[CTX,OPT_DEPTH]
   add x9,x9,1
   str x9,[CTX,OPT_DEPTH]
+  ldrh w0,[BCP]
+  cmp w0,OP_Call
+  b.NE 5f
+  ldr x0,[CTX,OPT_SCOPED]
+  tbz x0,0,5f
+  bl Lopt_defer_factory
+5:
   ldr x1,[CTX,OPT_DESC]
   ldr x2,[CTX,OPT_NREGS]
   stp x1,x2,[sp,-16]!

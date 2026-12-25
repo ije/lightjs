@@ -51,6 +51,40 @@ Lopt_emit_closure:
   opt_emit mov x17,FnTag
   b Lopt_tag_new
 
+// x12 keeps a live value of x30 over the allocation.
+Lopt_emit_array:
+  ldr x8,[STA,NODE_IMM]
+  ldr x10,[x8,8]
+  add x9,x10,ARR_HEADER/8
+  lsl x9,x9,3
+  opt_emit mov x12,x30
+  bl Ljit_bump
+  opt_emit mov x30,x12
+  mov w1,12
+  mov x2,x10
+  bl Ljit_imm
+  opt_emit add x13,x16,ARR_HEADER
+  opt_emit stp x12,x12,[x16,ARR_LENGTH]
+  opt_emit stp x13,xzr,[x16,ARR_ELEMENTS]
+  cbz x10,2f
+  mov w1,17
+  add x2,x8,16
+  bl Ljit_imm
+  mov x9,0
+1:
+  opt_ins ldr x13,[x17]
+  orr w0,w0,w9,lsl 10
+  str w0,[J],4
+  opt_ins str x13,[x16,ARR_HEADER]
+  add w0,w0,w9,lsl 10
+  bl Ljit_heap_store
+  add x9,x9,1
+  cmp x9,x10
+  b.LO 1b
+2:
+  opt_emit mov x17,x26
+  b Lopt_tag_new
+
 // Slots that the next instructions write start without a value. The
 // allocator returns cleared memory and nothing can observe it before then.
 Lopt_emit_scope:

@@ -30,6 +30,8 @@
   b.EQ Lopt_store_in
   cmp w28,OP_ClosureIn
   b.EQ Lopt_closure_in
+  cmp w28,OP_CloneArray
+  b.EQ Lopt_clone_array
   cmp w28,OP_GetNamedChain
   b.EQ Lopt_method
   cmp w28,OP_GetNamedPoly

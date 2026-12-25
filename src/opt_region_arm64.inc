@@ -171,6 +171,8 @@ Lopt_plain_op:
   cmp w28,OP_Mov
   b.EQ Lopt_test_equality
   cmp w28,OP_LdaContext
+  mov w0,OP_StaContext
+  ccmp w28,w0,4,NE
   b.EQ Lopt_context
   cmp w28,OP_LdaLate
   b.EQ Lopt_late

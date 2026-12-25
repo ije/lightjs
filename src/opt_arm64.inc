@@ -136,6 +136,9 @@
 #define OPT_ACCESS   0x33f0  // getter to inline once its lookup is in the graph
 #define OPT_NODEFER  0x33f8  // objects of constructors have to be real in this build
 #define OPT_DEFER    0x3500  // record of the innermost constructor whose object waits
+#define OPT_SCOPED   0x3508  // what the callee to inline does with contexts
+#define SCOPED_FACTORY 1     // it makes some and has no other effect
+#define SCOPED_KNOWN   2     // it is a closure of this region
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 // The record of such a constructor, see opt_defer_arm64.inc.
 #define CONTEXT_SLOTS_SHIFT 48  // slots of a NewContext node, above the address of its parent
@@ -196,6 +199,17 @@
   sub \tmp,\op,SSAOP_INNER
   cmp \tmp,1
   b.LS \end
+.endm
+// Go to target if code that runs again makes the object or context x\id anew,
+// so that no write to it has to keep an exit from going back that far.
+.macro opt_restart_keeps id,tmp,target
+  ldr \tmp,[CTX,OPT_RESTART]
+  cbz \tmp,981f
+  add \tmp,CTX,\tmp
+  ldur \tmp,[\tmp,-8]
+  cmp \id,\tmp
+  b.HI \target
+981:
 .endm
 // Record a use that is not only a snapshot. Clobbers x5.
 .macro opt_real_use id,pos

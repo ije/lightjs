@@ -504,9 +504,13 @@ Lopt_return_join:
   ldp STA,BCP,[sp],16
   ldrh w0,[BCP]
   cmp w0,OP_New
-  b.NE 32f
+  b.NE 33f
   bl Lopt_finish_new
   add BCP,BCP,IC_NEW+2
+  b 32f
+33:
+  ldr x0,[CTX,OPT_DEPTH]
+  bl Lopt_finish_factory
 32:
   ldp x0,x1,[sp],16
   mov x2,sp

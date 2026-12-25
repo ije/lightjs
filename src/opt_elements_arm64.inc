@@ -117,6 +117,13 @@ Lssa_element:
 Lopt_array:
   bl Lopt_operand
   mov x1,x0
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_CloneArray
+  mov w0,OP_GetArrayLength
+  ccmp w28,w0,0,EQ
+  b.EQ Lopt_literal_length
+Lopt_array_any:
   cmp w28,OP_GetKeyed
   b.NE 7f
   ldr x0,[CTX,OPT_DEPTH]

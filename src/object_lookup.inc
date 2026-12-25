@@ -199,6 +199,10 @@ Llookup_receiver:
   eq Ltyped_lookup
   cmp G,StringBox
   eq Lbox_lookup
+  // A native function read from another realm needs its identity there.
+  minus(F,S)
+  cmp F,SCRIPT_SIZE
+  hs Llookup_normal
   shrq(G,48)
   compare_shape G
   ne Llookup_normal

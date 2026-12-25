@@ -249,7 +249,7 @@ Lopt_element_form:
   cinc w16,w16,HI
   b Lopt_set_rep
 3:
-  .irp op,OP_LocalClosure,OP_NewContext,OP_ClosureIn
+  .irp op,OP_LocalClosure,OP_NewContext,OP_ClosureIn,OP_CloneArray
     cmp w14,\op
     b.EQ Lopt_tagged_form
   .endr

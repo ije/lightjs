@@ -477,6 +477,8 @@ Lopt_lower:
   b.EQ Lopt_emit_new_context
   cmp w28,OP_ClosureIn
   b.EQ Lopt_emit_closure
+  cmp w28,OP_CloneArray
+  b.EQ Lopt_emit_array
   cmp w28,OP_LdaIn
   b.EQ Lopt_emit_load_in
   cmp w28,OP_StaIn

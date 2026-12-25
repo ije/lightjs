@@ -127,8 +127,9 @@ Lparse_primary_super:
   mask(D,FUNC_FLAG_ARROW)
   jnz(D,16b)
   bits(C,FUNC_FLAG_SUPER_ARROW)
-  st(C,B,FUNC_FLAGS)
 15:
+  bits(C,FUNC_FLAG_SUPER)
+  st(C,B,FUNC_FLAGS)
   parse_node AST_SUPER_GET,32
   mov R,A
   imm(B,0)
@@ -517,7 +518,7 @@ Lparse_object_next:
   cmp K,125
   eq Lparse_object_done
   // [SP,0] = start of the property, [SP,8] = its node.
-  parse_node AST_PROPERTY,40
+  parse_node AST_PROPERTY,48
   ld(B,S,TOK_START)
   keep(B,A)
   cmp K,TOK_SPREAD

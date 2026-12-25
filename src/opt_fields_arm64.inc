@@ -1072,6 +1072,19 @@ Lopt_emit_store:
   bl Lopt_binary
   bl Lopt_name
   str x0,[CTX,OPT_STORES]
+  ldr w1,[x5,NODE_A]
+  opt_node x2,x1
+  ldrb w3,[x2,NODE_OP]
+  cmp w3,SSAOP_DYNOBJ
+  b.NE 1f
+  ldr w1,[x2,NODE_A]
+  opt_node x2,x1
+  ldrb w3,[x2,NODE_OP]
+1:
+  cmp w3,OP_New
+  b.NE 2f
+  opt_restart_keeps x1,x2,Lopt_next
+2:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 
@@ -1122,9 +1135,10 @@ Lopt_context:
   opt_node x5,x1
   ldrb w0,[x5,NODE_OP]
   cmp w0,OP_ClosureIn
-  mov w0,OP_LdaContext
-  ccmp w28,w0,0,EQ
+  b.NE Lopt_closure_scope
+  cmp w28,OP_LdaContext
   b.EQ Lopt_closure_slot
+  b Lopt_closure_store
 Lopt_closure_scope:
   ldur w4,[BCP,2]
   ldr x8,[CTX,OPT_ENV]

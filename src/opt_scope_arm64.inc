@@ -172,7 +172,7 @@ Lopt_known_binding:
 1:
   opt_node x5,x9
   ldrb w6,[x5,NODE_OP]
-  .irp op,OP_Call,OP_PushContext,SSAOP_LABEL,SSAOP_INNER,SSAOP_REPEAT
+  .irp op,OP_Call,OP_PushContext,OP_StaIn,SSAOP_LABEL,SSAOP_INNER,SSAOP_REPEAT
     cmp w6,\op
     b.EQ 9f
   .endr
@@ -307,27 +307,37 @@ Lopt_defer_closure:
   bl Lopt_unary
   b Lopt_result
 Lopt_defer_load:
-  mov x1,x0
-  ldrh w4,[BCP,4]
-  ldrh w0,[BCP,2]
-  cbz w0,Lopt_context_slot
-  sub w0,w0,1
-  orr w4,w0,w4,lsl 16
-  opt_node x5,x1
-  ldr w1,[x5,NODE_B]
-  b Lopt_closure_memory
+  ldrh w8,[BCP,4]
+  ldrh w7,[BCP,2]
+  b Lopt_context_walk
 Lopt_defer_store:
   cbz x24,Lopt_fail
   mov x1,x0
   b Lopt_store_slot
 
-// Out: w1 = node of the inlined closure, w2 = node of its context
+// Out: w1 = node of the inlined closure, w2 = node of its context. A closure
+//      of this region already has that node, then w1 = 0.
 // Clobbers: x0, x3-x12 and flags
 Lopt_defer_parent:
   ldr x9,[CTX,OPT_NREGS]
   add x9,x9,FRAME_CALLEE/8
   ldr w1,[STA,x9,lsl 2]
   cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_ClosureIn
+  b.NE 1f
+  ldr x0,[x5,NODE_IMM]
+  ldr x0,[x0,FNDESC_SKIP]
+  cbnz x0,1f
+  ldr w2,[x5,NODE_A]
+  opt_node x5,x2
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_NewContext
+  b.NE 1f
+  mov w1,0
+  ret
+1:
   mov w4,0
   b Lopt_scope_node
 
@@ -364,7 +374,8 @@ Lopt_context_slot:
   b.LS 5f
   opt_node x5,x9
   ldrb w6,[x5,NODE_OP]
-  .irp op,SSAOP_LABEL,SSAOP_INNER,SSAOP_REPEAT
+  // An unknown closure can write to a context that has escaped.
+  .irp op,OP_StaContext,SSAOP_LABEL,SSAOP_INNER,SSAOP_REPEAT
     cmp w6,\op
     b.EQ 5f
   .endr
@@ -395,6 +406,8 @@ Lopt_closure_slot:
   uxth w7,w4
   add x7,x7,x6
   lsr w8,w4,16
+// In: x0 = node of a context, x7 = depth from there, x8 = slot
+Lopt_context_walk:
   opt_node x5,x0
   ldrb w6,[x5,NODE_OP]
   cmp w6,OP_NewContext
@@ -409,8 +422,16 @@ Lopt_closure_slot:
   mov x4,x8
   b Lopt_context_slot
 11:
-  ldr w1,[x5,NODE_B]
-  cbz w1,12f
+  ldp w0,w1,[x5,NODE_A]
+  cbz w0,12f
+  opt_node x6,x0
+  ldrb w6,[x6,NODE_OP]
+  cmp w6,OP_NewContext
+  b.NE 13f
+  sub x7,x7,1
+  b Lopt_context_walk
+13:
+  cbz w1,Lopt_fail
   sub w7,w7,1
   orr w4,w7,w8,lsl 16
   b Lopt_closure_memory
@@ -433,6 +454,32 @@ Lopt_closure_slot:
   mov x1,x0
   mov x4,x8
   b Lopt_context_slot
+
+// Write a variable through a closure that this region has made.
+// In: x1 = node of the closure, x5 = its address, x4 = depth and slot
+Lopt_closure_store:
+  cbz x24,Lopt_fail
+  ldr x6,[x5,NODE_IMM]
+  ldr x6,[x6,FNDESC_SKIP]
+  ldr w0,[x5,NODE_A]
+  uxth w7,w4
+  add x7,x7,x6
+1:
+  opt_node x5,x0
+  ldrb w6,[x5,NODE_OP]
+  cmp w6,OP_NewContext
+  b.NE Lopt_closure_scope
+  cbz x7,2f
+  ldr w0,[x5,NODE_A]
+  sub x7,x7,1
+  cbnz w0,1b
+  b Lopt_closure_scope
+2:
+  ldr x6,[x5,NODE_IMM]
+  lsr x6,x6,CONTEXT_SLOTS_SHIFT
+  cbz x6,Lopt_closure_scope
+  mov x1,x0
+  b Lopt_store_slot
 
 // Read an outer variable of a closure.
 // In: w1 = node of the closure, w4 = depth and slot
@@ -524,6 +571,11 @@ Lopt_store_slot:
     cmp w6,\op
     b.EQ Lopt_fail
   .endr
+  // An unknown closure can use the same context.
+  cmp w6,OP_LdaContext
+  mov w2,OP_StaContext
+  ccmp w6,w2,4,NE
+  cinc w10,w10,EQ
   ldr w2,[x5,NODE_A]
   cmp w2,w1
   b.NE 3b
@@ -534,12 +586,48 @@ Lopt_store_slot:
 4:
   // Code that runs again must not see a later value.
   cbz w10,5f
+  opt_restart_keeps x1,x2,5f
   str xzr,[CTX,OPT_RESTART]
 5:
   mov x2,x24
   mov w0,OP_StaIn
   bl Lopt_binary
   b Lopt_next
+
+// Look for a use of an object behind a node, or in front of it by more than its
+// own initializers.
+// In: w5 = object, x8 = id of the node
+// Out: EQ if there is none
+// Clobbers: x1-x4, x10, x13
+// Preserves: x0, x5-x9, x11, x12, x14-x30
+Lopt_object_unused:
+  opt_node x1,x5
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,OP_New
+  b.NE 9f
+  ssa_interval x1,x27,x5
+  ldr w1,[x1,INTERVAL_END]
+  cbnz w1,8f
+  mov x13,x8
+1:
+  sub x13,x13,1
+  cmp x13,x5
+  b.EQ 9f
+  opt_node x10,x13
+  ldrb w1,[x10,NODE_OP]
+  cbz w1,1b
+  ldp w2,w3,[x10,NODE_A]
+  ldr w4,[x10,NODE_C]
+  cmp w1,SSAOP_INIT
+  csel w2,wzr,w2,EQ
+  cmp w2,w5
+  ccmp w3,w5,4,NE
+  ccmp w4,w5,4,NE
+  b.NE 1b
+8:
+  cmp sp,0
+9:
+  ret
 
 // An object, the contexts that capture it and their closures refer to each
 // other. The last store in the graph is the one that puts the object into a
@@ -650,6 +738,29 @@ Lopt_context_unused:
 92:
   ldp w5,w6,[x12,NODE_A]
   ldr w7,[x12,NODE_C]
+  // A context inside this one can have closures behind the store.
+  cmp w1,OP_NewContext
+  ccmp w5,w0,0,EQ
+  b.EQ 8b
+  // The context can hold its own closures.
+  cmp w1,OP_StaIn
+  ccmp w5,w0,0,EQ
+  b.EQ 91b
+  cmp w1,SSAOP_INIT
+  b.NE 94f
+  opt_node x1,x6
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,OP_ClosureIn
+  b.NE 91b
+  ldr w2,[x1,NODE_A]
+  cmp w2,w0
+  b.NE 91b
+  str x30,[sp,-16]!
+  bl Lopt_object_unused
+  ldr x30,[sp],16
+  b.EQ 91b
+  b 8b
+94:
   .irp input,5,6,7
     cbz w\input,93f
     opt_node x1,x\input

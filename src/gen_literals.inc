@@ -479,9 +479,56 @@ Lgen_exact_array:
   plus(J,2)
   leave
 
+// Name the functions of a literal now, so that they are plain data
+// properties. A method that can read super still needs its home object.
+// In: R = AST_OBJECT
+// Clobbers: A, B, C, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lgen_literal_names:
+  ld(A,R,AST_A)
+1:
+  jz(A,9f)
+  ld(B,A,AST_C)
+  cmp B,OwnNamed
+  ne 2f
+  ld32(b,A,AST_KIND)
+  cmp B,AST_COMPUTED
+  eq 2f
+  ld(D,A,AST_A)
+  mov B,D
+  shrq(B,48)
+  imm(C,StrTag>>48)
+  cmp B,C
+  ne 2f
+  ld(B,A,AST_B)
+  ld32(c,B,AST_KIND)
+  cmp C,AST_FUNCTION
+  ne 2f
+  ld(B,B,AST_A)
+  ld(C,B,FUNC_FLAGS)
+  mov E,C
+  mask(E,FUNC_FLAG_METHOD)
+  jz(E,11f)
+  mask(C,FUNC_FLAG_SUPER)
+  jnz(C,2f)
+11:
+  untag D
+  st(D,A,AST_D)
+  mov C,A
+  plus(C,AST_D)
+  st(C,B,FUNC_NAME)
+  imm(C,0)
+  st(C,A,AST_C)
+2:
+  ld(A,A,AST_NEXT)
+  jump 1b
+9:
+  ret
+
 Lgen_object:
   ld(A,R,AST_C)
   jnz(A,Lcompile_reject)
+  invoke(Lgen_literal_names)
   ld(A,S,GEN_TEMP)
   keep(A,A)
   // The leading plain data properties with distinct names become the

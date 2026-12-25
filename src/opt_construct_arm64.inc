@@ -73,6 +73,50 @@ Lopt_new_literal:
   bl Ljit_literal_shape
   mov x11,0
   b Lopt_private_layout
+// A literal without expressions. Long ones share their elements until a write.
+#define LITERAL_ARRAY_MAX 8
+Lopt_clone_array:
+  ldr x0,[CTX,JIT_TRY]
+  cbnz x0,Lopt_fail
+  ldr x0,[CTX,OPT_DESC]
+  ldr x0,[x0,FNDESC_CONSTS]
+  ldrh w1,[BCP,2]
+  ldr x4,[x0,x1,lsl 3]
+  ldp x0,x2,[x4]
+  far_addr x1,Lclone_array
+  cmp x0,x1
+  ccmp x2,LITERAL_ARRAY_MAX,2,EQ
+  b.HS Lopt_fail
+  mov w0,w28
+  bl Lopt_input
+  b Lopt_result
+
+// The length of a literal that nothing has used but initializers.
+// In: x1 = node of the literal
+Lopt_literal_length:
+  ldr x8,[CTX,OPT_COUNT]
+1:
+  cmp x8,x1
+  b.EQ 3f
+  opt_node x5,x8
+  sub x8,x8,1
+  ldrb w6,[x5,NODE_OP]
+  .irp op,SSAOP_INIT,SSAOP_CONST,SSAOP_DYNOBJ,SSAOP_FRESH_PROTO,SSAOP_CTOR,SSAOP_TARGET,OP_New,OP_NewContext,OP_StaIn,OP_LdaIn,OP_ClosureIn,OP_CloneArray,OP_LdaGlobal,OP_GetNamedOwn
+    cmp w6,\op
+    b.EQ 1b
+  .endr
+  sub w6,w6,OP_Add
+  cmp w6,OP_Shr-OP_Add
+  b.LS 1b
+  b Lopt_array_any
+3:
+  opt_node x5,x1
+  ldr x4,[x5,NODE_IMM]
+  ldr d0,[x4,8]
+  ucvtf d0,d0
+  fmov x4,d0
+  bl Lopt_new_constant
+  b Lopt_result
 Lopt_initializer_end:
   cbz x24,Lopt_fail
   ldr x0,[CTX,OPT_DEPTH]

@@ -138,7 +138,7 @@
   \row OP_SetNamedPoly,IC_SET,1,1,0,Ljit_op_SetNamedPoly,19
   \row OP_Forward,0,0,1,0,Ljit_op_Forward,0
   \row OP_Argument,2,0,2,0,Ljit_op_Argument,0
-  \row OP_CloneArray,2,0,2,0,Ljit_op_CloneArray,0
+  \row OP_CloneArray,2,0,2,0,Ljit_op_CloneArray,3
   \row OP_DefineKeyed,6,2,1,0,Ljit_op_interp,0
   \row OP_KeyPrimitive,2,1,1,0,Ljit_op_KeyPrimitive,2
   \row OP_SpreadAppend,2,1,1,0,Ljit_op_SpreadAppend,0

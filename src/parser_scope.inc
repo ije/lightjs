@@ -1158,6 +1158,7 @@ Lparse_expose:
   jnz(E,6f)
   // Eval and its arrows can capture this and new.target after return.
   bits(D,FUNC_FLAG_TARGET+FUNC_FLAG_HAS_ARROW)
+  bits(D,FUNC_FLAG_SUPER)
   st(D,C,FUNC_FLAGS)
 6:
   ld(C,S,PARSE_FN)

@@ -61,7 +61,7 @@ Lopt_can_defer:
   opt_defer_ops 13f,OP_LdaContext,OP_StaContext
   opt_defer_ops 14f,OP_PushContext
   opt_defer_ops 15f,OP_Closure,OP_LocalClosure,OP_ClosureIn
-  opt_defer_ops 20f,OP_NewContext,OP_LdaOuter,OP_LdaGlobal,OP_LdaLate,OP_NewObject,OP_GetNamedOwn,OP_GetNamedPoly
+  opt_defer_ops 20f,OP_NewContext,OP_LdaOuter,OP_LdaGlobal,OP_LdaLate,OP_NewObject,OP_CloneArray,OP_GetNamedOwn,OP_GetNamedPoly
   opt_defer_ops 55f,OP_GetNamedSame,OP_GetArrayLength
   opt_defer_ops 8f,OP_Call,OP_New
   opt_defer_ops 3f,OP_Ldar
@@ -85,8 +85,18 @@ Lopt_can_defer:
   opt_defer_ops 7f,OP_Jmp,OP_JmpIfTrue,OP_JmpIfFalse,OP_JmpIfPresent,OP_JmpIfNullish
   cmp w0,OP_Return
   b.NE 9f
+  // The code after a final return only has the implicit one.
+  cmp x10,x7
+  b.LO 9f
   add x10,x10,2
   cmp x10,x12
+  b.EQ 16f
+  ldr w0,[x10],4
+  mov w1,OP_LdaUndefined
+  movk w1,OP_Return,lsl 16
+  cmp w0,w1
+  ccmp x10,x12,0,EQ
+16:
   cset x0,EQ
   ret
 20:
@@ -306,27 +316,128 @@ Lopt_undefer:
   b Lopt_restart
 
 // Look for instructions that need the context of the frame. They have no
-// inlined form unless the object waits.
+// inlined form unless the function can wait.
 // In: x4 = descriptor
-// Out: x0 = 1 if there is one, or 0
-// Clobbers: x1-x3
-// Preserves: x4-x30
+// Out: x0 = FRAME_WRITES, or FRAME_SCOPE if it makes a context or a closure
+//      of its own, or 0
+// Clobbers: x1-x3, x6
+// Preserves: x4, x5, x7-x30
+#define FRAME_WRITES 1
+#define FRAME_SCOPE  2
 Lopt_uses_frame:
   ldp x2,x1,[x4,FNDESC_CODE_END]
+  mov x6,0
 1:
   cmp x1,x2
   b.HS 2f
   ldrh w0,[x1],2
-  opt_defer_ops 3f,OP_PushContext,OP_StaContext,OP_Closure,OP_LocalClosure
+  opt_defer_ops 3f,OP_PushContext,OP_Closure,OP_LocalClosure
+  cmp w0,OP_StaContext
+  csinc x6,x6,xzr,NE
   ldr x3,[CTX,JIT_OPLEN]
   ldrb w0,[x3,x0]
   add x1,x1,x0
   b 1b
 2:
-  mov x0,0
+  mov x0,x6
   ret
 3:
-  mov x0,1
+  mov x0,FRAME_SCOPE
+  ret
+
+// A function that only computes and makes objects, closures and contexts is
+// like a constructor whose object waits: every exit goes back to the call, so
+// no frame needs its context.
+// In: x4 = descriptor of the callee at BCP
+// Out: OPT_SCOPED
+// Clobbers: x0-x3, x5-x12
+// Preserves: x4, x13-x30
+Lopt_callee_scope:
+  stp x4,x30,[sp,-16]!
+  str xzr,[CTX,OPT_SCOPED]
+  ldrh w0,[BCP]
+  cmp w0,OP_Call
+  b.NE 9f
+  opt_forwarded BCP,0
+  b.EQ 9f
+  ldrsh x0,[BCP,2]
+  mvn x0,x0
+  sub x0,x0,2
+  ldr w0,[STA,x0,lsl 2]
+  cbz w0,1f
+  opt_node x5,x0
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_ClosureIn
+  b.NE 1f
+  mov x0,SCOPED_KNOWN
+  str x0,[CTX,OPT_SCOPED]
+1:
+  ldr x0,[CTX,OPT_NODEFER]
+  ldr x1,[CTX,OPT_LOOP]
+  and x1,x1,2
+  orr x0,x0,x1
+  .irp field,OPT_RECORD,OPT_MCALL,OPT_ARGS
+    ldr x1,[CTX,\field]
+    orr x0,x0,x1
+  .endr
+  cbnz x0,9f
+  ldr x0,[x4,FLAGS]
+  mov x1,IS_CLASS+NEED_TARGET+BOUND+GENERATOR
+  movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x0,x1
+  b.NE 9f
+  bl Lopt_uses_frame
+  cmp x0,FRAME_SCOPE
+  b.NE 9f
+  mov x11,x4
+  bl Lopt_can_defer
+  cbz x0,9f
+  ldr x0,[CTX,OPT_SCOPED]
+  orr x0,x0,SCOPED_FACTORY
+  str x0,[CTX,OPT_SCOPED]
+9:
+  ldp x4,x30,[sp],16
+  ret
+
+// Begin such a function at the depth in OPT_DEPTH.
+// Clobbers: x0-x3, x8
+Lopt_defer_factory:
+  str x30,[sp,-16]!
+  mov x0,DEFER_BYTES
+  bl Ljit_alloc
+  ldr x30,[sp],16
+  mov x8,x0
+  // The checkpoint in front of the call.
+  ldr x1,[CTX,OPT_RESTART]
+  cbz x1,Lopt_fail
+  stp xzr,xzr,[x8,DEFER_THIS]
+  stp x1,xzr,[x8,DEFER_SNAPSHOT]
+  ldr x1,[CTX,OPT_DEFER]
+  stp xzr,x1,[x8,DEFER_COUNT]
+  stp xzr,xzr,[x8,DEFER_STORES]
+  ldr x1,[CTX,OPT_DEPTH]
+  ldr x2,[CTX,OPT_DIAMOND]
+  stp x1,x2,[x8,DEFER_DEPTH]
+  ldr x1,[CTX,OPT_ARMS]
+  ldr x2,[CTX,OPT_BRANCH]
+  stp x1,x2,[x8,DEFER_ARMS]
+  str x8,[CTX,OPT_DEFER]
+  ret
+
+// The inlined function at depth x0 + 1 has returned.
+// Clobbers: x1-x3
+Lopt_finish_factory:
+  ldr x1,[CTX,OPT_DEFER]
+  cbz x1,1f
+  ldr x2,[x1,DEFER_DEPTH]
+  sub x2,x2,1
+  cmp x2,x0
+  b.NE 1f
+  ldr x2,[x1,DEFER_OUTER]
+  ldr x3,[x1,DEFER_SNAPSHOT]
+  str x2,[CTX,OPT_DEFER]
+  str x3,[CTX,OPT_RESTART]
+1:
   ret
 
 // Handle a field access at BCP if its object is waiting, or an instruction

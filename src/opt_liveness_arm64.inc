@@ -104,7 +104,7 @@
   ccmp w0,w1,4,NE
   mov w1,SSAOP_SCOPE
   ccmp w0,w1,4,NE
-  .irp op,OP_SuperBase,OP_NewContext,OP_ClosureIn,OP_LdaIn
+  .irp op,OP_SuperBase,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_CloneArray
     mov w1,\op
     ccmp w0,w1,4,NE
   .endr

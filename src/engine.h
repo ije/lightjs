@@ -1244,7 +1244,8 @@ _\name:
 #define AST_FUNCTION   18   // A function
 #define AST_ARRAY      19   // A elements, B count
 #define AST_OBJECT     20   // A properties, B count, C duplicate __proto__
-#define AST_PROPERTY   21   // A key (tagged string or number), B value, C 0 or the Own operator
+#define AST_PROPERTY   21   // A key (tagged string or number), B value, C 0 or the Own operator, D raw key
+                            // as the name entry of a function
 #define AST_SEQUENCE   22   // A expressions
 #define AST_UNDEFINED  23
 #define AST_HOLE       24   // array elision
@@ -1388,6 +1389,7 @@ _\name:
 #define FUNC_FLAG_METHOD    8
 #define FUNC_FLAG_EVAL      16   // a direct eval may see the variables: they live in the context
 #define FUNC_FLAG_EVAL_CALL 32   // sloppy direct eval: its declarations go to the eval object
+#define FUNC_FLAG_SUPER    64    // super or a direct eval here or in an arrow can read the home object
 #define FUNC_FLAG_ARROW    128
 #define FUNC_FLAG_HAS_ARROW 256  // last context slot holds this for nested arrows
 #define FUNC_FLAG_TARGET   512   // function reads new.target directly or in an arrow
