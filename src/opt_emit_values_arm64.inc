@@ -426,14 +426,29 @@ Lopt_callee:
 2:
   ret
 
-// A keyed access or a named store through the runtime. A dense element
-// needs only a call of a small routine that keeps the registers.
+// A keyed access or a named store through the runtime. A dense element or a
+// property of a function needs only a call of a small routine that keeps the
+// registers.
 Lopt_emit_access:
-  str x0,[sp,-32]!
+  stp x0,xzr,[sp,-32]!
   ldr x1,[CTX,JIT_OPLEN]
   ldrb w1,[x1,x0]
   cmp w1,IC_SET
-  b.EQ 1f
+  b.NE 11f
+  ldr x1,[STA,NODE_IMM]
+  ldr x1,[x1,2+8]
+  mov x2,FnTag
+  cmp x1,x2
+  b.LO 1f
+  bl Ljit_next_stub
+  bl Lopt_access_inputs
+  mov w1,12
+  ldr x2,[STA,NODE_IMM]
+  add x2,x2,2+8
+  bl Ljit_imm
+  far_addr x2,Linterp_static_set
+  b 12f
+11:
   bl Ljit_next_stub
   bl Lopt_access_inputs
   ldr x0,[sp]
@@ -441,6 +456,7 @@ Lopt_emit_access:
   far_addr x2,Linterp_dense_set
   cmp w0,OP_GetKeyed
   csel x2,x1,x2,EQ
+12:
   mov w1,16
   bl Ljit_imm
   opt_emit blr x16
@@ -500,11 +516,8 @@ Lopt_emit_access:
   bl Ljit_base
   opt_ins ldr x0,[sp]
   bl Lopt_call_regs
-  ldr x0,[sp]
-  cmp w0,OP_GetKeyed
-  mov w1,OP_SetKeyed
-  ccmp w0,w1,4,NE
-  b.NE 8f
+  ldr x0,[sp,8]
+  cbz x0,8f
   bl Ljit_here
   ldr x1,[sp,8]
   bl Ljit_fix

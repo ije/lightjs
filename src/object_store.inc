@@ -225,16 +225,21 @@ Lset_property_receiver:
   st(A,D,PROP_VALUE)
 #ifdef __aarch64__
   // Publish the same own slot for later reads and writes. Only a local
-  // plain receiver and an immutable key can use the shared cache.
+  // plain receiver or function and an immutable key can use the shared cache.
+  sub G,C,S
+  cmp G,SCRIPT_SIZE
+  hs Lstored_property
+  mov F,FnTag
+  eor F,F,R
+  cmp F,C
+  eq 4f
   mov F,ObjTag
   eor F,F,R
   cmp F,C
   ne Lstored_property
-  sub G,C,S
-  cmp G,SCRIPT_SIZE
-  hs Lstored_property
   ldr G,[C,OBJ_KIND]
   cbnz G,Lstored_property
+4:
   cache_member_key Lstored_property
   ldr G,[S,REALM_ROOT]
   cmp G,S

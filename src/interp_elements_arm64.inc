@@ -165,6 +165,33 @@ Linterp_text_get:
   ldp x12,x30,[sp,96]
   ldp x0,x1,[sp],112
   ret
+// Store to a property of the function that Linterp_set_static recorded.
+// In: x12 = address of the record, x13 = receiver, x14 = value
+// Out: EQ if the value is stored, or NE
+// Clobbers: x12, x15-x17, x23
+Linterp_static_set:
+  ldp x15,x16,[x12]
+  ldr x12,[x12,16]
+  ldr x17,[S,MEMBER_EPOCH]
+  cmp x15,x13
+  ccmp x12,x17,0,EQ
+  b.NE 1f
+  // The tag of a function has all its bits set.
+  asr x15,x15,48
+  cmn x15,1
+  b.NE 1f
+  ldp x23,x17,[x16,PROP_VALUE]
+  bic x17,x17,ENUMERABLE+CONFIG
+  mov x15,ObjTag
+  cmp x23,x15
+  ccmp x17,WRITABLE,0,LO
+  b.NE 1f
+  str x14,[x16,PROP_VALUE]
+#ifdef YOUNG_BYTES
+  str xzr,[S,YOUNG_CLEAN]
+#endif
+1:
+  ret
 // In: x12 = key, x13 = receiver, x14 = value
 // Out: EQ if the element is stored, or NE
 // Clobbers: x15-x17, x23, d30, d31

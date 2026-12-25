@@ -10,6 +10,9 @@ Ljit_op_SetNamed:
   tbz x9,63,1f
   // A dictionary write caches the exact receiver. Read the record
   // dynamically since a collection or a new owner can refresh it.
+  mov x10,FnTag
+  cmp x9,x10
+  b.HS Ljit_set_static
   str x30,[sp,-16]!
   bl Ljit_set_receiver
   mov w1,30
@@ -28,6 +31,39 @@ Ljit_op_SetNamed:
   jit_emit ldp x23,x17,[x16,16]
   jit_emit bic x17,x17,ENUMERABLE+CONFIG
   jit_emit cmp x23,x28
+  jit_emit ccmp x17,WRITABLE,0,LO
+  b 2f
+// The record has the exact function, so it also proves the type.
+Ljit_set_static:
+  str x30,[sp,-16]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w24,w0
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_next_stub
+  mov w1,30
+  add x2,BCP,8
+  bl Ljit_imm
+  jit_emit ldr x17,[x30]
+  ldr x3,[sp,8]
+  jit_ins cmp x17,x0
+  orr w0,w0,w3,lsl 16
+  str w0,[J],4
+  jit_emit ccmp x17,x28,0,EQ
+  mov w0,0x54000000
+  add w0,w0,3
+  bl Ljit_bcold
+  jit_emit ldr x17,[x22,MEMBER_EPOCH]
+  jit_emit ldp x16,x30,[x30,8]
+  jit_emit cmp x17,x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldp x23,x17,[x16,16]
+  jit_emit bic x17,x17,ENUMERABLE+CONFIG
+  jit_emit cmp x23,x27
   jit_emit ccmp x17,WRITABLE,0,LO
   b 2f
 1:

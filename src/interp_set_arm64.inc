@@ -81,6 +81,8 @@ Linterp_set_learn:
   cmp w9,FIELD_STORE
   b.EQ Linterp_set_field
   mov x12,0
+  cmp x2,FUNCTION_TAG
+  b.HS Linterp_set_static
   eor x10,x2,OBJECT_TAG
   sub x11,x10,S
   cmp x11,x24
@@ -98,6 +100,7 @@ Linterp_set_learn:
   cmp x11,WRITABLE+ENUMERABLE+CONFIG
   b.NE 1f
   invalidate_method_write x10,x4
+Linterp_set_record:
   str x0,[x4,16]
   ldr x11,[PC,8]
   ldr x15,[S,MEMBER_EPOCH]
@@ -148,6 +151,25 @@ Linterp_set_learn:
 2:
   mov w15,0
   ret
+// A property of a function, like a static field. Caches depend on its
+// prototype and on its methods.
+Linterp_set_static:
+  ldurh w11,[PC,-2]
+  cmp w11,OP_SetNamed
+  b.NE 1f
+  ldr x11,[S,MEMBER_TABLE]
+  cbz x11,1f
+  own_member 1f
+  ldr x11,[x4,PROP_KEY]
+  far_addr x13,Lproto_key
+  cmp x11,x13
+  b.EQ 1f
+  ldp x13,x11,[x4,PROP_VALUE]
+  orr x11,x11,ENUMERABLE+CONFIG
+  cmp x11,WRITABLE+ENUMERABLE+CONFIG
+  ccmp x13,OBJECT_TAG,2,EQ
+  b.LO Linterp_set_record
+  b 1f
 Linterp_set_field:
   mov x12,0
   eor x10,x2,OBJECT_TAG
