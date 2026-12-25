@@ -280,8 +280,12 @@ void js_walk(struct walk *w, ljs_script *s) {
 void js_walk_next(struct walk *w) {
 #ifdef __aarch64__
   if (WORD(w->frame, FRAME_RETURN)) {
-    w->pc = WORD(w->frame, FRAME_RETURN);
-    w->frame = WORD(w->frame, FRAME_CALLER);
+    // Skip the dispatch frame of a derived constructor. It has no code.
+    do {
+      w->pc = WORD(w->frame, FRAME_RETURN);
+      w->frame = WORD(w->frame, FRAME_CALLER);
+    } while (w->frame >= w->low && w->frame <= w->high - 80 && !(w->frame & 7) &&
+      !WORD(w->frame, FRAME_CONSTS) && WORD(w->frame, FRAME_RETURN));
     return;
   }
 #endif

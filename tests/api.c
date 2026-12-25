@@ -1091,6 +1091,19 @@ static void debugger(void) {
   CHECK(look(s, 0, "q = host(o) + 1", &out) == LJS_HOST && !ljs_resume(s, &one, &out) && is_number(out, 2));
   CHECK(!look(s, 0, "o.q", &out) && is_number(out, 2) && !ljs_resume(s, NULL, &out));
 
+  // The frames of derived constructors.
+  CHECK(!eval(s, "class Base { constructor(x) { this.x = x; debugger; } }\n"
+    "class Derived extends Base { constructor(x) { super(x + 1); this.y = x; } }\n"
+    "class Last extends Derived { constructor(x) { super(x + 1); } }\n"
+    "function construct() { return new Last(1).x; } 1", &out));
+  CHECK(ljs_call(s, "construct", NULL, 0, &out) == LJS_PAUSED);
+  at(s, LJS_PAUSE_STATEMENT, "Base", 1, 43);
+  CHECK(ljs_frames(s, &frames) == 4 && !strcmp(frames[1].function, "Derived") && frames[1].line == 2 &&
+    !strcmp(frames[2].function, "Last") && frames[2].line == 3 && !strcmp(frames[3].function, "construct") && frames[3].line == 4);
+  CHECK(!look(s, 1, "x", &out) && is_number(out, 2) && !look(s, 2, "x", &out) && is_number(out, 1));
+  ljs_gc(s);
+  CHECK(!ljs_continue(s, 0, &out) && is_number(out, 3));
+
   // Pause and interrupt a loop.
   pthread_t t;
   CHECK(!pthread_create(&t, NULL, pauser, s) && ljs_call(s, "spin", NULL, 0, &out) == LJS_PAUSED && !pthread_join(t, NULL));

@@ -5,6 +5,7 @@
 #define FIELD_KIND  24   // followed by the extra initializers
 #define HAS_FIELDS_BIT 6
 #define DERIVED_BIT 8
+#define NO_DIRECT_DERIVED (ESCAPES+LEXICAL+METHOD+BOUND+NEED_TARGET+GENERATOR+RETURNS_CALL)
 
 // new: the callee frame is laid out as for a call.
 Linterp_new:
@@ -81,6 +82,10 @@ Linterp_new_generic:
   mov ACC,A
   interp_next
 0:
+  bl Linterp_new_derived
+  b.NE 3f
+  interp_next
+3:
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 1:
@@ -219,6 +224,11 @@ Linterp_jit_new:
   bl Linterp_empty_array
   b 4f
 1:
+  // x23 is the return address here and the result there.
+  str x23,[sp,-16]!
+  bl Linterp_new_derived
+  ldr x23,[sp],16
+  b.EQ 4f
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 2:
@@ -852,14 +862,30 @@ Linterp_super_direct:
   sub x14,x13,S
   cmp x14,x24
   b.HS 8f
+  // Skip default constructors without fields.
+  adr x5,Lclass_default
+0:
   ldr x14,[x13,8]
-  ldp x9,x15,[x14,ENTRY_PC]
+  ldr x9,[x14,ENTRY_PC]
+  ldr x15,[x14,FLAGS]
+  cmp x9,x5
+  b.NE 11f
+  tbz x15,DERIVED_BIT,8f
+  ldr x9,[x13,INSTANCE_LIST]
+  cbnz x9,8f
+  ldr x13,[x13,PROTO]
+  eor x13,x13,FUNCTION_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.LO 0b
+  b 8f
+11:
   adr x16,Linterp_enter
   adr x17,Linterp_class_enter
   cmp x9,x16
   ccmp x9,x17,4,NE
   b.NE 9f
-  ldr x15,[x14,FLAGS]
+  tbnz x15,DERIVED_BIT,Linterp_super_derived
   mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
   movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x15,x16
@@ -893,6 +919,7 @@ Linterp_super_direct:
   ldur x5,[x9,-8]
   stp x30,P,[sp,-SUPER_FRAME]!
   stp x2,x5,[sp,SUPER_DISPATCH]
+  orr x1,x13,FUNCTION_TAG
   stp x1,ACC,[sp,SUPER_PARENT]
   cbz x4,2f
   mov x0,x5
@@ -910,6 +937,7 @@ Linterp_super_direct:
   b.HS 5f
   ldr x0,[sp,SUPER_THIS]
 5:
+Linterp_super_bind:
   ldr x2,[sp,SUPER_DISPATCH]
   ldr x9,[x2,RECEIVER]
   cmp x9,JS_TAG
@@ -941,6 +969,31 @@ Linterp_super_direct:
   cmp sp,0
 9:
   ret
+
+// The parent is a derived class itself. It binds this and runs its fields.
+Linterp_super_derived:
+  mov x16,NO_DIRECT_DERIVED
+  tst x15,x16
+  b.NE 9b
+  ldr x9,[x2,RECEIVER]
+  cmp x9,JS_TAG
+  b.NE 9b
+  eor x3,ACC,ARRAY_TAG
+  ldr x10,[x3,ARR_LENGTH]
+  ldr x3,[x3,ARR_ELEMENTS]
+  cmp x10,ARRAY_CALL_MAX
+  b.HI 9b
+  ldr x9,[x2,SELF]
+  eor x9,x9,FUNCTION_TAG
+  ldr x9,[x9,8]
+  ldr x9,[x9,FRAME_SIZE]
+  add x9,x2,x9
+  ldp x5,x0,[x9,-16]
+  stp x30,P,[sp,-SUPER_FRAME]!
+  stp x2,x0,[sp,SUPER_DISPATCH]
+  mov x4,8
+  bl Linterp_enter_derived
+  b Linterp_super_bind
 
 // Call a local bytecode closure with the elements of a short private dense
 // array. The frame goes below everything on the stack.
@@ -984,4 +1037,165 @@ Linterp_call_array:
   orr PC,x30,1
   eor x13,x12,FUNCTION_TAG
   ldr x14,[x13,8]
+  b Linterp_call
+
+#define DERIVED_PAIR  48
+#define DERIVED_FRAME 64
+// Construct with a derived class of this realm.
+// In: x12 = constructor, x10 = argument count, x11 = callee frame, INTERP_PC
+// Out: EQ with x0 = ACC = object, or NE before any effect
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29.
+//   x10-x12 on NE
+Linterp_new_derived:
+  eor x13,x12,FUNCTION_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.HS 8f
+  mov x7,x13
+  adr x5,Lclass_default
+  adr x6,Linterp_class_enter
+1:
+  // Skip default constructors without fields.
+  ldr x14,[x7,8]
+  ldr x0,[x14,ENTRY_PC]
+  ldr x4,[x14,FLAGS]
+  tbz x4,DERIVED_BIT,8f
+  cmp x0,x5
+  b.NE 2f
+  ldr x0,[x7,INSTANCE_LIST]
+  cbnz x0,8f
+  ldr x7,[x7,PROTO]
+  eor x7,x7,FUNCTION_TAG
+  sub x0,x7,S
+  cmp x0,x24
+  b.LO 1b
+  b 8f
+2:
+  cmp x0,x6
+  b.NE 9f
+  mov x16,NO_DIRECT_DERIVED
+  tst x4,x16
+  b.NE 9f
+  far_addr x1,Lproto_key
+  ldr x0,[x13]
+3:
+  cbz x0,8f
+  ldp x2,x15,[x0,8]
+  cmp x2,x1
+  b.EQ 4f
+  ldr x0,[x0]
+  b 3b
+4:
+  ldr x2,[x0,24]
+  tst x2,~WRITABLE
+  b.NE 9f
+  eor x2,x15,OBJECT_TAG
+  sub x2,x2,S
+  cmp x2,x24
+  b.HS 8f
+  // Allocate the instance and learn its size like Lconstruct, whose record
+  // of the constructor and the receiver starts at DERIVED_PAIR.
+  stp x30,x10,[sp,-DERIVED_FRAME]!
+  stp x11,x7,[sp,16]
+  str x14,[sp,32]
+  str x12,[sp,DERIVED_PAIR]
+  add R,sp,DERIVED_PAIR
+  bl Lfresh_instance
+  ldp x30,x10,[sp]
+  ldp x11,x13,[sp,16]
+  ldr x14,[sp,32]
+  ldp x5,x0,[sp,DERIVED_PAIR]
+  sub x3,x11,8
+  mov x4,-8
+  bl Linterp_enter_derived
+  add R,sp,DERIVED_PAIR
+  bl Llearn_layout
+  mov ACC,x0
+  ldr x30,[sp],DERIVED_FRAME
+  cmp x0,x0
+  ret
+8:
+  cmp sp,0
+9:
+  ret
+
+// Run a derived constructor. One frame serves as the dispatch frame that
+// super reads and as the caller of the bytecode. It has no code, which tells
+// Linterp_caught and js_walk to skip it.
+// In: x0 = instance for the base class, x5 = new.target, x13 = closure,
+//     x14 = descriptor, x10 = argument count, x3 = first argument,
+//     x4 = distance to the next one, INTERP_PC
+// Out: EQ with x0 = ACC = object
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29
+Linterp_enter_derived:
+  ldr x9,[x14,FRAME_SIZE]
+  stp x30,P,[sp,-32]!
+  str PC,[sp,16]
+  sub x6,sp,x9
+  ldr x1,[x13,32]
+  orr x12,x13,FUNCTION_TAG
+  ldr x7,[S,INTERP_PC]
+  stp x1,JS_TAG,[x6,PARENT]
+  stp x12,JS_TAG,[x6,SELF]
+  stp x7,K,[x6,FRAME_RETURN]
+  stp xzr,x6,[x6,FRAME_ARGC]
+  stp xzr,xzr,[x6,FRAME_CONSTS]
+  add x7,x6,x9
+  stp x5,x0,[x7,-16]
+  mov K,x6
+  sub x11,x6,FRAME_BYTES
+  sub x9,x11,x10,lsl 3
+  and x9,x9,-16
+  mov sp,x9
+  stp JS_TAG,x12,[x11,FRAME_THIS]
+  mov x9,x11
+  mov x7,x10
+1:
+  cbz x7,2f
+  ldr x5,[x3]
+  add x3,x3,x4
+  str x5,[x9,-8]!
+  sub x7,x7,1
+  b 1b
+2:
+  bl 7f
+  // K is the dispatch frame again. A constructor without a result gives this.
+  mov x0,ACC
+  mov x3,0
+  cmp x0,ARRAY_TAG
+  b.HS 4f
+  cmp x0,JS_TAG
+  b.EQ 3f
+  bl Lcallable
+  b.EQ 4f
+  mov x3,1
+  b 4f
+3:
+  ldr x0,[K,RECEIVER]
+  cmp x0,JS_TAG
+  cset x3,EQ
+  lsl x3,x3,1
+4:
+  mov ACC,x0
+  ldr x1,[K,SELF]
+  eor x1,x1,FUNCTION_TAG
+  ldr x1,[x1,8]
+  ldr x1,[x1,FRAME_SIZE]
+  add x1,K,x1
+  ldp x7,K,[K,FRAME_RETURN]
+  str x7,[S,INTERP_PC]
+  str K,[S,INTERP_TOP]
+  mov sp,x1
+  ldr PC,[sp,16]
+  ldp x30,P,[sp],32
+  cbnz x3,5f
+  cmp x0,x0
+  ret
+5:
+  tbnz x3,1,6f
+  b Lthrow_type_error
+6:
+  b Lthrow_reference_error
+7:
+  orr PC,x30,1
   b Linterp_call

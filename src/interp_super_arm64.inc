@@ -69,7 +69,7 @@ Linterp_super_generic:
   interp_next
 
 // A parent that returns no object gives the hidden receiver.
-Linterp_super_bind:
+Linterp_op_super_bind:
   interp_reg B
   cmp ACC,ARRAY_TAG
   b.HS 2f

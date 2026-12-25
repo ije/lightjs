@@ -64,6 +64,13 @@ Lgen_function_metadata:
   mask(B,D)
   jz(B,5f)
   plus(A,16)
+#ifdef __aarch64__
+  // Linterp_enter_derived keeps the header of a bytecode frame below these.
+  imm(B,FRAME_BYTES+16)
+  cmp A,B
+  hs 5f
+  mov A,B
+#endif
 5:
   st(A,R,FRAME_SIZE)
   ld(A,C,FUNC_FLAGS)

@@ -205,6 +205,8 @@ Linterp_caught:
   ldr x12,[S,INTERP_PC]
 Linterp_caught_frame:
   ldr x13,[x11,FRAME_CONSTS]
+  // The dispatch frame of a derived constructor has no code.
+  cbz x13,Linterp_caught_caller
   ldp x14,x15,[x13,CODE_HDR_CODE]
   cbz x15,Linterp_caught_caller
   // A native return address or the copied operands of JitResume point
