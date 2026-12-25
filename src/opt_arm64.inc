@@ -44,7 +44,7 @@
 #define OPT_AREA     0x3000  // outgoing frame including arguments
 #define OPT_ADDING   0x3008  // a mixed store may change the receiver shape
 #define OPT_CALL_MAP 0x1e08  // last call before each scheduled instruction
-#define OPT_KEYS     0x8000  // property names by SSA value
+#define OPT_KEYS     0x8000  // property names by SSA value, or the source of inlined arithmetic
 #define OPT_REUSED   0x3010
 #define OPT_FRAME    0x3018
 #define OPT_BRANCH   0x3020
@@ -134,7 +134,23 @@
 #define OPT_COLD     0x33d8  // header of a loop to leave in its first iteration, it has no feedback yet
 #define OPT_FRESH    0x33e8  // object and undefined for a constructor to inline
 #define OPT_ACCESS   0x33f0  // getter to inline once its lookup is in the graph
+#define OPT_NODEFER  0x33f8  // objects of constructors have to be real in this build
+#define OPT_DEFER    0x3500  // record of the innermost constructor whose object waits
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
+// The record of such a constructor, see opt_defer_arm64.inc.
+#define DEFER_THIS     0     // node that stands for the object
+#define DEFER_KIND     8     // shape of the fields so far
+#define DEFER_SNAPSHOT 16    // exit in front of the New
+#define DEFER_PLAN     24
+#define DEFER_COUNT    32
+#define DEFER_OUTER    40    // record of an enclosing constructor
+#define DEFER_DEPTH    48
+#define DEFER_DIAMOND  56    // OPT_DIAMOND, OPT_ARMS and OPT_BRANCH at the start
+#define DEFER_ARMS     64
+#define DEFER_BRANCH   72
+#define DEFER_BYTES    80
+#define DEFER_CHAIN    8     // most prototypes below Object.prototype
+#define DEFER_REGS     64
 #define OPT_MAX_SITES 6
 #define OPT_RETURNS  0x3340  // result phi for each of six inline depths
 
@@ -508,6 +524,8 @@ Lopt_supported:
 Lopt_fail:
   // A callee can pass the opcode scan and still need a feature the
   // inliner cannot represent. Rebuild with a call at that site.
+  ldr x0,[CTX,OPT_DEFER]
+  cbnz x0,Lopt_undefer
   ldr x0,[CTX,OPT_RETRY]
   ldr x1,[CTX,OPT_ARGS]
   cbz x1,3f

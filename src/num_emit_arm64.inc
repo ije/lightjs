@@ -128,9 +128,9 @@ Lnum_emit_next:
   b.LS Lnum_emit_next
   // The exit records follow the cold code.
   ldr x9,[x24,NUM_COMMON]
-  cbnz x9,Lnum_emit_common
+  cbnz x9,1f
   b Ljit_finish
-Lnum_emit_common:
+1:
   bl Ljit_cold_begin
   bl Ljit_here
   mov x1,x0

@@ -430,8 +430,10 @@ Lopt_inline:
   b.LO Lopt_fail
 4:
   ldr BCP,[x4,FNDESC_CODE]
-  add x0,x11,3
-  lsl x0,x0,2
+  mov x9,x11
+  bl Lopt_map_size
+  lsl x0,x11,2
+  mov x11,x9
   bl Ljit_alloc
   add x1,STA,x10,lsl 2
   mov STA,x0
@@ -748,6 +750,8 @@ Lopt_unknown_callee:
 // Keep the outgoing frame below the spill slots. The caller owns the
 // return snapshot, so an exit on the result cannot repeat the call.
 Lopt_invoke:
+  ldr x0,[CTX,OPT_DEFER]
+  cbnz x0,Lopt_undefer
   // Scans of a callee use w28.
   ldrh w28,[BCP]
   ldr x0,[CTX,OPT_BINDINGS]

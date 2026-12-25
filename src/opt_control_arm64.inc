@@ -364,8 +364,7 @@ Lopt_child_exit:
   ldr x11,[CTX,OPT_BRANCH]
   cbnz x11,Lopt_fail
   str x10,[CTX,OPT_BRANCH]
-  ldr x11,[CTX,OPT_NREGS]
-  add x11,x11,3
+  bl Lopt_map_size
   lsl x0,x11,2
   bl Ljit_alloc
   str x0,[CTX,OPT_SPLIT]

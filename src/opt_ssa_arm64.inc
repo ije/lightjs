@@ -41,6 +41,8 @@ Lopt_binary:
 // Reuse OPT_RESTART until the builder clears it (e.g. after a store).
 // A completed call needs a new snapshot at its continuation.
 Lopt_checkpoint:
+  ldr x0,[CTX,OPT_DEFER]
+  cbnz x0,Lopt_checkpoint_deferred
   ldr x0,[CTX,OPT_RESTART]
   cbz x0,1f
   str x0,[CTX,OPT_SNAPSHOT]
@@ -185,6 +187,15 @@ Lopt_handler_snapshot:
 // x0 = resume offset. Record live ids from STA and w24 in the snapshot
 // at CTX + OPT_SNAPSHOT. Both entries use x0-x7 as scratch.
 Lopt_snapshot:
+  ldr x1,[CTX,OPT_DEFER]
+  cbz x1,1f
+  mov x0,x1
+Lopt_checkpoint_deferred:
+  ldr x0,[x0,DEFER_SNAPSHOT]
+  str x0,[CTX,OPT_SNAPSHOT]
+  str x0,[CTX,OPT_RESTART]
+  ret
+1:
   ldr x1,[CTX,JIT_NREGS]
   add x1,x1,1
 10:
@@ -326,6 +337,7 @@ Lopt_build:
   str x0,[CTX,OPT_STRAIGHT]
   str xzr,[CTX,OPT_COLD]
   str xzr,[CTX,OPT_SITES]
+  str xzr,[CTX,OPT_NODEFER]
   ldr x0,[CTX,JIT_OPT]
 #ifdef LJS_VM_OPT_DEBUG
   system(js_vm_opt_allow)
@@ -333,6 +345,7 @@ Lopt_build:
   ldr x0,[CTX,JIT_OPT]
 #endif
 Lopt_rebuild:
+  str xzr,[CTX,OPT_DEFER]
   str xzr,[CTX,OPT_GETTER]
   str xzr,[CTX,OPT_ACCESS]
   ldr J,[CTX,JIT_OUT]

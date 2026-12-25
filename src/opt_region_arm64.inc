@@ -87,6 +87,7 @@ Lopt_plain_op:
   ldr x9,[CTX,OPT_BRANCH]
   cbz x9,0f
 7:
+  bl Lopt_deferred_access
   ldr x9,[CTX,OPT_BRANCH]
   cbz x9,8f
   cmp BCP,x9
@@ -272,6 +273,7 @@ Lopt_plain_op:
   bl Lopt_supported
   cbz w4,Lopt_unknown_arm
 806:
+  bl Lopt_deferred_access
   cmp w28,OP_GetNamed
   b.NE 807f
   bl Lopt_accessor

@@ -88,9 +88,10 @@ Lopt_check_ctor:
   cmp x10,x0
   b.EQ 4f
   ldr x10,[x10,PROTO]
-  eor x10,x10,OBJECT_TAG
+  and x10,x10,0xffffffffffff
   sub x0,x10,S
-  cmp x0,x24
+  mov x1,SCRIPT_BYTES
+  cmp x0,x1
   b.LO 3b
   b 7f
 4:

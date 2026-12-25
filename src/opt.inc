@@ -24,6 +24,7 @@
 #include "opt_operands_arm64.inc"
 #include "opt_exit_arm64.inc"
 #include "opt_emit_arm64.inc"
+#include "opt_defer_arm64.inc"
 #include "num_arm64.inc"
 #else
 #include "opt_regalloc_x64.inc"

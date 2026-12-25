@@ -232,8 +232,7 @@ Lopt_cond:
   b Lopt_next
 Lopt_save_arms:
   str x30,[sp,-16]!
-  ldr x11,[CTX,OPT_NREGS]
-  add x11,x11,3
+  bl Lopt_map_size
   lsl x0,x11,2
   bl Ljit_alloc
   str x0,[CTX,OPT_ARMS]
@@ -501,11 +500,12 @@ Lopt_return_join:
   ldr x1,[CTX,OPT_NREGS]
   add x1,x1,1
   ldr w2,[STA,x1,lsl 2]
+  mov x3,STA
   ldp STA,BCP,[sp],16
   ldrh w0,[BCP]
   cmp w0,OP_New
   b.NE 32f
-  mov w24,w2
+  bl Lopt_finish_new
   add BCP,BCP,IC_NEW+2
 32:
   ldp x0,x1,[sp],16

@@ -90,8 +90,7 @@ Lopt_split:
   str x0,[CTX,OPT_MUTABLE]
   str xzr,[CTX,OPT_RESTART]
   str xzr,[CTX,OPT_SNAPSHOT]
-  ldr x11,[CTX,OPT_NREGS]
-  add x11,x11,3
+  bl Lopt_map_size
   lsl x0,x11,2
   add x0,x0,DIAMOND_STATE
   bl Ljit_alloc
@@ -556,7 +555,8 @@ Lopt_merge:
   bl Lopt_live_at
   // Compare the two maps, including a live accumulator for a ternary.
   str w24,[STA,x14,lsl 2]
-  add x14,x14,1
+  bl Lopt_map_size
+  mov x14,x11
   ldr x9,[x10,DIAMOND_ARM]
   ldr x11,[x10,DIAMOND_EDGE]
   ldr x12,[x10,DIAMOND_MERGE]
@@ -567,6 +567,10 @@ Lopt_merge:
   ldr w4,[x9,x14,lsl 2]
   cmp w2,w4
   b.EQ 3f
+  // Fields of a waiting object are always live.
+  ldr x0,[CTX,OPT_NREGS]
+  cmp x14,x0
+  b.HI 2f
   mov x0,x14
   mov x3,x13
   bl Ljit_live_bit
