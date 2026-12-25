@@ -72,7 +72,7 @@ Lparse_class_body:
   cmp K,TOK_CLASS
   eq 101f
   // abstract class
-  invoke(Llex_next)
+  invoke(Lparse_erase_next)
 101:
   invoke(Llex_next)
   ld(B,SP,8)
@@ -131,6 +131,19 @@ Lparse_class_next:
   invoke(Llex_next)
   jump Lparse_class_next
 31:
+  typescript 312f
+  cmp K,64
+  eq 312f
+  ld(C,S,TOK_START)
+  keep(C,C)
+  addr(C,Lts_member)
+  invoke(Lparse_try)
+  take(C,D)
+  jz(A,312f)
+  imm(D,ERASED_MEMBER)
+  invoke(Lanalysis_erase)
+  jump Lparse_class_next
+312:
   parse_node AST_PROPERTY,48
   cmp K,64
   ne 311f
@@ -393,11 +406,15 @@ Lparse_class_index:
   take(B,A)
   ld(A,A,AST_D)
   jnz(A,Lcompile_reject)
+  keep(B,B)
   invoke(Lparse_group)
   cmp K,58
   ne Lcompile_reject
   invoke(Lparse_annotation)
   invoke(Lparse_semicolon)
+  take(C,D)
+  imm(D,ERASED_MEMBER)
+  invoke(Lanalysis_erase)
   jump Lparse_class_next
 Lparse_class_erased:
   take(B,A)

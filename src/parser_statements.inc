@@ -26,6 +26,8 @@ Lparse_program:
   st(A,R,FUNC_BODY)
   st(P,R,FUNC_END)
   invoke(Lparse_annex_vars)
+  ld(B,S,ANALYSIS)
+  jnz(B,Lanalysis_done)
   invoke(Ljsx_import)
   invoke(Lparse_scope_close)
   mov A,R
@@ -240,6 +242,9 @@ Lparse_loop_expression:
   st32(b,R,FUNC_LOOP_DEPTH)
   leave
 Lparse_statement_as:
+  ld(B,S,ANALYSIS)
+  jnz(B,Lparse_statement_analyzed)
+Lparse_statement_body:
   entry
   check_stack 0,Lcompile_limit
   mov R,A

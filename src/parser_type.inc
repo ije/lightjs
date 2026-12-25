@@ -65,6 +65,7 @@ Ltype_accessors:
   .ascii "set"
   .byte 0
 Lis_word: .asciz "is"
+Ltype_abstract: .asciz "abstract"
 Limplements_word: .asciz "implements"
 .p2align 2
 #define MODIFIER_ACCESS   3
@@ -148,14 +149,14 @@ Lparse_type_list:
   eq Lparse_group
   ret
 // Skip a bracketed group and read the next token.
-Lparse_group:
+erased Lparse_group,ERASED_TYPE
   entry
   invoke(Lparse_brackets)
   invoke(Llex_next)
   leave
 
 // K is the colon of a type annotation.
-Lparse_annotation:
+erased Lparse_annotation,ERASED_TYPE
   entry
   invoke(Llex_next)
   jump 1f
@@ -170,6 +171,12 @@ Lparse_type:
   jnz(A,2f)
   invoke(Llex_next)
   invoke(Ltype_plain)
+  // T extends infer U extends V ? X : Y
+  cmp K,TOK_EXTENDS
+  ne 1f
+  invoke(Llex_next)
+  invoke(Ltype_plain)
+1:
   parse_expect 63
   invoke(Lparse_type)
   parse_expect 58
@@ -180,6 +187,16 @@ Lparse_type:
 // A function, constructor, union or intersection type.
 Ltype_plain:
   entry
+  cmp K,TOK_NAME
+  ne 11f
+  parse_word Ltype_abstract
+  ne 4f
+  ld(B,S,TOK_START)
+  invoke(Lparse_peek)
+  cmp A,TOK_NEW
+  ne 4f
+  invoke(Llex_next)
+11:
   cmp K,TOK_NEW
   ne 1f
   invoke(Llex_next)
@@ -202,12 +219,16 @@ Ltype_plain:
   leave
 3:
   // Only a type that starts with a group can turn out to be a function. In
-  // (x): A | (B) => x the arrow belongs to the value.
+  // (x): A | (B) => x and (x): (() => B) => x the arrow belongs to the value.
   cmp K,40
   ne 4f
+  invoke(Ltype_parameters)
+  mov R,A
   invoke(Lparse_group)
+  jz(R,31f)
   cmp K,TOK_ARROW
   eq 21b
+31:
   invoke(Ltype_postfix)
   jump 7f
 4:
@@ -233,11 +254,63 @@ Ltype_plain:
 9:
   leave
 
+// Tell the parameters of a function type from a type in parentheses.
+// In: K = (
+// Out: A = 1 if these can be parameters, or 0
+// Preserves: P, K
+Ltype_parameters:
+  entry
+  ld(R,S,TOK_START)
+  invoke(Llex_next)
+  cmp K,41
+  eq 3f
+  cmp K,TOK_SPREAD
+  eq 3f
+  cmp K,TOK_NAME
+  eq 1f
+  cmp K,TOK_THIS
+  eq 1f
+  cmp K,91
+  eq 11f
+  cmp K,123
+  ne 2f
+11:
+  invoke(Lparse_group)
+  jump 12f
+1:
+  invoke(Llex_next)
+12:
+  cmp K,41
+  eq 3f
+  cmp K,44
+  eq 3f
+  cmp K,58
+  eq 3f
+  cmp K,61
+  eq 3f
+  cmp K,63
+  eq 3f
+2:
+  imm(A,0)
+  jump 4f
+3:
+  imm(A,1)
+4:
+  mov P,R
+  mov R,A
+  invoke(Llex_next)
+  mov A,R
+  leave
+
 Ltype_operand:
   entry
 1:
   cmp K,TOK_NAME
   ne Ltype_literal
+  typescript 11f
+  type_word Lts_keyword_types
+  jnz(A,Lts_keyword_type)
+11:
   type_word Ltype_operators
   jz(A,Ltype_word)
   mov R,A
@@ -279,6 +352,11 @@ Ltype_operand:
   cmp K,45
   eq 1b
   jump Ltype_named
+Lts_keyword_type:
+  invoke(Llex_next)
+  cmp K,TOK_NAME
+  eq Ltype_named
+  jump Ltype_suffix
 Ltype_word:
   invoke(Llex_next)
 Ltype_named:
@@ -361,6 +439,13 @@ Ltype_suffix:
   invoke(Llex_next)
 8:
   invoke(Ltype_members)
+  typescript 81f
+  ld(A,S,TOK_NL)
+  jnz(A,81f)
+  cmp K,TOK_LE
+  eq 81f
+  invoke(Lparse_type_list)
+81:
   cmp K,58
   ne Ltype_suffix
   byte(a,P,0)
@@ -433,7 +518,7 @@ Lparse_type_arguments:
 
 // A non-null assertion or type arguments after an expression.
 // Out: A = 1 if one was skipped
-Lparse_erased_suffix:
+erased Lparse_erased_suffix,ERASED_TYPE
   entry
   cmp K,33
   ne 1f
@@ -443,7 +528,7 @@ Lparse_erased_suffix:
   jump 2f
 1:
   cmp K,58
-  ne 3f
+  ne 4f
   byte(a,P,0)
   cmp A,58
   ne 3f
@@ -453,6 +538,15 @@ Lparse_erased_suffix:
   leave
 3:
   imm(A,0)
+  leave
+4:
+  typescript 3b
+  ld(A,S,TOK_START)
+  byte(a,A,0)
+  cmp A,60
+  ne 3b
+  addr(C,Lts_arguments)
+  invoke(Lparse_try)
   leave
 
 // Look for a type declaration or an abstract class. Each was a syntax error
@@ -510,7 +604,7 @@ Lparse_type_head:
 
 // In: A = 1 for type, 2 for interface
 // Out: A = empty statement
-Lparse_type_declaration:
+erased Lparse_type_declaration,ERASED_STATEMENT
   entry
   mov R,A
   invoke(Llex_next)
@@ -535,7 +629,7 @@ Lparse_type_declaration:
   leave
 
 // The references after extends or implements.
-Lparse_type_names:
+erased Lparse_type_names,ERASED_TYPE
   entry
 1:
   invoke(Llex_next)
@@ -598,18 +692,30 @@ Lparse_arrow_head:
 
 // K is a colon after a closing parenthesis. Skip the return type of an arrow
 // function unless the colon belongs to a conditional or a case.
-// Preserves: A when there is no return type
+// Preserves: A, which an operator before the parentheses still reads
 Lparse_arrow_type:
   byte(b,P,0)
   cmp B,58
   eq 1f
   ld(B,S,PARSE_NO_IN)
   mask(B,NO_IN_COLON)
-  jnz(B,1f)
+  jnz(B,2f)
   entry
+  mov R,A
   invoke(Lparse_annotation)
   cmp K,TOK_ARROW
   ne Lcompile_reject
+  jump 3f
+2:
+  typescript 1f
+  entry
+  mov R,A
+  addr(C,Lts_conditional)
+  invoke(Lparse_look)
+  jz(A,3f)
+  invoke(Lparse_annotation)
+3:
+  mov A,R
   leave
 1:
   ret
@@ -671,7 +777,7 @@ Lparse_async_generic:
 // Out: A = last modifier (index in Ltype_modifiers), with
 //   MODIFIER_SEEN_ABSTRACT added after abstract
 // In: A = last modifier so far
-Lparse_modifiers:
+erased Lparse_modifiers,ERASED_MODIFIER
   entry
   mov R,A
 1:
@@ -721,7 +827,7 @@ Lparse_modifiers:
 // a field type.
 // Out: K = ( for a method, A = 1 if the member can only be a field or an
 //   optional method
-Lparse_member_type:
+erased Lparse_member_type,ERASED_TYPE
   entry
   imm(R,0)
   cmp K,63
@@ -771,7 +877,7 @@ Lparse_method_type:
   leave
 
 // Skip an abstract class member.
-Lparse_erased_member:
+erased Lparse_erased_member,ERASED_MEMBER
   entry
   cmp K,TOK_NAME
   ne 1f
@@ -814,7 +920,7 @@ Lparse_erased_member:
 // Skip a type-only import or export specifier. The word type can also be
 // the name: { type }, { type as x } and { type as as }.
 // Out: A = 1 if one was skipped, or 0 with K unchanged
-Lparse_type_specifier:
+erased Lparse_type_specifier,ERASED_SPECIFIER
   entry
   cmp K,TOK_NAME
   ne 5f
@@ -862,7 +968,7 @@ Lparse_type_specifier:
 // module is loaded.
 // In: K = token after type
 // Out: A = empty statement
-Lparse_type_import:
+erased Lparse_type_import,ERASED_STATEMENT
   entry
   cmp K,TOK_NAME
   ne 1f
@@ -899,7 +1005,7 @@ Lparse_type_end:
   invoke(Lparse_semicolon)
   parse_node AST_EMPTY,16
   leave
-Lparse_type_export:
+erased Lparse_type_export,ERASED_STATEMENT
   entry
   cmp K,123
   ne 1f

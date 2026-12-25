@@ -609,6 +609,116 @@ static void jsx(void) {
   ljs_free(s);
 }
 
+// Whether token I of A has the text.
+static int is_token(const ljs_analysis *a, size_t i, const char *text) {
+  const ljs_token *t = a->tokens + i;
+  return i < a->token_count && t->end - t->start == strlen(text) && !strncmp(a->code + t->start, text, strlen(text));
+}
+
+static void analysis(void) {
+  static const struct { const char *source, *code; } types[] = {
+#include "types.inc"
+  };
+  ljs_analysis *a;
+  size_t offset;
+  const char *message;
+  for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
+    int status = ljs_analyze(&a, types[i].source, LJS_ANALYZE_TYPESCRIPT, NULL, NULL);
+    if (status || strcmp(a->code, types[i].code)) fprintf(stderr, "%s\n%s\n", types[i].source, status ? "error" : a->code);
+    CHECK(!status && !strcmp(a->code, types[i].code));
+    ljs_free_analysis(a);
+  }
+  static const struct { int flags; const char *source; size_t offset; const char *message; } bad[] = {
+    {1, "a\n  const enum A { b }", 4, "`enum`"}, {1, "export enum A {}", 0, "`enum`"},
+    {1, "namespace A { export const b = 1 }", 0, "`namespace`"}, {1, "export namespace A.B { c() }", 0, "`namespace`"},
+    {1, "class A { constructor(a, readonly b = 1) {} }", 25, "properties"}, {1, "class A { b(@c d) {} }", 12, "decorators"},
+    {1, "import a = require('b')", 0, "`import a = b`"}, {1, "export = a", 0, "`export =`"},
+    {1, "function f() { return <T\n>x }", 22, "assertion"},
+    {0, "a b", 2, NULL}, {0, "let x: = 1", 7, NULL}, {0, "import a from b", 14, NULL}, {0, "f<T>()", 6, NULL},
+    {0, "import 'a'; a b", 14, NULL}, {0, "return 1; import 'a'", 0, NULL}, {0, "<a/>", 4, NULL},
+    {LJS_ANALYZE_MODULE, "return", 0, NULL}, {LJS_ANALYZE_SCRIPT, "import 'a'", 7, NULL},
+  };
+  for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    int status = ljs_analyze(&a, bad[i].source, bad[i].flags, &offset, &message);
+    if (status != LJS_INVALID || offset != bad[i].offset) fprintf(stderr, "%s: %d at %zu\n", bad[i].source, status, offset);
+    CHECK(status == LJS_INVALID && !a && offset == bad[i].offset);
+    CHECK(bad[i].message ? message && strstr(message, bad[i].message) : !message);
+  }
+  const char *source = "#!/x\nimport a, { from as b } from \"\\x61\"; import 'c' with { odd: 'yes' }; import defer * as d from 'd';\n"
+    "import source e from 'e'; import source from 'f'; export { g } from 'g'; export * from 'h'; export * as i from 'i';\n"
+    "import('j', { with: {} }); import.defer('k'); import(l); a.import('m'); export const n = { import: 'n', o() { import('o') } }";
+  CHECK(!ljs_analyze(&a, source, 0, NULL, NULL) && a->module && !a->script && !strcmp(a->code, source));
+  static const struct { const char *specifier; int kind; const char *start; } requests[] = {
+    {"a", LJS_REQUEST_IMPORT, "import a, { from as b } from \"\\x61\";"}, {"c", LJS_REQUEST_IMPORT, "import 'c' with { odd: 'yes' };"},
+    {"d", LJS_REQUEST_DEFER, "import defer * as d from 'd';"}, {"e", LJS_REQUEST_SOURCE, "import source e from 'e';"},
+    {"f", LJS_REQUEST_IMPORT, "import source from 'f';"}, {"g", LJS_REQUEST_EXPORT, "export { g } from 'g';"},
+    {"h", LJS_REQUEST_EXPORT_ALL, "export * from 'h';"}, {"i", LJS_REQUEST_EXPORT, "export * as i from 'i';"},
+    {"j", LJS_REQUEST_DYNAMIC, "import('j', { with: {} })"}, {"k", LJS_REQUEST_DYNAMIC_DEFER, "import.defer('k')"},
+    {"o", LJS_REQUEST_DYNAMIC, "import('o')"},
+  };
+  CHECK(a->request_count == sizeof requests / sizeof *requests);
+  for (size_t i = 0; i < a->request_count; i++) {
+    ljs_request *r = a->requests + i;
+    CHECK(!strcmp(r->specifier, requests[i].specifier) && r->kind == requests[i].kind);
+    CHECK(r->end - r->start == strlen(requests[i].start) && !strncmp(source + r->start, requests[i].start, r->end - r->start));
+    CHECK(strchr("'\"", source[r->specifier_start]) && source[r->specifier_start] == source[r->specifier_end - 1]);
+  }
+  ljs_free_analysis(a);
+  // A CommonJS file has the same offsets.
+  CHECK(!ljs_analyze(&a, "x = /[/]/g; `a${b}c`; if (y) z(1, 2); return () => {\n  z }", 0, NULL, NULL) && a->script && !a->module);
+  CHECK(is_token(a, 0, "x") && a->tokens[0].flags == LJS_TOKEN_STATEMENT && a->tokens[0].next == 4);
+  CHECK(is_token(a, 2, "/[/]/g") && a->tokens[2].kind == LJS_TOKEN_REGEXP);
+  CHECK(is_token(a, 4, "`a${") && a->tokens[4].kind == LJS_TOKEN_TEMPLATE && is_token(a, 6, "}c`") && a->tokens[4].next == 8);
+  CHECK(is_token(a, 8, "if") && a->tokens[8].next == 19 && is_token(a, 14, "1") && a->tokens[14].next == 15);
+  CHECK(is_token(a, 19, "return") && a->tokens[19].flags == LJS_TOKEN_STATEMENT && is_token(a, a->token_count - 2, "z"));
+  CHECK(a->tokens[a->token_count - 2].flags == (LJS_TOKEN_NEWLINE | LJS_TOKEN_STATEMENT | LJS_TOKEN_FUNCTION));
+  ljs_free_analysis(a);
+  CHECK(!ljs_analyze(&a, "<a b=\"/c\" {...d}>e's {f} `g</a>", LJS_ANALYZE_JSX, NULL, NULL) && a->jsx == 2);
+  CHECK(is_token(a, 3, "=") && is_token(a, 4, "\"/c\"") && a->tokens[4].kind == LJS_TOKEN_STRING);
+  CHECK(is_token(a, 9, ">") && is_token(a, 10, "{") && is_token(a, 12, "}"));
+  ljs_free_analysis(a);
+  CHECK(!ljs_analyze(&a, "class A extends B { a: T; b = 1; c }", LJS_ANALYZE_TYPESCRIPT | LJS_ANALYZE_ASSIGN, NULL, NULL));
+  CHECK(!strcmp(a->code, "class A extends B {       b = 1;   }") && a->field == 27);
+  ljs_free_analysis(a);
+  // A source that is cut or joined anywhere
+  source = "\"use strict\"; import type { A } from \"a\"; import b, { type C, d } from \"b\" with { type: \"json\" }\n"
+    "abstract class E<T extends { [k in keyof A]?: `a${T}` }> extends F<T>(1) implements G { static #a?: T = <T,>(x: T): x is T => x!;"
+    " declare b; get c(): T { return 1 as any } [k: string]: any; f(): void; f(this: T, a?: b) {} }\n"
+    "const h = async <T,>({ a, b: [c] }: { a: 1 }, ...d: T[]): Promise<() => T> => <a.b<T> c=\"&amp;\" {...d} key={`e${f}`}>&lt; g {h /* i */} <></>\n"
+    " j {...k}</a.b>;\nexport default function* (a = /[/]/g.test(b) ? (c) : d => e) { for (const x of y as any) yield x satisfies T }\n"
+    "declare module \"x\" { export = y } export type { Z }; type \xc3\xa9 = \"\xf0\x9f\x98\x80\" extends infer U extends string ? (new () => U)[] : -1n\n"
+    "a < b > (c); f<T>(1)";
+  size_t length = strlen(source);
+  char *copy = malloc(length + 1);
+  int status = ljs_analyze(&a, source, 3, &offset, NULL);
+  if (status) fprintf(stderr, "%d at %s\n", status, source + offset);
+  CHECK(!status && a->jsx == 7);
+  ljs_free_analysis(a);
+  for (size_t i = 0; i <= length; i++) {
+    memcpy(copy, source, length + 1);
+    copy[i] = 0;
+    for (int flags = 0; flags < 4; flags++) {
+      ljs_analyze(&a, copy, flags, &offset, NULL);
+      ljs_free_analysis(a);
+      CHECK(offset <= i);
+      ljs_analyze(&a, source + i, flags, &offset, NULL);
+      ljs_free_analysis(a);
+      CHECK(offset <= length - i);
+    }
+  }
+  free(copy);
+  static const char *const deep[] = {"(", "[", "{", "a=>", "!", "<a>", "if(a)", "`${", "let x:(", "namespace a{", "f<a,", "a<", "a?(b):("};
+  for (size_t i = 0; i < sizeof deep / sizeof *deep; i++) {
+    // Type arguments that fail are read again.
+    size_t n = strlen(deep[i]), times = i < 10 ? 50000 : 1000;
+    copy = malloc(n * times + 1);
+    for (size_t k = 0; k < times; k++) memcpy(copy + n * k, deep[i], n);
+    copy[n * times] = 0;
+    CHECK(ljs_analyze(&a, copy, 1, NULL, NULL) && !a);
+    free(copy);
+  }
+}
+
 // A host call that runs a script: its value, its error and its own host calls.
 static void context(void) {
   ljs_value out;
@@ -1548,7 +1658,7 @@ static void snapshots(void) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"nesting", nesting},
-    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
+    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };

@@ -189,6 +189,11 @@ Lparse_var_next:
   ld32(c,B,AST_POS)
   st32(c,A,VAR_INIT)
   invoke(Llex_next)
+  cmp K,33
+  ne 120f
+  typescript Lcompile_reject
+  invoke(Lparse_erase_next)
+120:
   cmp K,58
   ne 122f
   invoke(Lparse_variable_type)

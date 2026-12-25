@@ -71,6 +71,12 @@ Ljsx_ahead:
   leave
 4:
   imm(A,0)
+  typescript 5f
+  // Without JSX it can also be the assertion <T>x.
+  addr(C,Lts_arrow)
+  invoke(Lparse_look)
+  xorq(A,1)
+5:
   leave
 
 // Continue Lparse_primary at <.
@@ -93,6 +99,9 @@ Ljsx_element:
   mov R,A
   invoke(Ljsx_tag)
   st(A,R,AST_B)
+  typescript 1f
+  invoke(Lparse_type_list)
+1:
   parse_node AST_OBJECT,40
   ld(B,R,AST_B)
   st(A,B,AST_NEXT)

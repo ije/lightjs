@@ -1,5 +1,8 @@
 // Module items use the same requests, slots and sorted exports as the linker.
 Lparse_module_item:
+  ld(B,S,ANALYSIS)
+  jnz(B,Lparse_module_item_analyzed)
+Lparse_module_item_body:
   entry
   cmp K,TOK_EXPORT
   eq Lparse_export
@@ -341,6 +344,9 @@ Lparse_specifier:
   take(B,A)
   cmp K,TOK_STRING
   ne Lcompile_reject
+  // The host of an analysis can know other attributes.
+  ld(C,S,ANALYSIS)
+  jnz(C,31f)
   addr(A,Limport_type_word)
   system(strcmp)
   jnz(A,Lresolution)
@@ -349,6 +355,7 @@ Lparse_specifier:
   invoke(Lmodule_type)
   jz(A,Lresolution)
   st(A,R,MODULE_DEP_TYPE)
+31:
   invoke(Llex_next)
   cmp K,44
   ne 4f
@@ -402,7 +409,7 @@ Lparse_export_default:
   invoke(Lparse_type_head)
   cmp A,3
   ne 11f
-  invoke(Llex_next)
+  invoke(Lparse_erase_next)
 11:
   // A named declaration exports its own live binding.
   ld(B,S,TOK_START)

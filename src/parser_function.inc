@@ -397,11 +397,11 @@ Lparse_function_scope:
   ld(A,R,FUNC_FLAGS)
   mask(A,FUNC_FLAG_ARROW)
   jnz(A,Lcompile_reject)
-  invoke(Llex_next)
+  invoke(Lparse_erase_next)
   parse_annotation
   cmp K,44
   ne Lparse_parameters_close
-  invoke(Llex_next)
+  invoke(Lparse_erase_next)
 311:
   cmp K,41
   eq Lparse_parameters_close
@@ -433,7 +433,10 @@ Lparse_parameter_next:
   jump 47f
 46:
   cmp K,TOK_NAME
-  ne Lcompile_reject
+  ne Lts_parameter_other
+  ld(A,S,ANALYSIS)
+  jnz(A,Lts_parameter)
+Lparse_parameter_name:
   ld(A,S,TOK_VALUE)
   imm(B,0)
   invoke(Lparse_declare)
@@ -446,7 +449,7 @@ Lparse_parameter_next:
   ld(B,R,FUNC_FLAGS)
   mask(B,FUNC_FLAG_REST)
   jnz(B,Lcompile_reject)
-  invoke(Llex_next)
+  invoke(Lparse_erase_next)
   parse_annotation
   cmp K,61
   eq Lcompile_reject
@@ -704,6 +707,8 @@ Lparse_function_block:
 620:
   ld(B,S,DEBUG_STATE)
   jnz(B,621f)
+  ld(B,S,ANALYSIS)
+  jnz(B,621f)
   invoke(Lparse_preparse_body)
   jnz(A,622f)
 621:
@@ -715,6 +720,7 @@ Lparse_function_block:
   // The token after a closing brace uses the outer await/yield context.
   imm(K,-1)
 Lparse_function_finish:
+  invoke(Lanalysis_function)
   invoke(Lparse_annex_vars)
   take(B,C)
   st(B,S,PARSE_NO_IN)
@@ -748,8 +754,35 @@ Lparse_function_finish:
   ld(A,R,FUNC_PARENT)
   st(A,S,PARSE_FN)
   cmp K,-1
-  ne 65f
+  ne 641f
   invoke(Llex_next)
+  jump 65f
+641:
+  // So does a yield or await after an expression body. Read it again.
+  cmp K,TOK_NAME
+  eq 642f
+  cmp K,TOK_UNSUPPORTED
+  eq 642f
+  cmp K,TOK_YIELD
+  eq 642f
+  cmp K,TOK_AWAIT
+  ne 65f
+642:
+  ld(A,S,TOK_VALUE)
+  ld32(a,A,NAME_TOKEN)
+  cmp A,TOK_YIELD
+  eq 643f
+  cmp A,TOK_AWAIT
+  ne 65f
+643:
+  ld(A,S,TOK_PREV_END)
+  ld(B,S,TOK_NL)
+  keep(A,B)
+  ld(P,S,TOK_START)
+  invoke(Llex_next)
+  take(A,B)
+  st(A,S,TOK_PREV_END)
+  st(B,S,TOK_NL)
 65:
   take(A,B)
   jz(A,7f)

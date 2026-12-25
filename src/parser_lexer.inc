@@ -203,6 +203,9 @@ Llex_keywords:
 // Clobbers: A, B, C, D, E, F, G, H, T, J
 // Preserves: S, R
 Llex_next:
+  ld(A,S,ANALYSIS)
+  jnz(A,Llex_record)
+Llex_token:
   st(P,S,TOK_PREV_END)
   imm(A,0)
   st(A,S,TOK_NL)

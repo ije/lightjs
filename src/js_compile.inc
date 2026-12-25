@@ -15,6 +15,11 @@ ext(js_compile):
   plus_far A,COMPILED_START
   st(A,S,HEAP)
   invoke(Lresult_shape)
+  ld(A,S,ANALYSIS)
+  jz(A,1f)
+  ld(A,S,MODULE_HOST)
+  jnz(A,Lcompile_modules)
+1:
   invoke(Lcompile_script)
 #ifdef __aarch64__
   adr A,Lappend_string

@@ -116,6 +116,9 @@ Lparse_call:
   st(B,A,AST_B)
   mov R,A
   invoke(Llex_next)
+  cmp K,60
+  eq Lts_optional
+Lparse_optional_call:
   cmp K,40
   eq 51f
   cmp K,91
@@ -158,6 +161,10 @@ Lparse_call:
   cmp K,33
   eq 81f
   cmp K,58
+  eq 81f
+  cmp K,60
+  eq 81f
+  cmp K,TOK_SHL
   ne 9f
 81:
   invoke(Lparse_erased_suffix)

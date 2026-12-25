@@ -59,6 +59,13 @@ const f = (a?) => a; r = f(1) === 1
 const f = (): number => 5; r = f() === 5
 const f = (a): a is string => a; r = f(5) === 5
 const f = (a): A | (B) => a; r = f(5) === 5
+const f = (a): (() => void) => { return a } ; r = f(5) === 5
+const f = (a): (<T>(a: T) => T) => a; r = f(5) === 5
+let x: ({a}: T, [b]: U) => void = 1, y: ([c]) => void = 2, z: (this: T) => void = 3; r = x + y + z === 6
+let x: abstract new () => T = 1; r = x === 1
+let x: T extends infer U extends string ? U : V = 1; r = x === 1
+function* f() { "use strict"; const g = a => a\\n yield 5 } r = [...f()][0] === 5
+async function f() { "use strict"; const g = a => a\\n await 5 } r = f() instanceof Promise
 const f = (a,): number => a; r = f(5) === 5
 const f = (a, ...b: number[]): number => b.length; r = f(5, 6) === 1
 const f = (...b: number[]) => b.length; r = f(5, 6) === 2
@@ -157,6 +164,8 @@ let x: a = 1 / 2 / 1; r = x === .5
 using y: T = null; r = true
 `
 const bad = `
+(a ?? (c): d => 1)
+a || (c): d => 1
 "a" as string + "b"
 let x: = 1
 let x: !!@@ hello @@ !! = "Hello"

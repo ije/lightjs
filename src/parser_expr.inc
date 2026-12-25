@@ -58,6 +58,9 @@ Lparse_lazy_expression:
 // Clobbers: B, C, D, E, F, G, H, T, P, J
 // Preserves: S, R
 Lparse_assign:
+  ld(A,S,ANALYSIS)
+  jnz(A,Lparse_assign_analyzed)
+Lparse_assign_body:
   entry
   check_stack 0,Lcompile_limit
   cmp K,TOK_YIELD
@@ -264,6 +267,8 @@ Lparse_assign_in:
   minus(B,TOK_NAME)
   cmp B,TOK_STRING-TOK_NAME
   hi 2f
+  ld(B,S,ANALYSIS)
+  jnz(B,2f)
   byte(b,P,0)
   cmp B,41
   eq Lparse_primary
@@ -477,8 +482,16 @@ Lparse_binary_as:
   jnz(D,Lparse_binary_end)
   mov R,A
   parse_word Las_word
+  eq 3f
+  typescript 4f
+  parse_word Lts_satisfies_word
+  eq 3f
+4:
   mov A,R
-  ne Lparse_binary_end
+  jump Lparse_binary_end
+3:
+  ld(A,S,TOK_START)
+  keep(A,R)
   invoke(Llex_next)
   cmp K,TOK_CONST
   ne 1f
@@ -487,6 +500,9 @@ Lparse_binary_as:
 1:
   invoke(Lparse_type)
 2:
+  take(C,R)
+  imm(D,ERASED_AS)
+  invoke(Lanalysis_erase)
   // The result is no assignment target or operand of a tighter operator.
   cmp K,61
   eq Lcompile_reject
@@ -500,7 +516,9 @@ Lparse_binary_as:
   byte(b,B,0)
   cmp B,7
   ls Lparse_binary_next
-  jump Lcompile_reject
+  // TypeScript has (x as T) + 1 without parentheses.
+  typescript Lcompile_reject
+  jump Lparse_binary_next
 
 Lparse_await_flags:
   ld(B,S,PARSE_FN)
@@ -543,6 +561,9 @@ Lparse_unary:
   mov A,R
   leave
 10:
+  cmp K,60
+  eq Lts_assertion
+Lparse_unary_operator:
   imm(B,0)
   cmp K,33
   eq 1f
