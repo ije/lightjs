@@ -1,6 +1,8 @@
 // Products, quotients and radix conversion pack two scratch words into one
 // 64-bit limb. Sizes are in bytes, and low limbs come first.
 #define LIMBS_SPLIT 40*8
+// Quotients from this size on are divided recursively.
+#define DIVIDE_SPLIT 40*8
 
 // C:A = A * src
 .macro wide_mul src
@@ -393,10 +395,9 @@ Llimbs_multiply:
 1:
   cmp E,LIMBS_SPLIT
   lo 2f
-  // The scratch takes five times the smaller operand.
+  // The scratch takes four times the smaller operand.
   mov A,E
   shlq(A,2)
-  plus(A,E)
   plus(A,T)
   mov B,S
   plus(B,SCRIPT_SIZE)
@@ -421,34 +422,19 @@ Llimbs_multiply:
   keep(K,R)
   keep(E,T)
   keep(P,P)
-  mov D,R
-  minus(D,K)
-  mov R,E
-  cmp D,E
-  hs 7f
-  // Pad the last block with zeros.
-  mov A,T
-  plus(A,E)
-  plus(A,E)
-  mov B,K
-  mov K,A
-6:
-  imm(C,0)
-  jz(D,61f)
-  ld(C,B,0)
-  plus(B,8)
-  minus(D,8)
-61:
-  st(C,A,0)
-  plus(A,8)
-  minus(E,8)
-  jnz(E,6b)
-7:
   mov P,T
-  plus(T,R)
-  plus(T,R)
-  plus(T,R)
+  plus(T,E)
+  plus(T,E)
+  minus(R,K)
+  cmp R,E
+  hs 6f
+  // The last block is smaller.
+  invoke(Llimbs_multiply)
+  jump 7f
+6:
+  mov R,E
   invoke(Llimbs_karatsuba)
+7:
   take(P,B)
   take(E,T)
   mov A,P
@@ -527,10 +513,30 @@ Llimbs_reciprocal:
 #endif
   ret
 
-// Divide by Knuth's algorithm D.
-// In: P, K = dividend and divisor, B, E = their sizes, B >= E, J = quotient
-// Out: P = remainder of size E, J = quotient of size B - E + 8
-// Clobbers: A-H, T. The divisor is shifted.
+// Shift the limbs from A right by D < 64 bits. The limb above them gives
+// the top bits.
+// In: E = size, not 0
+// Clobbers: A, C, E, F
+Llimbs_shr:
+  ld(C,A,0)
+  shr_d C
+  ld(F,A,8)
+  shlq(F,1)
+  xorq(D,63)
+  shl_d F
+  xorq(D,63)
+  bits(C,F)
+  st(C,A,0)
+  plus(A,8)
+  minus(E,8)
+  jnz(E,Llimbs_shr)
+  ret
+
+// In: P, K = dividend and divisor, B, E = their sizes, B >= E, J = quotient,
+//     T = scratch. One more limb follows each operand.
+// Out: P = remainder of size E, J = quotient of size B - E + 8,
+//      D = shift that normalized the divisor. The divisor stays shifted.
+// Clobbers: A-H, T
 Llimbs_divide:
   entry
   mov R,B
@@ -545,15 +551,229 @@ Llimbs_divide:
   xor D,63
 #endif
   keep(E,D)
+  keep(P,J)
   plus(B,P)
   mov A,P
   invoke(Llimbs_shl)
-  ld(B,SP,0)
-  plus(B,K)
+  mov B,K
+  plus(B,E)
   mov A,K
   invoke(Llimbs_shl)
+  cmp R,DIVIDE_SPLIT
+  lo 1f
+  cmp E,DIVIDE_SPLIT
+  lo 1f
+  // Products in the scratch have at most the size of the divisor.
+  mov A,T
+  plus(A,E)
+  mov B,S
+  plus(B,SCRIPT_SIZE)
+  cmp A,B
+  ls 2f
+1:
+  mov B,E
+  invoke(Llimbs_knuth)
+  jump 5f
+2:
+  // Start with the odd block of the quotient, then divide by whole blocks.
+  plus(R,8)
+  plus(P,R)
+  plus(J,R)
+3:
+  cmp R,E
+  ls 4f
+  minus(R,E)
+  jump 3b
+4:
+  minus(P,R)
+  minus(J,R)
+  keep(T,T)
+  invoke(Llimbs_divide_block)
+  take(T,A)
+  ld(E,SP,16)
+  mov R,E
+  ld(A,SP,8)
+  cmp J,A
+  ne 4b
+5:
+  take(P,J)
+  ld(E,SP,0)
+  ld(D,SP,8)
+  mov A,P
+  invoke(Llimbs_shr)
+  take(E,D)
+  leave
+
+// Divide R + E bytes at P by the normalized divisor.
+// In: P = dividend, K = divisor, E = its size, J = quotient,
+//     R = its size, not 0 or above E, T = scratch
+// Out: P = remainder, G = quotient limb above J, 0 or 1
+// Clobbers: A-H, T
+Llimbs_divide_block:
+  entry
+  cmp R,DIVIDE_SPLIT
+  hs 4f
+  imm(G,0)
+  mov A,P
+  plus(A,R)
+  mov B,E
+1:
+  // Compare the top of the dividend with the divisor.
+  minus(B,8)
+  mov C,A
+  plus(C,B)
+  ld(C,C,0)
+  mov D,K
+  plus(D,B)
+  ld(D,D,0)
+  cmp C,D
+  lo 3f
+  ne 2f
+  jnz(B,1b)
+2:
+  keep(E,E)
+  mov B,A
+  mov F,K
+  invoke(Llimbs_sub)
+  take(E,A)
+  imm(G,1)
+3:
+  keep(G,G)
+  mov B,E
+  minus(R,8)
+  invoke(Llimbs_knuth)
+  take(G,A)
+  leave
+4:
+  mov H,E
+  minus(H,R)
+  jz(H,5f)
+  // A divisor of the size of the quotient estimates it.
+  invoke(Llimbs_divide_step)
+  leave
+5:
+  // Divide for each half of the quotient.
+  mov H,R
+  shrq(H,4)
+  shlq(H,3)
+  keep(H,E)
+  keep(T,T)
+  plus(P,H)
+  plus(J,H)
+  minus(R,H)
+  invoke(Llimbs_divide_step)
+  take(T,A)
+  take(H,E)
+  minus(P,H)
+  minus(J,H)
+  mov R,H
+  keep(G,G)
+  invoke(Llimbs_divide_step)
+  take(G,A)
+  leave
+
+// Divide by the divisor without its low H bytes, then correct the quotient
+// and the remainder for them.
+// In: like Llimbs_divide_block, H = size, not 0 or above E - R
+// Out: P = remainder, G = quotient limb above J, 0 or 1
+// Clobbers: A-H, T
+Llimbs_divide_step:
+  entry
+  keep(E,H)
+  keep(T,T)
+  plus(P,H)
+  plus(K,H)
+  minus(E,H)
+  invoke(Llimbs_divide_block)
+  ld(H,SP,24)
+  minus(P,H)
+  minus(K,H)
+  ld(T,SP,0)
+  keep(G,G)
+  keep(P,R)
+  mov E,R
+  mov R,H
+  mov P,T
+  plus(T,R)
+  plus(T,E)
+  invoke(Llimbs_multiply)
+  take(P,R)
+  ld(T,SP,32)
+  plus(T,P)
+  mov A,P
+  ld(F,SP,16)
+  ld(E,SP,40)
+  plus(E,R)
+  invoke(Llimbs_reduce)
+  mov H,G
   ld(G,SP,0)
-  plus(G,K)
+  jz(G,1f)
+  mov A,P
+  plus(A,R)
+  mov F,K
+  ld(E,SP,40)
+  invoke(Llimbs_reduce)
+  plus(H,G)
+1:
+  jz(H,2f)
+  // The quotient was too large. Add the divisor back.
+  mov B,J
+  mov T,J
+  plus(T,R)
+  imm(G,1)
+  invoke(Llimbs_borrow)
+  ld(A,SP,0)
+  minus(A,G)
+  st(A,SP,0)
+  mov A,P
+  mov B,P
+  mov F,K
+  ld(E,SP,32)
+  invoke(Llimbs_add)
+  minus(H,G)
+  jump 1b
+2:
+  take(G,A)
+  plus(SP,32)
+  leave
+
+// Subtract E bytes at F from the limbs from A to T.
+// Out: G = borrow
+// Clobbers: A-F
+Llimbs_reduce:
+  entry
+  mov B,A
+  invoke(Llimbs_sub)
+  invoke(Llimbs_borrow)
+  leave
+
+// Subtract the borrow G from the limbs from B to T.
+// Out: G = borrow
+// Clobbers: A, B, C
+Llimbs_borrow:
+  jz(G,1f)
+  cmp B,T
+  hs 1f
+  ld(C,B,0)
+  mov A,C
+  minus(A,1)
+  st(A,B,0)
+  plus(B,8)
+  jz(C,Llimbs_borrow)
+  imm(G,0)
+1:
+  ret
+
+// Divide by Knuth's algorithm D.
+// In: P = dividend, less than the divisor above the quotient, K = normalized
+//     divisor, B = its size, J = quotient, R = offset of its top limb
+// Out: P = remainder
+// Clobbers: A-H, T
+Llimbs_knuth:
+  entry
+  keep(B,B)
+  mov G,K
+  plus(G,B)
   ld(G,G,-8)
   invoke(Llimbs_reciprocal)
   keep(A,G)
@@ -645,21 +865,5 @@ Llimbs_divide:
   negv 7f
   jump 1b
 7:
-  plus(SP,16)
-  take(E,D)
-  // Shift the remainder back.
-  mov A,P
-8:
-  ld(C,A,0)
-  shr_d C
-  ld(F,A,8)
-  shlq(F,1)
-  xorq(D,63)
-  shl_d F
-  xorq(D,63)
-  bits(C,F)
-  st(C,A,0)
-  plus(A,8)
-  minus(E,8)
-  jnz(E,8b)
+  plus(SP,32)
   leave

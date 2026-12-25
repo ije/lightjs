@@ -17,17 +17,21 @@
 #include "ops.inc"
 #include "compile.inc"
 #include "gen.inc"
+#include "bigint.inc"
 #ifdef __aarch64__
 #include "interp_arm64.inc"
 #include "jit_arm64.inc"
-// Conditional branches reach 1 MiB: the code below gets to Lthrow_syntax_error from here.
+// Conditional branches reach 1 MiB: the code below throws from here.
   .balign 4
 Lthrow_syntax_error_hop:
   b Lthrow_syntax_error
 Lthrow_limit_hop:
   b Lthrow_limit
+Lthrow_type_error_hop:
+  b Lthrow_type_error
 #define Lthrow_syntax_error Lthrow_syntax_error_hop
 #define Lthrow_limit Lthrow_limit_hop
+#define Lthrow_type_error Lthrow_type_error_hop
 #else
 #include "interp_x64.inc"
 #ifndef LJS_VM_NOJIT
@@ -35,10 +39,10 @@ Lthrow_limit_hop:
 #endif
 #endif
 #include "dynamic.inc"
-#include "bigint.inc"
 #include "calendar.inc"
 #include "scanner.inc"
 #include "string_append.inc"
+#include "string_grow.inc"
 #include "class.inc"
 #include "private.inc"
 #include "with.inc"
@@ -92,6 +96,7 @@ Lthrow_limit_hop:
 #include "regexp.inc"
 #include "math.inc"
 #ifdef __aarch64__
+.set JIT_FAR,1
 #include "opt.inc"
 #endif
 #include "intl_words_data.inc"

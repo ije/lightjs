@@ -28,6 +28,8 @@ Lscan_own:
   invoke(Lscan_ready)
   leave
 2:
+  cmp D,StringBox
+  eq Lbox_scan
   cmp D,DeferredMarker
   ne 1f
   entry
@@ -79,7 +81,7 @@ Lscan_named:
   eq Lscan_done
   ld(E,C,NONEXT)
   cmp E,8
-  hs Lscan_indexed
+  gev Lscan_indexed
   jump Lscan_count
 // Search the list only. Callers may keep values in x9-x17 on ARM64.
 Lscan_ready:
@@ -125,7 +127,7 @@ Lscan_found:
 Lscan_unsynced:
   ld(D,C,NONEXT)
   cmp D,8
-  lo Lscan_linear
+  negv Lscan_linear
   entry
   keep(A,T)
   mov T,D
@@ -332,7 +334,7 @@ Lscan_plain:
   eq Lscan_done
   ld(E,C,NONEXT)
   cmp E,8
-  hs Lscan_indexed
+  gev Lscan_indexed
   mov E,C
   minus(E,S)
   cmp E,4096
@@ -348,7 +350,7 @@ Lscan_counted:
   eq Lscan_done
   ld(E,C,NONEXT)
   cmp E,8
-  hs Lscan_indexed
+  gev Lscan_indexed
   imm(T,127)
   jump 1f
 Lscan_count:
@@ -418,15 +420,18 @@ Lscan_index:
   keep(A,B)
   mov R,C
   ld(T,R,NONEXT)
+  cmp T,8
+  negv Lindex_build
   mask(T,-8)
-  cmp T,0
-  ne Lindex_sync
+  jump Lindex_sync
 Lindex_build:
   ld(F,S,HEAP)
   ld(D,S,POOL_AT)
   cmp F,D
   lo 21f
   mov C,R
+  // The index takes the place of the private record.
+  invoke(Lprivate_spill)
   invoke(Lclosure_expand)
   invoke(Lindex_compact)
   shlq(D,4)
@@ -706,8 +711,9 @@ Ltext_get:
   cbz D,4f
   mov x12,DICTIONARY_LIST+1
   ldr T,[C,NONEXT]
-  ands T,T,-8
-  ne 34f
+  cmp T,8
+  and T,T,-8
+  gev 34f
 3:
   scan_key 31f,6f
   b 6f

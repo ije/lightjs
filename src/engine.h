@@ -122,6 +122,12 @@
 #define NAME_AREA 0x20c0
 #define NAMED_STORE 0x20c8 // key that a named store adds, or 0
 #define KEYED_LAYOUTS 0x20d0 // layouts past the capacity of their tree made by other stores
+// The last rope read by index whose units have room to grow, its units, the
+// end of their cell and the last rope that such a read flattened.
+#define GROW_NODE 0x20d8
+#define GROW_DATA (GROW_NODE + 8)
+#define GROW_LIMIT (GROW_DATA + 8)
+#define GROW_LAST (GROW_LIMIT + 8)
 #define SITE_SHAPES 1024
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
 #define NAME_AREA_BYTES 0x40000
@@ -435,6 +441,9 @@
 #define ARG_COUNT 56
 #define ARG_MAPPED 64
 #define ARG_VALUES 72
+// Operand word of GetArrayLength that holds Arguments once the site has read
+// the length of such an object.
+#define IC_LENGTH_KIND 8
 
 #define SOURCE_COPY 328
 #define HANDLER     376
@@ -461,6 +470,17 @@
 #define PROP_ALIAS  32   // address of the live binding for GLOBAL_ALIAS
 #define FIRST_OWN    0   // PROP_SETTER of the head of a function's list with nothing but its first properties
 #define PROP_SIZE   40
+
+// Private fields of an ordinary object. A negative NONEXT word holds the
+// record above its flags: the end of the entries, its size, then pairs of a
+// name and a value. A site remembers the offset of its entry. The low bit of
+// that offset marks a method, whose entry holds the table of the class.
+#define PRIVATE_USED 0
+#define PRIVATE_SIZE 8
+#define PRIVATE_FIRST 16
+#define PRIVATE_VALUE 8
+#define PRIVATE_ENTRY 16
+#define PRIVATE_LIMIT 512  // more fields go to the property list
 
 // Property index in the NONEXT word, above the flag bits.
 #define DICTIONARY_LIST 8  // properties that a dictionary holds without an index
@@ -614,11 +634,12 @@
 #define WASM_PREVIOUS 256
 #define TypeNew 272
 #define TypeBuckets 0xc00000
+#define TypeBucketBytes 0x80000
 
 // Each realm with Wasm has one state record. It owns the mappings and the
 // guest heap, and heads the instance list. The interned type groups of all
 // realms are in the record of the root realm.
-#define WASM_STATE_SIZE (TypeBuckets + 0x80000)
+#define WASM_STATE_SIZE (TypeBuckets + TypeBucketBytes)
 #define MapItems 0      // mappings sorted by address
 #define MapCount 8
 #define MapLow 24       // bounds of all mappings
@@ -712,6 +733,7 @@ _\name:
 #define MemStates 256
 #define VmBlocks -WASM_SCRATCH
 #define VmBlocksEnd -0x400000
+#define NewTypeBuckets -0x300000  // TypeBuckets for the groups new in this module
 #define VmSlots -0x200000
 #define LocalSlots -0x1c0000
 #define InitFlags -0x180000
@@ -747,7 +769,13 @@ _\name:
 #define TableBound 52
 #define TableInit 56
 #define MaxTables 1024
-#define MaxTableEntries (10 << 20)
+// Limits of the WebAssembly JavaScript API.
+#define MaxTableEntries 10000000
+#define MaxSignature 1000  // parameters or results
+#define MaxFields 10000    // fields of a struct or operands of array.new_fixed
+#define MaxSubtyping 63
+#define MaxLocals 50000    // with the parameters
+#define MaxBody 7654321
 // Global records: type, mutable, instance, slot address and the slot of JS globals.
 #define GlobalValue 32
 #define GLOBAL_BYTES 40
@@ -825,6 +853,7 @@ _\name:
 #define JIT_DEOPTS        4       // exits that taught something before the machine code is replaced
 #define JIT_RECOMPILES    40    // new code for a function at most this many times
 #define JIT_BACKOFF       6        // the exits before new code double this many times at most
+#define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
 #define IC_CHAIN_SIZE     128     // slot, count, 4 x {object, head, kind}, version, flags and owner
 #define IC_CHAIN_VERSION  112  // counts the times the record got other contents: machine code holds a copy
 #define IC_CHAIN_TRACKED  116  // the epoch guards all intermediate dictionaries
@@ -1253,6 +1282,7 @@ _\name:
 #define FRAME_ARGC      48
 #define FRAME_SP        56   // this frame's stack pointer
 #define FRAME_CONSTS    64
+#define FRAME_BYTES     80
 #define FRAME_BCP       72   // ARM64 bytecode PC for a throw from native code
 
 // Header before the constant pool.
@@ -1484,12 +1514,14 @@ _\name:
 
 #define OP_IsNumber 185       // typeof acc == "number"
 #define OP_JmpArrays 186      // j: jump if no script changed how arrays iterate
+#define OP_GetPrivate 187     // r object, u16 offset in its private record, name in acc
+#define OP_SetPrivate 188     // r object, r name, u16 offset
 #ifdef __aarch64__
-#define OP_ApplyArgs 187      // r receiver, resolved method in acc
-#define OP_LocalClosure 188   // function descriptor
-#define OP_COUNT 189
+#define OP_ApplyArgs 189      // r receiver, resolved method in acc
+#define OP_LocalClosure 190   // function descriptor
+#define OP_COUNT 191
 #else
-#define OP_COUNT 187
+#define OP_COUNT 189
 #endif
 
 #ifdef __ASSEMBLER__
@@ -1559,6 +1591,7 @@ _\name:
 #define ObjTag 0xfffd000000000000
 #define Arguments 214
 #define GlobalThis 215
+#define StringBox 216  // string wrapper whose own properties are not created yet
 #define FnTag 0xffff000000000000
 #define InstanceOf 218
 #define Throws 219

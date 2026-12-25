@@ -176,14 +176,23 @@
 // jit_ins loads w0 from a nearby instruction literal. jit_emit also advances
 // J by four bytes. Registers in op belong to the generated code.
 // Both preserve flags. jit_rrr and jit_mem call encoders and overwrite x30.
+// A load reaches 1 MiB, so the optimizer has its own literals.
+.set JIT_FAR,0
 .macro jit_ins op:vararg
-  .ifndef "Ljitop_\op"
+.if JIT_FAR
+  jit_literal Loptop_,\op
+.else
+  jit_literal Ljitop_,\op
+.endif
+.endm
+.macro jit_literal prefix,op:vararg
+  .ifndef "\prefix\op"
     b 991f
-"Ljitop_\op":
+"\prefix\op":
     \op
 991:
   .endif
-  ldr w0,"Ljitop_\op"
+  ldr w0,"\prefix\op"
 .endm
 .macro jit_emit op:vararg
   jit_ins \op
@@ -813,6 +822,7 @@ Ljit_alloc:
 #include "jit_equality_arm64.inc"
 #include "jit_field_cache_arm64.inc"
 #include "jit_objects_arm64.inc"
+#include "jit_private_arm64.inc"
 #include "jit_elements_arm64.inc"
 #include "jit_iteration_arm64.inc"
 #include "jit_typed_arm64.inc"

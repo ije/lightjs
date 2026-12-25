@@ -357,6 +357,13 @@ Ladd_property:
   invoke(Lproperty_append)
   leave
 1:
+  cmp D,StringBox
+  ne 1f
+  entry
+  invoke(Lbox_expand)
+  invoke(Lproperty_append)
+  leave
+1:
   shrq(D,48)
   // A descriptor list replaces the empty layout.
   cmp D,SHAPE_KIND+1

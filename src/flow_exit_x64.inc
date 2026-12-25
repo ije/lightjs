@@ -160,7 +160,11 @@ Lflow_exit:
   mov [T+112],P
   mov ecx,[B+EF_CALL]
   add D,S
+  // A getter returns behind its read.
   lea A,[D+FLOW_CALL_SIZE]
+  lea C,[D+IC_GET+2]
+  cmp word ptr [D],OP_GetNamed
+  cmove A,C
   mov [T+120],A
   mov [T+128],K
   add D,2
@@ -358,9 +362,18 @@ Lflow_refresh:
   jmp 3f
 1:
   push C
-  push C
+  push D
   call Lscan_prototype
-  pop C
+  cmp dword ptr [SP],RC_OWN
+  je 11f
+  // Without the property in its own list, the receiver inherits it.
+  test D,D
+  mov D,0
+  jnz 11f
+  mov C,[SP+8]
+  call Linterp_watch_plain
+11:
+  pop A
   pop C
   test D,D
   jz 8f

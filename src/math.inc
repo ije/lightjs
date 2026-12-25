@@ -19,7 +19,7 @@ Lmath_half:
 Lmath_sum:
   cmp F,0
   eq Lthrow_type_error
-  check_stack
+  check_stack fail=Lthrow_limit
   ld(A,D,-16)
   minus(SP,608)
   mov B,SP
@@ -277,6 +277,90 @@ Lmath_constants:
   .quad 0x3ff71547652b82fe,0x3fe6a09e667f3bcd,0x3ff6a09e667f3bcd
   .quad 0x400921fb54442d18,0x4005bf0a8b145769
 
+// The exact product of \a and \b as \hi + \lo. \a and \b keep their values.
+.macro exact_product hi,lo,a,b
+#ifdef __aarch64__
+  fmul \hi,\a,\b
+  fnmsub \lo,\a,\b,\hi
+#else
+  // Split both factors into halves of 26 bits. xmm7 = 2^27 + 1.
+  movapd \hi,\a
+  mulsd \hi,\b
+  movapd xmm8,\a
+  mulsd xmm8,xmm7
+  movapd xmm9,xmm8
+  subsd xmm9,\a
+  subsd xmm8,xmm9
+  movapd xmm9,\a
+  subsd xmm9,xmm8
+  movapd xmm10,\b
+  mulsd xmm10,xmm7
+  movapd xmm11,xmm10
+  subsd xmm11,\b
+  subsd xmm10,xmm11
+  movapd xmm11,\b
+  subsd xmm11,xmm10
+  movapd \lo,xmm8
+  mulsd \lo,xmm10
+  subsd \lo,\hi
+  mulsd xmm8,xmm11
+  addsd \lo,xmm8
+  mulsd xmm10,xmm9
+  addsd \lo,xmm10
+  mulsd xmm9,xmm11
+  addsd \lo,xmm9
+#endif
+.endm
+
+// The cube root of d0 (xmm0). C libraries can miss the nearest double by one.
+// Add the exact remainder over the derivative.
+// In: d0 = x
+// Out: d0 = cube root
+// Clobbers: A, B, C, D, E, F, G, H, T and the caller-saved registers of C
+// Preserves: P, K, J, S, R
+#define CBRT_LOW 128        // biased exponents without overflow or underflow
+#define CBRT_HIGH 2000
+Lmath_cbrt:
+  entry
+  fpout(A)
+  keep(A,A)
+  system(cbrt)
+  take(A,B)
+  shlq(B,1)
+  shrq(B,53)
+  minus(B,CBRT_LOW)
+  cmp B,CBRT_HIGH-CBRT_LOW
+  hi 1f
+#ifdef __aarch64__
+  fmov d1,A
+  exact_product d2,d3,d0,d0
+  exact_product d4,d5,d2,d0
+  fsub d1,d1,d4
+  fsub d1,d1,d5
+  fmsub d1,d3,d0,d1
+  fmov d4,3.0
+  fmul d2,d2,d4
+  fdiv d1,d1,d2
+  fadd d0,d0,d1
+#else
+  movq xmm1,A
+  imm(A,0x41a0000002000000)
+  movq xmm7,A
+  exact_product xmm2,xmm3,xmm0,xmm0
+  exact_product xmm4,xmm5,xmm2,xmm0
+  subsd xmm1,xmm4
+  subsd xmm1,xmm5
+  mulsd xmm3,xmm0
+  subsd xmm1,xmm3
+  imm(A,0x4008000000000000)
+  movq xmm4,A
+  mulsd xmm2,xmm4
+  divsd xmm1,xmm2
+  addsd xmm0,xmm1
+#endif
+1:
+  leave
+
 .macro math_call index,name
   cmp R,MathBase+\index
   ne 981f
@@ -306,7 +390,11 @@ Lmath_unary:
   math_call 10,asinh
   math_call 11,atan
   math_call 12,atanh
-  math_call 13,cbrt
+  cmp R,MathBase+13
+  ne 1f
+  invoke(Lmath_cbrt)
+  jump Lfloat_result
+1:
   math_call 14,cosh
   math_call 15,expm1
   math_call 16,log10

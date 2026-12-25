@@ -242,6 +242,7 @@ Lssa_extended:
 #include "opt_construct_arm64.inc"
 #include "opt_inline_arm64.inc"
 #include "opt_methods_arm64.inc"
+#include "opt_getters_arm64.inc"
 #include "opt_fields_arm64.inc"
 #include "opt_scope_arm64.inc"
 #include "opt_renew_arm64.inc"

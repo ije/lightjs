@@ -19,6 +19,19 @@ Linterp_cold_inline:
 // Clobbers: x9-x12, x15 and flags
 Linterp_inline_frames:
 1:
+  ldrh w9,[x15]
+  cmp w9,OP_GetNamed
+  b.NE 11f
+  // The frame of a getter lies below that of its reader.
+  ldr x9,[K,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr x9,[x9,FNDESC_FRAME]
+  sub x11,K,x9
+  sub x11,x11,FRAME_BYTES
+  mov x10,0
+  mov x12,IC_GET+2
+  b 12f
+11:
   ldrsh x9,[x15,2]
   add x11,K,x9,lsl 3
   ldrh w10,[x15,4]
@@ -33,6 +46,7 @@ Linterp_inline_frames:
   mov w12,14
   mov w9,IC_NEW+2
   csel x12,x9,x12,EQ
+12:
   add x15,x15,x12
   stp x15,K,[x11,FRAME_RETURN]
   str x10,[x11,FRAME_ARGC]

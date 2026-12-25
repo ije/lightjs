@@ -459,8 +459,7 @@ Lgen_expr_index:
   ld(A,R,AST_B)
   invoke(Lgen_expr)
   take(B,C)
-  imm(A,OP_GetKeyed)
-  invoke(Lgen_op_reg)
+  invoke(Lgen_get_keyed)
   take(A,B)
   st(A,S,GEN_TEMP)
   leave
@@ -742,11 +741,28 @@ Lgen_expr_sequence:
 
 #include "gen_super.inc"
 
-// A negative key register denotes the saved super reference at B.
+// In: R = member node, B = object register, the key is in the accumulator
+Lgen_get_keyed:
+  ld(C,R,AST_B)
+  ld32(c,C,AST_KIND)
+  imm(A,OP_GetKeyed)
+  cmp C,AST_PRIVATE
+  ne Lgen_op_reg
+  entry
+  imm(A,OP_GetPrivate)
+  invoke(Lgen_op_reg)
+  jump Lgen_private_site
+
+// A = member node, B = object register and C = key register. A negative key
+// register denotes the saved super reference at B.
 Lgen_set_keyed:
   entry
   cmp C,0
   negv 1f
+  ld(A,A,AST_B)
+  ld32(d,A,AST_KIND)
+  cmp D,AST_PRIVATE
+  eq 3f
   imm(A,OP_SetKeyed)
   ld(D,S,PARSE_FN)
   ld(D,D,FUNC_FLAGS)
@@ -768,6 +784,16 @@ Lgen_set_keyed:
   st16(a,J,0)
   plus(J,2)
   leave
+3:
+  imm(A,OP_SetPrivate)
+  invoke(Lgen_op_reg)
+  imm(A,-1)
+  minus(A,C)
+  st16(a,J,0)
+  plus(J,2)
+Lgen_private_site:
+  imm(A,0)
+  jump 2b
 
 // All ?. tests in one chain share the same short-circuit result.
 Lgen_optional:

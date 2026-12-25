@@ -77,9 +77,19 @@ Lopt_checkpoint:
 20:
   sub x8,x8,32
   ldr x2,[x8,8]
+  ldrh w5,[x2]
+  cmp w5,OP_GetNamed
+  b.NE 27f
+  ldr x4,[x8,24]
+  add x11,x11,x4
+  add x11,x11,FRAME_BYTES/8
+  mov w4,0
+  b 28f
+27:
   ldrsh x4,[x2,2]
   sub x11,x11,x4
   ldrh w4,[x2,4]
+28:
   subs x9,x9,1
   b.EQ 21f
   ldp x10,x7,[x8,-32]
@@ -102,11 +112,13 @@ Lopt_checkpoint:
   stp w4,w7,[x2,SNAP_ENTRIES]
   add x1,x1,1
   // The object of a New is not an input that is live in the caller, and
-  // f.call has another receiver and callee.
+  // f.call has another receiver and callee. So has the read of a getter.
   ldr x4,[x8,8]
   opt_forwarded x4,7
   b.EQ 25f
   ldrh w4,[x4]
+  cmp w4,OP_GetNamed
+  b.EQ 25f
   cmp w4,OP_New
   b.NE 24f
   add x4,x5,1
@@ -322,6 +334,7 @@ Lopt_build:
 #endif
 Lopt_rebuild:
   str xzr,[CTX,OPT_GETTER]
+  str xzr,[CTX,OPT_ACCESS]
   ldr J,[CTX,JIT_OUT]
   str xzr,[CTX,OPT_NESTED]
   str xzr,[CTX,OPT_WRITTEN]
@@ -476,10 +489,20 @@ Lopt_rebuild:
   cmp x10,x12
   b.HS 8f
   ldrh w0,[x10],2
+  cmp w0,OP_GetNamed
+  b.NE 78f
+  sub x0,x10,2
+  bl Lopt_accessor_at
+  mov x1,x0
+  mov w0,OP_GetNamed
+  cbz x1,72f
+  b 79f
+78:
   cmp w0,OP_Call
   mov w1,OP_GetNamedMega
   ccmp w0,w1,4,NE
   b.NE 70f
+79:
   orr w13,w13,1
   b 72f
 70:

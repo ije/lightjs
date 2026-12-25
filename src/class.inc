@@ -472,20 +472,6 @@ Ldefine_field:
   ne Lthrow_type_error
   leave
 
-Lclass_private_install:
-  // A returned built-in function has its fields on its property object.
-  imm(D,ArrTag)
-  cmp E,D
-  lo Lbinary
-  mov D,E
-  untag D
-  ld(D,D,8)
-  cmp D,ModuleMarker
-  eq Lthrow_type_error
-  cmp D,DeferredMarker
-  eq Lthrow_type_error
-  jump Lbinary
-
 Lprivate_method:
   ld(E,D,24)
   mask(E,ACCESSOR)

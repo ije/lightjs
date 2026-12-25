@@ -132,7 +132,7 @@ Ljit_math_ops:
   b.EQ 2f
 1:
   str x30,[sp,-16]!
-  bl ext(pow)
+  bl Lmath_power
   ldr x30,[sp],16
   fcmp d0,d0
   b.VC 3f

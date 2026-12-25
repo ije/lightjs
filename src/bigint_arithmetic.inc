@@ -595,6 +595,11 @@ Lbigint_divide:
   jump 5f
 4:
   keep(C,E)
+  ld(T,S,BIG_N)
+  mov A,T
+  shlq(T,1)
+  plus(T,A)
+  plus(T,P)
   invoke(Llimbs_divide)
   take(C,B)
 5:

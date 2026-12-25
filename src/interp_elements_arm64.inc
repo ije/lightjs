@@ -84,8 +84,21 @@ Linterp_get_keyed:
   b.NE 1f
   sub x15,PC,4
   bl Linterp_nospec_mark
+  // The fast read uses the register of the accumulator.
+  mov x0,ACC
+  fmov d0,x0
+  fcvtzu x17,d0
+  ucvtf d1,x17
+  fcmp d0,d1
+  b.NE 2f
+  mov x16,x1
+  bl Linterp_element_at
+  b.HS 2f
+  mov ACC,x16
+  interp_next
 1:
   mov x0,ACC
+2:
   mov x2,At
   bl Lbinary
   mov ACC,x0

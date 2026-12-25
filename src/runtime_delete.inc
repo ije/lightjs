@@ -88,9 +88,9 @@ Ldelete_property:
   // Finding the previous descriptor takes a walk, so an indexed object
   // keeps dead ones until they outnumber the rest.
   ld(E,C,NONEXT)
+  cmp E,8
+  negv Ldelete_find_link
   mask(E,-8)
-  cmp E,0
-  eq Ldelete_find_link
   dead_key F,G
   st(F,D,PROP_KEY)
   imm(F,Tag)

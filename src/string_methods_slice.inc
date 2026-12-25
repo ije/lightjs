@@ -407,6 +407,17 @@ Lstring_slice_view:
   lo Lstring_char
   jump Lstring_slice
 8:
+  keep(A,E)
+  invoke(Lgrown_units)
+  take(D,E)
+  jz(A,8f)
+  cmp R,STRING_METHOD_slice
+  lo 7b
+  // The rope has no units that a view could refer to.
+  imm(G,3)
+  jump Lstring_slice_with
+8:
+  mov A,D
   invoke(Lflatten)
   ld(T,S,HEAP)
   st(T,SP,0)

@@ -636,10 +636,10 @@ Lnum_place:
   mov w2,31
   cmp w4,NT_DOUBLE
   b.EQ 2f
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   b 3f
 2:
-  jit_mem ldr d0,[x0]
+  opt_mem ldr d0,[x0]
 3:
   ldp x30,x0,[sp],16
   ret
@@ -912,10 +912,10 @@ Lnum_put:
   mov x7,x30
   cmp w0,NT_DOUBLE
   b.EQ 2f
-  jit_mem str x0,[x0]
+  opt_mem str x0,[x0]
   ret x7
 2:
-  jit_mem str d0,[x0]
+  opt_mem str d0,[x0]
   ret x7
 // Copy the low half of general register w2 to w1. The value is an operand
 // of this node.
@@ -989,7 +989,7 @@ Lnum_emit_param:
   str w0,[J],4
   mov w1,w9
   mov w2,16
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   b Lnum_finish_int
 1:
   ldr x30,[sp],16
@@ -2063,7 +2063,7 @@ Lnum_emit_binding:
   mov w9,w0
   bl Lnum_binding
   mov w1,w9
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   b Lnum_finish_int
 1:
   ldr x30,[sp],16
@@ -2183,14 +2183,14 @@ Lnum_known_views:
   bl Lnum_binding
 4:
   mov w1,16
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   mov w1,17
   mov w2,22
   ldr x8,[x9]
   lsr x3,x8,40
   add x3,x12,x3,lsl 3
   add x3,x3,VIEW_ARRAYS-8
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   jit_emit cmp x16,x17
   bl Lnum_unless
   ldr x9,[x9,NV_NEXT]
@@ -2198,11 +2198,11 @@ Lnum_known_views:
   ldrb w1,[x11,NV_LENGTH]
   mov w2,22
   add x3,x12,VIEW_BYTES
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   ldrb w1,[x11,NV_DATA]
   mov w2,22
   mov x3,x12
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   jit_emit ret
   ldr x30,[sp],16
   ret
@@ -2213,7 +2213,7 @@ Lnum_view_begin:
   mov w1,17
   mov w2,22
   mov x3,x12
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   ldr w1,[sp,8]
   jit_ins cmp x17,x0
   orr w0,w0,w1,lsl 16
@@ -2221,7 +2221,7 @@ Lnum_view_begin:
   mov w1,17
   mov w2,22
   add x3,x12,VIEW_BYTES
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   jit_ins ccmp x17,x0,0,EQ
   orr w0,w0,w10,lsl 16
   str w0,[J],4
@@ -2244,11 +2244,11 @@ Lnum_view_begin:
   ldr w1,[sp,8]
   mov w2,22
   mov x3,x12
-  jit_mem str x0,[x0]
+  opt_mem str x0,[x0]
   mov w1,w10
   mov w2,22
   add x3,x12,VIEW_BYTES
-  jit_mem str x0,[x0]
+  opt_mem str x0,[x0]
   ldr x30,[sp],16
   ret
 // Check view x9. The first one, x11, sets the registers. The others have
@@ -2261,7 +2261,7 @@ Lnum_check_view:
   and x8,x8,0x1ffffffff
   bl Lnum_binding
   mov w1,16
-  jit_mem ldr x0,[x0]
+  opt_mem ldr x0,[x0]
   mov w8,16
   bl Lnum_check_array
   jit_emit ldp x17,x15,[x16,TYPED_KIND]
@@ -2329,7 +2329,7 @@ Lnum_check_view:
   lsr x3,x8,40
   add x3,x12,x3,lsl 3
   add x3,x3,VIEW_ARRAYS-8
-  jit_mem str x0,[x0]
+  opt_mem str x0,[x0]
 4:
   ldr x30,[sp],16
   ret
@@ -2726,10 +2726,10 @@ Lnum_save:
   and w1,w8,31
   mov w2,31
   tbnz w8,5,3f
-  jit_ins str x0,[x0]
+  opt_ins str x0,[x0]
   b 31f
 3:
-  jit_ins str d0,[x0]
+  opt_ins str d0,[x0]
 31:
   orr w0,w0,w10,lsl 22
   bl Ljit_putm
@@ -2745,7 +2745,7 @@ Lnum_outgoing:
   sub x3,x3,80
   add x3,x3,w9,sxtw
   mov w2,31
-  jit_ins str x0,[x0]
+  opt_ins str x0,[x0]
   b Ljit_putm
 Lnum_emit_call:
   stp x30,xzr,[sp,-48]!

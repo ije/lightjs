@@ -3,7 +3,7 @@
 // and the outer record with the capture count at the start.
 Lregexp_sequence:
   entry
-  check_stack
+  check_stack fail=Lthrow_limit
   ld(A,K,96)
   ld(B,K,16)
   keep(A,B)
@@ -781,7 +781,7 @@ Lregexp_ascii_item:
   ret
 6:
   entry
-  check_stack
+  check_stack fail=Lthrow_limit
   mov R,C
   imm(A,0)
   keep(A,A)

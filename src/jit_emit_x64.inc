@@ -116,13 +116,17 @@ Ljit_baseline:
   cmp A,OP_InstanceOf
   je Ljit_instance_of
   cmp A,OP_ArgLength
-  je Ljit_generic
+  je Ljit_saved_length
   cmp A,OP_ArgAt
-  je Ljit_generic
+  je Ljit_saved_at
   cmp A,OP_NewResult
   je Ljit_next
   cmp A,OP_IsNumber
   je Ljit_is_number
+  cmp A,OP_GetPrivate
+  je Ljit_private
+  cmp A,OP_SetPrivate
+  je Ljit_private
   cmp A,OP_SpreadCall
   je Ljit_exit
   cmp A,OP_SpreadNew
@@ -136,6 +140,14 @@ Ljit_generic:
 Ljit_next:
   mov K,[R+JIT_NEXT]
   jmp Ljit_baseline
+Ljit_saved_length:
+  jit_pc K
+  jit_runtime Ljit_arg_length
+  jmp Ljit_next
+Ljit_saved_at:
+  jit_pc K
+  jit_runtime Ljit_arg_at
+  jmp Ljit_next
 Ljit_late:
   jit_pc K
   jit_runtime Ljit_load_late

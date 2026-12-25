@@ -2,13 +2,14 @@
 // descriptor address is only valid during one MEMBER_EPOCH, so it lives in a
 // record in permanent memory. Lflow_refresh looks the key up again.
 #define RC_SLOT     0       // descriptor, or first descriptor of Object.prototype
-#define RC_HOLDER   8       // tagged prototype, or first descriptor of a dictionary
+#define RC_HOLDER   8       // tagged prototype, or first descriptor of the receiver
 #define RC_KEY      16
 #define RC_EPOCH    24
 #define RC_SIZE     32
 #define RC_INHERIT  0       // property of a prototype
 #define RC_ADD      1       // no prototype has the key
 #define RC_OWN      2       // own property of one dictionary
+#define RC_LISTED   3       // property of a prototype of one object with a list
 // Record of a forwarding constructor, in the room of two others.
 #define RF_CLOSURE  32
 #define RF_INIT     40      // descriptor of the method
@@ -66,7 +67,7 @@ Lflow_fresh:
   sub G,S
   mov A,[R+FL_ERA]
   cmp F,RC_OWN
-  je 5f
+  jae 5f
   cmp A,[R+FL_ERAS+D*8]
   je 9f
   mov [R+FL_ERAS+D*8],A
@@ -236,6 +237,8 @@ Lflow_op_get:
   call Lflow_nospec
   test A,A
   jnz Lflow_op_generic
+  call Lflow_accessor
+  jnz Lflow_get_accessor
   mov eax,[K+6]
   test eax,eax
   jg Lflow_get_own
@@ -249,23 +252,9 @@ Lflow_op_get:
 1:
   test C,C
   jz Lflow_get_dictionary
-  shr C,48
-  sub C,SHAPE_KIND
-  cmp C,1
-  ja Lflow_op_generic
-  cmp qword ptr [K+18],0
-  jne Lflow_op_generic
-  cmp qword ptr [K+26],0
-  je Lflow_op_generic
-  call Lflow_receiver
-  mov C,[K+10]
-  call Lflow_kind
-  call Lflow_head
-  mov C,[K+26]
-  call Lflow_proto
-  mov C,[K+26]
-  mov D,RC_INHERIT
-  call Lflow_fresh
+  call Lflow_inherits
+  jnz Lflow_op_generic
+  call Lflow_get_inherited
 // Load the value of the descriptor in record G.
 Lflow_get_slot:
   flow_mem FX_LOAD,RG_C,RG_S,G
@@ -284,13 +273,141 @@ Lflow_get_slot:
 Lflow_get_dictionary:
   cmp qword ptr [K+26],0
   jne Lflow_op_generic
+  call Lflow_get_listed
+  jmp Lflow_get_slot
+
+// Out: ZF = 1 if a shaped object without a list inherits what K has cached.
+// Clobbers: C
+Lflow_inherits:
+  cmp qword ptr [K+18],0
+  jne 1f
+  cmp qword ptr [K+26],0
+  je 2f
+  mov C,[K+10]
+  shr C,48
+  sub C,SHAPE_KIND
+  and C,~1
+1:
+  ret
+2:
+  test SP,SP
+  ret
+// Guard the receiver of the access at K and find the record of the property.
+// Out: G = record. Clobbers E and F.
+Lflow_get_inherited:
   call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_head
+  mov C,[K+26]
+  call Lflow_proto
+  mov C,[K+26]
+  mov D,RC_INHERIT
+  jmp Lflow_fresh
+// The same for a receiver with a list, such as one with private names.
+Lflow_get_behind:
+  call Lflow_receiver
+  mov C,[K+10]
+  call Lflow_kind
+  mov C,[K+26]
+  call Lflow_proto
   xor C,C
+  mov D,RC_LISTED
+  jmp Lflow_fresh
+// The same for a property in the list of an object.
+Lflow_get_listed:
+  call Lflow_receiver
+  mov C,[K+10]
   call Lflow_kind
   xor C,C
   mov D,RC_OWN
+  jmp Lflow_fresh
+
+// Out: ZF = 0 and D = descriptor if the GetNamed at K has cached a getter
+// Clobbers: A, C, T
+Lflow_accessor:
+  mov eax,[K+6]
+  test eax,eax
+  jz 1f
+  cmp eax,IC_FN_SLOT
+  jne 2f
+1:
+  mov D,[K+34]
+  test D,D
+  jz 3f
+  mov T,[K+42]
+  cmp T,[S+MEMBER_EPOCH]
+  jne 2f
+  test byte ptr [D+PROP_FLAGS],ACCESSOR
+  ret
+2:
+  xor eax,eax
+3:
+  ret
+// Enter a small getter like a method without arguments. In: D = descriptor
+Lflow_get_accessor:
+  mov C,[D+PROP_VALUE]
+  sub C,[S+JIT_AT_FUNCTION]
+  cmp C,SCRIPT_SIZE
+  jae Lflow_op_generic
+  mov C,[S+C+8]
+  mov A,C
+  sub A,S
+  cmp A,SCRIPT_SIZE
+  jae Lflow_op_generic
+  mov D,FLOW_NO_INLINE
+  call Lflow_can_inline
+  test A,A
+  jz Lflow_op_generic
+  mov [R+FT_C],A
+  mov H,[A+FR_DESC]
+  cmp dword ptr [K+6],0
+  jne 2f
+  cmp qword ptr [K+26],0
+  je 3f
+  cmp qword ptr [K+18],0
+  jne 31f
+  call Lflow_get_inherited
+  jmp 4f
+31:
+  call Lflow_get_behind
+  jmp 4f
+2:
+  // The list belongs to one closure.
+  flow_slot 2
+  call Lflow_get
+  mov C,VT_FUNCTION
+  call Lflow_raw
+  mov E,A
+  xor C,C
+  mov D,RC_OWN
   call Lflow_fresh
-  jmp Lflow_get_slot
+  jmp 4f
+3:
+  call Lflow_get_listed
+4:
+  flow_mem FX_LOAD,RG_C,RG_S,G
+  flow_emit
+    test byte ptr [C+PROP_FLAGS],ACCESSOR
+  flow_done
+  flow_guard CC_E
+  call Lflow_result
+  mov [R+FT_B],A
+  mov F,B
+  flow_mem FX_LOAD,F,RG_C,PROP_VALUE
+  mov A,[R+FT_B]
+  mov C,H
+  call Lflow_callee
+  flow_slot 2
+  call Lflow_get
+  mov [R+FT_A],A
+  mov G,[R+FT_C]
+  mov qword ptr [G+FR_KIND],FRAME_CALL
+  mov qword ptr [G+FR_OBJECT],0
+  mov qword ptr [G+FR_ARGC],0
+  call Lflow_no_params
+  call Lflow_push
+  jmp Lflow_next
 
 Lflow_get_own:
   call Lflow_receiver
@@ -458,8 +575,15 @@ Lflow_set_add:
   test byte ptr [F+V_FLAGS],VF_PLAIN
   jnz 1f
   call Lflow_head
-  mov eax,NONEXT
-  call Lflow_zero
+  // test byte ptr [E+NONEXT],7
+  mov A,0
+  mov B,E
+  mov C,NONEXT
+  mov D,0xf6
+  call Lflow_mem
+  mov byte ptr [J],7
+  inc J
+  flow_guard CC_NE
   or byte ptr [F+V_FLAGS],VF_PLAIN
 1:
   mov C,[K+2+IC_ADD_PROTO]

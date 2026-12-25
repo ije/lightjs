@@ -486,6 +486,25 @@ interp_op JmpArrays,OP_JmpArrays
   cbz x9,Linterp_op_Jmp
   add PC,PC,4
   interp_next
+interp_op GetPrivate,OP_GetPrivate
+  ldrsh x9,[PC]
+  ldrh w10,[PC,2]
+  ldr x0,[K,x9,lsl 3]
+  tbnz w10,0,Linterp_private_method
+  private_entry x0,ACC,x10,Linterp_private_get
+  ldr ACC,[x3,PRIVATE_VALUE]
+  add PC,PC,4
+  interp_next
+interp_op SetPrivate,OP_SetPrivate
+  ldrsh x9,[PC]
+  ldrsh x10,[PC,2]
+  ldr x0,[K,x9,lsl 3]
+  ldr x5,[K,x10,lsl 3]
+  ldrh w10,[PC,4]
+  private_entry x0,x5,x10,Linterp_private_set
+  str ACC,[x3,PRIVATE_VALUE]
+  add PC,PC,6
+  interp_next
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:

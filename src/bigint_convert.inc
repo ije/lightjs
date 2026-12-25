@@ -1,6 +1,21 @@
+// The constants of a conversion.
+#define RADIX_BASE 0
+#define RADIX_DIGITS 8 // digits in a limb
+#define RADIX_LIMB 16 // normalized power of the radix with these digits
+#define RADIX_RECIPROCAL 24
+#define RADIX_SHIFT 32
+// A power of the radix with its limbs. Another limb follows for a shift.
+#define POWER_NEXT 0 // smaller power or 0
+#define POWER_BYTES 8
+#define POWER_DIGITS 16
+#define POWER_LIMBS 24
+// The smallest power takes this many factors of a limb.
+#define POWER_MIN 16
+#define RADIX_SPLIT 32*8
+
 Lbigint_text:
   imm(F,10)
-// Divide by the largest power of the radix in 32 bits, then write its digits.
+// Return the text of the BigInt in A in radix F.
 Lbigint_radix:
   entry
   keep(F,F)
@@ -83,102 +98,20 @@ Lbigint_radix:
   jump 13b
 1:
   keep(P,K)
+  keep(J,J)
   mov P,E
   mov A,R
   mov E,B
   mov B,R
   invoke(Llimbs_pack)
+  // The constants fit between the limbs and the text.
   mov K,C
-  mov T,K
-  minus(T,R)
-  cmp T,8
-  ls 6f
-  // Divide by the largest power of the radix in a limb.
-  imm(T,0)
-  imm(A,1)
-2:
-  mov H,A
-  plus(T,1)
-  wide_mul F
-  jz(C,2b)
-  minus(T,1)
-  mov G,H
-#ifdef __aarch64__
-  clz D,G
-#else
-  bsr D,G
-  xor D,63
-#endif
-  shl_d G
-  keep(T,D)
-  invoke(Llimbs_reciprocal)
-  keep(A,G)
-3:
-  ld(D,SP,24)
-  mov B,K
-  imm(F,0)
-  jz(D,4f)
-  mov A,R
-  invoke(Llimbs_shl)
-  ld(F,K,0)
-  mov B,K
-4:
-  ld(G,SP,8)
-40:
-  minus(B,8)
-  ld(T,B,0)
-  ld(A,SP,0)
-  wide_div
-  st(H,B,0)
-  cmp B,R
-  hi 40b
-  ld(D,SP,24)
-  shr_d F
-  mov A,F
-  ld(G,SP,16)
-  ld(F,SP,64)
-5:
-  mov E,A
-#ifdef __aarch64__
-  udiv A,A,F
-  msub C,A,F,E
-#else
-  xor edx,edx
-  div F
-#endif
-  invoke(Lradix_digit)
-  minus(P,1)
-  put(c,P,0)
-  minus(G,1)
-  jnz(G,5b)
-  ld(A,K,-8)
-  jnz(A,3b)
-  minus(K,8)
-  mov T,K
-  minus(T,R)
-  cmp T,8
-  hi 3b
-  plus(SP,32)
-6:
-  // The last limb has no leading zeros.
-  imm(A,0)
-  cmp K,R
-  eq 7f
-  ld(A,R,0)
-7:
-  mov E,A
-#ifdef __aarch64__
-  udiv A,A,F
-  msub C,A,F,E
-#else
-  xor edx,edx
-  div F
-#endif
-  invoke(Lradix_digit)
-  minus(P,1)
-  put(c,P,0)
-  jnz(A,7b)
+  mov J,K
+  plus(J,8)
+  st(F,J,RADIX_BASE)
+  invoke(Lradix_number)
   mov E,P
+  take(J,A)
   take(P,K)
 9:
   take(A,R)
@@ -200,6 +133,308 @@ Lbigint_radix:
   ne 6b
   st(B,S,HEAP)
   invoke(Lpool_string)
+  leave
+
+// Write the digits of the limbs from R to K down from P.
+// In: J = constants with the base, F = base. Scratch starts after P.
+// Out: P = text
+// Clobbers: A-H, T, K
+Lradix_number:
+  mov T,K
+  minus(T,R)
+  cmp T,8
+  ls Lradix_limbs
+  entry
+  // Take the largest power of the radix in a limb.
+  imm(T,0)
+  imm(A,1)
+1:
+  mov H,A
+  plus(T,1)
+  wide_mul F
+  jz(C,1b)
+  minus(T,1)
+  st(T,J,RADIX_DIGITS)
+  mov G,H
+#ifdef __aarch64__
+  clz D,G
+#else
+  bsr D,G
+  xor D,63
+#endif
+  st(D,J,RADIX_SHIFT)
+  shl_d G
+  st(G,J,RADIX_LIMB)
+  invoke(Llimbs_reciprocal)
+  st(A,J,RADIX_RECIPROCAL)
+  mov A,K
+  minus(A,R)
+  cmp A,RADIX_SPLIT
+  lo 2f
+  // The powers and quotients take less than eight times the number.
+  mov T,P
+  plus(T,1)
+  shlq(A,3)
+  plus(A,T)
+  mov B,S
+  plus(B,SCRIPT_SIZE)
+  cmp A,B
+  hi 2f
+  invoke(Lradix_powers)
+  imm(F,0)
+  invoke(Lradix_split)
+  leave
+2:
+  invoke(Lradix_limbs)
+  leave
+
+// Square powers of the radix up to a third of the number from R to K.
+// In: J = constants, T = scratch
+// Out: B = largest power, T = scratch after it
+// Clobbers: A-H
+Lradix_powers:
+  entry
+  keep(P,K)
+  keep(J,J)
+  minus(K,R)
+  ld(G,J,RADIX_LIMB)
+  ld(D,J,RADIX_SHIFT)
+  shr_d G
+  ld(F,J,RADIX_DIGITS)
+  mov P,T
+  imm(A,0)
+  st(A,P,POWER_NEXT)
+  st(G,P,POWER_LIMBS)
+  imm(D,POWER_MIN)
+  product F,D
+  st(F,P,POWER_DIGITS)
+  mov F,G
+  mov E,P
+  plus(E,POWER_LIMBS+8)
+1:
+  minus(D,1)
+  jz(D,2f)
+  mov H,P
+  plus(H,POWER_LIMBS)
+  imm(T,0)
+  invoke(Llimbs_mad)
+  jump 1b
+2:
+  // E is the end of the power at P.
+  mov R,E
+  minus(R,P)
+  minus(R,POWER_LIMBS)
+  st(R,P,POWER_BYTES)
+  mov T,E
+  plus(T,8)
+  mov A,R
+  shlq(A,1)
+  plus(A,R)
+  cmp A,K
+  hi 3f
+  st(P,T,POWER_NEXT)
+  ld(A,P,POWER_DIGITS)
+  shlq(A,1)
+  st(A,T,POWER_DIGITS)
+  keep(K,T)
+  mov K,P
+  plus(K,POWER_LIMBS)
+  mov J,K
+  mov P,T
+  plus(P,POWER_LIMBS)
+  mov E,R
+  mov T,P
+  plus(T,R)
+  plus(T,R)
+  invoke(Llimbs_multiply)
+  mov E,P
+  plus(E,R)
+  plus(E,R)
+  take(K,P)
+  ld(A,E,-8)
+  jnz(A,2b)
+  minus(E,8)
+  jump 2b
+3:
+  mov B,P
+  take(J,A)
+  take(P,K)
+  leave
+
+// Divide by powers of the radix and convert each remainder on its own.
+// In: R, K = limbs and their end, P = end of the text, J = constants,
+//     B = largest power, F = start of the text to fill with zeros or 0,
+//     T = scratch
+// Out: P = text
+// Clobbers: A-H, T
+Lradix_split:
+  entry
+  keep(K,F)
+  keep(B,T)
+1:
+  cmp K,R
+  eq 5f
+  ld(A,K,-8)
+  jnz(A,2f)
+  minus(K,8)
+  jump 1b
+2:
+  ld(B,SP,0)
+  jz(B,4f)
+  // Skip powers that can be above the number.
+  ld(E,B,POWER_BYTES)
+  mov A,K
+  minus(A,R)
+  cmp A,E
+  lo 23f
+  ne 21f
+  ld(C,K,-8)
+  mov D,B
+  plus(D,E)
+  ld(D,D,POWER_LIMBS-8)
+  cmp C,D
+  ls 23f
+21:
+  // A quotient with known room for its digits is below the power.
+  ld(F,SP,24)
+  mov D,P
+  minus(D,F)
+  ld(C,B,POWER_DIGITS)
+  cmp D,C
+  hi 3f
+23:
+  ld(B,B,POWER_NEXT)
+  st(B,SP,0)
+  jump 2b
+3:
+  ld(T,SP,8)
+  keep(P,J)
+  mov P,R
+  mov J,T
+  mov K,B
+  plus(K,POWER_LIMBS)
+  mov B,A
+  // The quotient ends at R.
+  mov R,J
+  plus(R,B)
+  minus(R,E)
+  plus(R,8)
+  mov T,R
+  plus(T,8)
+  invoke(Llimbs_divide)
+  mov A,K
+  minus(K,POWER_LIMBS)
+  ld(E,K,POWER_BYTES)
+  invoke(Llimbs_shr)
+  ld(B,K,POWER_NEXT)
+  ld(E,K,POWER_BYTES)
+  ld(C,K,POWER_DIGITS)
+  mov G,J
+  mov H,R
+  mov R,P
+  mov K,P
+  plus(K,E)
+  take(P,J)
+  keep(G,H)
+  mov F,P
+  minus(F,C)
+  mov T,H
+  plus(T,8)
+  invoke(Lradix_split)
+  take(R,K)
+  mov T,K
+  plus(T,8)
+  st(T,SP,8)
+  jump 1b
+4:
+  invoke(Lradix_limbs)
+5:
+  ld(F,SP,24)
+  jz(F,7f)
+  imm(A,48)
+6:
+  cmp P,F
+  ls 7f
+  minus(P,1)
+  put(a,P,0)
+  jump 6b
+7:
+  take(B,T)
+  take(K,F)
+  leave
+
+// Divide by the largest power of the radix in a limb and write its digits.
+// In: R, K = limbs and their end, P = end of the text, J = constants
+// Out: P = text
+// Clobbers: A-H, T, K
+Lradix_limbs:
+  entry
+1:
+  mov T,K
+  minus(T,R)
+  cmp T,8
+  ls 5f
+  ld(D,J,RADIX_SHIFT)
+  mov B,K
+  imm(F,0)
+  jz(D,2f)
+  mov A,R
+  invoke(Llimbs_shl)
+  ld(F,K,0)
+  mov B,K
+2:
+  ld(G,J,RADIX_LIMB)
+3:
+  minus(B,8)
+  ld(T,B,0)
+  ld(A,J,RADIX_RECIPROCAL)
+  wide_div
+  st(H,B,0)
+  cmp B,R
+  hi 3b
+  ld(D,J,RADIX_SHIFT)
+  shr_d F
+  mov A,F
+  ld(G,J,RADIX_DIGITS)
+  ld(F,J,RADIX_BASE)
+4:
+  mov E,A
+#ifdef __aarch64__
+  udiv A,A,F
+  msub C,A,F,E
+#else
+  xor edx,edx
+  div F
+#endif
+  invoke(Lradix_digit)
+  minus(P,1)
+  put(c,P,0)
+  minus(G,1)
+  jnz(G,4b)
+  ld(A,K,-8)
+  jnz(A,1b)
+  minus(K,8)
+  jump 1b
+5:
+  // The last limb has no leading zeros.
+  ld(F,J,RADIX_BASE)
+  imm(A,0)
+  cmp K,R
+  eq 6f
+  ld(A,R,0)
+6:
+  mov E,A
+#ifdef __aarch64__
+  udiv A,A,F
+  msub C,A,F,E
+#else
+  xor edx,edx
+  div F
+#endif
+  invoke(Lradix_digit)
+  minus(P,1)
+  put(c,P,0)
+  jnz(A,6b)
   leave
 
 // Return the truncated BigInt and the sign of any discarded fraction in D.

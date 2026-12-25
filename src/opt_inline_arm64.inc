@@ -158,7 +158,8 @@ Lopt_inline_scan:
   add x7,x7,4
 81:
   cbz x15,10f
-  ldrh w2,[BCP,14]
+  opt_call_size 2,BCP,1
+  ldrh w2,[BCP,x2]
   cmp w2,OP_Return
   b.EQ 10f
   // Inside a conditional arm allow a leaf, a final call or a
@@ -222,6 +223,14 @@ Lopt_inline_scan:
 12:
   cmp w0,OP_Call
   b.EQ 2f
+  cmp w0,OP_GetNamed
+  b.NE 122f
+  sub x0,x10,2
+  bl Lopt_accessor_at
+  mov x1,x0
+  mov w0,OP_GetNamed
+  cbnz x1,2f
+122:
   cmp w0,OP_NewObject
   b.EQ 2f
   cmp w0,OP_InitField
@@ -288,6 +297,8 @@ Lopt_inline_receiver:
   ldrh w0,[BCP]
   cmp w0,OP_New
   b.EQ Lopt_new_receiver
+  cmp w0,OP_GetNamed
+  b.EQ Lopt_find_getter
   opt_forwarded BCP,0
   b.EQ Lopt_forward_receiver
   ldrsh x10,[BCP,2]
@@ -345,6 +356,7 @@ Lopt_inline_receiver:
   cmp w2,w3
   b.NE Lopt_invoke
 20:
+Lopt_inline_target:
   cbz x16,17f
   cmp w17,1
   b.NE Lopt_invoke
@@ -364,6 +376,7 @@ Lopt_inline_receiver:
   bl Lopt_unary
   b Lopt_inline
 5:
+Lopt_inline_hoisted:
   bl Lopt_receiver
 // x4 = callee descriptor. Save the caller's STA, BCP, descriptor and
 // slot count on the compiler stack. OPT_FRAME links snapshots to these maps.
@@ -393,7 +406,11 @@ Lopt_inline:
   lsr x11,x11,3
   str x11,[CTX,OPT_NREGS]
   ldr x12,[x4,FNDESC_NPARAMS]
+  // The read of a getter passes no arguments.
+  ldrh w0,[BCP]
   ldrh w13,[BCP,4]
+  cmp w0,OP_GetNamed
+  csel w13,wzr,w13,EQ
   opt_forwarded BCP,0
   cset w14,EQ
   sub w13,w13,w14
@@ -734,6 +751,12 @@ Lopt_invoke:
   ldr x1,[CTX,OPT_MUTABLE]
   cbz x1,Lopt_mutate
 7:
+  // Only calls and method reads count as such in the first graph.
+  cmp w28,OP_GetNamed
+  b.NE 70f
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbz x1,Lopt_mutate
+70:
   ldr x1,[CTX,OPT_AREA]
   ldrh w9,[BCP,4]
   cmp w28,OP_Call
@@ -1006,6 +1029,9 @@ Lopt_invoke:
 62:
   str xzr,[CTX,OPT_DEPTH]
   ldp STA,BCP,[sp],16
+  ldrh w0,[BCP]
+  cmp w0,OP_GetNamed
+  csel w28,w0,w28,EQ
   ldp x0,x1,[sp],16
   str x0,[CTX,OPT_DESC]
   str x1,[CTX,OPT_NREGS]

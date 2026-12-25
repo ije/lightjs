@@ -57,7 +57,9 @@
   mov D,[C+PROTO]
   cmp D,[B+IC_ADD_PROTO]
   jne \miss
+  // A private record does not affect other properties.
   mov D,[C+NONEXT]
+  and D,7
   or D,[C+OBJ_HEAD]
   jnz \miss
   mov D,[S+OBJECT_PROTO]
@@ -423,7 +425,15 @@ Linterp_op_GetArrayLength:
   mov T,A
   shr T,48
   cmp T,(StrTag>>48)&65535
+  je 2f
+  mov B,A
+  call Linterp_arguments_at
   jne Linterp_get_named
+  mov R,[T+ARG_COUNT]
+  to_double R
+  add J,IC_GET
+  jmp Linterp_dispatch
+2:
   call Linterp_text_length
   add J,IC_GET
   jmp Linterp_result
@@ -1045,6 +1055,21 @@ Linterp_shape_dictionary:
 Linterp_field_slow:
   cmp word ptr [J-2],OP_GetNamed
   jne Linterp_set_named
+  movsx T,word ptr [J]
+  mov B,[K+T*8]
+  call Linterp_arguments_at
+  jne Linterp_get_named
+  movzx eax,word ptr [J+2]
+  mov B,[K+FRAME_CONSTS]
+  mov B,[B+A*8]
+  untag B
+  cmp dword ptr [B],0x676e656c
+  jne Linterp_get_named
+  mov eax,[B+3]
+  cmp eax,0x687467
+  jne Linterp_get_named
+  mov word ptr [J-2],OP_GetArrayLength
+  jmp Linterp_op_GetArrayLength
 Linterp_get_named:
   interp_reg B
   interp_const A
@@ -1061,12 +1086,64 @@ Linterp_op_GetKeyed:
   jmp Linterp_dispatch
 1:
   interp_reg B
+  call Linterp_argument_value
+  je Linterp_dispatch
   interp_view B,OP_GetTyped,4
   mov A,R
 Linterp_get:
   mov C,At
   call Lbinary
   jmp Linterp_result
+// Find an arguments object that has no descriptors yet.
+// In: B = value
+// Out: ZF set and T = its address, or ZF clear
+// Clobbers: H
+Linterp_arguments_at:
+  mov T,ObjTag
+  xor T,B
+  mov H,T
+  sub H,S
+  cmp H,SCRIPT_SIZE
+  jae 1f
+  cmp qword ptr [T+OBJ_KIND],Arguments
+  jne 2f
+  cmp qword ptr [T+ARG_FRAME],0
+  je 1f
+  cmp T,T
+2:
+  ret
+1:
+  or T,1
+  ret
+// Read one element of such an object.
+// In: B = receiver, R = key
+// Out: ZF set and R = value, or ZF clear
+// Clobbers: A, H, T, xmm0, xmm1
+Linterp_argument_value:
+  call Linterp_arguments_at
+  jne 1f
+  movq xmm0,R
+  cvttsd2si A,xmm0
+  cmp A,[T+ARG_COUNT]
+  jae 2f
+  cvtsi2sd xmm1,A
+  ucomisd xmm1,xmm0
+  jne 1f
+  cmp A,[T+ARG_MAPPED]
+  jae 3f
+  // A mapped parameter lives in its context slot.
+  mov T,[T+ARG_FRAME]
+  mov R,[T+A*8+FIRST_SLOT]
+  cmp A,A
+1:
+  ret
+3:
+  mov R,[T+A*8+ARG_VALUES]
+  cmp A,A
+  ret
+2:
+  or T,1
+  ret
 // A constructor's object gets its fields one by one. Remember the change
 // of shape if the store added a field.
 Linterp_add_field:

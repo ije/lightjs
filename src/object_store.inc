@@ -70,6 +70,8 @@ Lshape_check:
   ldr x11,[D,OBJ_HEAD]
   ldp F,G,[T,16]
   ldr x9,[S,MEMBER_EPOCH]
+  // A private record does not affect other properties.
+  and x10,x10,7
   orr x10,x10,x11
   cmp F,H
   ccmp G,x9,0,EQ

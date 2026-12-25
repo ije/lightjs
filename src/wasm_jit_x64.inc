@@ -193,6 +193,8 @@ Lcompile:
   dec ebx
   jnz 1b
 3:
+  cmp r11d,MaxLocals
+  ja Llimit
   mov [r14+Locals],r11d
   mov dword ptr [r14+InitCount],0
   mov dword ptr [rbp+Cond],0

@@ -1,5 +1,21 @@
-// The length of a string. Machine code makes no guess of an array here.
+// The length of a string or of an arguments object without descriptors.
+// Machine code makes no guess of an array here.
 Linterp_length_other:
+  eor x1,x0,OBJECT_TAG
+  sub x2,x1,S
+  cmp x2,x24
+  b.HS 1f
+  ldr x2,[x1,OBJ_KIND]
+  cmp x2,Arguments
+  b.NE Linterp_get_miss
+  ldp x2,x1,[x1,ARG_FRAME]
+  cbz x2,Linterp_get_miss
+  ucvtf d0,x1
+  fmov ACC,d0
+  bl Linterp_arguments_learned
+  add PC,PC,IC_GET
+  interp_next
+1:
   lsr x9,x0,48
   mov w10,0xfffa
   cmp w9,w10
@@ -260,8 +276,21 @@ Linterp_jit_get:
   eor x9,x0,ARRAY_TAG
   sub x10,x9,S
   cmp x10,x24
-  b.HS 0f
+  b.HS 3f
   array_length x9,x9,x10
+  ucvtf d0,x9
+  fmov x0,d0
+  ret
+3:
+  eor x9,x0,OBJECT_TAG
+  sub x10,x9,S
+  cmp x10,x24
+  b.HS 0f
+  ldr x10,[x9,OBJ_KIND]
+  cmp x10,Arguments
+  b.NE 0f
+  ldp x10,x9,[x9,ARG_FRAME]
+  cbz x10,0f
   ucvtf d0,x9
   fmov x0,d0
   ret

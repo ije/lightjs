@@ -130,6 +130,11 @@ Lsubtype:
   byte(b,A,1)
   cmp B,0
   ne Lbad
+  byte(b,A,2)
+  plus(B,1)
+  cmp B,MaxSubtyping
+  hi Llimit
+  put(b,G,2)
   byte(b,A,0)
   read(a)
   cmp A,B
@@ -150,7 +155,8 @@ Lsubtype:
 1:
   invoke(Lu32)
 2:
-  cmp A,4095
+  imm(B,MaxFields)
+  cmp A,B
   hi Llimit
   mov G,A
   st(T,S,0)
@@ -172,8 +178,6 @@ Lsubtype:
   ne 5f
   ld32(b,S,-20)
   plus(B,1)
-  cmp B,4095
-  hi Llimit
   st32(b,S,-20)
 5:
   read(b)
@@ -192,7 +196,7 @@ Lfunction_type:
   imm(H,2)
 1:
   invoke(Lu32)
-  cmp A,4095
+  cmp A,MaxSignature
   hi Llimit
   st(T,S,0)
   st32(a,S,8)
@@ -207,8 +211,6 @@ Lfunction_type:
   cmp A,V128
   ne 4f
   plus(F,1)
-  cmp F,4095
-  hi Llimit
 4:
   minus(G,1)
   cmp G,0
@@ -325,11 +327,15 @@ Lgroup_lookup:
   ld(E,E,0)
   jump 1b
 4:
-  cmp G,J
-  mov G,J
+  mov A,J
+  imm(B,TypeBuckets-(NewTypeBuckets))
+  minus(A,B)
+  cmp G,A
+  mov G,A
   ne Lgroup_lookup
-  ld(A,J,F)
+  ld(A,G,F)
   st(A,R,0)
+  st(R,G,F)
   // Tags reserve the ids below 16. Keys use the low three bits.
   ld(G,J,TypeRoot)
   ld(D,G,TypeSerial)
@@ -339,7 +345,6 @@ Lgroup_lookup:
   st(A,G,TypeSerial)
   plus(D,16)
   st(D,R,8)
-  st(R,J,F)
   st(F,R,24)
   ld(A,J,TypeNew)
   st(A,R,16)

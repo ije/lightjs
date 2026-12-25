@@ -277,7 +277,8 @@ Larray_new:
   jump Lgc_new
 2:
   invoke(Lu32)
-  cmp A,4095
+  imm(B,MaxFields)
+  cmp A,B
   hi Llimit
   st32(a,J,RefImm+4)
   mov T,A

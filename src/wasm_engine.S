@@ -201,6 +201,9 @@ Lcode:
 #endif
 Lbody:
   invoke(Lu32)
+  imm32 B,MaxBody
+  cmp A,B
+  hi Llimit
   plus(A,P)
   cmp A,K
   hi Lbad

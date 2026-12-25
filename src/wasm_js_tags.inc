@@ -12,7 +12,7 @@ Lwasm_tag_new:
   invoke(Llookup)
   keep(A,A)
   invoke(Lwasm_list_length)
-  cmp A,4095
+  cmp A,MaxSignature
   hi Lthrow_type_error
   keep(A,A)
   mov R,SP

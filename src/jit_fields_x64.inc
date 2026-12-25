@@ -93,6 +93,15 @@ Ljit_field_miss_3:
 7:
   jit_runtime Ljit_set_field
   jmp Ljit_next
+Ljit_private:
+  jit_pc K
+  cmp word ptr [K],OP_GetPrivate
+  jne 1f
+  jit_runtime Ljit_get_private
+  jmp Ljit_next
+1:
+  jit_runtime Ljit_set_private
+  jmp Ljit_next
 Ljit_element:
   jit_template_begin
     mov B,[K+JIT_DISP32]
@@ -112,7 +121,10 @@ Ljit_element:
     jmp 1f
 1:
   jit_template_end
-  jmp Ljit_fast
+  mov byte ptr [J-1],JIT_STEP_SIZE
+  jit_pc K
+  jit_runtime Ljit_get_element
+  jmp Ljit_next
 2:
   jit_template_begin
     mov C,[K+JIT_DISP32]

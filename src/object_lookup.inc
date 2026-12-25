@@ -180,8 +180,8 @@ Lchain_done:
 // B = key, C = receiver. Llookup_receiver takes a separate receiver in A.
 // Return the value in A. A missing property produces undefined.
 // In: B = key, C = tagged receiver
-// Out: A = value, undefined if missing; can call a getter
-// Clobbers: B, C, D, E, F, G, H, T
+// Out: A = value, undefined if missing; can call a getter. D = 0 if missing
+// Clobbers: B, C, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Llookup:
   mov A,C
@@ -197,6 +197,8 @@ Llookup_receiver:
   ld(G,F,OBJ_KIND)
   cmp G,TypedMarker
   eq Ltyped_lookup
+  cmp G,StringBox
+  eq Lbox_lookup
   shrq(G,48)
   compare_shape G
   ne Llookup_normal

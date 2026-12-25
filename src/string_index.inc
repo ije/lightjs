@@ -332,6 +332,12 @@ Lstring_index:
   read16(a,A)
   jump 6f
 8:
+  mov A,R
+  keep(D,B)
+  invoke(Lgrown_units)
+  take(D,B)
+  jnz(A,91b)
+  mov A,R
   invoke(Lflatten)
   // Only a rope joining split surrogates retains its children.
   ld(C,B,0)

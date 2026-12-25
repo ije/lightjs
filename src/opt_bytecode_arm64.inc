@@ -166,6 +166,13 @@ Lopt_predict:
   bl Lopt_unary
   b Lopt_result
 91:
+  ldr x0,[CTX,OPT_BRANCH]
+  ldr x1,[CTX,OPT_RECORD]
+  orr x0,x0,x1
+  cbnz x0,94f
+  bl Lopt_accessor
+  cbnz x0,Lopt_get_accessor
+94:
   // An inlined body that returned on its other paths can resume here.
   ldr x0,[CTX,OPT_DEPTH]
   cbz x0,93f
@@ -269,6 +276,8 @@ Lopt_predict:
 Lopt_result:
   mov x24,x0
 Lopt_next:
+  ldr x9,[CTX,OPT_ACCESS]
+  cbnz x9,Lopt_getter_found
   ldr x9,[CTX,OPT_MCALL]
   cbz x9,1f
   ldp x1,x2,[x9]

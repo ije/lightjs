@@ -136,10 +136,19 @@ Lopt_stub_spill:
   mov A,StrTag
   orr A,A,x16
   str A,[sp,-16]!
+  bl Lgrown_units
+  mov C,A
+  cbnz A,51f
+  ldr A,[sp]
   bl Lflatten
   ldr A,[sp],16
   bl Lstring_data
   mov C,A
+  b 3f
+51:
+  // Two-byte units clear Z.
+  add sp,sp,16
+  cmp C,0
 3:
   mov x16,C
   ldp x14,x15,[sp,400]

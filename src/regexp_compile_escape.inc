@@ -453,7 +453,7 @@ Lregexp_parse_set:
   jump Lregexp_quantifier
 Lregexp_set_list:
   entry
-  check_stack
+  check_stack fail=Lthrow_limit
   imm(B,REGEXP_SET)
   rx_unit(a,P)
   cmp A,94

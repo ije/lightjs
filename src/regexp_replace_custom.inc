@@ -115,7 +115,7 @@ Lregexp_custom_result:
   ld(B,R,72)
   cmp A,B
   hi 3f
-  check_stack
+  check_stack fail=Lthrow_limit
   st(A,R,128)
   regexp_number A
   ld(B,R,136)

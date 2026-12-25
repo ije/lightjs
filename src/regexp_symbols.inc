@@ -210,7 +210,7 @@ Lregexp_plain_flags:
 Lregexp_symbol:
   invoke(Lregexp_check_object)
   minus(SP,160)
-  check_stack
+  check_stack fail=Lthrow_limit
   st(R,SP,24)
   mov R,SP
   st(A,R,0)

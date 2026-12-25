@@ -105,15 +105,44 @@ Ljit_string_length:
   mov w24,w0
   bl Ljit_next_stub
   ldr x3,[sp,8]
+  ldr x1,[BCP,IC_LENGTH_KIND]
+  cmp x1,Arguments
+  b.EQ 1f
   mov w1,16
   mov w2,0
   jit_rrr mov x0,x0
   bl Ljit_text_size
+  b 2f
+1:
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  bl Ljit_arguments_size
+2:
   jit_emit ucvtf d31,x17
   jit_ins fmov x0,d31
   orr w0,w0,w24
   str w0,[J],4
   bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// Emit the length of an arguments object without descriptors.
+// The emitted code takes a tagged x16 and gets the count in x17.
+Ljit_arguments_size:
+  str x30,[sp,-16]!
+  jit_emit eor x16,x16,x27
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16,OBJ_KIND]
+  jit_emit cmp x17,Arguments
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldp x30,x17,[x16,ARG_FRAME]
+  jit_emit cmp x30,0
+  jit_ins b.EQ .
+  bl Ljit_bcold
   ldr x30,[sp],16
   ret
 // Both tiers take a tagged x16 and get the unit count in x17.

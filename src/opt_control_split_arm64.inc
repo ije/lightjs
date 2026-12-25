@@ -392,7 +392,8 @@ Lopt_arm_return:
   mov x1,sp
 2:
   ldr x2,[x1,8]
-  ldrh w2,[x2,14]
+  opt_call_size 3,x2,4
+  ldrh w2,[x2,x3]
   cmp w2,OP_Return
   b.NE 4f
   add x1,x1,32

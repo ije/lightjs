@@ -72,8 +72,7 @@ Lgen_callee:
   ld(A,R,AST_B)
   invoke(Lgen_expr)
   take(B,C)
-  imm(A,OP_GetKeyed)
-  invoke(Lgen_op_reg)
+  invoke(Lgen_get_keyed)
   leave
 
 // A call lays out the callee's frame header and the arguments in

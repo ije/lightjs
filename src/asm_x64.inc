@@ -61,6 +61,7 @@
 #define ls jbe
 #define hs jae
 #define negv jl
+#define gev jge
 #define argfp(r) movq xmm0,r
 #define fpout(r) movq r,xmm0
 #define qa A
@@ -115,6 +116,10 @@
 
 // Clear xmm0 first: the conversion keeps its high half, which would make
 // the result wait for the previous one.
+// Set REG to any number below 2^32.
+.macro imm32 reg,n
+  mov \reg,\n
+.endm
 .macro to_double r
   pxor xmm0,xmm0
   cvtsi2sd xmm0,\r

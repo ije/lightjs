@@ -76,6 +76,18 @@ Lopt_terminal:
   opt_mark x8,NODE_PHI
   b 4b
 5:
+  cmp w0,OP_GetNamedOwn
+  b.NE 51f
+  // The local keeps this value. A store in the loop changes the newest read
+  // of its field, so give the field a read of its own.
+  ldr w1,[x9,NODE_A]
+  ldr x4,[x9,NODE_IMM]
+  bl Lopt_unary
+  mov w1,NODE_PRE
+  strb w1,[x5,NODE_FLAGS]
+  str wzr,[x5,NODE_SNAP]
+  b 4b
+51:
   cmp w0,SSAOP_SLOT
   b.NE 4b
   ldr x1,[x9,NODE_IMM]

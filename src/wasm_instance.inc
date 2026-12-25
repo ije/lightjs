@@ -60,8 +60,6 @@ wasm_entry js_wasm_init
   ne 3f
   st(K,K,TableInit)
   ld(A,P,TableSize)
-  cmp A,MaxTableEntries
-  hi Llimit
   st(A,K,TableSize)
   ld(B,P,TableMax)
   st(B,K,TableMax)
@@ -70,9 +68,10 @@ wasm_entry js_wasm_init
   ld(A,P,Table64)
   st(A,K,Table64)
   st(J,K,TableInstance)
-  cmp B,MaxTableEntries
+  imm32 A,MaxTableEntries
+  cmp B,A
   ls 4f
-  imm(B,MaxTableEntries)
+  mov B,A
 4:
   shlq(B,3)
   ld(A,J,VmScript)

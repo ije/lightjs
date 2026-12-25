@@ -343,7 +343,8 @@ Lopt_return:
   ldr x2,[CTX,OPT_FILTER_PC]
   cbnz x2,4f
   ldr x2,[sp,8]
-  ldrh w2,[x2,14]
+  opt_call_size 0,x2,3
+  ldrh w2,[x2,x0]
   sub w2,w2,OP_JmpIfTrue
   cmp w2,1
   b.HI 4f

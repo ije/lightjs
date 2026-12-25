@@ -569,6 +569,7 @@ Lgen_assign_acc:
   imm(A,OP_Ldar)
   invoke(Lgen_op_reg)
   take(B,C)
+  mov A,R
   invoke(Lgen_set_keyed)
   jump 2f
 11:
@@ -600,6 +601,7 @@ Lgen_assign_acc:
   invoke(Lgen_op_reg)
   take(C,D)
   take(B,D)
+  mov A,R
   invoke(Lgen_set_keyed)
 2:
   take(A,B)

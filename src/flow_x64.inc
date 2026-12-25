@@ -61,6 +61,7 @@
 #define FLOW_TRIES  8
 #define FLOW_AGAIN  128     // calls or iterations before it
 #define FLOW_CALL_SIZE 14   // bytes of OP_Call and OP_New
+#define FLOW_NO_INLINE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+DERIVED+REST_PARAM+GENERATOR+IS_CLASS)
 
 // Classes of opcodes in flow_list
 #define FC_NONE     0       // keeps a region in the baseline

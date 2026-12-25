@@ -191,6 +191,11 @@ Lintegrity_nonarray:
   invoke(Larguments_expand)
   jump 1f
 2:
+  cmp D,StringBox
+  ne 2f
+  invoke(Lbox_expand)
+  jump 1f
+2:
   shrq(D,48)
   compare_shape D
   ne 1f
@@ -230,8 +235,7 @@ Lintegrity:
   ne 1f
   cmp R,IsSealed
   hs Lreturn_false
-  imm(D,1)
-  st(D,C,NONEXT)
+  seal_object C,D
   jump Lthrow_type_error
 1:
   keep(D,D)
@@ -248,8 +252,7 @@ Lintegrity:
   cmp R,IsSealed
   hs 5f
   invalidate_prototype C
-  imm(D,1)
-  st(D,C,NONEXT)
+  seal_object C,D
   cmp R,Prevent
   eq 4f
   forget_descriptors D,E

@@ -97,6 +97,76 @@ Lremainder_float:
 #endif
   jump Lfloat_result
 
+// Raise d0 to the power d1 (xmm0 and xmm1). C libraries round some large
+// powers of ten differently from the literals, so read those as text.
+// In: d0 = base, d1 = exponent
+// Out: d0 = power
+// Clobbers: A, B, C, D, E, F, G, H, T and the caller-saved registers of C
+// Preserves: P, K, J, S, R
+#define EXACT_TENS 22       // these powers have no rounding error
+#define TENS_LIMIT 330
+Lmath_power:
+  entry
+  fpout(A)
+  imm(B,0x4024000000000000)
+  cmp A,B
+  ne 9f
+#ifdef __aarch64__
+  fcvtzs A,d1
+  scvtf d2,A
+  fcmp d2,d1
+  ne 9f
+#else
+  cvttsd2si A,xmm1
+  cvtsi2sd xmm2,A
+  ucomisd xmm2,xmm1
+  jne 9f
+  jp 9f
+#endif
+  imm(D,43)
+  mov C,A
+  cmp C,0
+  negv 1f
+  jump 2f
+1:
+  imm(D,45)
+  imm(C,0)
+  minus(C,A)
+2:
+  cmp C,EXACT_TENS
+  ls 9f
+  cmp C,TENS_LIMIT
+  hs 9f
+  minus(SP,16)
+  imm(E,49)
+  put(e,SP,0)
+  imm(E,101)
+  put(e,SP,1)
+  put(d,SP,2)
+  .macro power_digit unit,at
+    imm(E,48)
+3:
+    cmp C,\unit
+    lo 4f
+    minus(C,\unit)
+    plus(E,1)
+    jump 3b
+4:
+    put(e,SP,\at)
+  .endm
+  power_digit 100,3
+  power_digit 10,4
+  power_digit 1,5
+  put(c,SP,6)
+  mov A,SP
+  invoke(Lread_decimal)
+  plus(SP,16)
+  argfp(A)
+  leave
+9:
+  system(pow)
+  leave
+
 Lbinary_power:
   mov C,A
   shlq(C,1)
@@ -122,7 +192,7 @@ Lbinary_power:
   movq xmm0,B
   movq xmm1,A
 #endif
-  system(pow)
+  invoke(Lmath_power)
   jump Lfloat_result
 Lreturn_nan:
   imm(A,NaNValue)

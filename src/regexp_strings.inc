@@ -72,7 +72,7 @@ Lregexp_strings:
 // The complement of a set that may contain strings is a syntax error.
 Lregexp_set_width:
   entry
-  check_stack
+  check_stack fail=Lthrow_limit
   imm(R,0)
 1:
   cmp B,0

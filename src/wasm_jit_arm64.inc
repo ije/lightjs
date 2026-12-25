@@ -119,6 +119,9 @@ Lcompile:
   subs w27, w27, #1
   b.ne 3b
 5:
+  mov w0, #MaxLocals
+  cmp w9, w0
+  b.hi Llimit
   str w9, [x21, #Locals]
   str wzr, [x21, #InitCount]
   stp w23, wzr, [x25, #FrameHeight]

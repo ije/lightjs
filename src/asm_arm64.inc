@@ -116,6 +116,11 @@
   take(R,x30)
   ret
 .endm
+// Set REG to any number below 2^32.
+.macro imm32 reg,n
+  mov \reg,(\n)&0xffff
+  movk \reg,(\n)>>16,lsl 16
+.endm
 .macro to_double r
   ucvtf d0,\r
   fmov \r,d0
@@ -136,6 +141,7 @@
 #define ls b.ls
 #define hs b.hs
 #define negv b.lt
+#define gev b.ge
 #define argfp(r) fmov d0,r
 #define fpout(r) fmov r,d0
 #define wa w0

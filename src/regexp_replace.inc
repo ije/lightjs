@@ -370,7 +370,7 @@ Lregexp_replacer:
   keep(A,B)
   imm(E,0)
 1:
-  check_stack
+  check_stack fail=Lthrow_limit
   mov D,E
   shlq(D,4)
   plus(D,K)

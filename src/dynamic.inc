@@ -165,9 +165,11 @@ Lfunction_constructor:
   plus(SP,16)
   ld(A,S,HEAP)
   st(D,S,HEAP)
-  imm(B,-2)
   mov C,G
   minus(C,A)
+  // Eval code can keep pooled text without another copy.
+  invoke(Lpool_string)
+  imm(B,-2)
   invoke(Lcompile_global_eval)
   leave
 

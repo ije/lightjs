@@ -455,6 +455,9 @@
   cmp B,0
   ne 990b
   st(C,S,VIEW_SOURCE)
+  st(C,S,GROW_NODE)
+  st(C,S,GROW_DATA)
+  st(C,S,GROW_LAST)
   .irp row,0,32,64,96
     st(C,S,STRING_CURSORS+\row)
   .endr
@@ -488,6 +491,17 @@
   untag \tmp
   tagged \null,1
   st(\null,\tmp,PROTO)
+.endm
+
+// Set the non-extensible flag. Keep a private record but forget an index.
+.macro seal_object object,tmp
+  ld(\tmp,\object,NONEXT)
+  cmp \tmp,0
+  negv 987f
+  imm(\tmp,0)
+987:
+  bits(\tmp,1)
+  st(\tmp,\object,NONEXT)
 .endm
 
 // Test the non-extensible flag.

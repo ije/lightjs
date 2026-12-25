@@ -277,12 +277,13 @@ Lwasm_table_descriptor:
   ld(B,SP,8)
   cmp B,A
   hi Lthrow_range_error
-  cmp B,MaxTableEntries
+  imm32 C,MaxTableEntries
+  cmp B,C
   hi Lthrow_range_error
   mov B,A
-  cmp B,MaxTableEntries
+  cmp B,C
   ls 3f
-  imm(B,MaxTableEntries)
+  mov B,C
 3:
   shlq(B,3)
   plus(B,64)
@@ -411,7 +412,8 @@ Lwasm_table_method:
   hi Lthrow_range_error
   mov B,C
   plus(B,F)
-  cmp B,MaxTableEntries
+  imm32 D,MaxTableEntries
+  cmp B,D
   hi Lthrow_range_error
   st(B,E,TableSize)
   ld(B,E,TableData)

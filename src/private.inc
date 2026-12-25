@@ -1,4 +1,250 @@
-// Private elements are own slots, never inherited and never proxy traps.
+// Private elements are own slots, never inherited and never proxy traps. Most
+// objects hold them in a record, so their layout stays shared. Arrays,
+// functions and objects with a property index list them as properties.
+
+// Load the record from NONEXT word reg. Branch if there is none.
+.macro private_record reg,none
+  cmp \reg,0
+  gev \none
+  untag \reg
+  mask(\reg,-8)
+.endm
+
+// In: B = private name, C = raw object
+// Out: D = address of the value in its record, or 0
+// Clobbers: E, F
+// Preserves: A, B, C, G, H, T, P, K, J, S, R
+Lprivate_find:
+  ld(D,C,NONEXT)
+  private_record D,2f
+  ld(E,D,PRIVATE_USED)
+  plus(E,D)
+  plus(D,PRIVATE_FIRST)
+1:
+  ld(F,D,0)
+  cmp F,B
+  eq 3f
+  plus(D,PRIVATE_ENTRY)
+  cmp D,E
+  lo 1b
+2:
+  imm(D,0)
+  ret
+3:
+  plus(D,PRIVATE_VALUE)
+  ret
+
+// Remember where object C has private name B at a site.
+// In: B = private name, C = tagged receiver, D = address of the offset
+// Out: E = new offset, or 0 if the site keeps the old one
+// Clobbers: F
+// Preserves: A, B, C, D, G, H, T, P, K, J, S, R
+Lprivate_learn:
+  imm(E,ObjTag)
+  xorq(E,C)
+  mov F,E
+  shrq(F,48)
+  jnz(F,4f)
+  entry
+  keep(B,C)
+  keep(D,D)
+  mov C,E
+  // A method is found through the brand of its class.
+  mov F,B
+  cell_ptr F
+  imm(R,0)
+  ld(E,F,SYMBOL_BRAND)
+  jz(E,1f)
+  mov B,E
+  ld(R,F,SYMBOL_METHOD)
+1:
+  invoke(Lprivate_find)
+  imm(E,0)
+  jz(D,3f)
+  jz(R,2f)
+  ld(F,D,0)
+  plus(F,R)
+  ld(F,F,PROP_FLAGS-PROP_VALUE)
+  jnz(F,3f)
+  imm(R,1)
+2:
+  ld(E,C,NONEXT)
+  untag E
+  mask(E,-8)
+  minus(D,E)
+  minus(D,PRIVATE_VALUE)
+  bits(D,R)
+  mov E,D
+  ld(D,SP,0)
+  st16(e,D,0)
+3:
+  take(D,F)
+  take(B,C)
+  leave
+4:
+  imm(E,0)
+  ret
+
+// Add a private name that object C does not have yet.
+// In: A = value, B = private name, C = raw object
+// Clobbers: D, E, F, G, T
+// Preserves: A, B, C, H, P, K, J, S, R
+Lprivate_append:
+  entry
+  imm(E,PRIVATE_FIRST)
+  imm(G,PRIVATE_FIRST+PRIVATE_ENTRY)
+  ld(R,C,NONEXT)
+  cmp R,8
+  gev 6f
+  private_record R,2f
+  ld(E,R,PRIVATE_USED)
+  ld(G,R,PRIVATE_SIZE)
+  cmp E,G
+  lo 5f
+  shlq(G,1)
+  cmp G,PRIVATE_LIMIT
+  hi 6f
+2:
+  // E = bytes to copy from record R, G = size of the new one
+  keep(C,C)
+  mov C,G
+  invoke(Lallocate_cell)
+  mov T,C
+  take(C,D)
+  st(G,T,PRIVATE_SIZE)
+  mov D,E
+3:
+  minus(D,8)
+  cmp D,PRIVATE_FIRST
+  lo 4f
+  mov F,R
+  plus(F,D)
+  ld(G,F,0)
+  mov F,T
+  plus(F,D)
+  st(G,F,0)
+  jump 3b
+4:
+  mov R,T
+  imm(D,1)
+  shlq(D,63)
+  bits(D,R)
+  ld(F,C,NONEXT)
+  mask(F,7)
+  bits(D,F)
+  st(D,C,NONEXT)
+5:
+  mov D,R
+  plus(D,E)
+  st(B,D,0)
+  st(A,D,PRIVATE_VALUE)
+  plus(E,PRIVATE_ENTRY)
+  st(E,R,PRIVATE_USED)
+  leave
+6:
+  invoke(Lprivate_spill)
+  invoke(Ladd_property)
+  leave
+
+// Move the record of object C to its property list.
+// In: C = raw object
+// Clobbers: D, E, F, T
+// Preserves: A, B, C, G, H, P, K, J, S, R
+Lprivate_spill:
+  entry
+  ld(R,C,NONEXT)
+  mov D,R
+  private_record R,2f
+  mask(D,7)
+  st(D,C,NONEXT)
+  keep(A,B)
+  keep(G,H)
+  ld(G,R,PRIVATE_USED)
+  plus(G,R)
+  plus(R,PRIVATE_FIRST)
+1:
+  ld(B,R,0)
+  ld(A,R,PRIVATE_VALUE)
+  invoke(Ladd_property)
+  plus(R,PRIVATE_ENTRY)
+  cmp R,G
+  lo 1b
+  take(G,H)
+  take(A,B)
+2:
+  leave
+
+// Install a private name when a constructor initializes its instance.
+// In: A = value, B = private name, C = OwnData or OwnNamed, E = receiver
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lclass_private_install:
+  imm(D,ArrTag)
+  cmp E,D
+  lo Lbinary
+  mov D,E
+  untag D
+  // Permanent objects and those outside of the pool are listed.
+  mov G,D
+  minus(G,S)
+  imm(F,COMPACT_SIZE)
+  cmp G,F
+  lo Lbinary
+  // A returned built-in function has its fields on its property object.
+  ld(F,D,OBJ_KIND)
+  cmp F,ModuleMarker
+  eq Lthrow_type_error
+  cmp F,DeferredMarker
+  eq Lthrow_type_error
+  cmp F,GlobalThis
+  eq Lbinary
+  imm(G,ObjTag)
+  xorq(G,E)
+  shrq(G,48)
+  cmp G,0
+  ne Lbinary
+  entry
+  mov R,C
+  cmp R,OwnNamed
+  mov C,D
+  ne 1f
+  keep(A,B)
+  keep(C,C)
+  invoke(Lkey_name)
+  take(C,D)
+  take(A,B)
+1:
+  invoke(Lprivate_find)
+  jnz(D,Lthrow_type_error)
+  // Only a property list can hold private names that left the record.
+  ld(E,C,OBJ_KIND)
+  shrq(E,48)
+  minus(E,SHAPE_KIND)
+  cmp E,2
+  ls 1f
+  invoke(Lscan_own)
+  jnz(D,Lthrow_type_error)
+1:
+  sealed_object D,C
+  ne Lthrow_type_error
+  invoke(Lprivate_append)
+  leave
+
+// In: B = private name, C = tagged receiver
+// Out: A = value
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lprivate_get:
+  entry
+  imm(R,At)
+  jump Lprivate_element
+// In: A = value, B = private name, C = tagged receiver
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lprivate_set:
+  entry
+  jump Lprivate_write
+
 Lprivate_read:
   mov C,B
   mov B,A
@@ -23,7 +269,7 @@ Lprivate_element:
 1:
   imm(D,ObjTag)
   cmp C,D
-  hs 1f
+  hs 11f
   imm(D,ArrTag)
   cmp C,D
   lo 3f
@@ -34,15 +280,32 @@ Lprivate_element:
   ld(C,C,24)
   cmp C,0
   eq 2f
-1:
+11:
   untag C
+  invoke(Lprivate_find)
+  jnz(D,Lprivate_value)
   invoke(Lscan_own)
   jz(R,4f)
   jz(D,4f)
-  ld(D,D,PROP_VALUE)
+  plus(D,PROP_VALUE)
+12:
+  // An entry of the method table has the end of a property.
+  ld(D,D,0)
   plus(D,R)
   minus(D,PROP_VALUE)
   jump 4f
+Lprivate_value:
+  jnz(R,12b)
+  take(C,R)
+  cmp R,InOp
+  eq Lreturn_true
+  cmp R,At
+  ne 1f
+  ld(A,D,0)
+  leave
+1:
+  st(A,D,0)
+  leave
 3:
   keep(A,B)
   mov A,C
@@ -50,7 +313,7 @@ Lprivate_element:
   take(A,B)
   ne Lthrow_type_error
   invoke(Lnative_object)
-  jump 1b
+  jump 11b
 2:
   imm(D,0)
 4:

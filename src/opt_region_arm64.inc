@@ -273,7 +273,11 @@ Lopt_plain_op:
   cbz w4,Lopt_unknown_arm
 806:
   cmp w28,OP_GetNamed
-  b.EQ Lopt_untrained_arm
+  b.NE 807f
+  bl Lopt_accessor
+  cbz x0,Lopt_untrained_arm
+  b 801f
+807:
   cmp w28,OP_Return
   b.EQ Lopt_arm_return
   cmp w28,OP_SetNamedPoly
@@ -371,7 +375,13 @@ Lopt_plain_op:
   cmp w1,1
   b.LS Lopt_test
   cmp w28,OP_GetArrayLength
-  b.EQ Lopt_text_length
+  b.NE 70f
+  ldr x0,[BCP,2+IC_LENGTH_KIND]
+  cmp x0,Arguments
+  // Baseline code reads this length and the elements without a call.
+  b.EQ Lopt_fail
+  b Lopt_text_length
+70:
   cmp w28,OP_GetKeyed
   b.NE 71f
   // Retry an indexed read if its result feeds a string append.
@@ -421,6 +431,8 @@ Lopt_plain_op:
   cbnz x0,Lopt_poly
   b Lopt_fail
 2:
+  cmp w28,OP_GetNamed
+  b.EQ Lopt_predict
   cmp w28,OP_GetNamedMega
   mov w0,OP_SetNamed
   ccmp w28,w0,4,NE

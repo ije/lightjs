@@ -13,12 +13,21 @@
 
 // Call the getter that a GetNamed has cached. Its operands hold the epoch,
 // the kind and prototype of receivers without own properties, the
-// accessor and a chain record for the objects between. If the prototype word
-// is zero, the kind word is the only receiver. More layouts at the site
-// find their accessor in the member cache.
+// accessor and a chain record whose slot is the getter. After the kind
+// ACCESSOR_ONE the next word is the only receiver, as in GetNamedOne. More
+// layouts at the site find their accessor in the member cache.
 // In: x0 = receiver, PC = operands
+// The length of an arguments object without descriptors needs no cache.
 // Out: EQ with x0 = value; can run user code. NE keeps x0 on a miss.
 Linterp_get_accessor:
+  eor x10,x0,OBJECT_TAG
+  sub x13,x10,S
+  cmp x13,x24
+  b.HS 1f
+  ldr x13,[x10,OBJ_KIND]
+  cmp x13,Arguments
+  b.EQ Linterp_arguments_length
+1:
   ldurh w9,[PC,-2]
   cmp w9,OP_GetNamed
   b.NE 9f
@@ -29,7 +38,8 @@ Linterp_get_accessor:
   ccmp x11,0,4,EQ
   b.EQ 8f
   ldp x9,x12,[PC,8]
-  cbz x12,1f
+  cmp x9,ACCESSOR_ONE
+  b.EQ 1f
   eor x10,x0,OBJECT_TAG
   sub x13,x10,S
   cmp x13,x24
@@ -48,11 +58,10 @@ Linterp_get_accessor:
   b.NE 9f
   b 2f
 1:
-  cmp x0,x9
+  cmp x0,x12
   b.NE 9f
 2:
   ldr x12,[PC,32]
-  cbz x12,4f
   ldr x13,[x12,8]
   cbz x13,4f
   add x12,x12,16
@@ -83,6 +92,16 @@ Linterp_call_getter:
   cmp x14,RegExpMatch-RegExpSource
   b.LO 6f
 5:
+  eor x13,x11,FUNCTION_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.HS 51f
+  ldr x14,[x13,8]
+  ldr x15,[x14,ENTRY_PC]
+  adr x16,Linterp_enter
+  cmp x15,x16
+  b.EQ Linterp_enter_getter
+51:
   stp x30,xzr,[sp,-16]!
   stp x11,x0,[sp,-16]!
   mov x0,0
@@ -120,6 +139,74 @@ Linterp_call_getter:
 8:
   cmp sp,0
   ret
+
+// In: x0 = arguments object, x10 = its address, PC = operands
+// Out: as Linterp_get_accessor
+Linterp_arguments_length:
+  ldp x13,x14,[x10,ARG_FRAME]
+  cbz x13,8b
+  ldrh w9,[PC,2]
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x9,[x11,x9,lsl 3]
+  and x9,x9,0xffffffffffff
+  ldr x9,[x9]
+  and x9,x9,0xffffffffffffff
+  mov x11,0x656c
+  movk x11,0x676e,lsl 16
+  movk x11,0x6874,lsl 32
+  cmp x9,x11
+  b.NE 8b
+  ucvtf d0,x14
+  fmov x0,d0
+  ldurh w9,[PC,-2]
+  cmp w9,OP_GetNamed
+  b.NE 1f
+  mov w9,OP_GetArrayLength
+  sturh w9,[PC,-2]
+  str xzr,[PC,32]
+Linterp_arguments_learned:
+  mov x9,Arguments
+  str x9,[PC,IC_LENGTH_KIND]
+  str x30,[sp,-16]!
+  sub x15,PC,2
+  bl Linterp_nospec_mark
+  ldr x30,[sp],16
+1:
+  cmp x0,x0
+  ret
+
+// Run a bytecode getter in a frame below everything on the stack. The caller
+// keeps its stack in FRAME_SP until the return, like machine code does. An
+// exception finds the instruction of the read in FRAME_BCP.
+// In:  x0 = receiver, x11 = getter, x13 = closure, x14 = descriptor
+// Out: EQ and x0 = value
+// Clobbers: every register not preserved
+// Preserves: P, K, J, S, R, x24-x29
+Linterp_enter_getter:
+  ldr x9,[K,FRAME_SP]
+  ldr x10,[S,INTERP_PC]
+  stp x30,P,[sp,-16]!
+  stp PC,ACC,[sp,-16]!
+  stp x9,xzr,[sp,-16]!
+  mov x9,sp
+  str x9,[K,FRAME_SP]
+  str x10,[K,FRAME_BCP]
+  sub sp,sp,80
+  mov x10,0
+  stp x0,x11,[sp,FRAME_THIS]
+  mov x11,sp
+  // The return of the getter pairs with this call.
+  bl 1f
+  mov x0,ACC
+  ldr x9,[sp],16
+  str x9,[K,FRAME_SP]
+  ldp PC,ACC,[sp],16
+  ldp x30,P,[sp],16
+  cmp x0,x0
+  ret
+1:
+  orr PC,x30,1
+  b Linterp_call
 
 // Objects made later can get wide layouts of another transition chain for
 // good. Let each site drop its older cases once, and make a guess there
@@ -457,10 +544,9 @@ Linterp_get_learn_dictionary:
   b.EQ 340f
   tbz x15,0,Linterp_get_learn_done
   mov x16,x14
+  mov x9,x2
   mov x11,0
-  ldr x12,[sp]
-  mov x13,0
-  b Linterp_get_learn_accessor
+  b 207f
 340:
   ldr x13,[x14,16]
   add x15,JS_TAG,ArrayHole
@@ -758,35 +844,25 @@ Linterp_absent_slot:
   b.EQ Linterp_get_learn_accessor
   cmp x14,2
   b.NE Linterp_get_learn_done
-  ldr x12,[sp]
-  mov x13,0
+207:
+  mov x12,ACCESSOR_ONE
+  ldr x13,[sp]
 // x16 = accessor of object x9, x11 = guards on the stack, x12 and x13 = the
 // kind and prototype words for Linterp_get_accessor.
 Linterp_get_learn_accessor:
   ldurh w14,[PC,-2]
   cmp w14,OP_GetNamed
   b.NE Linterp_get_learn_done
-  ldr x17,[PC,32]
-  cbnz x17,2071f
-  cbz x11,2073f
-  interp_pool x17,IC_CHAIN_SIZE,x14,x15,Linterp_get_learn_done
-  str x17,[PC,32]
-2071:
-  stp xzr,x11,[x17]
-  str x9,[x17,IC_CHAIN_OWNER]
-  cbz x11,2073f
-  add x10,sp,112
-  add x17,x17,16
-2072:
-  ldp x14,x15,[x10],16
-  stp x14,x15,[x17],16
-  ldr x14,[x10],8
-  str x14,[x17],8
-  subs x11,x11,1
-  b.NE 2072b
-2073:
+  stp x12,x13,[sp,208]
+  str x16,[sp,88]
+  add x16,x16,16
+  mov x10,x9
+  mov x13,PC
+  bl Linterp_fill_chain
   ldr w14,[S,MEMBER_EPOCH]
   str w14,[PC,4]
+  ldp x12,x13,[sp,208]
+  ldr x16,[sp,88]
   stp x12,x13,[PC,8]
   str x16,[PC,24]
   b Linterp_get_learn_done
@@ -831,19 +907,38 @@ Linterp_get_chain_value:
   ldr x14,[sp,16]
   cmp x13,x14
   b.NE Linterp_get_learn_done
-  ldr x13,[sp,64]
-  ldr x12,[x13,32]
-  cbnz x12,84f
-  interp_pool x12,IC_CHAIN_SIZE,x14,x15,Linterp_get_learn_done
-  str x12,[x13,32]
-84:
-  str x12,[sp,56]
   ldr x10,[sp,80]
   cmp x10,1  // ordinary object or array
   ccmp x10,4,4,HI  // primitive string
   add x13,S,FUNCTION_PROTO
   ccmp x9,x13,4,NE
   csel x10,x9,xzr,EQ
+  ldr x13,[sp,64]
+  bl Linterp_fill_chain
+  ldr x11,[S,MEMBER_EPOCH]
+  ldp x13,x14,[sp,64]
+  str w11,[x13,4]
+  ldr x15,[sp,80]
+  cbnz x15,81f
+  ldr x9,[x2,8]
+  ldr x10,[x2,PROTO]
+  stp x9,x10,[x13,8]
+  mov w12,OP_GetNamedChain
+  b Linterp_get_commit
+// Store the guards of Linterp_get_learn in the chain record of a case. A new
+// record comes from the pool, or the lookup ends without one.
+// In:  x10 = owner or 0, x11 = number of guards at sp+112, x13 = case,
+//      x16 = slot
+// Out: the record at x13+32
+// Clobbers: x9-x15, sp+56, sp+96 and sp+104
+// Preserves: x0-x8 and x16
+Linterp_fill_chain:
+  ldr x12,[x13,32]
+  cbnz x12,84f
+  interp_pool x12,IC_CHAIN_SIZE,x14,x15,Linterp_get_learn_done
+  str x12,[x13,32]
+84:
+  str x12,[sp,56]
   str x10,[x12,IC_CHAIN_OWNER]
   stp x16,x11,[sp,96]
   add x9,x11,x11,lsl 1
@@ -891,16 +986,7 @@ Linterp_get_chain_value:
   add w13,w13,1
   str w13,[x12,IC_CHAIN_VERSION]
 801:
-  ldr x11,[S,MEMBER_EPOCH]
-  ldp x13,x14,[sp,64]
-  str w11,[x13,4]
-  ldr x15,[sp,80]
-  cbnz x15,81f
-  ldr x9,[x2,8]
-  ldr x10,[x2,PROTO]
-  stp x9,x10,[x13,8]
-  mov w12,OP_GetNamedChain
-  b Linterp_get_commit
+  ret
 81:
   ldr x10,[sp]
   cmp x15,4

@@ -133,6 +133,7 @@
 #define OPT_HEADER   0x33d0  // bytecode address of the last loop header of a function
 #define OPT_COLD     0x33d8  // header of a loop to leave in its first iteration, it has no feedback yet
 #define OPT_FRESH    0x33e8  // object and undefined for a constructor to inline
+#define OPT_ACCESS   0x33f0  // getter to inline once its lookup is in the graph
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 #define OPT_MAX_SITES 6
 #define OPT_RETURNS  0x3340  // result phi for each of six inline depths
@@ -160,6 +161,15 @@
 .endm
 .macro opt_mark idx,bits
   ssa_mark x26,\idx,\bits
+.endm
+
+// x\dst = size of the call or getter read at pc. Clobbers x\tmp and flags.
+.macro opt_call_size dst,pc,tmp
+  ldrh w\dst,[\pc]
+  cmp w\dst,OP_GetNamed
+  mov w\dst,14
+  mov w\tmp,IC_GET+2
+  csel w\dst,w\tmp,w\dst,EQ
 .endm
 
 // EQ if the instruction at pc calls its function through f.call.
@@ -207,6 +217,11 @@
   sub w3,w2,OP_JmpIfTrue
   cmp w3,1
   b.LS \fail
+  cmp w2,OP_GetNamed
+  b.NE 972f
+  ldr x3,[x0,24]
+  cbnz x3,\fail
+972:
   cmp w2,OP_Call
   mov w3,OP_SetKeyed
   ccmp w2,w3,4,NE
@@ -329,6 +344,8 @@ Ljit_candidate_scan:
   b.LS 3f
   // A call whose inlined body left stays out of line.
   cmp w3,OP_Call
+  mov w7,OP_GetNamed
+  ccmp w3,w7,4,NE
   b.EQ 3f
   // These have no better code in the baseline.
   cmp w3,OP_GetKeyed

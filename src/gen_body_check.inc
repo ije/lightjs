@@ -209,6 +209,27 @@ Lgen_check_node:
   cmp A,AST_IDENT
   ne Lgen_check_fail
 Lgen_check_mask:
+  cmp B,AST_DECLARE
+  ne 34f
+  // A lexical binding of a block, but not a function.
+  cmp C,-1
+  eq Lgen_check_fail
+  ld(A,R,AST_A)
+  jnz(A,Lgen_check_fail)
+  jump Lgen_check_next
+34:
+  cmp B,AST_RETURN
+  ne 35f
+  cmp C,-1
+  eq 35f
+  // Saved arguments can move the frame. A tail call has to reuse it, so
+  // its new kind fails below.
+  ld(A,R,AST_A)
+  jz(A,35f)
+  keep(B,C)
+  invoke(Lgen_mark_tail)
+  take(B,C)
+35:
   cmp B,AST_THROW
   hi Lgen_check_fail
   addr(A,Lgen_children)

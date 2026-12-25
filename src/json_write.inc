@@ -17,6 +17,7 @@
 #define JS_GAP 168  // bytes of indentation text
 #define JS_GAP_TEXT 176
 #define JS_CURSOR 208
+#define JS_SEEN 216  // table of the open objects, or zero
 #define JS_SIZE 224
 #define JS_SLACK 64
 #define JS_FRAME JS_SIZE+24  // K of the caller, saved above the state
@@ -32,7 +33,11 @@
 #define ITEM_VALUE 64
 #define ITEM_KIND 72   // layout for direct reads, or zero
 #define ITEM_NEXT 80   // layout of the value
+#define ITEM_CHAIN 88  // next open object in the same bucket of JS_SEEN
 #define ITEM_SIZE 96
+// Compare each value with all open objects up to this depth, then use a table.
+#define JSON_NEAR 32
+#define JSON_BUCKETS 256
 #define JSON_GENERIC 0
 #define JSON_ARRAY 1
 #define JSON_KEYED 2   // no toJSON, but the keys need the general order
@@ -135,6 +140,44 @@ Ljson_circular:
 Ljson_overflow:
   json_leave
   jump Lthrow_limit
+
+// Find the bucket of open objects for a value in the table at \table.
+.macro json_bucket dst,value,table,tmp
+  mov \dst,\value
+  shrq(\dst,4)
+  mov \tmp,\value
+  shrq(\tmp,12)
+  xorq(\dst,\tmp)
+  mask(\dst,JSON_BUCKETS-1)
+  shlq(\dst,3)
+  plus(\dst,\table)
+.endm
+
+// Move the list of open objects into a table at E.
+// In: D = innermost item, E = memory for JSON_BUCKETS words
+// Out: JS_SEEN
+// Clobbers: C, D, F, G, H
+// Preserves: A, B, E, T, P, K, J, S, R
+Ljson_seen:
+  st(E,J,JS_SEEN)
+  mov C,E
+  plus(E,JSON_BUCKETS*8)
+  imm(F,0)
+1:
+  st(F,C,0)
+  plus(C,8)
+  cmp C,E
+  lo 1b
+  minus(E,JSON_BUCKETS*8)
+2:
+  ld(F,D,ITEM_OBJECT)
+  json_bucket C,F,E,G
+  ld(H,C,0)
+  st(H,D,ITEM_CHAIN)
+  st(D,C,0)
+  ld(D,D,ITEM_PARENT)
+  jnz(D,2b)
+  ret
 
 Ljson_indent:
   ld(A,J,JS_GAP)
@@ -942,18 +985,49 @@ Ljson_open:
   system(memcpy)
   leave
 1:
+  ld(E,J,JS_SEEN)
+  jnz(E,3f)
+  ld(E,J,JS_DEPTH)
+  cmp E,JSON_NEAR
+  hs 2f
   ld(D,J,JS_PARENT)
   mov E,D
 1:
-  jz(E,2f)
+  jz(E,5f)
   ld(F,E,ITEM_OBJECT)
   cmp F,A
   eq Ljson_circular
   ld(E,E,ITEM_PARENT)
   jump 1b
 2:
+  ld(D,J,JS_PARENT)
+  minus(SP,JSON_BUCKETS*8)
+  mov E,SP
+  mov T,C
+  invoke(Ljson_seen)
+  mov C,T
+3:
+  json_bucket F,A,E,G
+  ld(D,F,0)
+  mov E,D
+4:
+  jz(E,4f)
+  ld(G,E,ITEM_OBJECT)
+  cmp G,A
+  eq Ljson_circular
+  ld(E,E,ITEM_CHAIN)
+  jump 4b
+4:
   minus(SP,ITEM_SIZE)
   mov R,SP
+  st(D,R,ITEM_CHAIN)
+  st(R,F,0)
+  ld(D,J,JS_PARENT)
+  jump 6f
+5:
+  minus(SP,ITEM_SIZE)
+  mov R,SP
+6:
   st(A,R,ITEM_OBJECT)
   st(D,R,ITEM_PARENT)
   st(R,J,JS_PARENT)
@@ -1172,6 +1246,20 @@ Ljson_close:
   plus(P,1)
   mov SP,R
   plus(SP,ITEM_SIZE)
+  ld(E,J,JS_SEEN)
+  jz(E,2f)
+  // Nested items are closed, so this one heads its bucket.
+  ld(A,R,ITEM_OBJECT)
+  json_bucket F,A,E,G
+  ld(D,R,ITEM_CHAIN)
+  st(D,F,0)
+  mov D,SP
+  cmp E,D
+  ne 2f
+  imm(D,0)
+  st(D,J,JS_SEEN)
+  plus(SP,JSON_BUCKETS*8)
+2:
   leave
 // Index keys come first and toJSON may exist.
 Ljson_open_keyed:
@@ -1204,6 +1292,8 @@ Ljson_writer:
 #endif
   ld(B,S,INITIAL_PROTO_HEAD)
   st(B,J,JS_ROOT)
+  imm(B,0)
+  st(B,J,JS_SEEN)
   addr(A,Ljson_failed)
   protect
   cmp F,2

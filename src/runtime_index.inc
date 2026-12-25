@@ -328,20 +328,14 @@ Lget_text:
 2:
   leave
 
-// Only original argument descriptors use these interned keys. Read a
-// mapped parameter through its slot, including after a parameter write.
+// Read a mapped parameter through its slot, including after a parameter
+// write. Only the descriptors that Larguments_expand makes use the static
+// keys. Script names have their own text.
 Lindex_arguments:
-  adr E,Llength_name
-  mov F,StrTag
-  orr F,F,E
   ldp G,H,[D,ARG_FRAME]
   cbz G,4f
-  cmp A,F
-  ne 5f
-  ucvtf d0,H
-  fmov A,d0
-  leave
-5:
+  cmp A,JS_TAG
+  hs Largument_name
   fmov d0,A
 #ifdef __ARM_FEATURE_JCVT
   fjcvtzs we,d0
@@ -355,6 +349,7 @@ Lindex_arguments:
   fcmp d0,d1
   ne 3f
 #endif
+Largument_read:
   ldr F,[D,ARG_MAPPED]
   add D,D,ARG_VALUES
   add G,G,FIRST_SLOT
@@ -363,6 +358,9 @@ Lindex_arguments:
   ldr A,[D,E,lsl 3]
   leave
 4:
+  adr E,Llength_name
+  mov F,StrTag
+  orr F,F,E
   cmp A,F
   eq 1f
   fmov d0,A
@@ -395,16 +393,9 @@ Lindex_arguments:
   ld(G,D,ARG_FRAME)
   jz(G,Lindex_slow)
   ld(H,D,ARG_COUNT)
-  addr(E,Llength_name)
-  imm(F,StrTag)
-  bits(E,F)
+  mov E,Tag
   cmp A,E
-  jne 5f
-  cvtsi2sd xmm0,H
-  fpout(A)
-  leave
-5:
-  // A tagged value is a NaN, which fails both checks.
+  jae Largument_name
   movq xmm0,A
   cvttsd2si E,xmm0
   cmp E,H
@@ -413,6 +404,7 @@ Lindex_arguments:
   ucomisd xmm0,xmm1
   jne Lindex_slow
   jp Lindex_slow
+Largument_read:
   cmp E,[D+ARG_MAPPED]
   jae 6f
   mov A,[G+E*8+FIRST_SLOT]
@@ -421,6 +413,32 @@ Lindex_arguments:
   mov A,[D+E*8+ARG_VALUES]
   leave
 #endif
+// The key is not a number. Most often it is the length.
+Largument_name:
+  imm(E,StrTag)
+  cmp A,E
+  lo Lindex_slow
+  imm(E,ArrTag)
+  cmp A,E
+  hs Lindex_slow
+  keep(B,D)
+  mov B,A
+  invoke(Larray_index)
+  mov E,D
+  take(B,D)
+  cmp E,-1
+  eq Lindex_slow
+  ld(G,D,ARG_FRAME)
+  ld(H,D,ARG_COUNT)
+  cmp E,-2
+  eq 1f
+  cmp E,H
+  lo Largument_read
+  jump Lindex_slow
+1:
+  mov A,H
+  invoke(Llength_number_value)
+  leave
 Lindex_array:
   imm(C,Tag)
   cmp A,C

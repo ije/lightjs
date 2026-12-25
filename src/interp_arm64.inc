@@ -27,6 +27,25 @@ Linterp_op_\name:
   ldrsh x9,[PC],2
   ldr \dst,[K,x9,lsl 3]
 .endm
+// Find the entry of an object's private record. The receiver, name and offset
+// are live again on a miss.
+// Out: x3 = entry. Clobbers: x1, x2, x4 and flags
+.macro private_entry receiver,name,offset,miss
+  eor x1,\receiver,OBJECT_TAG
+  sub x2,x1,S
+  cmp x2,x24
+  b.HS \miss
+  ldr x3,[x1,NONEXT]
+  tbz x3,63,\miss
+  and x3,x3,0xfffffffffff8
+  ldr x4,[x3,PRIVATE_USED]
+  cmp \offset,x4
+  b.HS \miss
+  add x3,x3,\offset
+  ldr x4,[x3]
+  cmp x4,\name
+  b.NE \miss
+.endm
 // Permanent memory from the pool of the shapes.
 .macro interp_pool dst,size,t1,t2,fail
   ldr \dst,[S,SHAPE_NEXT]
@@ -240,6 +259,7 @@ Linterp_caught_rethrow:
 #include "interp_get_arm64.inc"
 #include "interp_exit_arm64.inc"
 #include "interp_set_arm64.inc"
+#include "interp_private_arm64.inc"
 #include "interp_eval_arm64.inc"
 #include "interp_context.inc"
 #include "interp_class.inc"

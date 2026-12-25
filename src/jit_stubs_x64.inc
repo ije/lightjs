@@ -499,9 +499,49 @@ Ljit_text_length:
   mov T,A
   shr T,48
   cmp edi,(StrTag>>48)&65535
-  jne Ljit_step
+  jne 1f
   call Linterp_text_length
   mov R,A
+  ret
+1:
+  mov B,A
+  call Linterp_arguments_at
+  jne Ljit_step
+  mov R,[T+ARG_COUNT]
+  to_double R
+  ret
+
+// A keyed read that is not an array element. In: R = key. Out: R = value.
+Ljit_get_element:
+  movsx T,word ptr [J+2]
+  mov B,[K+T*8]
+  call Linterp_argument_value
+  jne Ljit_step
+  ret
+
+// Reads of saved arguments. Out: R = result.
+Ljit_arg_length:
+  mov T,ObjTag
+  cmp [K+FRAME_ARGS],T
+  jae Ljit_step
+  mov R,[K+FRAME_ARGC]
+  to_double R
+  ret
+Ljit_arg_at:
+  mov B,[K+FRAME_ARGS]
+  mov T,ObjTag
+  cmp B,T
+  jae Ljit_step
+  movq xmm0,R
+  cvttsd2si A,xmm0
+  cmp A,[K+FRAME_ARGC]
+  jae Ljit_step
+  cvtsi2sd xmm1,A
+  ucomisd xmm1,xmm0
+  jne Ljit_step
+  shl A,4
+  sub B,A
+  mov R,[B-16]
   ret
 
 // Advance the iterator of IterNext. Out: R = value, ZF set at the end.

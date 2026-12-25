@@ -120,7 +120,7 @@ Lregexp_run:
   jump 3f
 2:
   minus(SP,G)
-  check_stack
+  check_stack fail=Lthrow_limit
   mov K,SP
 3:
   st(R,K,24)

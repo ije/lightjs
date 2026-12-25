@@ -32,11 +32,12 @@ Ltable_runtime:
 3:
   mov D,A
   plus(D,C)
-  ld(E,G,TableMax)
   cmp D,A
   lo 4f
-  cmp D,MaxTableEntries
+  imm32 E,MaxTableEntries
+  cmp D,E
   hi 4f
+  ld(E,G,TableMax)
   cmp D,E
   ls 2f
 4:

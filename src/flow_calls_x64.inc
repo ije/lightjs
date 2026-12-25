@@ -2,7 +2,6 @@
 // but its homes are where a real call would put them. An exit only adds the
 // frame header, the handler record and the return address.
 #define FLOW_LINK   192     // bytes from the end of a frame to the K of its callee
-#define FLOW_NO_INLINE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+DERIVED+REST_PARAM+GENERATOR+IS_CLASS)
 
 // Check a call at K for inlining.
 // In: C = expected descriptor, D = flags of functions that cannot be inlined
@@ -158,29 +157,37 @@ Lflow_enter:
 // Put the operands of the call at K for the parameters of descriptor H into
 // FL_ARGV. Clobbers E, F too.
 Lflow_params:
+  keep(G,H)
   flow_slot 2
   lea F,[A+1]
-  xor E,E
+  movzx dg,word ptr [K+4]
+  jmp 1f
+// The same for the read of a getter, which passes no arguments.
+Lflow_no_params:
+  keep(G,H)
+  xor G,G
 1:
+  xor E,E
+2:
   cmp E,[H+FNDESC_NPARAMS]
+  jae 5f
+  cmp E,G
   jae 3f
-  movzx eax,word ptr [K+4]
-  cmp E,A
-  jae 2f
   lea A,[F+E]
   call Lflow_get
-  jmp 21f
-2:
+  jmp 4f
+3:
   call Lflow_new
   mov byte ptr [C+V_TYPE],VT_NIL
   mov byte ptr [C+V_FLAGS],VF_CONST
   mov D,Tag
   mov [C+V_CONST],D
-21:
+4:
   mov [R+FL_ARGV+E*2],ax
   inc E
-  jmp 1b
-3:
+  jmp 2b
+5:
+  take(G,H)
   ret
 
 // Set the place of the frame G for descriptor H below the current frame.
@@ -546,6 +553,10 @@ Lflow_op_generic:
   je 5f
   cmp A,OP_InstanceOf
   je 8f
+  cmp A,OP_GetPrivate
+  je 9f
+  cmp A,OP_SetPrivate
+  je 10f
   cmp A,OP_Add
   jb 6f
   cmp A,OP_Shr
@@ -569,6 +580,12 @@ Lflow_op_generic:
   jmp Lflow_resume
 6:
   flow_call Ljit_step
+  jmp Lflow_resume
+9:
+  flow_call Ljit_get_private
+  jmp Lflow_resume
+10:
+  flow_call Ljit_set_private
   jmp Lflow_resume
 8:
   flow_call Ljit_instance

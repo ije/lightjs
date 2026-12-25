@@ -401,7 +401,7 @@ Lregexp_edges_done:
 // contribute their characters as well as those of the next atom.
 Lregexp_first:
   entry
-  check_stack
+  check_stack fail=Lthrow_limit
   mov R,A
 1:
   cmp R,0
@@ -531,7 +531,7 @@ Lregexp_first_group:
 // inside optional groups and alternatives, where no literal is required.
 Lregexp_prefix:
   entry
-  check_stack
+  check_stack fail=Lthrow_limit
   mov R,A
 1:
   cmp R,0

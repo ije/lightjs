@@ -58,6 +58,9 @@ Ltable_type:
 3:
   invoke(Lu32)
 4:
+  imm32 B,MaxTableEntries
+  cmp A,B
+  hi Llimit
   st(A,S,TableSize)
   mov G,A
   imm(A,-1)

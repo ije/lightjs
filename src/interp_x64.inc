@@ -179,6 +179,7 @@ Linterp_return:
 
 #include "interp_ops_call_x64.inc"
 #include "interp_fields_x64.inc"
+#include "interp_private_x64.inc"
 #include "interp_ops_object_x64.inc"
 
 .macro interp_case op,name,count=1
@@ -321,6 +322,8 @@ Linterp_ops:
   interp_case OP_Wide,Linterp_op_Wide
   interp_case OP_IsNumber,Linterp_op_IsNumber
   interp_case OP_JmpArrays,Linterp_op_JmpArrays
+  interp_case OP_GetPrivate,Linterp_op_GetPrivate
+  interp_case OP_SetPrivate,Linterp_op_SetPrivate
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

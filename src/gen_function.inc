@@ -301,7 +301,8 @@ Lgen_function:
   // No parameter aliases, escapes, generators, dynamic scopes or direct
   // eval. Keep the incoming vector until a property lookup needs an object.
   ld(B,R,FUNC_FLAGS)
-  mask(B,-1-FUNC_FLAG_ARGUMENTS)
+  imm(A,-1-FUNC_FLAG_ARGUMENTS-FUNC_FLAG_STRICT)
+  mask(B,A)
   jnz(B,Lgen_reserve_arguments)
   ld(B,R,FUNC_NPARAMS)
   jnz(B,Lgen_reserve_arguments)
@@ -315,7 +316,18 @@ Lgen_function:
   jnz(B,Lgen_reserve_arguments)
   ld(B,R,FUNC_SCOPE)
   ld(B,B,SCOPE_HOISTED)
-  jnz(B,Lgen_reserve_arguments)
+98:
+  jz(B,99f)
+  // Lexical bindings only. A hoisted function can capture anything. The
+  // first statement of the body follows the last binding.
+  ld32(a,B,AST_KIND)
+  cmp A,AST_DECLARE
+  ne 99f
+  ld(A,B,AST_A)
+  jnz(A,Lgen_reserve_arguments)
+  ld(B,B,AST_NEXT)
+  jump 98b
+99:
   ld(B,R,FUNC_BODY)
 #ifdef __aarch64__
   // Lone forwarding calls and constant reads use incoming slots directly.

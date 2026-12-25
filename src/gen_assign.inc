@@ -236,8 +236,7 @@ Lgen_assign_property:
   ld(B,R,AST_A)
   jz(B,51f)
   ld(B,SP,0)
-  imm(A,OP_KeyPrimitive)
-  invoke(Lgen_op_reg)
+  invoke(Lgen_primitive_key)
 51:
   invoke(Lgen_temp)
   st(A,SP,8)
@@ -247,8 +246,7 @@ Lgen_assign_property:
   ld(B,R,AST_A)
   jz(B,Lgen_assign_rhs)
   ld(B,SP,0)
-  imm(A,OP_GetKeyed)
-  invoke(Lgen_op_reg)
+  invoke(Lgen_target_get)
 Lgen_assign_compound:
   ld(B,R,AST_A)
   invoke(Lgen_shortcut)
@@ -272,6 +270,7 @@ Lgen_assign_rhs:
   invoke(Lgen_expr)
 7:
   take(B,C)
+  ld(A,R,AST_B)
   invoke(Lgen_set_keyed)
 Lgen_assign_done:
   take(A,B)
@@ -520,16 +519,14 @@ Lgen_update:
   ld(A,A,AST_B)
   invoke(Lgen_expr)
   ld(B,SP,0)
-  imm(A,OP_KeyPrimitive)
-  invoke(Lgen_op_reg)
+  invoke(Lgen_primitive_key)
   invoke(Lgen_temp)
   st(A,SP,8)
   mov B,A
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
   ld(B,SP,0)
-  imm(A,OP_GetKeyed)
-  invoke(Lgen_op_reg)
+  invoke(Lgen_target_get)
 51:
   imm(A,-1)
   ld(B,R,AST_C)
@@ -546,6 +543,7 @@ Lgen_update:
   invoke(Lgen_step)
   ld(B,SP,16)
   ld(C,SP,24)
+  ld(A,R,AST_B)
   invoke(Lgen_set_keyed)
   take(B,C)
   plus(SP,16)
@@ -557,6 +555,25 @@ Lgen_update_done:
   take(A,B)
   st(A,S,GEN_TEMP)
   leave
+
+// Convert the computed key of the target of node R before it is used twice.
+// In: B = object register, the key is in the accumulator
+Lgen_primitive_key:
+  ld(C,R,AST_B)
+  ld(C,C,AST_B)
+  ld32(c,C,AST_KIND)
+  imm(A,OP_KeyPrimitive)
+  cmp C,AST_PRIVATE
+  ne Lgen_op_reg
+  ret
+// Read the target of node R.
+// In: B = object register, the key is in the accumulator
+Lgen_target_get:
+  entry
+  ld(R,R,AST_B)
+  invoke(Lgen_get_keyed)
+  leave
+
 // Inc or Dec for update node R.
 Lgen_step:
   imm(A,OP_Inc)

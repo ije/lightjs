@@ -90,6 +90,11 @@ Lmake_proto:
   take(A,R)
   leave
 
+// Wrap a primitive. A string wrapper starts without descriptors.
+// In: A = flat primitive, open entry frame
+// Out: A = tagged wrapper, C = raw wrapper
+// Clobbers: B, D, E, F, G, H, T
+// Preserves: P, K, J, S
 Lbox_primitive:
   keep(A,R)
   invoke(Lprimitive_proto)
@@ -101,10 +106,107 @@ Lbox_primitive:
   st(A,C,BOX_VALUE)
   imm(B,StrTag)
   cmp A,B
-  lo 3f
-  // String wrappers have immutable, enumerable UTF-16 index properties.
+  lo 1f
+  imm(B,StringBox)
+  st(B,C,OBJ_KIND)
+1:
+  imm(A,BoxTag)
+  bits(A,C)
+  leave
+
+// Find the character or length that a key names in a string wrapper.
+// In: B = number or tagged string, C = raw wrapper
+// Out: D = index of a character, -2 for length, -1 for another key
+// Clobbers: E, F, G, H, T
+// Preserves: A, B, C, P, K, J, S, R
+Lbox_index:
+  entry
+  keep(A,B)
+  invoke(Larray_index)
+  cmp D,0
+  negv 2f
+  keep(C,D)
+  ld(A,C,BOX_VALUE)
+  invoke(Larray_length)
+  take(C,D)
+  cmp D,A
+  lo 2f
+  imm(D,-1)
+2:
+  take(A,B)
+  leave
+
+// Search a string wrapper that has no descriptors. Only a hit creates them.
+// In: B = normalized key, C = raw wrapper of kind StringBox
+// Out: D = own property or zero
+// Clobbers: E, F, G, H, T
+// Preserves: A, B, C, P, K, J, S, R
+Lbox_scan:
+  entry
+  imm(D,Tag)
+  cmp B,D
+  hs 1f
+  keep(B,B)
+  imm(D,StrTag)
+  bits(B,D)
+  invoke(Lbox_index)
+  take(B,E)
+  cmp D,-1
+  ne 2f
+1:
+  imm(D,0)
+  leave
+2:
+  invoke(Lbox_expand)
+  invoke(Lscan_plain)
+  leave
+
+// Read a character or the length of a string wrapper without descriptors.
+// In: B = key, C = tagged wrapper, F = raw wrapper of kind StringBox
+// Frame: branch here with the frame of Llookup_receiver open.
+Lbox_lookup:
+  imm(D,Tag)
+  cmp B,D
+  lo 1f
+  imm(D,StrTag)
+  cmp B,D
+  lo Llookup_normal
+  imm(D,ArrTag)
+  cmp B,D
+  hs Llookup_normal
+1:
+  keep(B,C)
+  mov C,F
+  invoke(Lbox_index)
+  ld(E,C,BOX_VALUE)
+  take(B,C)
+  cmp D,-1
+  eq Llookup_normal
+  mov A,B
+  mov B,E
+  invoke(Lbox_character)
+  imm(D,1)
+  leave
+Lbox_character:
+  entry
+  jump Lstring_index
+
+// Create the immutable length and enumerable UTF-16 index properties.
+// Everything that lists or changes descriptors calls this first. The kind
+// changes last, so an allocation failure leaves the wrapper as it was.
+// In: C = raw wrapper of kind StringBox
+// Out: its descriptors are linked and its kind is zero
+// Clobbers: D, E, F, T
+// Preserves: A, B, C, G, H, P, K, J, S, R
+Lbox_expand:
+  entry
+  keep(A,B)
+  keep(G,H)
   keep(P,K)
   mov R,C
+  imm(A,0)
+  st(A,R,OBJ_HEAD)
+  ld(A,R,BOX_VALUE)
   invoke(Lstring_units)
   mov P,A
   mov K,B
@@ -112,9 +214,9 @@ Lbox_primitive:
   invoke(Llength_number_value)
   mov C,R
   addr(B,Llength_name)
-  invoke(Ladd_property)
+  invoke(Lproperty_append)
   imm(E,0)
-  st(E,D,24)
+  st(E,D,PROP_FLAGS)
   imm(A,0)
 1:
   cmp A,K
@@ -128,27 +230,28 @@ Lbox_primitive:
   imm(B,1)
   invoke(Lstring_text)
   take(B,C)
-  invoke(Ladd_property)
+  invoke(Lproperty_append)
   imm(E,ENUMERABLE)
-  st(E,D,24)
+  st(E,D,PROP_FLAGS)
   take(A,P)
   plus(A,1)
   plus(P,2)
   jump 1b
 2:
+  imm(A,0)
+  st(A,R,OBJ_KIND)
   // The decoded units were scratch. Release them if they still end the heap.
   ld(A,S,HEAP)
   cmp A,P
-  ne 4f
+  ne 3f
   shlq(K,1)
   minus(P,K)
   st(P,S,HEAP)
-4:
+3:
   mov C,R
   take(P,K)
-3:
-  imm(A,BoxTag)
-  bits(A,C)
+  take(G,H)
+  take(A,B)
   leave
 
 Llength_number_value:

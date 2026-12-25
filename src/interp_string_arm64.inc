@@ -74,10 +74,33 @@ Linterp_view_at:
 9:
   cmp xzr,xzr
   ret
-// The same for a tagged string or typed array in x16.
+// Read an element of an arguments object without descriptors.
+// In: x16 = address of an object with the Arguments kind, x17 = index
+// Out: x16 = value and LO, or HS
+// Clobbers: x17, x23
+Linterp_argument_value:
+  ldr x23,[x16,ARG_FRAME]
+  cbz x23,9b
+  ldr x23,[x16,ARG_COUNT]
+  cmp x17,x23
+  b.HS 9b
+  ldr x23,[x16,ARG_MAPPED]
+  cmp x17,x23
+  add x23,x16,ARG_VALUES
+  b.HS 1f
+  // A mapped parameter lives in its context slot.
+  ldr x23,[x16,ARG_FRAME]
+  add x23,x23,FIRST_SLOT
+1:
+  ldr x16,[x23,x17,lsl 3]
+  b 82b
+// The same for a tagged string, typed array or arguments object in x16.
 // Clobbers: x17, x23, x30, d31
 Linterp_element_at:
   local_object x16,1f
+  ldr x23,[x16,8]
+  cmp x23,Arguments
+  b.EQ Linterp_argument_value
   b Linterp_view_at
 1:
   mov x23,ObjTag
