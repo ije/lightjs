@@ -197,6 +197,7 @@ Lnumber_token:
 
 // B is the start of the span just read by Ltemplate_tail.
 Ltemplate_raw:
+  entry
   mov E,P
   minus(E,1)
   cmp K,Template
@@ -230,9 +231,10 @@ Ltemplate_raw:
   put(c,D,0)
   plus(D,1)
   st(D,S,HEAP)
+  invoke(Ltext_own)
   imm(C,StrTag)
   bits(A,C)
-  ret
+  leave
 
 // A = raw strings, B = cooked strings.
 Ltemplate_pair:
@@ -365,8 +367,10 @@ Lstring_next:
   put(a,D,0)
   plus(D,1)
   st(D,S,HEAP)
-  imm(A,StrTag)
-  bits(A,R)
+  mov A,R
+  invoke(Ltext_own)
+  imm(B,StrTag)
+  bits(A,B)
   st(A,S,TOK_VALUE)
 Ltemplate_done:
   leave

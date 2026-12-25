@@ -247,7 +247,15 @@ Lintern_name:
   cbnz E,2b
   b 5f
 3:
+  str B,[S,HEAP]
+  sub B,B,A
+  keep(T,x30)
+  keep(B,x9)
+  bl Ltext_own
+  take(B,x9)
+  take(T,x30)
   stp A,x9,[T]
+  ret
 4:
   str B,[S,HEAP]
   mov D,A
@@ -285,7 +293,7 @@ Lintern_name:
   cmp D,0
   eq 51f
   cmp A,D
-  hs 5f
+  hs 7f
 51:
   invoke(Lkey_slot)
   cmp D,0
@@ -301,7 +309,30 @@ Lintern_name:
   st(B,S,HEAP)
   minus(B,A)
   leave
+7:
+  st(B,S,HEAP)
+  minus(B,A)
+  keep(B,B)
+  invoke(Ltext_own)
+  take(B,C)
+  leave
 #endif
+
+// Let the blocks of eval code own text that its compilation just built, so
+// that the collector can free both. Other late code uses the linear heap.
+// In: A = raw text at the end of the linear heap
+// Out: A = owned text
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltext_own:
+  ld(B,S,EVAL_BLOCK)
+  jz(B,1f)
+  entry
+  invoke(Lpool_string)
+  invoke(Lgen_keep)
+  leave
+1:
+  ret
 
 #ifdef __aarch64__
 // In: A = text, E = its size with the terminator, G = limit of names,
