@@ -456,7 +456,8 @@ Lopt_folded:
   b Lopt_result
 
 // In: x0 = node of the arithmetic at BCP
-// Out: w0 = 1 if a guess about its result has failed before
+// Out: w0 = 1 if a guess about its result, or in the outer call that
+//      inlines it, has failed before
 // Clobbers: x0-x3, x6, x7 and flags
 Lopt_math_marked:
   ldr x1,[CTX,OPT_DEPTH]
@@ -468,10 +469,17 @@ Lopt_math_marked:
   add x3,CTX,OPT_KEYS
   add x3,x3,x0,lsl 3
   stp w6,w7,[x3]
+  str x30,[sp,-16]!
+  bl Ljit_nospec
+  ldr x30,[sp],16
+  cbnz w0,1f
+  ldr x1,[CTX,OPT_DESC]
   ldr x2,[x1,FNDESC_CODE]
   sub x2,BCP,x2
   mov w3,0
   b Ljit_marked_at
+1:
+  ret
 Lopt_math:
   cbz x24,Lopt_fail
   cmp w28,OP_Shl
