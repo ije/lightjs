@@ -429,6 +429,14 @@ Ljit_candidate_scan:
   add x0,x0,6
   b Ljit_candidate_scan
 33:
+  cmp w3,OP_IsMethod
+  b.NE 34f
+  add x0,x0,6
+  ldrsw x4,[x0,2]
+  add x0,x0,x4,lsl 1
+  add x0,x0,6
+  b Ljit_candidate_scan
+34:
   bl Lopt_supported
   cbnz w4,4f
   // An arm can leave the region at an unknown instruction.

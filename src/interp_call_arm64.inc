@@ -93,6 +93,8 @@ Linterp_call_size:
 Linterp_tier:
   ldr x1,[S,DEBUG_STATE]
   cbnz x1,1f
+  bl Linterp_fuse
+  b.NE 1f
   // Numeric code needs no feedback from the baseline, but after too many
   // exits only the baseline can stop them.
   ldr w1,[x14,FNDESC_RECOMPILES]
@@ -139,6 +141,8 @@ Linterp_tier:
 Linterp_osr:
   ldr x1,[S,DEBUG_STATE]
   cbnz x1,1f
+  bl Linterp_fuse
+  b.NE 2f
   ldr x10,[K,FRAME_CONSTS]
   str x12,[sp,-16]!
   ldr x0,[x10,CODE_HDR_DESC]
@@ -156,6 +160,7 @@ Linterp_osr:
   // rejected loop out of its tier-up path until feedback changes.
   mov w10,0x7fffffff
   str w10,[x12,4]
+2:
   interp_next
 // x15 points at the loop's entry word, or is zero for a whole function.
 // The baseline has already put the live values back in their homes.

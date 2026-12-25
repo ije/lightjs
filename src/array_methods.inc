@@ -1,39 +1,3 @@
-#define ARRAY_METHOD_push 640
-#define ARRAY_METHOD_join 641
-#define ARRAY_METHOD_pop 642
-#define ARRAY_METHOD_shift 643
-#define ARRAY_METHOD_unshift 644
-#define ARRAY_METHOD_reverse 645
-#define ARRAY_METHOD_slice 646
-#define ARRAY_METHOD_fill 647
-#define ARRAY_METHOD_copyWithin 648
-#define ARRAY_METHOD_at 649
-#define ARRAY_METHOD_includes 650
-#define ARRAY_METHOD_indexOf 651
-#define ARRAY_METHOD_lastIndexOf 652
-#define ARRAY_METHOD_map 653
-#define ARRAY_METHOD_filter 654
-#define ARRAY_METHOD_some 655
-#define ARRAY_METHOD_every 656
-#define ARRAY_METHOD_forEach 657
-#define ARRAY_METHOD_reduce 658
-#define ARRAY_METHOD_reduceRight 659
-#define ARRAY_METHOD_find 660
-#define ARRAY_METHOD_findIndex 661
-#define ARRAY_METHOD_findLast 662
-#define ARRAY_METHOD_findLastIndex 663
-#define ARRAY_METHOD_concat 664
-#define ARRAY_METHOD_splice 665
-#define ARRAY_METHOD_toReversed 666
-#define ARRAY_METHOD_with 667
-#define ARRAY_METHOD_flatMap 668
-#define ARRAY_METHOD_flat 669
-#define ARRAY_METHOD_toSpliced 670
-#define ARRAY_METHOD_sort 671
-#define ARRAY_METHOD_toSorted 672
-#define ARRAY_METHOD_toString 673
-#define ARRAY_METHOD_locale 677
-
 Lunscopable_names:
   .asciz "at","copyWithin","entries","fill","find","findIndex","findLast"
   .asciz "findLastIndex","flat","flatMap","includes","keys","toReversed"

@@ -741,7 +741,9 @@
   ld(\tmp,\tmp,FNDESC_FUSED)
   cmp \tmp,4096
   negv 981f
-  ld(\dst,\closure,STATIC_LIST)
-  ld(\dst,\dst,FUSE_LIST)
+  // A function with fused callbacks has no record.
+  ld(\tmp,\closure,STATIC_LIST)
+  jz(\tmp,981f)
+  ld(\dst,\tmp,FUSE_LIST)
 981:
 .endm

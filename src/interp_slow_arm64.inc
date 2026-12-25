@@ -286,6 +286,49 @@ Linterp_jit_type:
   mov x17,B
   ldp x8,x30,[sp,16]
   b 1b
+// Test that array methods can run in place on a value. The second entry is
+// for methods that also create an array.
+// In: x16 = value
+// Out: x17 = 0 if they can
+// Clobbers: x30 and flags. Preserves: x16 and all others
+Linterp_jit_species:
+  stp x0,x1,[sp,-144]!
+  stp x13,x14,[sp,128]
+  stp x2,x3,[sp,16]
+  stp x4,x5,[sp,32]
+  stp x6,x7,[sp,48]
+  stp x8,x9,[sp,64]
+  stp x10,x11,[sp,80]
+  stp x12,x23,[sp,96]
+  stp x16,x30,[sp,112]
+  bl Larray_default_species
+  mov x17,D
+  ldp x16,x30,[sp,112]
+  ldp x12,x23,[sp,96]
+  ldp x10,x11,[sp,80]
+  ldp x8,x9,[sp,64]
+  ldp x6,x7,[sp,48]
+  ldp x4,x5,[sp,32]
+  ldp x2,x3,[sp,16]
+  ldp x13,x14,[sp,128]
+  ldp x0,x1,[sp],144
+  cbnz x17,Linterp_jit_array
+  mov x17,1
+  ret
+Linterp_jit_array:
+  stp x0,x1,[sp,-16]!
+  mov x0,ArrTag
+  eor x0,x16,x0
+  sub x1,x0,S
+  mov x17,SCRIPT_BYTES
+  cmp x1,x17
+  b.HS 1f
+  ldr x17,[x0,24]
+  ldr x1,[S,INDEXED_PROTO]
+  orr x17,x17,x1
+1:
+  ldp x0,x1,[sp],16
+  ret
 Linterp_tag_types:
   // Strings, arrays, errors, objects, boxes and functions.
   .byte TYPE_STRING,TYPE_OBJECT,TYPE_OBJECT,TYPE_OBJECT,TYPE_OBJECT,TYPE_FUNCTION

@@ -543,6 +543,22 @@ Linterp_apply_values:
   b Linterp_apply_materialize
 interp_op LocalClosure,OP_LocalClosure
   b Linterp_op_Closure
+interp_op IsMethod,OP_IsMethod
+  ldrsh x9,[PC],2
+  ldrh w10,[PC],2
+  ldr x16,[K,x9,lsl 3]
+  sub x11,ACC,JS_TAG
+  cmp x11,x10
+  b.NE 1f
+  adr x17,Linterp_jit_array
+  adr x11,Linterp_jit_species
+  cmp x10,ARRAY_METHOD_filter
+  csel x17,x11,x17,LS
+  blr x17
+  cmp x17,0
+1:
+  interp_bool EQ
+  interp_next
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

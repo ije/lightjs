@@ -496,6 +496,8 @@ Lopt_lower:
   b.EQ Lopt_emit_number
   cmp w28,OP_IsType
   b.EQ Lopt_emit_type
+  cmp w28,OP_IsMethod
+  b.EQ Lopt_emit_method
   cmp w28,OP_InstanceOf
   b.EQ Lopt_emit_instance
   cmp w28,SSAOP_NIL

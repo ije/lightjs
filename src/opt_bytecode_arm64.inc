@@ -313,6 +313,25 @@ Lopt_arrays:
   add BCP,BCP,6
   b Lopt_bytecode
 
+// Leave the region if an array method cannot run in place. The original
+// call after this test never runs here.
+Lopt_is_method:
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,Lopt_fail
+  bl Lopt_checkpoint
+  bl Lopt_operand
+  mov w2,w0
+  ldrh w4,[BCP,4]
+  cbz x24,Lopt_fail
+  mov x1,x24
+  mov w0,w28
+  bl Lopt_binary
+  add BCP,BCP,6
+  ldrsw x0,[BCP,2]
+  add BCP,BCP,x0,lsl 1
+  add BCP,BCP,6
+  b Lopt_bytecode
+
 Lopt_ldar:
   bl Lopt_operand
   ldr x1,[CTX,OPT_DEPTH]

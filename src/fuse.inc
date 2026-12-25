@@ -36,6 +36,22 @@
 #define FU_ARGC          144      // arguments of super, -1 if they stay in place
 #define FU_SP            152
 #define FU_ARGS          160      // their registers
+#define FU_SITE_CALL     416      // see fuse_sites_arm64.inc
+#define FU_SITE_ARGC     424
+#define FU_SITE_ID       432      // native method
+#define FU_SITE_DESC     440      // callback, and the end of the code to copy
+#define FU_SITE_END      448
+#define FU_SITE_THIS     456      // registers of the loop
+#define FU_SITE_INDEX    460
+#define FU_SITE_LENGTH   464
+#define FU_SITE_ITEM     468
+#define FU_SITE_VALUE    472
+#define FU_SITE_COUNT    476
+#define FU_SITE_HEAD     480
+#define FU_SITE_NEXT     488      // jumps to the next element
+#define FU_SITE_SKIP     496
+#define FU_SITE_LOOP_END 504
+#define FU_SITE_PC       408
 #define FU_CONSTS        512
 #define FU_MAPS          0x2000
 #define FU_JUMPS         0x6000
@@ -51,6 +67,8 @@
 #define FUSE_OWN         0
 #define FUSE_BODY        1
 #define FUSE_FIELDS      2
+#define FUSE_SITES       3        // a function whose array callbacks run in place
+#define FUSE_CALLBACK    4
 #define FUSE_BEFORE      0        // before super, in its arguments and after it
 #define FUSE_INSIDE      1
 #define FUSE_AFTER       2
@@ -74,6 +92,7 @@
 #define FT_W2     2048
 #define FT_RANGE  4096   // the first operand names several registers
 #define FT_OWN    8192   // only in the constructor itself
+#define FT_SITE   16384  // only in the function itself
 #define FT_GET    (FT_OK+FT_R1+FT_K2+FT_USER+FT_CLEAR)
 #define FT_PUT    (FT_OK+FT_R1+FT_K2+FT_USER+FT_SET)
 #define FT_MATH   (FT_OK+FT_R1+FT_USER)
@@ -164,6 +183,10 @@
     .set Lfuse_flags,FT_OK+FT_R1+FT_RANGE
   .elseif (\id) == OP_InstanceOf
     .set Lfuse_flags,FT_MATH+FT_CLEAR
+  .elseif (\id) == OP_LdaCell || (\id) == OP_StaCell
+    .set Lfuse_flags,FT_OK+FT_ENV
+  .elseif (\id) == OP_PushContext || (\id) == OP_ResetIteration || (\id) == OP_CopyRest || (\id) == OP_SpreadAppend || (\id) == OP_SpreadCall
+    .set Lfuse_flags,FT_SITE
   .elseif (\id) == OP_RestArgs
     .set Lfuse_flags,FT_OK+FT_R1+FT_OWN
   .endif
@@ -505,12 +528,17 @@ Lfuse_function:
   plus(D,8)
   cmp D,FU_LEVEL_WORDS*8
   lo 1b
+  mov P,A
+  imm(D,0)
+  cmp C,FUSE_CALLBACK
+  eq 11f
   // Only the closure's own context is at hand.
   ld(D,R,FU_SELF)
   ld(D,D,32)
   ld(E,A,32)
   xorq(D,E)
   ld(P,A,8)
+11:
   st(P,R,FU_DESC)
   // A mismatch sets the high half.
   imm(E,0)
@@ -543,12 +571,18 @@ Lfuse_function:
   plus(D,FU_MAPS)
   plus(E,FU_JUMPS)
   jz(C,4f)
+  cmp C,FUSE_SITES
+  eq 4f
   plus(D,FUSE_CODE_BYTES)
   plus(E,FUSE_MAX_FIXES*8)
 4:
   st(D,R,FU_MAP)
   st(E,R,FU_FIXES)
   ld(K,P,FNDESC_CODE_END)
+  cmp C,FUSE_CALLBACK
+  ne 41f
+  ld(K,R,FU_SITE_END)
+41:
   ld(P,P,FNDESC_CODE)
   jz(P,Lfuse_fail)
   st(P,R,FU_CODE)
@@ -588,8 +622,20 @@ Lfuse_next:
   jz(A,Lfuse_next)
   jump 3f
 2:
+#ifdef __aarch64__
+  cmp B,FUSE_SITES
+  ne 21f
+  cmp A,OP_Closure
+  ne 3f
+  invoke(Lfuse_site)
+  jnz(A,Lfuse_next)
+  imm(A,OP_Closure)
+  imm(G,FT_OK+FT_ENV)
+  jump 3f
+21:
+#endif
   mov C,G
-  mask(C,FT_OWN)
+  mask(C,FT_OWN+FT_SITE)
   jnz(C,Lfuse_fail)
   cmp A,OP_Return
   eq Lfuse_leave
@@ -600,6 +646,9 @@ Lfuse_next:
 
 // A return continues behind the copied function.
 Lfuse_leave:
+  // The result of a callback stays in the accumulator.
+  cmp B,FUSE_CALLBACK
+  eq 1f
   // Only a plain return: a constructor can also replace its object.
   ld(B,R,FU_LAST)
   cmp B,OP_LdaUndefined
@@ -614,6 +663,7 @@ Lfuse_leave:
   plus(B,A)
   imm(C,65535)
   st16(c,B,0)
+1:
   plus(P,2)
   cmp P,K
   hs Lfuse_next
@@ -922,8 +972,19 @@ Lfuse_copy:
   mask(B,FT_ENV)
   jz(B,2f)
   ld(B,R,FU_KIND)
+  mov C,B
   shrq(B,32)
   jnz(B,Lfuse_fail)
+  cmp C,FUSE_CALLBACK
+  ne 2f
+  cmp A,OP_Closure
+  eq 2f
+  // The closure would skip contexts that the function does not.
+  ld(C,R,FU_DESC)
+  ld(C,C,FNDESC_SKIP)
+  ld16(b,P,2)
+  plus(C,B)
+  st16(c,J,2)
 2:
   mov B,G
   mask(B,FT_R1)
@@ -1018,6 +1079,8 @@ Lfuse_copy:
 // Preserves: F, G, H, T, P, K, J, S, R
 Lfuse_register:
   ld32(d,R,FU_KIND)
+  cmp D,FUSE_SITES
+  eq 9f
   cmp A,32768
   hs 1f
   // Only this and, in the constructor itself, the callee keep their meaning.
@@ -1029,8 +1092,11 @@ Lfuse_register:
 9:
   ret
 1:
+  cmp D,FUSE_CALLBACK
+  eq 11f
   cmp D,FUSE_BODY
   ne 2f
+11:
   imm(B,65536)
   minus(B,A)
   ld(C,R,FU_ARGC)
@@ -1066,6 +1132,8 @@ Lfuse_constant:
   shlq(A,3)
   plus(B,A)
   ld(B,B,0)
+// The same for the value in B.
+Lfuse_constant_value:
   ld(C,R,FU_NCONST)
   mov D,R
   plus(D,FU_CONSTS)
@@ -1088,11 +1156,12 @@ Lfuse_constant:
 3:
   ret
 
-// Finish the descriptor and give it to the class.
+// Write the descriptor and the constants of the fused code.
 // In: J = end of the code, R = state
-// Clobbers: A, B, C, D, E, F, G, H, T, P, K
-// Preserves: S, R
-Lfuse_install:
+// Out: P = closure, D = its descriptor, H = the new one
+// Clobbers: A, B, C, E, F, G, T, K
+// Preserves: J, S, R
+Lfuse_build:
   entry
   ld(P,R,FU_SELF)
   ld(D,P,8)
@@ -1123,7 +1192,6 @@ Lfuse_install:
   st(D,H,FNDESC_FUSED)
   imm(A,0)
   st(A,H,FNDESC_JIT)
-  st(A,H,FNDESC_SUPER)
   st(A,H,FNDESC_DEOPTS)
   st(A,H,FNDESC_NOSPEC)
 #ifdef __aarch64__
@@ -1135,10 +1203,6 @@ Lfuse_install:
 #endif
   imm(A,JIT_CALL_THRESHOLD)
   st(A,H,FNDESC_COUNTER)
-  ld(A,H,FLAGS)
-  imm(B,-1-DERIVED-HAS_FIELDS)
-  mask(A,B)
-  st(A,H,FLAGS)
   ld(A,H,ENTRY_PC)
   addr(B,Lclass_default)
   cmp A,B
@@ -1188,6 +1252,21 @@ Lfuse_install:
   take(A,D)
   fuse_cursor B
   st(A,B,0)
+  leave
+
+// Give the fused code to the class.
+// In: J = end of the code, R = state
+// Clobbers: A, B, C, D, E, F, G, H, T, P, K
+// Preserves: S, R
+Lfuse_install:
+  entry
+  invoke(Lfuse_build)
+  imm(A,0)
+  st(A,H,FNDESC_SUPER)
+  ld(A,H,FLAGS)
+  imm(B,-1-DERIVED-HAS_FIELDS)
+  mask(A,B)
+  st(A,H,FLAGS)
   // The next closure of the same class can also be fused.
   imm(A,0)
   st(A,D,FNDESC_FUSED)
@@ -1240,6 +1319,9 @@ Lunfuse_object:
   minus(F,C)
   cmp F,SCRIPT_SIZE
   hs 9f
+  ld(F,D,FLAGS)
+  mask(F,IS_CLASS)
+  jz(F,9f)
   ld(D,D,FNDESC_FUSED)
   cmp D,4096
   negv 9f
@@ -1303,3 +1385,7 @@ Lunfuse:
   jump 3b
 5:
   leave
+
+#ifdef __aarch64__
+#include "fuse_sites_arm64.inc"
+#endif
