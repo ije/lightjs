@@ -209,6 +209,15 @@ Lstore_index:
 // G = flags. Return the buffer in E. Preserve A, B, C and F.
 Lgrow_elements:
   entry
+  jnz(D,1f)
+  // An empty array can grow in its cell, see inline_elements.
+  mov T,C
+  plus(T,ARR_HEADER-8)
+  cmp E,T
+  ne 1f
+  plus(E,8)
+  st(E,C,ARR_ELEMENTS)
+1:
   mov T,D
   shlq(T,3)
   plus(T,E)

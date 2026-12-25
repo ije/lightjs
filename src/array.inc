@@ -166,8 +166,7 @@ Lis_array:
   .endif
   invoke(Lreserve)
   take(D,F)
-  mov E,C
-  plus(E,ARR_HEADER)
+  inline_elements E,C,D
   st(D,C,ARR_LENGTH)
   st(D,C,ARR_CAPACITY)
   st(E,C,ARR_ELEMENTS)
@@ -232,8 +231,7 @@ Larray_clone_tree:
   invoke(Lallocate_cell)
   st(D,C,ARR_LENGTH)
   st(D,C,ARR_CAPACITY)
-  mov E,C
-  plus(E,ARR_HEADER)
+  inline_elements E,C,D
   st(E,C,ARR_ELEMENTS)
   imm(B,0)
   st(B,C,ARR_BACKING)

@@ -164,7 +164,7 @@ Linterp_rest_array:
   lsl x2,x3,3
   add x2,x2,ARR_HEADER
   bl Lallocate_cell
-  add x11,x2,ARR_HEADER
+  inline_elements x11,x2,x3
   stp x3,x3,[x2,ARR_LENGTH]
   stp x11,xzr,[x2,ARR_ELEMENTS]
   orr x0,x2,ARRAY_TAG

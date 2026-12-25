@@ -424,6 +424,22 @@
 #endif
 .endm
 
+// Point dst at the count slots behind the header of an array cell. Without
+// slots it stays in the header: the address behind the cell belongs to the
+// next one, which the collector would keep.
+.macro inline_elements dst,cell,count
+#ifdef __aarch64__
+  cmp \count,0
+  cset \dst,EQ
+  sub \dst,\cell,\dst,lsl 3
+  add \dst,\dst,ARR_HEADER
+#else
+  cmp \count,1
+  sbb \dst,\dst
+  lea \dst,[\cell+\dst*8+ARR_HEADER]
+#endif
+.endm
+
 // Optimized code can embed a watched method, prototype or builtin.
 .macro invalidate_method_write object,slot
 #ifdef __aarch64__

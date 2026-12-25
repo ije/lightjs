@@ -427,8 +427,7 @@ Literator_copy:
   mask(D,E)
   bits(D,A)
   st(D,C,ARR_CAPACITY)
-  mov D,C
-  plus(D,ARR_HEADER)
+  inline_elements D,C,A
   st(D,C,ARR_ELEMENTS)
   imm(E,0)
   st(E,C,ARR_BACKING)

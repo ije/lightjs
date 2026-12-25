@@ -360,8 +360,7 @@ Larray_species:
   shlq(C,3)
   plus(C,32)
   invoke(Lallocate_cell)
-  mov D,C
-  plus(D,32)
+  inline_elements D,C,A
   st(A,C,0)
   st(E,C,8)
   st(D,C,16)

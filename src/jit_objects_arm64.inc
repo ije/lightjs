@@ -467,7 +467,13 @@ Ljit_literal_array:
   mov x2,x10
   bl Ljit_imm
   jit_emit stp x17,x17,[x23]
-  jit_emit add x16,x23,32
+  cbz x10,51f
+  jit_emit add x16,x23,ARR_HEADER
+  b 52f
+51:
+  // See inline_elements.
+  jit_emit add x16,x23,ARR_HEADER-8
+52:
   jit_emit stp x16,xzr,[x23,16]
   cbz x10,4f
   cbz x11,2f

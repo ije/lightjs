@@ -156,7 +156,7 @@ Lclone_array:
   reserve_cell 4f
 5:
   mov D,E
-  add E,C,ARR_HEADER
+  inline_elements E,C,D
   stp D,D,[C,ARR_LENGTH]
   stp E,xzr,[C,ARR_ELEMENTS]
   add A,A,16
@@ -323,7 +323,7 @@ Lclone_array:
   mov D,[A+8]
   mov [C+ARR_LENGTH],D
   mov [C+ARR_CAPACITY],D
-  lea T,[C+ARR_HEADER]
+  inline_elements T,C,D
   mov [C+ARR_ELEMENTS],T
   mov qword ptr [C+ARR_BACKING],0
   lea B,[A+16]

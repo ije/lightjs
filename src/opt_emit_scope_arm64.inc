@@ -63,8 +63,14 @@ Lopt_emit_array:
   mov w1,12
   mov x2,x10
   bl Ljit_imm
-  opt_emit add x13,x16,ARR_HEADER
   opt_emit stp x12,x12,[x16,ARR_LENGTH]
+  cbz x10,3f
+  opt_emit add x13,x16,ARR_HEADER
+  b 4f
+3:
+  // See inline_elements.
+  opt_emit add x13,x16,ARR_HEADER-8
+4:
   opt_emit stp x13,xzr,[x16,ARR_ELEMENTS]
   cbz x10,2f
   mov w1,17

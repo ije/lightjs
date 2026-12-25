@@ -73,8 +73,7 @@ Ldestructure_collect:
   invoke(Lallocate_cell)
   st(D,C,ARR_LENGTH)
   st(D,C,ARR_CAPACITY)
-  mov E,C
-  plus(E,ARR_HEADER)
+  inline_elements E,C,D
   st(E,C,ARR_ELEMENTS)
   imm(G,0)
   st(G,C,ARR_BACKING)

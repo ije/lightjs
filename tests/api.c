@@ -1260,6 +1260,20 @@ static void garbage(void) {
   ljs_free(s);
 }
 
+// An empty array must not keep the cell behind it.
+static void neighbors(void) {
+  static const char *const forms[] = {"[]", "((...r) => r)()", "none.slice()", "Array.from(none)", "[1, 2].filter(x => x > 2)", "(([...r]) => r)(none)"};
+  char text[300];
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+    ljs_script *s = start("var none = [], kept = []");
+    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) { const a = %s; if (i %% 5000 == 0) kept.push(a) } })(200000); 0", forms[i]);
+    CHECK(!eval(s, text, NULL));
+    ljs_gc(s);
+    CHECK(ljs_heap_bytes(s) < 1 << 20);
+    ljs_free(s);
+  }
+}
+
 static void *watchdog(void *script) {
   usleep(60000);
   ljs_interrupt(script);
@@ -1673,7 +1687,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {
