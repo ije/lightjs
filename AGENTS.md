@@ -42,7 +42,7 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 | Stage | Files and entry points |
 |---|---|
 | Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. See `compile_lazy` and `compile_eval` for later compilations. |
-| Parse | `Lparse_program` in `parser_statements` calls `Llex_next` in `parser_lexer`. See `parser_scope` for names, `parser_control` and `parser_pattern` for statements, `parser_module` for imports and exports, and `parser_type` for type annotations, which are skipped like comments. |
+| Parse | `Lparse_program` in `parser_statements` calls `Llex_next` in `parser_lexer`. See `parser_scope` for names, `parser_control` and `parser_pattern` for statements, `parser_module` for imports and exports, and `parser_type` for type annotations, which are skipped like comments. `parser_jsx` turns JSX into calls of the module from `ljs_set_jsx_runtime`. |
 | Emit | `Lgen_functions` in `gen_function` → `gen_statements` / `gen_expr`. `gen_control` handles finally and exception ranges. |
 | Run | `host.c` → `js_run` → `Linterp_main` in `interp`. `Linterp_caught` selects a handler. Both CPUs include `interp_{context,class,eval}.inc`. |
 | Host API | `embed.c` runs the entries of a started script on the engine stack. `embed.inc` has the stack switch (`js_switch`), the protected entry (`js_enter`) and the engine calls (`js_op_*`). `Lhost_call` suspends. `ljs_interrupt` sets `INTERRUPT` in all realms. Loops and calls test it (`interrupted`, `Ljit_poll`, `jit_poll`) and unwind from `Linterrupted`. |
@@ -139,7 +139,7 @@ On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
   With `TEST262_DEBUG=1` it runs debug code. Do this after a change of the parser, codegen or `debug.c`.
 - After a change of object layouts, property records or frames, check `inspect.c` with `make api`.
 - `make types` tests type annotations. Test262 does not cover them. Run it after a parser change.
-- `make api` tests the host API for long-lived scripts.
+- `make api` tests the host API for long-lived scripts, and JSX.
 - Run `make bench` before and after performance changes on the same CPU.
   After building, run the V8 subset with `node tests/bench.mjs v8-v7`.
 - Verify generated tables manually. Make does not rebuild them.

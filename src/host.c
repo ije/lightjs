@@ -1209,9 +1209,16 @@ struct module_host {
   size_t slots;
   ljs_module input;
   const char *prelude;
+  const char *jsx;
   char name[];
 };
-_Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE, "module host layout");
+_Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE && offsetof(struct module_host, jsx) == HOST_JSX, "module host layout");
+
+static _Thread_local const char *jsx_runtime;
+
+void ljs_set_jsx_runtime(const char *module) {
+  jsx_runtime = module;
+}
 
 // The compile arena of the bytecode pipeline. Pages are committed on use.
 void *js_vm_arena(size_t size) {
@@ -1339,13 +1346,16 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
     return LJS_LIMIT;
   }
   if (host) {
-    struct module_host *copy = malloc(sizeof(*host) + strlen(host->root->name) + 1);
+    if (!owner) host->jsx = jsx_runtime;
+    size_t name = strlen(host->root->name) + 1;
+    struct module_host *copy = malloc(sizeof(*host) + name + (host->jsx ? strlen(host->jsx) + 1 : 0));
     if (!copy) {
       free_script(s);
       return LJS_LIMIT;
     }
     *copy = *host;
     strcpy(copy->name, host->root->name);
+    if (host->jsx) copy->jsx = strcpy(copy->name + name, host->jsx);
     copy->input = (ljs_module){copy->name, host->root->source, 0};
     copy->root = &copy->input;
     *(struct module_host **)((char *)s + MODULE_HOST) = copy;
@@ -1409,6 +1419,7 @@ ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
     host.root = parent->root;
     host.load = parent->load;
     host.context = parent->context;
+    host.jsx = parent->jsx;
   }
   ljs_script *child;
   if (compile(&child, source, host.root ? &host : NULL, owner, NULL)) return NULL;

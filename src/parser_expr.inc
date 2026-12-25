@@ -102,9 +102,13 @@ Lparse_assign:
   leave
 10:
   ld(R,S,TOK_START)
-  // <T>(x) => x
+  // <T>(x) => x or JSX
   cmp K,60
-  eq 15f
+  ne 99f
+  invoke(Ljsx_ahead)
+  jz(A,15f)
+  jump 101f
+99:
   invoke(Lparse_async_ahead)
   cmp A,60
   ne 100f

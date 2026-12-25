@@ -487,6 +487,128 @@ static void modules(void) {
   ljs_free(s);
 }
 
+static int runtimes;
+
+static const ljs_module *load_jsx(const char *from, const char *name, void *context) {
+  static const ljs_module modules[] = {
+    {"rt", "const make = list => (type, props, key) => ({type: type?.name ?? type, props, ...key !== undefined && {key}, ...list && {list}});\n"
+      "export const jsx = make(0), jsxs = make(1); export function Fragment() {}; (globalThis.order ?\?= []).push('rt')", 0},
+    {"one", "export const jsx = type => type; export const jsxs = 1", 0},
+    {"dep", "order.push('dep'); export default <dep/>", 0},
+  };
+  (void)from;
+  (void)context;
+  runtimes += !strcmp(name, "rt");
+  for (size_t i = 0; i < sizeof modules / sizeof *modules; i++) if (!strcmp(name, modules[i].name)) return modules + i;
+  return NULL;
+}
+
+static int compile_jsx(ljs_script **s, const char *source) {
+  return ljs_compile_module(s, &(ljs_module){"main", source, 0}, NULL, load_jsx, NULL, NULL);
+}
+
+static void jsx(void) {
+  static const char *const good[][2] = {
+    {"<a/>", "{'type':'a','props':{}}"},
+    {"<a></a>", "{'type':'a','props':{}}"},
+    {"<></>", "{'type':'Fragment','props':{}}"},
+    {"<><a/></>", "{'type':'Fragment','props':{'children':{'type':'a','props':{}}}}"},
+    {"<a b c-d='1' e:f={2} g=<b/> />", "{'type':'a','props':{'b':true,'c-d':'1','e:f':2,'g':{'type':'b','props':{}}}}"},
+    {"<a {...{b: 1}} b={2} {...null}/>", "{'type':'a','props':{'b':2}}"},
+    {"<a key='k' b/>", "{'type':'a','props':{'b':true},'key':'k'}"},
+    {"<a {...{b: 1}} key={1 + 1}>x</a>", "{'type':'a','props':{'b':1,'children':'x'},'key':2}"},
+    {"<a children='x'>y</a>", "{'type':'a','props':{'children':'y'}}"},
+    {"<a __proto__={1}/>", "{'type':'a','props':{'__proto__':1}}"},
+    {"<a>{1}{2}</a>", "{'type':'a','props':{'children':[1,2]},'list':1}"},
+    {"<a>{...[1, 2]}</a>", "{'type':'a','props':{'children':[1,2]},'list':1}"},
+    {"<a>{}{/* } */}</a>", "{'type':'a','props':{}}"},
+    {"<a>\n  x  y \n\n  z{1} \n </a>", "{'type':'a','props':{'children':['x  y z',1]},'list':1}"},
+    {"<a> </a>", "{'type':'a','props':{'children':' '}}"},
+    {"<a>it's // /* \\n &lt;&#65;&#x42;&nbsp;&no;&</a>", "{'type':'a','props':{'children':'it's // /* \\\\n <AB\u00a0&no;&'}}"},
+    {"<a b='\\&quot;\n\"'/>", "{'type':'a','props':{'b':'\\\\\\'\\n\\''}}"},
+    {"<A/>", "{'type':'A','props':{}}"},
+    {"<n.a.B x>{1}</n . a.B>", "{'type':'B','props':{'x':true,'children':1}}"},
+    {"<n-a:b></n-a:b>", "{'type':'n-a:b','props':{}}"},
+    {"<class/>", "{'type':'class','props':{}}"},
+    {"<a>=1</a>", "{'type':'a','props':{'children':'=1'}}"},
+    {"<a>{<b/>}</a>.props.children.type", "'b'"},
+    {"1 && <a/> || 2", "{'type':'a','props':{}}"},
+    {"[<a/>, <b/>].length", "2"},
+    {"(<T,>(v: T): T => v)(1)", "1"},
+    {"(<T extends A>(v: T) => v)(1)", "1"},
+    {"<T extends='1'/>", "{'type':'T','props':{'extends':'1'}}"},
+    {"((x = <a/>) => x)()", "{'type':'a','props':{}}"},
+    {"(() => { let f = v => <A>{() => <a>{v}</a>}</A>; return f(3).props.children() })()", "{'type':'a','props':{'children':3}}"},
+    {"(<a b={() => {}}/>).props.b.name", "'b'"},
+    {"[typeof jsx, typeof jsxs, eval('typeof jsx')] + <a/>.type", "'undefined,undefined,undefineda'"},
+    {"((jsx, jsxs, Fragment) => <><a/><b/></>)().list", "1"},
+  };
+  static const char *const bad[] = {
+    "<a>", "<a></b>", "<a.b></a>", "<a><b></a></b>", "<a", "<a b=/>", "<a b={}/>", "<a b=1/>", "<a {b}/>", "<a {...b, c}/>",
+    "<a>></a>", "<a>}</a>", "<a>{1</a>", "<a>{1 2}</a>", "<a b='/>", "<a:b:c/>", "<a:/>", "<a.b-c/>", "<var.a/>", "<1/>", "<a/ b>",
+    "</a>", "<></a>", "<a></>", "<a/><b/>", "<T>(v) => v", "<a:b.c/>",
+  };
+  ljs_script *s;
+  ljs_value out;
+  char source[1024], text[1024];
+  ljs_set_jsx_runtime("rt");
+  for (size_t i = 0; i < sizeof good / sizeof *good; i++) {
+    snprintf(source, sizeof source, "class A {} class T {} const n = {a: {B: class B {}}};\nglobalThis.r = %s", good[i][0]);
+    CHECK(!compile_jsx(&s, source) && !ljs_start(s, &out));
+    CHECK(!eval(s, "JSON.stringify(r).replaceAll('\"', \"'\")", &out));
+    snprintf(text, sizeof text, "%s", good[i][1]);
+    CHECK(is_text(out, text));
+    ljs_free(s);
+  }
+  for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    snprintf(source, sizeof source, "let b, c; x = %s", bad[i]);
+    if (compile_jsx(&s, source) != LJS_INVALID) {
+      fprintf(stderr, "accepted %s\n", bad[i]);
+      exit(1);
+    }
+  }
+
+  // The runtime module comes first and only loads for modules that need it.
+  CHECK(!compile_jsx(&s, "import d from 'dep'; order.push('main'); globalThis.r = [d.type, <a/>.type] + ''\n"
+    "globalThis.later = async () => { globalThis.r = (await import('dep')).default.type }"));
+  CHECK(!ljs_start(s, &out) && !eval(s, "order + ' ' + r", &out) && is_text(out, "rt,dep,main dep,a"));
+  CHECK(ljs_eval(s, NULL, "<a/>", 4, &out) == LJS_THROWN);
+  ljs_free(s);
+  runtimes = 0;
+  CHECK(!compile_jsx(&s, "globalThis.later = async () => { globalThis.r = (await import('dep')).default.type }; globalThis.order = []") && !runtimes);
+  // A module that loads later uses the runtime of its script.
+  ljs_set_jsx_runtime("none");
+  CHECK(!ljs_start(s, &out) && !ljs_call(s, "later", NULL, 0, &out) && !eval(s, "r + order", &out) && is_text(out, "deprt,dep"));
+  ljs_free(s);
+  CHECK(!compile_jsx(&s, "1"));
+  ljs_free(s);
+  CHECK(compile_jsx(&s, "<a/>") == LJS_RESOLUTION);
+  // Only the exports that the module uses must exist.
+  char name[] = "one";
+  ljs_set_jsx_runtime(name);
+  CHECK(!compile_jsx(&s, "globalThis.r = <a/>"));
+  name[0] = 'x';
+  CHECK(!ljs_start(s, &out) && !eval(s, "r", &out) && is_text(out, "a"));
+  ljs_free(s);
+  name[0] = 'o';
+  CHECK(compile_jsx(&s, "<></>") == LJS_RESOLUTION);
+  // The debugger hides the names of the runtime.
+  ljs_set_debug(1);
+  CHECK(!compile_jsx(&s, "const a = 1; debugger; <a/>"));
+  ljs_set_debug(0);
+  const ljs_name *names;
+  CHECK(ljs_start(s, &out) == LJS_PAUSED && ljs_frame_names(s, 0, &names) == 1 && !strcmp(names->name, "a"));
+  CHECK(!ljs_continue(s, LJS_STEP_NONE, &out));
+  ljs_free(s);
+  // Scripts have no JSX, and nothing has it by default.
+  CHECK(ljs_compile(&s, "<a/>", NULL) == LJS_INVALID);
+  ljs_set_jsx_runtime(NULL);
+  CHECK(compile_jsx(&s, "<a/>") == LJS_INVALID);
+  CHECK(!compile_jsx(&s, "globalThis.r = (<T>(v: T): T => v)(1)"));
+  CHECK(!ljs_start(s, &out) && !eval(s, "r", &out) && is_number(out, 1));
+  ljs_free(s);
+}
+
 // A host call that runs a script: its value, its error and its own host calls.
 static void context(void) {
   ljs_value out;
@@ -1426,7 +1548,7 @@ static void snapshots(void) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"nesting", nesting},
-    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
+    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };

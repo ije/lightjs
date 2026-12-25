@@ -501,10 +501,10 @@ Lparse_primary_array:
   st(R,A,AST_A)
   jump Lparse_primary_consume
 Lparse_primary_object:
+  cmp K,60
+  eq Ljsx_primary
   cmp K,123
-  eq 11f
-  jump Lcompile_reject
-11:
+  ne Lcompile_reject
   parse_node AST_OBJECT,40
   mov R,A
   imm(A,0)
@@ -656,21 +656,8 @@ Lparse_object_next:
 31:
   invoke(Llex_next)
   invoke(Lparse_assign_in)
-  // An anonymous function takes the key as its name.
-  ld32(b,A,AST_KIND)
-  cmp B,AST_CLASS
-  eq 311f
-  cmp B,AST_FUNCTION
-  ne Lparse_object_value
-311:
-  ld(B,A,AST_A)
-  ld(B,B,FUNC_NAME)
-  jnz(B,Lparse_object_value)
   ld(B,SP,8)
-  ld(C,B,AST_C)
-  jnz(C,Lparse_object_value)
-  imm(C,OwnNamed)
-  st(C,B,AST_C)
+  invoke(Lparse_name_value)
 Lparse_object_value:
   take(C,B)
   st(A,B,AST_B)
@@ -694,6 +681,26 @@ Lparse_object_done:
   invoke(Llex_next)
   mov A,R
   leave
+
+// An anonymous function takes the key of its property as its name.
+// In: A = value, B = property
+// Clobbers: C
+Lparse_name_value:
+  ld32(c,A,AST_KIND)
+  cmp C,AST_CLASS
+  eq 1f
+  cmp C,AST_FUNCTION
+  ne 2f
+1:
+  ld(C,A,AST_A)
+  ld(C,C,FUNC_NAME)
+  jnz(C,2f)
+  ld(C,B,AST_C)
+  jnz(C,2f)
+  imm(C,OwnNamed)
+  st(C,B,AST_C)
+2:
+  ret
 
 // Read the key of property B into A, leaving K on its last token.
 // C is OwnGet or OwnSet for the plain names get or set.

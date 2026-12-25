@@ -26,6 +26,7 @@ Lparse_program:
   st(A,R,FUNC_BODY)
   st(P,R,FUNC_END)
   invoke(Lparse_annex_vars)
+  invoke(Ljsx_import)
   invoke(Lparse_scope_close)
   mov A,R
   leave

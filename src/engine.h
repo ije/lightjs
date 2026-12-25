@@ -658,7 +658,8 @@
 #define UNMAPPED_ARGS 32768
 
 #define REVOKER 3728
-#define MODULE_HOST 3736
+#define MODULE_HOST 3736 // struct module_host
+#define HOST_JSX 88
 #define MODULE_ROOT 3744
 #define MODULE_CURRENT 3752
 #define MODREC_META 72

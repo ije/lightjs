@@ -369,7 +369,8 @@ size_t ljs_frame_names(ljs_script *s, size_t frame, const ljs_name **names) {
   for (struct scope *c = site->scope; c; c = c->parent, level++) {
     for (uint32_t i = 0; i < c->count; i++) {
       const struct variable *v = c->list + i;
-      if (v->kind != VAR_PRIVATE) list[count++] = (ljs_name){v->name, level};
+      // Private names and those of the JSX runtime
+      if (*v->name != '#') list[count++] = (ljs_name){v->name, level};
     }
   }
   if (names) *names = list;

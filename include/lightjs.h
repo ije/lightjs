@@ -59,6 +59,17 @@ int ljs_compile_script_with_prelude(ljs_script **script, const ljs_module *sourc
 int ljs_compile_module(ljs_script **script, const ljs_module *module, const char *prelude,
                        ljs_loader load, void *context, size_t *error_offset);
 
+// With MODULE, such as "react/jsx-runtime", the main scripts that this thread compiles
+// from now on can use JSX in their modules, also in ones that load later. NULL, the
+// default, turns it off. A module with JSX imports jsx, jsxs and Fragment from MODULE
+// through the loader, as far as it uses them:
+//   <a b="c" key={k}>{d}</a>  jsx("a", {b: "c", children: d}, k)
+//   <A.B {...c}>d<e/></A.B>   jsxs(A.B, {...c, children: ["d", jsx("e", {})]})
+//   <>d</>                    jsx(Fragment, {children: "d"})
+// Scripts and eval code have no JSX. As in .tsx files, a generic arrow function in a
+// module then needs <T,>(x) => x. Keep the string valid until the next call.
+void ljs_set_jsx_runtime(const char *module);
+
 // Expose createRealm and evalScript. Child realms run setup first.
 // Keep setup alive until the script is freed.
 void ljs_set_realm_host(ljs_script *script, const char *setup);

@@ -34,7 +34,8 @@
 #define MODREC_MASK 256
 #define MODREC_COUNT 264
 #define MODREC_LINK 272
-#define MODREC_SIZE 280
+#define MODREC_JSX 280 // hidden names of the JSX runtime that the module uses
+#define MODREC_SIZE 304
 #define MODULE_ENTRY_NAME 8
 #define MODULE_ENTRY_FROM 16
 #define MODULE_ENTRY_DEP 24
@@ -631,3 +632,4 @@ Lmodule_json:
 #include "module_link.inc"
 #include "module_execute.inc"
 #include "parser_module.inc"
+#include "parser_jsx.inc"
