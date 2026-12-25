@@ -182,8 +182,8 @@
   \row OP_Import,4,1,1,0,Ljit_op_interp,0
   \row OP_Indirect,0,0,1,0,Ljit_op_interp,0
   \row OP_ResetIteration,4,0,0,0,Ljit_op_interp,0
-  \row OP_LdaCell,4,0,2,0,Ljit_op_interp,0
-  \row OP_StaCell,4,0,1,0,Ljit_op_interp,0
+  \row OP_LdaCell,4,0,2,0,Ljit_op_LdaCell,0
+  \row OP_StaCell,4,0,1,0,Ljit_op_StaCell,0
   \row OP_ResourceOpen,2,1,0,0,Ljit_op_RecordOpen,0
   \row OP_ResourceUse,4,1,1,0,Ljit_op_interp,0
   \row OP_ResourceClose,4,2,1,0,Ljit_op_ResourceClose,0

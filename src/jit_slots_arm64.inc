@@ -591,6 +591,69 @@ Ljit_store_binding:
   ldr x30,[sp],16
   ret
 
+// Emit code that loads the cell of a loop binding into x16 and leaves for the
+// interpreter if the binding has no value yet.
+// In: BCP = operands: depth and slot
+// Clobbers: x0-x17
+// Preserves: x18-x30
+Ljit_cell:
+  str x30,[sp,-16]!
+  jit_emit ldr x16,[x20]
+  ldrh w9,[BCP]
+1:
+  cbz w9,2f
+  jit_emit ldr x16,[x16]
+  sub w9,w9,1
+  b 1b
+2:
+  jit_ins ldr x16,[x16]
+  ldrh w9,[BCP,2]
+  add w9,w9,1
+  orr w0,w0,w9,lsl 10
+  str w0,[J],4
+  jit_emit cmp x16,x25
+  mov w0,0
+  bl Ljit_guard
+  ldr x30,[sp],16
+  ret
+Ljit_op_LdaCell:
+  ldrh w0,[BCP,2]
+  cmp w0,4094
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  mov w0,0
+  bl Ljit_newval
+  mov w24,w0
+  bl Ljit_allocg
+  str w24,[STA,x0,lsl 2]
+  str x0,[sp,8]
+  bl Ljit_cell
+  ldr x1,[sp,8]
+  jit_ins ldr x0,[x16]
+  orr w0,w0,w1
+  str w0,[J],4
+  mov w0,w24
+  mov w1,0
+  bl Ljit_setacc
+  ldr x30,[sp],16
+  ret
+Ljit_op_StaCell:
+  ldrh w0,[BCP,2]
+  cmp w0,4094
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  jit_epoch
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_cell
+  ldr x1,[sp,8]
+  mov w2,16
+  mov x3,0
+  bl Ljit_heap_field
+  ldr x30,[sp],16
+  ret
+
 Ljit_op_StaContext:
   ldrh w0,[BCP,2]
   cmp w0,4094

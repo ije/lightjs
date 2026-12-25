@@ -1,3 +1,7 @@
+#ifdef __aarch64__
+#include "array_callback_arm64.inc"
+#endif
+
 Larray_callback:
   ld(A,R,ARRAY_METHOD_X)
   invoke(Lcallable)
@@ -16,6 +20,10 @@ Larray_callback:
   st(B,R,ARRAY_METHOD_STEP)
   st(B,R,ARRAY_METHOD_STOP)
 3:
+#ifdef __aarch64__
+  bl Larray_prepare
+  ldr A,[R,ARRAY_METHOD_LEN]
+#endif
   cmp C,ARRAY_METHOD_reduce
   eq 4f
   cmp C,ARRAY_METHOD_reduceRight
@@ -47,6 +55,11 @@ Larray_next:
   ld(B,R,ARRAY_METHOD_STOP)
   cmp A,B
   eq Larray_callback_end
+#ifdef __aarch64__
+  ldr x9,[R,ARRAY_RUN_DESC]
+  cbnz x9,Larray_run
+Larray_visit:
+#endif
   invoke(Larray_read)
   ld(C,R,ARRAY_METHOD_ID)
   tagged D,ArrayHole
@@ -93,6 +106,7 @@ Larray_next:
   mov B,SP
   mov A,F
   invoke(Ldispatch)
+Larray_called:
   mov SP,R
   ld(C,R,ARRAY_METHOD_ID)
   cmp C,ARRAY_METHOD_forEach
