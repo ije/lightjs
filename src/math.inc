@@ -286,7 +286,22 @@ Lmath_constants:
 .endm
 Lmath_unary:
   math_call 7,acos
-  math_call 8,acosh
+  cmp R,MathBase+8
+  ne 1f
+  // Some C libraries drop the sign and return a number below one.
+#ifdef __aarch64__
+  fmov d1,1.0
+  fcmp d0,d1
+  b.lt Lreturn_nan
+#else
+  mov rax,0x3ff0000000000000
+  movq xmm1,rax
+  ucomisd xmm0,xmm1
+  jb Lreturn_nan
+#endif
+  system(acosh)
+  jump Lfloat_result
+1:
   math_call 9,asin
   math_call 10,asinh
   math_call 11,atan
@@ -361,10 +376,44 @@ Lmath_reduce:
   cmp E,B
   eq 3f
   minus(E,16)
+  ld(C,E,0)
+  cmp R,Hypot
+  eq 2f
+  imm(D,Tag)
+  cmp C,D
+  hs 2f
+  // Two ordered numbers need no conversion. Equal ones may differ in sign.
+#ifdef __aarch64__
+  fmov d0,A
+  fmov d1,C
+  fcmp d0,d1
+  b.vs 2f
+  fmax d2,d0,d1
+  fmin d0,d0,d1
+  cmp R,Min
+  fcsel d0,d0,d2,EQ
+  fmov A,d0
+#else
+  movq xmm0,A
+  movq xmm1,C
+  ucomisd xmm0,xmm1
+  jp 2f
+  je 2f
+  cmp R,Min
+  jne 4f
+  minsd xmm0,xmm1
+  jmp 5f
+4:
+  maxsd xmm0,xmm1
+5:
+  movq A,xmm0
+#endif
+  jump 1b
+2:
   keep(E,F)
   keep(B,B)
   mov B,A
-  ld(A,E,0)
+  mov A,C
   mov C,R
   invoke(Lbinary)
   take(B,C)

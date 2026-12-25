@@ -1,3 +1,23 @@
+// In: A = flat text, B = byte count
+// Out: flags = eq when the text has B bytes. Reads at most B + 1 bytes.
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lstring_has_length:
+  entry
+#ifndef __aarch64__
+  mov R,SP
+  and SP,-16
+#endif
+  keep(B,B)
+  plus(B,1)
+  system(strnlen)
+  take(B,C)
+  cmp A,B
+#ifndef __aarch64__
+  mov SP,R
+#endif
+  leave
+
 // Return the sign of B minus A in UTF-16 code unit order. WTF-8 byte
 // order agrees except for encoded NUL and supplementary characters
 // compared with code units from U+D800.

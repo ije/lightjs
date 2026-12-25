@@ -53,23 +53,35 @@ Lintl_plural_values:
   plus(G,A)
   jump Llocale_array
 
+// In: A = BigInt, decimal string or other range operand
+// Out: A = the nearest number
+Lintl_plural_operand:
+  entry
+  imm(B,1)
+  invoke(Lto_primitive)
+  big_test A,B
+  ne 1f
+  invoke(Lto_text)
+  imm(B,StrTag)
+  bits(A,B)
+1:
+  invoke(Lto_number)
+  leave
+
 Lintl_plural:
   ld(C,R,72)
   cmp C,35
-  eq 1f
-  invoke(Lto_number)
-  jump Lintl_double
-1:
+  ne Lintl_number
   imm(C,Tag)
   cmp A,C
   eq Lthrow_type_error
   ld(B,R,112)
   cmp B,C
   eq Lthrow_type_error
-  invoke(Lto_number)
+  invoke(Lintl_plural_operand)
   st(A,R,0)
   ld(A,R,112)
-  invoke(Lto_number)
+  invoke(Lintl_plural_operand)
   st(A,R,112)
   ld(B,R,0)
   shlq(B,1)

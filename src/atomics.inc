@@ -310,10 +310,13 @@ Latomic_call:
 // Conversion can detach a buffer or resize a view. Check it again.
 Latomic_access:
   ld(B,SP,0)
+  byte(g,B,TYPED_BAD)
+  cmp G,0
+  ne Lthrow_type_error
   ld(G,B,TYPED_COUNT)
   ld(A,SP,88)
   cmp A,G
-  hs Lthrow_type_error
+  hs Lthrow_range_error
   ld(B,SP,24)
   ld(C,SP,16)
   ld(D,SP,48)

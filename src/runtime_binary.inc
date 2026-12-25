@@ -549,18 +549,17 @@ Lstring_equality:
   rope_node C
   ld(C,C,16)
   if_rope D,7f
-  // Flat text of the same length has its terminator there.
+  // Flat text has no length word. Count it before flattening the node.
   cmp C,0
   negv 8f
-  low32 C
-  untag D
-  plus(D,C)
-  mov C,D
-  minus(C,S)
-  cmp C,SCRIPT_SIZE
-  hs 8f
-  byte(d,D,0)
-  jnz(D,Lcompare_unequal)
+  keep(A,B)
+  mov A,D
+  untag A
+  mov B,C
+  low32 B
+  invoke(Lstring_has_length)
+  take(A,B)
+  ne Lcompare_unequal
   jump 8f
 7:
   rope_node D
