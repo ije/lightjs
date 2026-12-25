@@ -40,7 +40,6 @@
 .endm
 #include "bigint_limbs.inc"
 
-Lbigint_type: .asciz "bigint"
 .p2align 2
 // Keep the low N bits, then sign-extend or zero-extend the partial word.
 Lbigint_bits:

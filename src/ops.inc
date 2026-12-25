@@ -151,14 +151,14 @@
   \row OP_With,0,0,1,0,Ljit_op_interp,0
   \row OP_IterOpen,2,7,1,0,Ljit_op_IterOpen,0
   \row OP_IterNext,6,8,2,0,Ljit_op_IterNext,0
-  \row OP_IterClose,2,7,1,0,Ljit_op_interp,0
+  \row OP_IterClose,2,7,1,0,Ljit_op_IterClose,0
   \row OP_RequireObject,0,0,1,0,Ljit_op_interp,0
   \row OP_BindNext,2,7,2,0,Ljit_op_BindNext,0
-  \row OP_BindSkip,2,7,2,0,Ljit_op_interp,0
-  \row OP_BindRest,2,7,2,0,Ljit_op_interp,0
+  \row OP_BindSkip,2,7,2,0,Ljit_op_BindSkip,0
+  \row OP_BindRest,2,7,2,0,Ljit_op_BindRest,0
   \row OP_CopyRest,2,1,2,0,Ljit_op_interp,0
   \row OP_TDZ,0,0,1,0,Ljit_op_TDZ,3
-  \row OP_RestArgs,2,1,2,0,Ljit_op_interp,0
+  \row OP_RestArgs,2,1,2,0,Ljit_op_RestArgs,0
   \row OP_ClassStart,0,0,1,0,Ljit_op_interp,0
   \row OP_ClassMember,6,2,1,0,Ljit_op_interp,0
   \row OP_ClassFinish,2,1,1,0,Ljit_op_interp,0
@@ -174,7 +174,7 @@
   \row OP_SuperSet,4,1,1,0,Ljit_op_interp,0
   \row OP_AsyncYield,0,0,1,0,Ljit_op_suspend,0
   \row OP_PrivateBrand,0,0,1,0,Ljit_op_interp,0
-  \row OP_AsyncOpen,2,7,1,0,Ljit_op_IterOpen,0
+  \row OP_AsyncOpen,2,7,1,0,Ljit_op_RecordOpen,0
   \row OP_AsyncNext,2,7,2,0,Ljit_op_suspend,0
   \row OP_AsyncValue,6,8,1,0,Ljit_op_AsyncValue,0
   \row OP_AsyncClose,2,7,1,0,Ljit_op_suspend,0
@@ -184,7 +184,7 @@
   \row OP_ResetIteration,4,0,0,0,Ljit_op_interp,0
   \row OP_LdaCell,4,0,2,0,Ljit_op_interp,0
   \row OP_StaCell,4,0,1,0,Ljit_op_interp,0
-  \row OP_ResourceOpen,2,1,0,0,Ljit_op_IterOpen,0
+  \row OP_ResourceOpen,2,1,0,0,Ljit_op_RecordOpen,0
   \row OP_ResourceUse,4,1,1,0,Ljit_op_interp,0
   \row OP_ResourceClose,4,2,1,0,Ljit_op_ResourceClose,0
   \row OP_DerivedThis,0,0,1,0,Ljit_op_DerivedThis,0
@@ -204,6 +204,7 @@
   \row OP_SetPrivate,6,2,1,0,Ljit_op_SetPrivate,0
   \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
   \row OP_Debug,4,0,0,0,0,0
+  \row OP_IsType,2,0,1,0,Ljit_op_IsType,3
   \row OP_Require,2,0,1,0,Ljit_op_Require,0
   \row OP_Suppress,4,2,1,0,Ljit_op_interp,0
 #ifdef __aarch64__

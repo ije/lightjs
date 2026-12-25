@@ -28,7 +28,7 @@ Ljit_tier:
   \constant ARRAY,ArrTag
   \constant OBJECT,ObjTag
   \constant FUNCTION,FnTag
-  .irp name,step,operate,equal,truthy,text_length,get_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,enumerate,call
+  .irp name,step,operate,equal,truthy,type_index,text_length,get_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,enumerate,call
     \routine Ljit_\name
   .endr
   .irp name,Linterp_dispatch,Linterp_return,Lnew_shape,Lnew_object,Linterrupted

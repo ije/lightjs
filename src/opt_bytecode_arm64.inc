@@ -366,11 +366,15 @@ Lopt_undefs:
   add x1,x1,1
   sub w2,w2,1
   b 1b
+Lopt_is_type:
+  ldrh w4,[BCP,2]
+  b 1f
 Lopt_is_number:
+  mov x4,0
+1:
   cbz x24,Lopt_fail
   mov x1,x24
   mov w0,w28
-  mov x4,0
   bl Lopt_unary
   b Lopt_result
 Lopt_op_unary:

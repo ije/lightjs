@@ -39,9 +39,65 @@ Ldestructure_next:
 2:
   leave
 
+// Collect the remaining elements. A plain array is copied at once.
+// In: B = record
+// Out: A = new array
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Ldestructure_collect:
   entry
   mov R,B
+  ld(A,R,24)
+  jnz(A,9f)
+  // A hole reads the prototypes.
+  ld(A,S,INDEXED_PROTO)
+  ld(C,S,REALM_NEXT)
+  bits(A,C)
+  jnz(A,9f)
+  ld(B,R,16)
+  untag B
+  ld(E,B,ARR_BACKING)
+  jnz(E,9f)
+  ld(D,B,ARR_LENGTH)
+  ld(E,R,0)
+  cmp E,D
+  hi 9f
+  st(D,R,0)
+  minus(D,E)
+  ld(F,B,ARR_ELEMENTS)
+  shlq(E,3)
+  plus(F,E)
+  mov C,D
+  shlq(C,3)
+  plus(C,ARR_HEADER)
+  invoke(Lallocate_cell)
+  st(D,C,ARR_LENGTH)
+  st(D,C,ARR_CAPACITY)
+  mov E,C
+  plus(E,ARR_HEADER)
+  st(E,C,ARR_ELEMENTS)
+  imm(G,0)
+  st(G,C,ARR_BACKING)
+  tag_array A,C
+  tagged G,ArrayHole
+6:
+  jz(D,8f)
+  ld(C,F,0)
+  cmp C,G
+  ne 7f
+  imm(C,Tag)
+7:
+  array_value C
+  st(C,E,0)
+  plus(F,8)
+  plus(E,8)
+  minus(D,1)
+  jump 6b
+8:
+  imm(B,3)
+  st(B,R,24)
+  leave
+9:
   imm(C,91)
   invoke(Lunary)
 1:

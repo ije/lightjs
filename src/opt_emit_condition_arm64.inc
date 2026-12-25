@@ -68,6 +68,8 @@ Lopt_condition:
   cmp w2,OP_InstanceOf
   mov w3,OP_IsNumber
   ccmp w2,w3,4,NE
+  mov w3,OP_IsType
+  ccmp w2,w3,4,NE
   mov w3,SSAOP_BOOL
   ccmp w2,w3,4,NE
   mov w3,SSAOP_EQUAL

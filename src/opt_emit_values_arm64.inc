@@ -675,8 +675,13 @@ Lopt_emit_call:
   cbz x11,82f
   ldrh w3,[x10,4]
   opt_new_fit x11,x3,x12,82f
+  // The runtime runs field initializers.
+  ldr x0,[x11,FLAGS]
+  tst x0,HAS_FIELDS
+  b.NE 85f
   bl Lopt_constructor
   cbnz x0,Lopt_new_known
+85:
   ldur x2,[x10,IC_NEW_PLAN+2]
   ldr x0,[x11,FNDESC_NPARAMS]
   cmp x0,x3
@@ -704,9 +709,7 @@ Lopt_emit_call:
   mov w1,30
   ldr x2,[x11,FNDESC_CONSTS]
   bl Ljit_imm
-  str J,[CTX,JIT_NEWFIX]
-  bl Ljit_enter_fit
-  str xzr,[CTX,JIT_NEWFIX]
+  bl Lopt_enter_new
   ldr x9,[sp],16
   sub x0,J,x9
   ldr w1,[x9]
@@ -863,6 +866,15 @@ Lopt_emit_call:
   opt_emit blr x16
   b Lopt_after_call
 
+// Ljit_enter_fit for a constructor that has its receiver.
+Lopt_enter_new:
+  str x30,[sp,-16]!
+  str J,[CTX,JIT_NEWFIX]
+  bl Ljit_enter_fit
+  str xzr,[CTX,JIT_NEWFIX]
+  ldr x30,[sp],16
+  ret
+
 // Create the receiver in place and enter the body. The cold path is for
 // another closure or prototype.
 // In: x0 = record of prototype, x1 = closure, x2 = prototype, x3 = root
@@ -945,9 +957,7 @@ Lopt_new_known:
   ldr x2,[sp,32]
   ldr x2,[x2,FNDESC_CONSTS]
   bl Ljit_imm
-  str J,[CTX,JIT_NEWFIX]
-  bl Ljit_enter_fit
-  str xzr,[CTX,JIT_NEWFIX]
+  bl Lopt_enter_new
   bl Ljit_here
   str x0,[sp,72]
   bl Ljit_cold_begin

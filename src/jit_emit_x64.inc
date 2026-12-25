@@ -125,6 +125,8 @@ Ljit_baseline:
   je Ljit_next
   cmp A,OP_IsNumber
   je Ljit_is_number
+  cmp A,OP_IsType
+  je Ljit_is_type
   cmp A,OP_GetPrivate
   je Ljit_private
   cmp A,OP_SetPrivate
@@ -292,6 +294,23 @@ Ljit_is_number:
     mov A,Tag
     cmp R,A
     setb al
+    movzx eax,al
+    mov R,Tag+2
+    add R,A
+  jit_template_end
+  jmp Ljit_next
+Ljit_is_type:
+  jit_template_begin
+    mov A,R
+  jit_template_end
+  jit_runtime Ljit_type_index
+  jit_template_begin
+    cmp al,0
+  jit_template_end
+  mov al,[K+2]
+  mov [J-1],al
+  jit_template_begin
+    sete al
     movzx eax,al
     mov R,Tag+2
     add R,A

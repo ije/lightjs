@@ -317,7 +317,7 @@ Lgen_expr_concat:
 Lgen_expr_binary:
   cmp B,AST_BINARY
   ne Lgen_expr_assign
-  // Both operands of typeof x == "number" are strings, so == and === agree.
+  // Both operands of typeof x == "name" are strings, so == and === agree.
   ld(C,R,AST_A)
   minus(C,TOK_EQ)
   cmp C,TOK_SNE-TOK_EQ
@@ -347,21 +347,42 @@ Lgen_expr_binary:
   ld(C,A,AST_B)
   jz(C,12f)
 13:
+  // Look the string up in the names that typeof can return.
   keep(A,A)
   ld(A,D,AST_A)
   untag A
-  addr(B,Lnumber_type)
+  imm(D,0)
+15:
+  keep(A,D)
+  addr(B,Ltype_names)
+  shlq(D,TYPE_NAME_SHIFT)
+  plus(B,D)
   system(strcmp)
-  take(B,C)
 #ifdef __aarch64__
-  cbnz w0,12f
+  mov w4,w0
 #else
-  test eax,eax
-  jnz 12f
+  mov r8d,eax
 #endif
-  mov A,B
+  take(A,D)
+  jz(E,16f)
+  plus(D,1)
+  cmp D,TYPE_COUNT
+  lo 15b
+  take(B,C)
+  jump 12f
+16:
+  take(A,C)
+  keep(D,D)
   invoke(Lgen_expr)
+  take(B,C)
+  cmp B,TYPE_NUMBER
+  ne 17f
   gen_op OP_IsNumber
+  jump 18f
+17:
+  imm(A,OP_IsType)
+  invoke(Lgen_op_u16)
+18:
   ld(A,R,AST_A)
   mask(A,1)
   jnz(A,14f)

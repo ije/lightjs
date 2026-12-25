@@ -307,6 +307,8 @@ Lopt_plain_op:
 804:
   cmp w28,OP_IsNumber
   b.EQ 801f
+  cmp w28,OP_IsType
+  b.EQ 801f
   cmp w28,OP_InstanceOf
   b.EQ 801f
   cmp w28,OP_Not
@@ -465,6 +467,8 @@ Lopt_test_equality:
   b.EQ Lopt_concat
   cmp w28,OP_IsNumber
   b.EQ Lopt_is_number
+  cmp w28,OP_IsType
+  b.EQ Lopt_is_type
   cmp w28,OP_Unary
   b.EQ Lopt_op_unary
   cmp w28,OP_JmpIfFalse

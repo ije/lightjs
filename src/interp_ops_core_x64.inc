@@ -274,6 +274,13 @@ Linterp_op_IsNumber:
   cmp R,T
   setb dl
   jmp Linterp_bool
+Linterp_op_IsType:
+  mov A,R
+  call Ltype_index
+  cmp si,word ptr [J]
+  sete dl
+  add J,2
+  jmp Linterp_bool
 Linterp_op_ToNumeric:
   mov C,ToNumeric
   jmp Linterp_unary

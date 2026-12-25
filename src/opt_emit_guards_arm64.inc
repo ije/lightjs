@@ -719,6 +719,14 @@ Lopt_emit_number:
   opt_rrr cmp x0,x25
   mov w4,3
   b Lopt_boolean
+Lopt_emit_type:
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_box
+  ldr w9,[STA,NODE_IMM]
+  bl Ljit_type_test
+  mov w4,0
+  b Lopt_boolean
 Lopt_emit_instance:
   ldr x0,[CTX,OPT_SAVED]
   cmp x0,12

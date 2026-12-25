@@ -260,8 +260,8 @@
 #define METHOD_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + METHOD_CACHE_BYTES)
 // 4096 answers of Lshape_find: key, shape, result and epoch.
 #define SHAPE_CACHE_OFFSET (METHOD_CACHE_OFFSET + 0x20000)
-// 4096 inherited or absent reads of 256 bytes: key, layout, epoch, result
-// and up to nine prototypes with their first two words.
+// 4096 inherited or absent reads. ARM64: 128 bytes, see INHERIT_KEY. x64: the
+// learned layouts of FIELD_KEY and ADD_KEY.
 #define INHERIT_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
 // Weak RegExp rows: 8192 replacements, 8192 execs and 1024 literals.
 #define REGEXP_REPLACE_OFFSET (INHERIT_OFFSET + 0x80000)
@@ -508,6 +508,7 @@
 #define NEED_ENV    8
 #define METHOD      16
 #define IS_CLASS    32
+#define HAS_FIELDS  64   // ARM64: new can run the field initializers of this class itself
 #define BOUND       128
 #define DERIVED     256
 
@@ -1691,17 +1692,30 @@ _\name:
 #define OP_SetPrivate 188     // r object, r name, u16 offset
 #define OP_HasPrivate 189     // r name, object in acc
 #define OP_Debug 190          // u32 site: start of a statement in debug code
-#define OP_Require 191        // i: throw a TypeError unless acc is an object (0) or callable (1)
-#define OP_Suppress 192       // r value, r completion token: error in acc, wrapped if the token is a throw
+#define OP_IsType 191         // u16 TYPE_*: typeof acc == that name
+#define OP_Require 192        // i: throw a TypeError unless acc is an object (0) or callable (1)
+#define OP_Suppress 193       // r value, r completion token: error in acc, wrapped if the token is a throw
 #ifdef __aarch64__
-#define OP_ApplyArgs 193      // r receiver, resolved method in acc
-#define OP_LocalClosure 194   // function descriptor
-#define OP_SuperEnter 195     // r callee frame, argument count, r constructor frame
-#define OP_SuperBind 196      // r constructor frame, result of its parent in acc
-#define OP_COUNT 197
+#define OP_ApplyArgs 194      // r receiver, resolved method in acc
+#define OP_LocalClosure 195   // function descriptor
+#define OP_SuperEnter 196     // r callee frame, argument count, r constructor frame
+#define OP_SuperBind 197      // r constructor frame, result of its parent in acc
+#define OP_COUNT 198
 #else
-#define OP_COUNT 193
+#define OP_COUNT 194
 #endif
+
+// Results of typeof, in the order of Ltype_names.
+#define TYPE_UNDEFINED 0
+#define TYPE_OBJECT    1
+#define TYPE_BOOLEAN   2
+#define TYPE_NUMBER    3
+#define TYPE_STRING    4
+#define TYPE_FUNCTION  5
+#define TYPE_SYMBOL    6
+#define TYPE_BIGINT    7
+#define TYPE_COUNT     8
+#define TYPE_NAME_SHIFT 4
 
 #ifdef __ASSEMBLER__
 // Runtime tags and built-in IDs.

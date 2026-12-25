@@ -10,6 +10,64 @@ Ljit_op_IsNumber:
   str x0,[sp,8]
   mov x9,BCP
   b Ljit_branch_result
+Ljit_op_IsType:
+  str x30,[sp,-48]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  ldrh w9,[BCP]
+  bl Ljit_type_test
+  str xzr,[sp,8]
+  add x9,BCP,2
+  b Ljit_branch_result
+// Compare the type of a value. Both tiers use this.
+// In: w0 = value register, w9 = TYPE_*
+// Out: EQ in the code for a match. The code clobbers x16, x17 and x30.
+// Clobbers: x0-x4 and x9. Preserves: x5-x8 and x10-x29 except J
+Ljit_type_test:
+  stp x30,x9,[sp,-32]!
+  str x0,[sp,16]
+  mov w2,w0
+  mov w1,0
+  mov w3,0
+  cmp w9,TYPE_STRING
+  b.EQ 1f
+  cmp w9,TYPE_BOOLEAN
+  b.EQ 2f
+  cbnz w9,3f
+  ldr x4,[S,REALM_ROOT]
+  ldr x4,[x4,HAS_DDA]
+  cbnz x4,3f
+  jit_rrr cmp x0,x25
+  b 9f
+1:
+  jit_ins lsr x16,x0,48
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+  jit_emit mov w17,0xfffa
+  jit_emit cmp w16,w17
+  b 9f
+2:
+  // Only the low bit differs between false and true.
+  jit_rrr sub x16,x0,x25
+  jit_emit and x16,x16,-2
+  jit_emit cmp x16,2
+  b 9f
+3:
+  mov w1,16
+  mov w2,0
+  ldr w3,[sp,16]
+  jit_rrr mov x0,x0
+  far_addr x2,Linterp_jit_type
+  mov w1,17
+  bl Ljit_imm
+  jit_emit blr x17
+  jit_ins cmp x17,0
+  ldr x9,[sp,8]
+  orr w0,w0,w9,lsl 10
+  str w0,[J],4
+9:
+  ldp x30,x9,[sp],32
+  ret
 Ljit_op_InstanceOf:
   str x30,[sp,-48]!
   ldrsh x0,[BCP]
@@ -249,7 +307,7 @@ Ljit_op_Unary:
   cbnz w0,2f
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isbool
-  cbz w0,Ljit_step_interp
+  cbz w0,4f
   far_addr x1,Lbool_type
 2:
   mov x0,StrTag
@@ -257,6 +315,26 @@ Ljit_op_Unary:
   mov w0,JIT_VAL_FLAG_CONST
   ldr x30,[sp],16
   b Ljit_const_acc
+4:
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  far_addr x2,Linterp_jit_typeof
+  mov w1,17
+  bl Ljit_imm
+  jit_emit blr x17
+  bl Ljit_allocg
+  mov w24,w0
+  mov w1,w0
+  mov w2,0
+  mov w3,16
+  jit_rrr mov x0,x0
+  mov w0,0
+  ldr x30,[sp],16
+  b Ljit_def_g
 1:
   cmp w9,43
   b.EQ Ljit_op_ToNumeric

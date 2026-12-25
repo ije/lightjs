@@ -15,10 +15,50 @@ Ljit_op_SaveArgs:
   jit_emit str x16,[x20,FRAME_ARGS]
   ldr x30,[sp],16
   ret
+// A site that read past the end. Only other keys need the object.
+Ljit_arg_any:
+  str x30,[sp,-32]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  far_addr x2,Linterp_jit_argument
+  mov w1,17
+  bl Ljit_imm
+  jit_emit blr x17
+  jit_ins b.NE .
+  bl Ljit_bcold
+  bl Ljit_here
+  str x0,[sp,24]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,0
+  bl Ljit_argslot
+  far_addr x2,Linterp_jit_argument_property
+  bl Ljit_private_call
+  ldr x0,[sp,24]
+  bl Ljit_private_end
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  jit_rrr mov x0,x0
+  mov w0,0
+  bl Ljit_def_g
+  ldr x30,[sp],32
+  ret
 Ljit_op_ArgAt:
   str x30,[sp,-16]!
   bl Ljit_nospec
-  cbnz w0,Ljit_args_slow
+  cbz w0,1f
+  ldr x30,[sp],16
+  b Ljit_arg_any
+1:
   bl Ljit_key_number
   mov w24,w0
   jit_emit ldr x16,[x20,FRAME_ARGC]
@@ -58,7 +98,7 @@ Ljit_op_ArgLength:
   b Ljit_arg_length
 Ljit_op_Argument:
   ldrh w9,[BCP]
-  cmp w9,32
+  cmp w9,31
   b.HI Ljit_op_interp
   str x30,[sp,-16]!
   cbnz w9,1f
@@ -74,8 +114,38 @@ Ljit_arg_length:
 1:
   bl Ljit_nospec
   cbz w0,2f
+  // The count can be too small if no prototype has elements.
+  bl Ljit_allocg
+  mov w24,w0
+  ldrh w9,[BCP]
+  neg w9,w9
+  and w9,w9,63
+  jit_ins ldur x16,[x20,0]
+  orr w0,w0,w9,lsl 15
+  str w0,[J],4
+  jit_emit ldr x17,[x22,INDEXED_PROTO]
+  jit_emit ldr x30,[x22,REALM_NEXT]
+  jit_emit orr x30,x30,x17
+  jit_emit ldr x17,[x20,FRAME_ARGC]
+  jit_emit cmp x30,0
+  ldrh w9,[BCP]
+  jit_ins ccmp x17,0,2,NE
+  orr w0,w0,w9,lsl 16
+  str w0,[J],4
+  mov w0,3
+  bl Ljit_guard
+  jit_ins cmp x17,0
+  ldrh w9,[BCP]
+  orr w0,w0,w9,lsl 10
+  str w0,[J],4
+  mov w1,w24
+  mov w2,16
+  mov w3,25
+  jit_rrr csel x0,x0,x0,HS
+  mov w0,0
+  bl Ljit_def_g
   ldr x30,[sp],16
-  b Ljit_op_interp
+  ret
 2:
   jit_emit ldr x17,[x20,FRAME_ARGC]
   jit_ins cmp x17,0

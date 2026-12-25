@@ -149,6 +149,8 @@ Lopt_forms:
   cmp w14,OP_InstanceOf
   mov w0,OP_IsNumber
   ccmp w14,w0,4,NE
+  mov w0,OP_IsType
+  ccmp w14,w0,4,NE
   mov w0,SSAOP_BOOL
   ccmp w14,w0,4,NE
   mov w0,SSAOP_EQUAL

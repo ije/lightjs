@@ -534,14 +534,38 @@ Ljit_arg_at:
   jae Ljit_step
   movq xmm0,R
   cvttsd2si A,xmm0
-  cmp A,[K+FRAME_ARGC]
-  jae Ljit_step
   cvtsi2sd xmm1,A
   ucomisd xmm1,xmm0
   jne Ljit_step
+  jp Ljit_step
+  cmp A,[K+FRAME_ARGC]
+  jae 1f
   shl A,4
   sub B,A
   mov R,[B-16]
+  ret
+1:
+  call Largument_absent
+  jne Ljit_step
+  mov R,[S+JIT_AT_TAG]
+  ret
+
+// In: A = integer key at or past the argument count
+// Out: ZF set if the argument is undefined, clear if a prototype can have it
+// Clobbers: A, B. Preserves: all others
+Largument_absent:
+  // Negative keys and those from 2^32-1 on are ordinary names.
+  mov B,A
+  shr B,32
+  jnz 1f
+  inc eax
+  jz 2f
+  mov A,[S+INDEXED_PROTO]
+  or A,[S+REALM_NEXT]
+1:
+  ret
+2:
+  test SP,SP
   ret
 
 // Advance the iterator of IterNext. Out: R = value, ZF set at the end.
@@ -584,4 +608,14 @@ Ljit_enumerate:
   mov R,A
   add SP,8
   cmp A,[S+JIT_AT_TAG]
+  ret
+
+// In: A = value
+// Out: A = TYPE_*
+// Clobbers: T. Preserves: all other registers
+Ljit_type_index:
+  push B
+  call Ltype_index
+  mov A,B
+  pop B
   ret

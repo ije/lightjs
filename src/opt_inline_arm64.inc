@@ -222,6 +222,8 @@ Lopt_inline_scan:
   b.EQ 12f
   cmp w0,OP_IsNumber
   b.EQ 2f
+  cmp w0,OP_IsType
+  b.EQ 2f
   cmp w0,OP_TDZ
   b.EQ 2f
   cmp w0,OP_LdaContext

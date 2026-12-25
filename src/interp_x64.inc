@@ -330,6 +330,7 @@ Linterp_ops:
   interp_case OP_SetPrivate,Linterp_op_SetPrivate
   interp_case OP_HasPrivate,Linterp_op_HasPrivate
   interp_case OP_Debug,Linterp_debug
+  interp_case OP_IsType,Linterp_op_IsType
   interp_case OP_Require,Linterp_require
   interp_case OP_Suppress,Linterp_suppress
   .rept OP_COUNT-Linterp_seq

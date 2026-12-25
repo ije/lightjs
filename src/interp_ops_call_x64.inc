@@ -184,16 +184,24 @@ Linterp_op_ArgAt:
   jae Linterp_arg_property
   movq xmm0,R
   cvttsd2si A,xmm0
-  cmp A,[K+FRAME_ARGC]
-  jae 1f
   cvtsi2sd xmm1,A
   ucomisd xmm1,xmm0
   jne 1f
+  jp 1f
+  cmp A,[K+FRAME_ARGC]
+  jae 2f
   shl A,4
   sub B,A
   mov R,[B-16]
   jmp Linterp_dispatch
+2:
+  call Largument_absent
+  mov R,[S+JIT_AT_TAG]
+  je Linterp_dispatch
+  // The key is an exact integer. Restore it.
+  movq R,xmm0
 1:
+  mov B,[K+FRAME_ARGS]
   keep(R,K)
   mov R,[K+FRAME_BCP]
   mov D,B

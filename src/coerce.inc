@@ -4,7 +4,6 @@ Ljoin_key: .asciz "join"
 Lget_key: .asciz "get"
 Ldata_key: .asciz "value"
 Ldefault_hint: .asciz "default"
-Lsymbol_type: .asciz "symbol"
 Ltime_key: .asciz "getTime"
 .p2align 2
 

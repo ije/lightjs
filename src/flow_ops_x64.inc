@@ -830,6 +830,19 @@ Lflow_op_is_number:
   mov A,CC_B
   mov qword ptr [R+FT_A],0
   jmp Lflow_decide
+Lflow_op_is_type:
+  flow_acc
+  mov B,RG_A
+  call Lflow_tagged
+  flow_call Ljit_type_index
+  flow_emit
+    cmp al,0
+  flow_done
+  mov al,[K+2]
+  mov [J-1],al
+  mov A,CC_E
+  mov qword ptr [R+FT_A],0
+  jmp Lflow_decide
 Lflow_op_branch:
   // Finish the state before the flags are set.
   movsxd A,dword ptr [K+2]
@@ -1122,6 +1135,7 @@ Lflow_op_set_element:
   \row OP_ArgAt,Lflow_op_unknown,FC_UNKNOWN
   \row OP_IsNumber,Lflow_op_is_number
   \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,3
+  \row OP_IsType,Lflow_op_is_type
 .endm
 .macro flow_handler_row op,name,class=FC_PLAIN,count=1
   .rept \op-Lflow_seq

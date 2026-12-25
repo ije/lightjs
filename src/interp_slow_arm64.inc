@@ -177,11 +177,74 @@ Linterp_slow_TestSne:
   b Linterp_binary_slow
 // acc = operator C on acc.
 Linterp_unary:
+  cmp C,Typeof
+  b.EQ Linterp_typeof
   interp_save
   mov A,ACC
   bl Lunary_code
   mov ACC,A
   interp_next
+Linterp_typeof:
+  mov x16,ACC
+  bl Linterp_jit_typeof
+  mov ACC,x16
+  interp_next
+
+// Both tiers call this without saving registers.
+// In: x16 = value
+// Out: x17 = TYPE_*
+// Clobbers: x30 and flags. Preserves: x16 and all others
+Linterp_jit_type:
+  cmp x16,JS_TAG
+  b.LO 2f
+  stp x0,x1,[sp,-32]!
+  lsr x0,x16,48
+  mov x1,StrTag>>48
+  sub x0,x0,x1
+  adr x1,Linterp_tag_types
+  cmp x0,(FnTag-StrTag)>>48
+  b.HI 3f
+  ldrb w17,[x1,x0]
+  cmp x0,(ObjTag-StrTag)>>48
+  b.EQ 4f
+1:
+  ldp x0,x1,[sp],32
+  ret
+2:
+  mov x17,TYPE_NUMBER
+  ret
+4:
+  // Function.prototype is callable and document.all is undefined.
+  and x0,x16,0xffffffffffff
+  ldr x0,[x0,OBJ_KIND]
+  cmp x0,FnPrototype
+  mov x1,HostDDA
+  ccmp x0,x1,4,NE
+  b.NE 1b
+3:
+  stp x8,x30,[sp,16]
+  mov A,x16
+  bl Ltype_index
+  mov x17,B
+  ldp x8,x30,[sp,16]
+  b 1b
+Linterp_tag_types:
+  // Strings, arrays, errors, objects, boxes and functions.
+  .byte TYPE_STRING,TYPE_OBJECT,TYPE_OBJECT,TYPE_OBJECT,TYPE_OBJECT,TYPE_FUNCTION
+.p2align 2
+// In: x16 = value
+// Out: x16 = tagged name
+// Clobbers: x17, x30 and flags. Preserves: all others
+Linterp_jit_typeof:
+  str x30,[sp,-16]!
+  bl Linterp_jit_type
+  ldr x30,[sp],16
+  mov x16,StrTag
+  orr x17,x16,x17,lsl TYPE_NAME_SHIFT
+  adr x16,Ltype_names
+  add x16,x16,x17
+  ret
+
 Linterp_inc_slow:
   mov x11,43
   mov x12,Inc

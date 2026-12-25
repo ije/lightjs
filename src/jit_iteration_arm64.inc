@@ -1,6 +1,6 @@
-// The interpreter opens the record in the frame. Its homes stay the only
-// copy: every step updates them in place.
-Ljit_op_IterOpen:
+// The record lives in the frame. Its homes stay the only copy: every step
+// updates them in place.
+Ljit_op_RecordOpen:
   str x30,[sp,-16]!
   bl Ljit_op_interp
   ldurh w9,[BCP,-2]
@@ -10,9 +10,121 @@ Ljit_op_IterOpen:
   bl Ljit_new_homes
   ldr x30,[sp],16
   ret
+Ljit_op_IterOpen:
+  str x30,[sp,-32]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  mov w0,17
+  bl Ljit_record
+  far_addr x2,Linterp_jit_iter_open
+  bl Ljit_iter_leaf
+  bl Ljit_save
+  far_addr x2,Literation_open
+  bl Ljit_iter_call
+  mov x10,4
+  bl Ljit_new_homes
+  ldr x30,[sp],32
+  ret
+Ljit_op_IterClose:
+  str x30,[sp,-32]!
+  mov w0,17
+  bl Ljit_record
+  far_addr x2,Linterp_jit_iter_close
+  bl Ljit_iter_leaf
+  bl Ljit_save
+  // The finally token in the accumulator says if the body threw.
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,23
+  bl Ljit_argslot
+  far_addr x2,Linterp_iterator_close
+  bl Ljit_iter_call
+  ldr x30,[sp],32
+  ret
+Ljit_op_BindRest:
+  str x30,[sp,-16]!
+  bl Ljit_save
+  mov x2,BCP
+  bl Ljit_throw_pc
+  mov w0,1
+  bl Ljit_record
+  far_addr x2,Ldestructure_collect
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  mov w0,0
+  ldr x30,[sp],16
+  b Ljit_result16
+Ljit_op_RestArgs:
+  str x30,[sp,-16]!
+  mov w0,1
+  bl Ljit_sync_acc
+  mov x2,BCP
+  bl Ljit_throw_pc
+  ldrsh x2,[BCP]
+  mov w1,9
+  bl Ljit_imm
+  far_addr x2,Linterp_rest_array
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  jit_emit mov x23,x0
+  ldr x30,[sp],16
+  b Ljit_resumed
+
+// Emit the address of the record that the first operand names.
+// In: w0 = output register
+// Clobbers: x0-x5 and flags
+Ljit_record:
+  stp x30,x0,[sp,-16]!
+  ldrsh x0,[BCP]
+  mvn x0,x0
+  bl Ljit_homeoff
+  jit_ins add x0,x21,0
+  orr w0,w0,w3,lsl 10
+  ldr x1,[sp,8]
+  orr w0,w0,w1
+  str w0,[J],4
+  ldr x30,[sp],16
+  ret
+// Call leaf x2 and start the cold path for NE. [sp,24] of the caller is the
+// position after it.
+Ljit_iter_leaf:
+  stp x30,x2,[sp,-16]!
+  bl Ljit_next_stub
+  ldr x2,[sp,8]
+  mov w1,30
+  bl Ljit_imm
+  jit_emit blr x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  bl Ljit_here
+  str x0,[sp,40]
+  ldr x30,[sp],16
+  b Ljit_cold_begin
+// Call helper x2 with the record in x1 and end that cold path.
+Ljit_iter_call:
+  stp x30,x2,[sp,-16]!
+  mov x2,BCP
+  bl Ljit_throw_pc
+  mov w0,1
+  bl Ljit_record
+  ldr x2,[sp,8]
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  ldr x0,[sp,40]
+  ldr x30,[sp],16
+  b Ljit_private_end
 // Step a record. An element of a plain array needs no call. x17 is zero
 // in the code when the iterator is done.
 Ljit_op_BindNext:
+Ljit_op_BindSkip:
 Ljit_op_IterNext:
   stp x30,x24,[sp,-32]!
   bl Ljit_allocg
@@ -95,6 +207,9 @@ Ljit_op_IterNext:
   far_addr x2,Literation_next
   far_addr x3,Ldestructure_next
   csel x2,x2,x3,EQ
+  far_addr x3,Ldestructure_skip
+  cmp w9,OP_BindSkip
+  csel x2,x3,x2,EQ
   mov w1,16
   bl Ljit_imm
   jit_emit blr x16

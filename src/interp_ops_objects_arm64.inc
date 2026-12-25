@@ -130,6 +130,8 @@ interp_op Argument,OP_Argument
   interp_next
 2:
   ldr x10,[S,INDEXED_PROTO]
+  ldr x11,[S,REALM_NEXT]
+  orr x10,x10,x11
   cbnz x10,Linterp_argument_miss
   mov ACC,JS_TAG
   interp_next
@@ -237,11 +239,14 @@ interp_op With,OP_With
   interp_next
 interp_op IterOpen,OP_IterOpen
   ldrsh x9,[PC],2
-  add B,K,x9,lsl 3
-  stp xzr,xzr,[B]
-  stp ACC,xzr,[B,16]
+  add x17,K,x9,lsl 3
+  mov x16,ACC
+  bl Linterp_jit_iter_open
+  b.EQ 1f
+  mov B,x17
   interp_save
   bl Literation_open
+1:
   interp_next
 interp_op IterNext,OP_IterNext
   ldrsh x9,[PC],2
@@ -256,9 +261,13 @@ interp_op IterNext,OP_IterNext
   interp_next
 interp_op IterClose,OP_IterClose
   ldrsh x9,[PC],2
-  add B,K,x9,lsl 3
+  add x17,K,x9,lsl 3
+  bl Linterp_jit_iter_close
+  b.EQ 1f
+  mov B,x17
   interp_save
   bl Linterp_iterator_close
+1:
   interp_next
 interp_op RequireObject,OP_RequireObject
   sub x9,ACC,JS_TAG
@@ -292,22 +301,10 @@ interp_op TDZ,OP_TDZ
 interp_op RestArgs,OP_RestArgs
   ldrsh x9,[PC],2
 Linterp_rest_args:
-  ldr x10,[K,FRAME_ARGC]
-  // Cover incoming arguments that lie below the fixed register frame.
-  sub x11,K,x10,lsl 3
-  and x11,x11,-16
-  mov x12,sp
-  cmp x11,x12
-  csel x11,x11,x12,LO
-  add x10,x10,x9
-  adds x10,x10,1
-  csel x10,x10,xzr,GE
-  sub x12,x11,x10,lsl 4
-  add x12,x12,STACK_BUDGET
-  cmp x12,BP
-  b.LO Linterp_overflow
-  mov sp,x11
-  b Linterp_array_stage
+  interp_save
+  bl Linterp_rest_array
+  mov ACC,A
+  interp_next
 interp_op ClassStart,OP_ClassStart
   and x9,ACC,0xffffffffffff
   ldr x9,[x9]
@@ -364,7 +361,10 @@ interp_op SuperCall,OP_SuperCall
   interp_reg B
   add x9,x9,1
   ldr C,[K,x9,lsl 3]
-  b Linterp_super_call
+  interp_save
+  bl Linterp_super_direct
+  b.NE Linterp_super_call
+  interp_next
 interp_op GenStart,OP_GenStart
   interp_save
   b Linterp_gen_start
@@ -518,6 +518,13 @@ interp_op HasPrivate,OP_HasPrivate
   interp_next
 interp_op Debug,OP_Debug
   b Linterp_debug
+interp_op IsType,OP_IsType
+  ldrh w9,[PC],2
+  mov x16,ACC
+  bl Linterp_jit_type
+  cmp x17,x9
+  interp_bool EQ
+  interp_next
 interp_op Require,OP_Require
   interp_save
   b Linterp_require

@@ -63,6 +63,9 @@ Ljit_op_New:
 90:
   cmn x10,1
   b.EQ Ljit_new_generic
+  ldr x0,[x10,FLAGS]
+  tst x0,HAS_FIELDS
+  b.NE Ljit_new_generic
   mov x11,x10
   ldur x0,[BCP,IC_NEW_PLAN]
   cbz x0,10f

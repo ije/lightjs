@@ -406,67 +406,75 @@ Lreturn_string:
 Lreturn_value:
   leave
 Ltypeof:
+  invoke(Ltype_index)
+  shlq(B,TYPE_NAME_SHIFT)
+  addr(A,Ltype_names)
+  plus(A,B)
+  jump Lreturn_string
+
+// In: A = value
+// Out: B = TYPE_*
+// Clobbers: T
+// Preserves: A, C, D, E, F, G, H, P, K, J, S, R
+Ltype_index:
+  imm(B,Tag)
+  cmp A,B
+  lo 3f
+  eq 2f
+  entry
   mov B,A
   shrq(B,48)
-  imm(C,0xfff9)
-  cmp B,C
-  lo 7f
-  plus(C,1)
-  cmp B,C
-  eq 9f
-  plus(C,3)
-  cmp B,C
+  imm(T,(StrTag>>48)&65535)
+  cmp B,T
+  eq 4f
+  imm(T,(ObjTag>>48)&65535)
+  cmp B,T
   ne 1f
   mov B,A
   untag B
-  ld(B,B,8)
+  ld(B,B,OBJ_KIND)
   cmp B,HostDDA
-  eq 2f
+  eq 5f
 1:
   invoke(Lcallable)
-  ne 6f
-  addr(A,Lfunction_type)
-  jump Lreturn_string
-6:
+  eq 6f
   big_test A,B
-  ne 1f
-  addr(A,Lbigint_type)
-  jump Lreturn_string
-1:
-  tagged B,Primitive
+  eq 7f
+  tagged B,1
   cmp A,B
-  lo 1f
-  imm(B,StrTag)
-  cmp A,B
-  hs 1f
-  addr(A,Lsymbol_type)
-  jump Lreturn_string
-1:
-  imm(B,Tag)
-  cmp A,B
-  eq 2f
-  plus(B,1)
-  cmp A,B
-  eq 3f
+  eq 8f
   imm(B,ArrTag)
   cmp A,B
-  hs 3f
-  jump 4f
-9:
-  addr(A,Lstring_type)
-  jump Lreturn_string
-7:
-  addr(A,Lnumber_type)
-  jump Lreturn_string
+  hs 8f
+  tagged B,Primitive
+  cmp A,B
+  hs 9f
+  imm(B,TYPE_BOOLEAN)
+  leave
 2:
-  addr(A,Lundefined)
-  jump Lreturn_string
+  imm(B,TYPE_UNDEFINED)
+  ret
 3:
-  addr(A,Lobject_type)
-  jump Lreturn_string
+  imm(B,TYPE_NUMBER)
+  ret
 4:
-  addr(A,Lbool_type)
-  jump Lreturn_string
+  imm(B,TYPE_STRING)
+  leave
+5:
+  imm(B,TYPE_UNDEFINED)
+  leave
+6:
+  imm(B,TYPE_FUNCTION)
+  leave
+7:
+  imm(B,TYPE_BIGINT)
+  leave
+8:
+  imm(B,TYPE_OBJECT)
+  leave
+9:
+  imm(B,TYPE_SYMBOL)
+  leave
 Lis_nan:
   imm(B,Tag)
   cmp A,B
@@ -503,15 +511,26 @@ Lreturn_false:
   tagged A,2
   leave
 
+// Fixed slots in the order of TYPE_*. Every typeof returns one of them.
+.macro type_name text
+  .asciz "\text"
+  .balign 1<<TYPE_NAME_SHIFT
+.endm
+.p2align TYPE_NAME_SHIFT
+Ltype_names:
+Lundefined: type_name undefined
+Lobject_type: type_name object
+Lbool_type: type_name boolean
+Lnumber_type: type_name number
+Lstring_type: type_name string
+Lfunction_type: type_name function
+Lsymbol_type: type_name symbol
+Lbigint_type: type_name bigint
+
 Linfinity_text: .asciz "Infinity"
-Lundefined: .asciz "undefined"
 Lnull: .asciz "null"
 Ltrue: .asciz "true"
 Lfalse: .asciz "false"
-Lnumber_type: .asciz "number"
-Lbool_type: .asciz "boolean"
-Lstring_type: .asciz "string"
-Lobject_type: .asciz "object"
 Lobject_text: .asciz "[object Object]"
 Llength_name: .asciz "length"
 .p2align 2

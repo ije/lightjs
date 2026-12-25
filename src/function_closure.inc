@@ -30,7 +30,6 @@ Lempty: .asciz ""
 Larguments_name: .asciz "arguments"
 Lcallee_name: .asciz "callee"
 Largument_keys: .asciz "0","1","2","3","4","5","6","7","8","9"
-Lfunction_type: .asciz "function"
 Lname_key: .asciz "name"
 .p2align 2
 

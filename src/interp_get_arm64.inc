@@ -74,6 +74,8 @@ Linterp_get_miss:
   interp_save
   ldrsh x9,[PC]
   ldr x0,[K,x9,lsl 3]
+  bl Linterp_get_shared
+  b.EQ 1f
   bl Linterp_get_accessor
   b.EQ 1f
   bl Linterp_get_teach
@@ -202,11 +204,22 @@ Linterp_get_mega:
   ldr x0,[x2,x3]
   leave
 3:
-  and x9,x0,0xffffffffffff
-  str x9,[S,SITE_KEY]
-  // Named keys are flat. Resume after the member probe in Lget_keyed.
-  mov R,At
-  b Lindex_flat
+  // x0 = tagged key, x1 = receiver
+  mov R,x0
+  mov x0,x1
+  and x1,R,0xffffffffffff
+  bl Linterp_inherited
+  b.EQ Lreturn_value
+  // Named keys are flat. Lbinary resumes after the member probe.
+  str x1,[S,SITE_KEY]
+  stp x0,x1,[sp,-16]!
+  mov x1,x0
+  mov x0,R
+  mov x2,At
+  bl Lbinary
+  ldp x1,x2,[sp],16
+  bl Linterp_inherit_fill
+  leave
 // Turn the key address from Lshape_find into a byte offset for object x2.
 // x9 = kind, x3 = offset, EQ for inline storage.
 Linterp_field_offset:
@@ -298,6 +311,8 @@ Linterp_jit_get:
 0:
   stp PC,x30,[sp,-16]!
   mov PC,x1
+  bl Linterp_get_shared
+  b.EQ 1f
   bl Linterp_get_accessor
   b.EQ 1f
   bl Linterp_get_teach
@@ -307,10 +322,22 @@ Linterp_jit_get:
   ret
 // Linterp_get_learn that sets bit 31 in w15 when the feedback changed.
 Linterp_get_teach:
-  str x30,[sp,-32]!
+  stp x30,x0,[sp,-32]!
   interp_get_feedback
   stp x9,x10,[sp,16]
   bl Linterp_get_learn
+  // Objects with a layout use the shared entries once a site has too many.
+  ldr x1,[sp,8]
+  lsr x9,x1,48
+  mov w10,ObjTag>>48
+  cmp w9,w10
+  b.EQ 1f
+  ldrh w9,[PC,2]
+  ldr x10,[K,FRAME_CONSTS]
+  ldr x2,[x10,x9,lsl 3]
+  and x2,x2,0xffffffffffff
+  bl Linterp_inherit_fill
+1:
   interp_get_feedback
   ldp x11,x12,[sp,16]
   cmp w9,w11
@@ -322,6 +349,7 @@ Linterp_get_teach:
 
 #include "interp_invalidate_arm64.inc"
 #include "interp_get_learn_arm64.inc"
+#include "interp_get_shared_arm64.inc"
 
 // Up to four kinds of receiver: each case is laid out like the operands
 // of GetNamedOwn, GetNamedProto or GetNamedChain, with that opcode first.

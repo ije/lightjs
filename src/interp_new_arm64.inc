@@ -1,3 +1,11 @@
+// Records of INSTANCE_LIST, see Lclass_fields.
+#define FIELD_NEXT  0
+#define FIELD_KEY   8
+#define FIELD_VALUE 16
+#define FIELD_KIND  24   // followed by the extra initializers
+#define HAS_FIELDS_BIT 6
+#define DERIVED_BIT 8
+
 // new: the callee frame is laid out as for a call.
 Linterp_new:
   ldrsh x9,[PC],2
@@ -373,7 +381,7 @@ Linterp_validate_this:
   ldr x16,[x0,16]
   ldr x14,[x13,8]
   cmp x16,x15
-  b.EQ Linterp_new_shape
+  b.EQ Linterp_new_instance
 0:
   sub x14,x13,S
   cmp x14,x24
@@ -381,20 +389,44 @@ Linterp_validate_this:
   ldr x14,[x13,8]
   ldr x15,[x14,ENTRY_PC]
   adr x16,Linterp_enter
-  adr x2,Linterp_class_enter
   cmp x15,x16
-  ccmp x15,x2,4,NE
+  ldr x15,[x14,FLAGS]
+  b.EQ 10f
+  // A base class without private methods makes a plain object.
+  adr x16,Linterp_class_enter
+  ldr x0,[x14,ENTRY_PC]
+  cmp x0,x16
+  b.NE 13f
+  ldr x0,[x13,INSTANCE_LIST]
+  cbz x0,10f
+  mov x15,x30
+  bl Linterp_check_fields
+  mov x30,x15
   b.NE Linterp_new_miss
   ldr x15,[x14,FLAGS]
+  // A plan only covers the constructor.
+  cbz x9,10f
+  cbz x11,Linterp_new_miss
+  mov x9,0
+  b Linterp_validate_this
+13:
+  tbz x15,DERIVED_BIT,Linterp_new_miss
+  cbz x9,14f
+  cbz x11,Linterp_new_miss
+  mov x9,0
+  b Linterp_validate_this
+14:
+  mov x15,x30
+  mov x7,x13
+  bl Linterp_default_parent
+  mov x30,x15
+  b.NE Linterp_new_miss
+  b 11f
+10:
   mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
   movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x15,x16
   b.NE Linterp_new_miss
-  tst x15,IS_CLASS
-  b.EQ 11f
-  // Fields run before the body.
-  ldr x15,[x13,INSTANCE_LIST]
-  cbnz x15,Linterp_new_miss
 11:
   ldr x0,[x13]
   far_addr x1,Lproto_key
@@ -430,7 +462,7 @@ Linterp_validate_this:
   ldr x16,[S,MEMBER_EPOCH]
   stp x12,x16,[x17]
   stp x0,x15,[x17,16]
-  b Linterp_new_shape
+  b Linterp_new_instance
 22:
   // Inherited inline fields are writable. Check dictionaries for setters
   // and other descriptors that would prevent an ordinary field addition.
@@ -625,4 +657,282 @@ Linterp_new_alloc:
   b 21b
 Linterp_new_miss:
   cmp S,0
+  ret
+
+// Accept field initializers that need nothing from the runtime: functions
+// that define their fields themselves.
+// In: x0 = first record, x14 = descriptor of the class
+// Out: EQ and HAS_FIELDS in the flags, or NE
+// Clobbers: x0-x3, x16 and flags. Preserves: all others
+Linterp_check_fields:
+  adr x16,Linterp_enter
+1:
+  ldp x1,x2,[x0,FIELD_KEY]
+  cbnz x1,2f
+  ldp x3,x1,[x0,FIELD_KIND]
+  cbnz x1,2f
+  and x3,x3,7
+  cmp x3,3
+  b.LO 3f
+  eor x2,x2,FUNCTION_TAG
+  sub x3,x2,S
+  cmp x3,x24
+  b.HS 2f
+  ldr x2,[x2,8]
+  ldr x2,[x2,ENTRY_PC]
+  cmp x2,x16
+  b.NE 3f
+  ldr x0,[x0,FIELD_NEXT]
+  cbnz x0,1b
+  ldr x1,[x14,FLAGS]
+  orr x1,x1,HAS_FIELDS
+  str x1,[x14,FLAGS]
+  cmp x0,x0
+  ret
+2:
+  cmp sp,0
+3:
+  ret
+
+// Find the constructor that a chain of default derived ones without fields
+// forwards to. It must make a plain object and not read new.target.
+// In: x7 = closure of a default derived constructor
+// Out: EQ with x7 = closure and x8 = descriptor, or NE
+// Clobbers: x0-x6, x16 and flags. Preserves: all others
+Linterp_default_parent:
+  adr x5,Lclass_default
+  adr x6,Linterp_enter
+  adr x3,Linterp_class_enter
+1:
+  ldr x0,[x7,INSTANCE_LIST]
+  cbnz x0,8f
+  ldr x7,[x7,PROTO]
+  eor x7,x7,FUNCTION_TAG
+  sub x0,x7,S
+  cmp x0,x24
+  b.HS 8f
+  ldr x8,[x7,8]
+  ldr x0,[x8,ENTRY_PC]
+  ldr x4,[x8,FLAGS]
+  cmp x0,x5
+  b.NE 2f
+  tbnz x4,DERIVED_BIT,1b
+  b 9f
+2:
+  cmp x0,x6
+  ccmp x0,x3,4,NE
+  b.NE 9f
+  mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
+  movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x4,x16
+  b.NE 9f
+  tst x4,IS_CLASS
+  b.EQ 7f
+  ldr x0,[x7,INSTANCE_LIST]
+  cbz x0,7f
+  stp x30,x14,[sp,-16]!
+  mov x14,x8
+  bl Linterp_check_fields
+  ldp x30,x14,[sp],16
+  ret
+7:
+  cmp x0,x0
+  ret
+8:
+  cmp sp,0
+9:
+  ret
+
+// Make the instance, then run its initializers before the constructor. The
+// parent replaces a default derived constructor in the callee frame.
+// In: x0 = prototype property, x11 = callee frame, x12 = constructor,
+//     x13 = closure, x14 = its descriptor, x15 = prototype
+// Out: EQ with this in the callee frame, x13 = closure and x14 = descriptor
+//      to call, or NE before any effect
+// Clobbers: x0-x8, x12, x16, x17. Preserves: x9-x11, x15 and x18-x29
+Linterp_new_instance:
+  ldr x16,[x14,FLAGS]
+  tbnz x16,HAS_FIELDS_BIT,1f
+  tbz x16,DERIVED_BIT,Linterp_new_shape
+  stp x30,x0,[sp,-16]!
+  mov x7,x13
+  bl Linterp_default_parent
+  ldp x30,x0,[sp],16
+  b.NE Linterp_new_miss
+  mov x13,x7
+  mov x14,x8
+  orr x12,x13,FUNCTION_TAG
+  str x12,[x11,FRAME_CALLEE]
+  ldr x16,[x14,FLAGS]
+  tbz x16,HAS_FIELDS_BIT,Linterp_new_shape
+1:
+  str x30,[sp,-64]!
+  bl Linterp_new_shape
+  stp x9,x10,[sp,8]
+  stp x11,x13,[sp,24]
+  stp x14,x15,[sp,40]
+  ldr x0,[x11,FRAME_THIS]
+  ldr x1,[x13,INSTANCE_LIST]
+  bl Linterp_run_fields
+  ldp x9,x10,[sp,8]
+  ldp x11,x13,[sp,24]
+  ldp x14,x15,[sp,40]
+  ldr x30,[sp],64
+  cmp x0,x0
+  ret
+
+// In: x0 = instance, x1 = records that Linterp_check_fields accepted
+// Clobbers: every register not preserved
+// Preserves: P, K, J, S, R, x24-x29
+Linterp_run_fields:
+  stp x30,x0,[sp,-32]!
+1:
+  str x1,[sp,16]
+  ldr x0,[sp,8]
+  ldr x11,[x1,FIELD_VALUE]
+  eor x13,x11,FUNCTION_TAG
+  ldr x14,[x13,8]
+  bl Linterp_enter_getter
+  ldr x1,[sp,16]
+  ldr x1,[x1,FIELD_NEXT]
+  cbnz x1,1b
+  ldr x30,[sp],32
+  ret
+
+// Call an ordinary parent constructor of this realm from super(). Lsuper_bind
+// does the same for any parent. Lderived_body left the receiver below the
+// locals of the dispatch frame.
+// In: x1 = parent, x2 = dispatch frame, ACC = array of arguments, INTERP_PC
+// Out: EQ with ACC = this, or NE before any effect
+// Clobbers: every register not preserved. Preserves: P, K, J, S, x24-x29.
+//   x1, x2 and ACC on NE
+#define SUPER_FRAME      64
+#define SUPER_DISPATCH   32
+#define SUPER_THIS       40
+#define SUPER_PARENT     48
+#define SUPER_MAX_ARGS   32
+Linterp_super_direct:
+  eor x13,x1,FUNCTION_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.HS 8f
+  ldr x14,[x13,8]
+  ldp x9,x15,[x14,ENTRY_PC]
+  adr x16,Linterp_enter
+  adr x17,Linterp_class_enter
+  cmp x9,x16
+  ccmp x9,x17,4,NE
+  b.NE 9f
+  ldr x15,[x14,FLAGS]
+  mov x16,LEXICAL+METHOD+BOUND+DERIVED+NEED_TARGET+GENERATOR+RETURNS_CALL
+  movk x16,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
+  tst x15,x16
+  b.NE 9f
+  // A second call must fail after the parent has run.
+  ldr x9,[x2,RECEIVER]
+  cmp x9,JS_TAG
+  b.NE 9f
+  eor x3,ACC,ARRAY_TAG
+  ldr x10,[x3,ARR_LENGTH]
+  cmp x10,SUPER_MAX_ARGS
+  b.HI 9f
+  mov x4,0
+  tst x15,IS_CLASS
+  b.EQ 1f
+  ldr x4,[x13,INSTANCE_LIST]
+  cbz x4,1f
+  stp x30,x1,[sp,-32]!
+  stp x2,x4,[sp,16]
+  mov x0,x4
+  bl Linterp_check_fields
+  ldp x2,x4,[sp,16]
+  ldp x30,x1,[sp],32
+  b.NE 9f
+1:
+  ldr x9,[x2,SELF]
+  eor x9,x9,FUNCTION_TAG
+  ldr x9,[x9,8]
+  ldr x9,[x9,FRAME_SIZE]
+  add x9,x2,x9
+  ldur x5,[x9,-8]
+  ldr x9,[K,FRAME_SP]
+  ldr x10,[S,INTERP_PC]
+  stp x30,P,[sp,-SUPER_FRAME]!
+  stp PC,x9,[sp,16]
+  stp x2,x5,[sp,SUPER_DISPATCH]
+  stp x1,ACC,[sp,SUPER_PARENT]
+  mov x9,sp
+  str x9,[K,FRAME_SP]
+  str x10,[K,FRAME_BCP]
+  cbz x4,2f
+  mov x0,x5
+  mov x1,x4
+  bl Linterp_run_fields
+2:
+  // Lay out the frame of a call below everything on the stack.
+  ldp x0,x12,[sp,SUPER_THIS]
+  ldr x3,[sp,SUPER_PARENT+8]
+  eor x3,x3,ARRAY_TAG
+  ldr x10,[x3,ARR_LENGTH]
+  ldr x3,[x3,ARR_ELEMENTS]
+  sub x11,sp,80
+  sub x9,x11,x10,lsl 3
+  and x9,x9,-16
+  mov sp,x9
+  stp x0,x12,[x11,FRAME_THIS]
+  eor x13,x12,FUNCTION_TAG
+  ldr x14,[x13,8]
+  mov x9,x11
+  mov x4,x10
+3:
+  cbz x4,4f
+  ldr x5,[x3],8
+  str x5,[x9,-8]!
+  sub x4,x4,1
+  b 3b
+4:
+  bl 7f
+  ldp PC,x9,[sp,16]
+  str x9,[K,FRAME_SP]
+  interp_save
+  mov x0,ACC
+  cmp x0,ARRAY_TAG
+  b.HS 5f
+  bl Lis_object
+  b.HS 5f
+  ldr x0,[sp,SUPER_THIS]
+5:
+  ldr x2,[sp,SUPER_DISPATCH]
+  ldr x9,[x2,RECEIVER]
+  cmp x9,JS_TAG
+  b.NE Lthrow_reference_error
+  // Bind before running fields: an initializer can call an escaped arrow.
+  str x0,[x2,RECEIVER]
+  str x0,[K,FRAME_THIS]
+  mov ACC,x0
+  ldr x13,[x2,SELF]
+  eor x13,x13,FUNCTION_TAG
+  ldr x1,[x13,INSTANCE_LIST]
+  cbz x1,6f
+  ldr x14,[x13,8]
+  str x1,[sp,SUPER_PARENT]
+  mov x0,x1
+  bl Linterp_check_fields
+  ldr x1,[sp,SUPER_PARENT]
+  mov x0,ACC
+  b.NE 51f
+  bl Linterp_run_fields
+  b 6f
+51:
+  bl Lclass_fields
+6:
+  ldp x30,P,[sp],SUPER_FRAME
+  cmp x0,x0
+  ret
+7:
+  orr PC,x30,1
+  b Linterp_call
+8:
+  cmp sp,0
+9:
   ret
