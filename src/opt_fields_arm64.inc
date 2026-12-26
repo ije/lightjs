@@ -1275,6 +1275,10 @@ Lopt_memory:
   ldr w9,[x5,NODE_B]
   b 4f
 2:
+  // Reads of this form run before the region. Any other one is in an arm of
+  // an inlined function, which can be skipped.
+  ldrb w6,[x5,NODE_FLAGS]
+  tbz w6,0,4f
   cmp w28,w0
   b.EQ 3f
   ldr x6,[CTX,OPT_LOOP]

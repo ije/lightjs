@@ -33,15 +33,18 @@ Lopt_map_size:
 1:
   ret
 
-#define DEFER_PUSHED 40  // bit of x13: the constructor has made its context
+// Bits of x13
+#define DEFER_PUSHED 40  // the constructor has made its context
+#define DEFER_FRESH  41  // this is the waiting object
 // Look for anything that could show the object or have another effect.
-// In: x11 = descriptor
+// In: x0 = 1 if this is the object of a New, 0 if others can see it,
+//     x11 = descriptor
 // Out: x0 = 1 if the object can wait
 // Clobbers: x1-x3, x6-x10, x12
 // Preserves: x4, x5, x11, x13-x30
 Lopt_can_defer:
   stp x30,x13,[sp,-16]!
-  mov x13,0                  // slots of contexts that can hold the object
+  lsl x13,x0,DEFER_FRESH     // and slots of contexts that can hold the object
   bl 1f
   ldp x30,x13,[sp],16
   ret
@@ -108,7 +111,7 @@ Lopt_can_defer:
   add x10,x10,2
   b 1b
 3:
-  mov x8,1
+  ubfx x8,x13,DEFER_FRESH,1
   ldrsh x1,[x10,2]
   cmp x1,FRAME_THIS/8
   b.EQ 10b
@@ -239,6 +242,7 @@ Lopt_defer:
   and x1,x1,2
   orr x0,x0,x1
   cbnz x0,8f
+  mov x0,1
   bl Lopt_can_defer
   cbz x0,8f
   // A new property on any prototype can hide a field.
@@ -390,6 +394,7 @@ Lopt_callee_scope:
   cmp x0,FRAME_SCOPE
   b.NE 9f
   mov x11,x4
+  mov x0,0
   bl Lopt_can_defer
   cbz x0,9f
   ldr x0,[CTX,OPT_SCOPED]

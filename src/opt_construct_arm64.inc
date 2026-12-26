@@ -659,6 +659,7 @@ Lopt_new_receiver:
   tbnz x0,8,Lopt_invoke
   ldr x0,[CTX,OPT_NODEFER]
   cbnz x0,Lopt_invoke
+  mov x0,1
   bl Lopt_can_defer
   cbz x0,Lopt_invoke
 1:

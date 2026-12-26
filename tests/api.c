@@ -386,6 +386,21 @@ static void callbacks(void) {
   ljs_free(s);
 }
 
+// Exits of optimized loops after a store in an inlined method, and reads after an arm that did not run.
+static void inlining(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "class A { constructor() { this.x = 1; this.y = 30 }"
+    "  get g() { return -5 < (0x7fffffff ^ this.y) ? -5 : (0x7fffffff ^ this.y) }"
+    "  store(a) { this.y = {valueOf() { return 380 }}; let t = {p: 1, q: this.x + a}; this.x = (t.p + t.q) | 0; return 1 }"
+    "  read() { let t = this.g; return (0.5 - this.y | 0) << 1 } }\n"
+    "function stores(n) { const o = new A; let s = 0, z = 0; for (let i = 0; i < n; i++) { s = s + o.store(1); z = (z * 31 + 1) | 0; s = i } return o.x + ' ' + z }\n"
+    "function reads(n) { const o = new A; let bad = 0; for (let i = 0; i < n; i++) if (o.read() !== -58) bad++; return bad }");
+  CHECK(!eval(s, "stores(20000)", &out) && is_text(out, "40001 1543053824"));
+  CHECK(!eval(s, "reads(20000)", &out) && is_number(out, 0));
+  ljs_free(s);
+}
+
 static void echoes(void) {
   ljs_value out, *more;
   const ljs_value *args;
@@ -1818,7 +1833,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
