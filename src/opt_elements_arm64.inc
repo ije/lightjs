@@ -155,12 +155,12 @@ Lopt_append_char:
   opt_node x5,x24
   ldrb w0,[x5,NODE_OP]
   cmp w0,SSAOP_INTRINSIC
-  b.NE Lopt_concat
+  b.NE Lopt_fail
   ldr w0,[x5,NODE_IMM]
   cmp w0,NativeRef+FromChar
   mov w1,StringMethods
   ccmp w0,w1,4,NE
-  b.NE Lopt_concat
+  b.NE Lopt_fail
   str xzr,[CTX,OPT_RESTART]
   bl Lopt_checkpoint
   bl Lopt_operand
@@ -198,8 +198,7 @@ Lopt_concat:
   bl Lopt_operand
   mov x1,x0
   mov x2,x24
-  cmp w28,OP_Binary
-  cset x4,EQ
+  mov x4,0
   b 4f
 2:
   // The parts go to the outgoing area.
@@ -235,10 +234,8 @@ Lopt_concat:
   bl Lopt_binary
   str x0,[CTX,OPT_ALLOCS]
   // An exit must not repeat an append.
-  cmp w28,OP_AddAny
-  mov w1,OP_Concat
-  ccmp w28,w1,4,NE
-  b.EQ Lopt_result
+  cmp w28,OP_Append
+  b.NE Lopt_result
   str xzr,[CTX,OPT_RESTART]
   b Lopt_result
 

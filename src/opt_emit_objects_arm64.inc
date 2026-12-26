@@ -847,11 +847,7 @@ Lopt_emit_concat:
   mov w2,0
   opt_rrr mov x0,x0
   opt_emit mov x12,x17
-  ldr x0,[STA,NODE_IMM]
-  cmp x0,0
-  mov x1,Lopt_stub_append-Lopt_stub_join
   mov x2,Lopt_stub_concat-Lopt_stub_join
-  csel x2,x2,x1,EQ
   b 2f
 1:
   ldr x1,[CTX,OPT_AREA]

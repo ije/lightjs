@@ -26,16 +26,10 @@ Lopt_stub_join:
   cmp x17,D,lsr 48
   b.EQ 4f
   b 2f
-// The same as Lopt_stub_concat, but only this can still read the string x12.
-Lopt_stub_append:
-  mov C,TOK_APPEND
-  b 5f
 // Add x12 and x13 if one is a string and the other a string, number,
 // boolean, null or undefined. Return the string in x16, or zero.
 // The caller saves its live registers. Clobbers x0-x15, x17 and d0-d31.
 Lopt_stub_concat:
-  mov C,43
-5:
   mov x17,StrTag>>48
   add x16,x25,3
   cmp x17,x12,lsr 48
@@ -61,6 +55,7 @@ Lopt_stub_concat:
   bl Ljoin_values
   b 5f
 1:
+  mov C,43
   bl Lbinary
 5:
   mov x16,A
