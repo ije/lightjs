@@ -19,7 +19,7 @@ Lopt_stub_join:
   mov A,x12
   and B,x13,255
   lsr C,x13,8
-  far_addr x16,Ljoin_values
+  mov x16,1
   cbz C,4f
   ldr D,[A]
   mov x17,StrTag>>48
@@ -52,12 +52,17 @@ Lopt_stub_concat:
 3:
   mov A,x13
   mov B,x12
-  far_addr x16,Lbinary
+  mov x16,0
 4:
   stp x24,x30,[sp,-48]!
   stp x26,x27,[sp,16]
   str x28,[sp,32]
-  blr x16
+  cbz x16,1f
+  bl Ljoin_values
+  b 5f
+1:
+  bl Lbinary
+5:
   mov x16,A
   ldp x26,x27,[sp,16]
   ldr x28,[sp,32]

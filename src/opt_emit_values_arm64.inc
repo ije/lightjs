@@ -675,8 +675,8 @@ Lopt_quick_access:
   ldrh w0,[x0,2]
   quick_access 43,Lquick_to_number
   quick_access Template,Lquick_to_string
+  and w0,w0,-2
   quick_access TOK_TEXT,Lquick_text
-  quick_access TOK_ADDEND,Lquick_text
 1:
   ret
 // In:  w11 = opcode of a read or of an operator, STA = node

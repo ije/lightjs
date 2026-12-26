@@ -847,11 +847,11 @@ Lopt_emit_concat:
   mov w2,0
   opt_rrr mov x0,x0
   opt_emit mov x12,x17
-  far_addr x1,Lopt_stub_concat
-  far_addr x2,Lopt_stub_append
   ldr x0,[STA,NODE_IMM]
   cmp x0,0
-  csel x2,x1,x2,EQ
+  mov x1,Lopt_stub_append-Lopt_stub_join
+  mov x2,Lopt_stub_concat-Lopt_stub_join
+  csel x2,x2,x1,EQ
   b 2f
 1:
   ldr x1,[CTX,OPT_AREA]
@@ -862,8 +862,10 @@ Lopt_emit_concat:
   mov w1,13
   ldr x2,[STA,NODE_IMM]
   bl Ljit_imm
-  far_addr x2,Lopt_stub_join
+  mov x2,0
 2:
+  far_addr x0,Lopt_stub_join
+  add x2,x2,x0
   str x2,[sp,-16]!
   opt_ins str x0,[sp]
   bl Lopt_call_regs

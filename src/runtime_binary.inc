@@ -28,8 +28,45 @@ Lbinary:
 3:
   // A number and a string
   shrq(F,48)
-  imm(C,JOIN_NEW)
   jnz(F,Lcoerce_remainder)
+#ifdef __aarch64__
+  // A short prefix and an integer fit in one cell.
+  cmp A,JS_TAG
+  hs 5f
+  and F,E,4095
+  cmp F,4080
+  hi 5f
+  tbnz E,47,5f
+  fmov d1,A
+  fcvtzs wg,d1
+  scvtf d2,wg
+  fcmp d1,d2
+  ne 5f
+  ldr q0,[E]
+  cmeq v1.16b,v0.16b,0
+  shrn v1.8b,v1.8h,4
+  fmov F,d1
+  cbz F,5f
+  mov T,B
+  mov B,32
+  reserve_cell 6f
+  rbit F,F
+  clz F,F
+  mov R,J
+  add J,C,F,lsr 2
+  str q0,[C]
+  mov F,C
+  mov B,G
+  bl Lwrite_int
+  strb wzr,[J]
+  mov J,R
+  mov A,F
+  b Lreturn_string
+6:
+  mov B,T
+5:
+#endif
+  imm(C,JOIN_NEW)
 Ljoin_pair:
   keep(A,B)
   mov A,SP

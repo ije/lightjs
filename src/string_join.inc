@@ -161,6 +161,13 @@ Ljoin_values:
   st(C,SP,JOIN_MODE)
   jump 2f
 1:
+  // Write where the next cell will be if there is room for any result.
+  ld(J,S,POOL_TOP)
+  mov R,J
+  plus(R,JOIN_BYTES)
+  ld(D,S,POOL_END)
+  cmp R,D
+  ls 2f
   mov J,SP
   plus(J,JOIN_BUFFER)
   mov R,J
@@ -333,8 +340,11 @@ Ljoin_copy:
   minus(G,R)
   cmp G,STR_NODE_MIN
   hs 1f
-  imm(C,32)
-  invoke(Lallocate_cell)
+  imm(B,32)
+  reserve_cell 5f
+  cmp C,R
+  eq 2f
+3:
 #ifdef __aarch64__
   ldp q0,q1,[R]
   stp q0,q1,[C]
@@ -344,9 +354,14 @@ Ljoin_copy:
   movdqu [C],xmm0
   movdqu [C+16],xmm1
 #endif
+2:
   imm(A,StrTag)
   bits(A,C)
   jump Ljoin_result
+5:
+  imm(C,32)
+  invoke(Lallocate_cell)
+  jump 3b
 1:
   // The last block overlaps the one before it.
 #ifdef __aarch64__
@@ -378,6 +393,9 @@ Ljoin_copy:
   mov C,G
   plus(C,33)
   invoke(Lallocate_cell)
+  plus(C,32)
+  invoke(Ljoin_move)
+  minus(C,32)
   imm(D,0)
   st(D,C,0)
   st(D,C,8)
@@ -391,7 +409,6 @@ Ljoin_copy:
   bits(A,C)
   plus(C,32)
   st(C,C,-8)
-  invoke(Ljoin_move)
   jump Ljoin_result
 4:
   mov C,G
@@ -414,32 +431,32 @@ Ljoin_box:
   entry
   jump Lbox_result
 
-// Copy the text from R to its NUL at J, at least 32 bytes.
+// Copy the text from R to its NUL at J, at least 32 bytes. Go from the end
+// because the destination can lie 32 bytes behind R.
 // In: C = destination
-// Clobbers: B, C, D, v0
+// Clobbers: B, D, v0
 Ljoin_move:
-  mov B,R
   mov D,J
   minus(D,15)
+  mov B,C
+  minus(B,R)
+1:
 #ifdef __aarch64__
-1:
-  ldr q0,[B],16
-  str q0,[C],16
-  cmp B,D
-  b.LO 1b
-  sub C,C,B
   ldr q0,[D]
-  str q0,[C,D]
+  str q0,[D,B]
 #else
-  sub C,B
-1:
-  movdqu xmm0,[B]
-  movdqu [B+C],xmm0
-  add B,16
-  cmp B,D
-  jb 1b
   movdqu xmm0,[D]
-  movdqu [D+C],xmm0
+  movdqu [D+B],xmm0
+#endif
+  minus(D,16)
+  cmp D,R
+  hi 1b
+#ifdef __aarch64__
+  ldr q0,[R]
+  str q0,[C]
+#else
+  movdqu xmm0,[R]
+  movdqu [C],xmm0
 #endif
   ret
 
