@@ -46,7 +46,8 @@ static int64_t position(const struct pair *pair, uintptr_t *at) {
   const unsigned char *p = (unsigned char *)end, *limit = (unsigned char *)WORD(pair->function, FNDESC_CONSTS) - 24;
   while (p < limit) {
     code += varint(&p) * 2;
-    if (code >= pair->pc) break;
+    // The end can have one zero byte.
+    if (code >= pair->pc || p == limit) break;
     uint32_t delta = varint(&p);
     position += (int32_t)(delta >> 1 ^ -(delta & 1));
     // The rest of the last word is zero.
