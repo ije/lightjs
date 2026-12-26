@@ -477,7 +477,7 @@ static uint32_t name_of(struct heap *h, const char *text, size_t size) {
     h->failed = 1;
     return 0;
   }
-  for (size_t i = hash ^ hash >> 32;; i++) {
+  for (size_t i = (uint32_t)hash;; i++) {
     uint32_t *slot = h->table + (i & (h->table_size - 1)) * 3;
     if (!slot[0]) {
       slot[0] = ++h->string_count;
