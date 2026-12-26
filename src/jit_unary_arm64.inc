@@ -390,6 +390,14 @@ Ljit_number_operand:
   bl Ljit_freg
   ldr x30,[sp],16
   ret
+// The interpreter goes on while the debugger can stop.
+Ljit_op_Debug:
+  jit_emit ldr w16,[x22,DEBUG_ARMED]
+  jit_emit cmp w16,0
+  mov x0,2
+  str x0,[CTX,JIT_LEAVE]
+  mov w0,1
+  b Ljit_guard
 Ljit_op_TDZ:
   str x30,[sp,-16]!
   ldr x0,[CTX,JIT_NREGS]

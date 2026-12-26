@@ -362,6 +362,22 @@ Lopt_over_slow:
   add BCP,BCP,6
   b Lopt_bytecode
 
+// Leave while the debugger can stop. One test is enough up to the next effect.
+Lopt_debug:
+  ldr x0,[CTX,OPT_RESTART]
+  cbz x0,1f
+  ldr x1,[CTX,OPT_DEBUGGED]
+  cmp x0,x1
+  b.EQ Lopt_next
+1:
+  bl Lopt_checkpoint
+  str x0,[CTX,OPT_DEBUGGED]
+  mov w0,OP_Debug
+  mov x1,0
+  mov x4,0
+  bl Lopt_unary
+  b Lopt_next
+
 // The same if a class of the fused code gets another parent.
 Lopt_fused:
   ldr x4,[CTX,OPT_DESC]

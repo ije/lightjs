@@ -440,6 +440,13 @@ void js_walk_next(struct walk *w) {
   }
 }
 
+// Add the variables in registers that the site can see to a set of the JIT.
+void js_debug_live(ljs_script *s, uint32_t index, uint64_t *set) {
+  struct scope *top = ((struct debug *)WORD(s, DEBUG_STATE))->sites[index].scope;
+  for (struct scope *c = top; c && c->function == top->function; c = c->parent)
+    for (uint32_t i = 0; i < c->local_count; i++) set[c->locals[i].slot >> 6] |= 1ull << (c->locals[i].slot & 63);
+}
+
 // The last site before a pc.
 static struct site *site_at(struct debug *d, struct pair at) {
   const char *p = (const char *)WORD(at.function, FNDESC_CODE), *end = (const char *)WORD(at.function, FNDESC_CODE_END);

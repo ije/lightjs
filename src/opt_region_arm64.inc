@@ -127,6 +127,8 @@ Lopt_plain_op:
   b.EQ Lopt_call
   cmp w28,OP_ToNumeric
   b.LS 9f
+  cmp w28,OP_Debug
+  b.EQ 9f
   cmp w28,OP_Return
   b.NE Lopt_fail
 9:
@@ -361,6 +363,8 @@ Lopt_plain_op:
   b.LS 801f
   cmp w28,OP_TDZ
   b.EQ 801f
+  cmp w28,OP_Debug
+  b.EQ 801f
   cmp w28,OP_SuperBase
   mov w0,OP_CheckThis
   ccmp w28,w0,4,NE
@@ -524,6 +528,8 @@ Lopt_test_equality:
   b.EQ Lopt_cond
   cmp w28,OP_Not
   b.EQ Lopt_not
+  cmp w28,OP_Debug
+  b.EQ Lopt_debug
   cmp w28,OP_TDZ
   b.NE Lssa_dispatch
   cbz x24,Lopt_fail

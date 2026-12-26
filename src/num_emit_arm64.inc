@@ -2,6 +2,7 @@
 // handlers keep operand registers in x8-x15. Code uses x15-x17, x30 and
 // d29-d31 between nodes for nothing.
 #define NUM_COLD 0x80000000
+#define NUM_DEBUG 0x40000000
 #define NUM_FLOAT 32
 
 Lnum_emit:
@@ -202,6 +203,7 @@ Lnum_emitters:
   .long Lnum_emit_callee-Lnum_emitters
   .long Lnum_emit_lookup-Lnum_emitters
   .long Lnum_emit_math-Lnum_emitters
+  .long Lnum_emit_debug-Lnum_emitters
 
 // Find the blocks that only jump. The last one goes first, so that a
 // chain needs one step. Clobbers x0-x11, x27 and x28.
@@ -423,6 +425,10 @@ Lnum_stub_slot:
   ccmp x1,0,0,EQ
   orr w0,w14,NUM_COLD
   csel w14,w0,w14,EQ
+  ldrb w0,[x27,ND_OP]
+  orr w1,w14,NUM_DEBUG
+  cmp w0,NOP_DEBUG
+  csel w14,w1,w14,EQ
   str w14,[x15,4]
   str x13,[x24,NUM_NEXT]
   ldr x8,[x24,NUM_RECORDS]
@@ -610,13 +616,16 @@ Lnum_leave_previous:
   sub x9,x9,x11
   cbnz w11,1b
   ldr w11,[x30,4]
-  ubfx w12,w11,16,15
+  ubfx w12,w11,16,14
   add x14,x14,x12,lsl 4
   mov sp,x14
   str x14,[K,FRAME_SP]
+  tbnz w11,30,Lnum_leave_debug
   tbz w11,31,1f
   add x15,x21,1
   b Linterp_cold_exit
+Lnum_leave_debug:
+  b Linterp_dispatch
 1:
   // Try again with what this exit taught, but not forever.
   ldr x9,[K,FRAME_CONSTS]
@@ -2700,6 +2709,14 @@ Lnum_emit_callee:
   jit_emit cmp x17,x30
   mov w0,1
   bl Lnum_guard
+  ldr x30,[sp],16
+  ret
+Lnum_emit_debug:
+  str x30,[sp,-16]!
+  jit_emit ldr w16,[x22,DEBUG_ARMED]
+  mov w0,0x35000000
+  add w0,w0,16
+  bl Lnum_leave_on
   ldr x30,[sp],16
   ret
 Lnum_emit_exit:

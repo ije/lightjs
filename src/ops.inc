@@ -202,7 +202,7 @@
   \row OP_GetPrivate,GET_PRIVATE_BYTES,1,1,0,Ljit_op_GetPrivate,3
   \row OP_SetPrivate,SET_PRIVATE_BYTES,2,1,0,Ljit_op_SetPrivate,3
   \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
-  \row OP_Debug,4,0,0,0,0,0
+  \row OP_Debug,4,0,0,0,Ljit_op_Debug,3
   \row OP_SuperBase,2,0,2,0,Ljit_op_interp,3
   \row OP_SuperNew,IC_SUPER,3,2,0,Ljit_op_interp,1
   \row OP_SuperForward,IC_SUPER,0,1,0,Ljit_op_interp,1

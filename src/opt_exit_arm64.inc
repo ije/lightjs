@@ -285,10 +285,24 @@ Lopt_exit:
   b.EQ 7f
   cmp x0,EXIT_COUNTED
   b.HS 9f
+  cmp x0,6
+  b.EQ 47f
   cmp x0,5
   b.NE 48f
   cbnz x14,61f
+46:
   opt_emit ldr x16,[x22,RT_DISPATCH]
+  b 8f
+47:
+  // The debugger stops the code, so nothing is to blame.
+  cbz x14,46b
+  opt_emit mov x15,x21
+  mov w1,21
+  mov x2,x14
+  bl Ljit_imm
+  far_addr x2,Linterp_leave_inline
+  mov w1,16
+  bl Ljit_lit64
   b 8f
 48:
   // On an empty loop, a hoisted guard can fail on an unused value,

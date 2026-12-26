@@ -52,7 +52,9 @@ Linterp_call_fits:
 // From machine code: the frame K of the function x14 is ready.
 Linterp_jit_enter:
   ldr x9,[x14,FNDESC_JIT]
+  ldr w1,[S,DEBUG_ARMED]
   cbz x9,1f
+  cbnz w1,3f
   br x9
 1:
   ldr PC,[x14,FNDESC_CODE]
@@ -60,6 +62,9 @@ Linterp_jit_enter:
   subs w10,w10,1
   str w10,[x14,FNDESC_COUNTER]
   b.EQ Linterp_tier
+  interp_next
+3:
+  ldr PC,[x14,FNDESC_CODE]
   interp_next
 // The new frame x11 ends below TAIL_SPACE, at x0. Move it over the frame of
 // a strict caller that only returns the result.
@@ -146,8 +151,8 @@ Linterp_call_size:
   b Linterp_call_ready
 // Compile the function that was just entered.
 Linterp_tier:
-  ldr x1,[S,DEBUG_STATE]
-  cbnz x1,1f
+  ldr w1,[S,DEBUG_ARMED]
+  cbnz w1,3f
   // Numeric code needs no feedback from the baseline, but after too many
   // exits only the baseline can stop them.
   ldr w1,[x14,FNDESC_RECOMPILES]
@@ -188,12 +193,17 @@ Linterp_tier:
   add w11,w11,OPT_CALL_MINIMUM
   str w11,[x10,FNDESC_COUNTER]
   br x0
+3:
+  // Count again. The debugger can let go of the code later.
+  mov w1,JIT_CALL_THRESHOLD
+  str w1,[x14,FNDESC_COUNTER]
 1:
   interp_next
 // x12 = the operands of a hot JmpLoop. Compile from the loop header.
 Linterp_osr:
-  ldr x1,[S,DEBUG_STATE]
-  cbnz x1,1f
+  ldr w1,[S,DEBUG_ARMED]
+  mov w10,JIT_LOOP_THRESHOLD
+  cbnz w1,2f
   ldr x10,[K,FRAME_CONSTS]
   ldr x0,[x10,CODE_HDR_DESC]
   bl Linterp_loop_pays

@@ -76,6 +76,7 @@
 #define LIVE_WORDS   16      // per set, then the sets
 #define LIVE_BYTES   32
 #define OPT_CONTEXT  0x30c8  // calls and writes can change captured bindings
+#define OPT_DEBUGGED 0x3390  // snapshot of the last OP_Debug
 #define OPT_BINDINGS 0x30f0  // hoist globals in a loop with no remaining calls
 #define OPT_DICTIONARY 0x30f8 // hoisted dictionary load, negated after a store
 #define DIAMOND_PARENT   0

@@ -49,7 +49,8 @@
 #define NUM_BRANCHED 1424 // set after a branch in the callee
 #define NUM_LEVELS   1432 // loops around each code unit
 #define NUM_TREE     1440 // depth in the dominator tree and, 32 bits above, another ancestor of each block
-#define NUM_SIZE     1448
+#define NUM_DEBUGGED 1448 // block and calls at the last OP_Debug
+#define NUM_SIZE     1464
 #define NUM_MAX_STORED 32
 #define NUM_MAX_VIEWS 3
 #define NUM_WRAP 4095      // an index sum with a smaller constant has no overflow check
@@ -146,6 +147,7 @@
 #define NOP_CALLEE 35     // leave if ND_A is not a closure of descriptor ND_IMM
 #define NOP_LOOKUP 36     // leave if a lookup has another result. ND_HINT: its record
 #define NOP_MATH   37     // function ND_IMM of ND_A and ND_B
+#define NOP_DEBUG  38     // leave while the debugger can stop
 #define NOP_ADDSH  32     // ND_IMM: ND_A plus or minus a shifted ND_B
 
 #define BK_POS     0
@@ -1213,22 +1215,9 @@ Lnum_op_ToNumeric:
   mov w1,w0
   ldr x30,[sp],16
   b Lnum_acc
-// Leave at an instruction that has not run yet.
-Lnum_op_Cold:
+// Node x9 needs all live registers. Clobbers x0-x8, x16 and x17.
+Lnum_use_live:
   str x30,[sp,-16]!
-  str x28,[CTX,JIT_DPOS]
-  bl Ljit_nospec
-  cbnz w0,Lnum_reject
-  bl Lopt_cold_spent
-  cbnz w0,Lnum_reject
-  mov w0,NOP_EXIT
-  bl Lnum_new
-  bl Lnum_hold
-  ldr x0,[x24,NUM_INNER]
-  str x0,[x9,ND_IMM]
-  cbz x0,11f
-  bl Lnum_swap
-11:
   ldr x6,[CTX,JIT_NREGS]
 1:
   ldr w8,[STA,x6,lsl 2]
@@ -1247,6 +1236,45 @@ Lnum_op_Cold:
 2:
   subs x6,x6,1
   b.PL 1b
+  ldr x30,[sp],16
+  ret
+// Leave while the debugger can stop. One test is enough in straight code up
+// to the next call. An exit in an inlined function would run the call again.
+Lnum_op_Debug:
+  ldr x0,[x24,NUM_INNER]
+  cbnz x0,9f
+  ldr x0,[x24,NUM_BLOCK]
+  ldr x1,[x24,NUM_CALLS]
+  add x4,x24,NUM_DEBUGGED
+  ldp x2,x3,[x4]
+  cmp x0,x2
+  ccmp x1,x3,0,EQ
+  b.EQ 9f
+  stp x0,x1,[x4]
+  str x30,[sp,-16]!
+  mov w0,NOP_DEBUG
+  bl Lnum_new
+  bl Lnum_use_live
+  ldr x30,[sp],16
+9:
+  ret
+// Leave at an instruction that has not run yet.
+Lnum_op_Cold:
+  str x30,[sp,-16]!
+  str x28,[CTX,JIT_DPOS]
+  bl Ljit_nospec
+  cbnz w0,Lnum_reject
+  bl Lopt_cold_spent
+  cbnz w0,Lnum_reject
+  mov w0,NOP_EXIT
+  bl Lnum_new
+  bl Lnum_hold
+  ldr x0,[x24,NUM_INNER]
+  str x0,[x9,ND_IMM]
+  cbz x0,11f
+  bl Lnum_swap
+11:
+  bl Lnum_use_live
   mov w27,0
   ldr x0,[x9,ND_IMM]
   ldr x30,[sp],16
@@ -1586,6 +1614,8 @@ Lnum_op_Call:
   .long Lnum_op_Call-Lnum_handlers
   .elseif \id == OP_Return
   .long Lnum_op_Return-Lnum_handlers
+  .elseif \id == OP_Debug
+  .long Lnum_op_Debug-Lnum_handlers
   .elseif \id == OP_Halt
   .long Lnum_op_Halt-Lnum_handlers
   .elseif \id == OP_GetKeyed

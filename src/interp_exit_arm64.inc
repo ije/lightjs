@@ -4,6 +4,7 @@ Linterp_resume_inline:
   // x15 points at the outer Call, PC counts the frames to restore.
   // Live registers, this, closure and resume PCs are in their homes.
   bl Linterp_nospec_mark
+Linterp_leave_inline:
   bl Linterp_inline_frames
   interp_next
 // Integer arithmetic of an inlined function failed. Mark the instruction

@@ -449,6 +449,16 @@ Lopt_lower:
   opt_guard NE
   b Lopt_advance
 155:
+  cmp w28,OP_Debug
+  b.NE 156f
+  ldr w0,[STA,NODE_SNAP]
+  mov w1,6
+  bl Lopt_exit
+  opt_emit ldr w16,[x22,DEBUG_ARMED]
+  opt_emit cmp w16,0
+  opt_guard NE
+  b Lopt_advance
+156:
   cmp w28,OP_TDZ
   b.NE 15f
   ldr w0,[STA,NODE_SNAP]

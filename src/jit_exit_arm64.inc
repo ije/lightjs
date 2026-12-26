@@ -354,12 +354,16 @@ Ljit_exit_body:
   ldr x9,[CTX,JIT_LEAVE]
   cbz x9,2f
   str xzr,[CTX,JIT_LEAVE]
-  cmp x9,1
-  b.EQ 1f
+  cmp x9,2
+  b.LO 1f
+  b.EQ 11f
   mov x2,x9
   mov w1,15
   bl Ljit_imm
   jit_emit ldr x16,[x22,RT_OPT]
+  b 3f
+11:
+  jit_emit ldr x16,[x22,RT_DISPATCH]
   b 3f
 1:
   jit_emit ldr x16,[x22,RT_LEAVE]

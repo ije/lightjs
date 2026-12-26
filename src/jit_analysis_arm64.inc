@@ -702,6 +702,25 @@ Ljit_live_backwards:
   sub x0,x0,1
   bl Ljit_op_set
 304:
+  cmp w12,OP_Debug
+  b.NE 305f
+  // The debugger can read all variables here.
+  stp x8,x9,[sp,-80]!
+  stp x10,x11,[sp,16]
+  stp x12,x13,[sp,32]
+  stp x14,x15,[sp,48]
+  stp x16,x17,[sp,64]
+  mov x0,S
+  ldur w1,[x11,2]
+  mov x2,x8
+  system(js_debug_live)
+  ldp x10,x11,[sp,16]
+  ldp x12,x13,[sp,32]
+  ldp x14,x15,[sp,48]
+  ldp x16,x17,[sp,64]
+  ldp x8,x9,[sp],80
+  b 31f
+305:
   cmp w4,1
   b.NE 31f
   cmp w12,OP_Jmp

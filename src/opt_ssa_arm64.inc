@@ -553,6 +553,7 @@ Lopt_rebuild:
   str xzr,[CTX,OPT_NESTED]
   str xzr,[CTX,OPT_WRITTEN]
   str xzr,[CTX,OPT_DICTIONARY]
+  str xzr,[CTX,OPT_DEBUGGED]
   str xzr,[CTX,OPT_CHILD]
   str xzr,[CTX,OPT_ARGS]
   str xzr,[CTX,OPT_RETURNS]
