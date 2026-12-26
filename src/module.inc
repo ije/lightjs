@@ -40,6 +40,8 @@
 #define MODULE_ENTRY_HASH 40
 #define MODULE_ENTRY_KIND 48
 #define MODULE_ENTRY_LOCAL 56
+#define MODULE_ENTRY_AT 64 // place in the source of an import, or of an export
+#define MODULE_ENTRY_SIZE 72
 #define MODULE_DEP_TARGET 16
 #define MODULE_DEP_PHASE 24
 #define MODULE_DEP_TYPE 32
@@ -257,6 +259,40 @@ Lmodule_missing:
   imm(A,-1)
   st(A,S,MODULE_CURRENT)
 Lresolution:
+  addr(C,Ltext_load)
+Lresolution_text:
+  imm(D,0)
+  jump 1f
+// Report an import or an export without a binding.
+// In: R = entry, B = module that has it, A = slot of the binding, 0 or -1
+Lmodule_unbound:
+  addr(C,Ltext_import_missing)
+  jz(A,2f)
+  addr(C,Ltext_import_conflict)
+2:
+  ld(D,R,MODULE_ENTRY_DEP)
+  ld(D,D,8)
+  st(D,S,SYNTAX_REQUEST)
+  jump 3f
+Lmodule_undeclared:
+  ld(B,S,MODULE_CURRENT)
+  addr(C,Ltext_export_missing)
+3:
+  ld(D,R,MODULE_ENTRY_FROM)
+  st(D,S,SYNTAX_NAME)
+  ld(A,R,MODULE_ENTRY_AT)
+  ld(D,B,MODREC_SOURCE)
+  minus(A,D)
+  st(A,S,SYNTAX_AT)
+  st(A,S,SYNTAX_END)
+1:
+  st(D,S,SYNTAX_TEXT)
+  st(C,S,SYNTAX_MESSAGE)
+  // Only a missing local name is an early error of the module itself.
+  addr(D,Ltext_export_missing)
+  cmp C,D
+  eq Lreport_syntax_error
+Lresolution_failed:
   imm(A,-6)
   jump Lexit
 
@@ -338,8 +374,10 @@ Lmodule_request:
   leave
 
 Lmodule_bind:
-  imm(B,64)
+  imm(B,MODULE_ENTRY_SIZE)
   invoke(Lmodule_alloc)
+  ld(B,S,SYNTAX_AT)
+  st(B,A,MODULE_ENTRY_AT)
   take(B,C)
   st(B,A,MODULE_ENTRY_FROM)
   st(C,A,MODULE_ENTRY_DEP)
@@ -373,9 +411,11 @@ Lmodule_entry:
   entry
   keep(A,B)
   keep(C,C)
-  imm(B,64)
+  imm(B,MODULE_ENTRY_SIZE)
   invoke(Lmodule_alloc)
   mov R,A
+  ld(B,S,SYNTAX_AT)
+  st(B,R,MODULE_ENTRY_AT)
   take(C,D)
   take(A,B)
   st(A,R,MODULE_ENTRY_NAME)
@@ -397,9 +437,12 @@ Lmodule_entry:
   mov A,R
   leave
 2:
-  ld(A,S,ARENA)
-  jnz(A,Lcompile_reject)
-  jump Lthrow_syntax_error
+  ld(B,R,MODULE_ENTRY_NAME)
+  st(B,S,SYNTAX_NAME)
+  ld(B,R,MODULE_ENTRY_AT)
+  st(B,S,TOK_START)
+  addr(A,Ltext_export_twice)
+  jump Lreject_place
 
 // In: A = name
 // Out: E = hash

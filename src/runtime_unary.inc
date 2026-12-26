@@ -70,23 +70,23 @@ Lunary:
   mov C,A
   minus(C,B)
   cmp C,1
-  ls Lthrow_type_error
+  ls Lthrow_to_bigint
   imm(B,StrTag)
   cmp A,B
+  mov R,A
   lo 2f
   invoke(Lbigint_convert)
   imm(B,Tag)
   cmp A,B
-  ne Lunary_done
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  eq Lthrow_text_bigint
+  jump Lunary_done
 2:
   invoke(Lbigint_convert)
   imm(B,Tag)
   cmp A,B
-  eq Lthrow_range_error
+  eq Lthrow_fraction_bigint
   cmp D,0
-  ne Lthrow_range_error
+  ne Lthrow_fraction_bigint
   leave
 1:
   cmp R,DateCtor
@@ -155,7 +155,9 @@ Lunary:
   cmp R,Throw
   eq Lraise
   cmp R,Const
-  eq Lthrow_type_error
+  eq Lthrow_constant
+  cmp R,Delete
+  eq Lthrow_undeleted
   cmp R,ArrayOf
   eq Lmake_array
   cmp R,ArrayIs
@@ -355,7 +357,7 @@ Lto_string:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   jump Lbox_text
 // Convert a primitive that is not a symbol to a collected string.
 // In: A = primitive other than a symbol

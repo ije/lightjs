@@ -101,7 +101,7 @@ Lobject_legacy:
   mov C,A
   minus(C,B)
   cmp C,1
-  ls Lthrow_type_error
+  ls Lthrow_to_object
   cmp R,NativeValue
   ne 1f
   imm(C,Wrap)
@@ -161,11 +161,11 @@ Lobject_legacy:
   cmp R,LegacyGetGetter
   hs 5f
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_expecting_function
   keep(B,A)
   ld(A,D,-32)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_expecting_function
   keep(A,R)
   invoke(Lnew_object)
   mov R,A

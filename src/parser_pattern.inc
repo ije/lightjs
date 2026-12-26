@@ -5,7 +5,7 @@
 // NAME_VAR of a parameter holds its node, or -1 if it has other references.
 Lparse_pattern:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   keep(B,B)
   mov R,A
   ld32(d,R,AST_KIND)
@@ -13,9 +13,9 @@ Lparse_pattern:
   ne 1f
   ld32(e,R,AST_POS)
   shrq(E,31)
-  jnz(E,Lcompile_reject)
+  jnz(E,Lreject_pattern)
   ld(E,R,AST_A)
-  jnz(E,Lcompile_reject)
+  jnz(E,Lreject_pattern)
   ld(R,R,AST_B)
   ld32(d,R,AST_KIND)
 1:
@@ -24,12 +24,12 @@ Lparse_pattern:
   jz(E,10f)
   cmp B,0
   negv 101f
-  jump Lcompile_reject
+  jump Lreject_pattern
 101:
   cmp D,AST_ARRAY
-  eq Lcompile_reject
+  eq Lreject_pattern
   cmp D,AST_OBJECT
-  eq Lcompile_reject
+  eq Lreject_pattern
 10:
   cmp D,AST_IDENT
   ne 3f
@@ -62,17 +62,17 @@ Lparse_pattern:
   cmp D,AST_OBJECT
   eq 4f
   cmp D,AST_IMPORT
-  eq Lcompile_reject
+  eq Lreject_pattern
   cmp B,0
   negv 31f
-  jump Lcompile_reject
+  jump Lreject_pattern
 31:
   cmp D,AST_MEMBER
   eq Lparse_pattern_done
   cmp D,AST_INDEX
   eq Lparse_pattern_done
   cmp D,AST_SUPER_GET
-  ne Lcompile_reject
+  ne Lreject_pattern
   jump Lparse_pattern_done
 4:
   keep(R,R)
@@ -98,10 +98,10 @@ Lparse_pattern:
   cmp C,0
   negv 6f
   cmp C,OwnSpread
-  ne Lcompile_reject
+  ne Lreject_pattern
   ld32(b,A,AST_KIND)
   cmp B,AST_IMPORT
-  eq Lcompile_reject
+  eq Lreject_pattern
   cmp B,AST_IDENT
   eq 521f
   cmp B,AST_MEMBER
@@ -109,7 +109,7 @@ Lparse_pattern:
   cmp B,AST_SUPER_GET
   eq 521f
   cmp B,AST_INDEX
-  ne Lcompile_reject
+  ne Lreject_rest_target
 521:
   ld(B,SP,0)
   imm(C,-1)
@@ -119,13 +119,13 @@ Lparse_pattern:
   ld(A,R,AST_A)
   ld32(b,A,AST_KIND)
   cmp B,AST_ASSIGN
-  eq Lcompile_reject
+  eq Lreject_pattern
 53:
   ld(B,R,AST_NEXT)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_rest_place)
   ld32(b,R,AST_POS)
   shrq(B,31)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_rest_place)
 6:
   ld(B,SP,16)
   invoke(Lparse_pattern)
@@ -166,11 +166,11 @@ Lparse_var_next:
   cmp K,61
   eq 13f
   ld(B,S,PARSE_NO_IN)
-  jz(B,Lcompile_reject)
+  jz(B,Lreject_pattern_start)
   cmp K,TOK_IN
   eq Lparse_var_uninitialized
   cmp K,TOK_NAME
-  ne Lcompile_reject
+  ne Lreject_pattern_start
   jump Lparse_var_uninitialized
 12:
   cmp K,TOK_NAME
@@ -211,7 +211,7 @@ Lparse_var_next:
   eq Lparse_var_uninitialized
 121:
   cmp B,TOK_CONST
-  eq Lcompile_reject
+  eq Lreject_const_start
   parse_node AST_ASSIGN,40
   take(B,C)
   st(B,A,AST_B)

@@ -2,7 +2,7 @@
 Lrequire_object:
   imm(D,ObjTag)
   cmp A,D
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   ret
 
 Lobject_unary:
@@ -51,9 +51,9 @@ Lobject_unary:
   cmp R,IsFrozen
   eq Lreturn_true
   cmp R,Prevent
-  lo Lthrow_type_error
+  lo Lthrow_to_object
   cmp R,Freeze
-  hi Lthrow_type_error
+  hi Lthrow_to_object
   leave
 1:
   imm(B,ErrorTag)
@@ -85,7 +85,7 @@ Lobject_unary:
   ls Larray_keys
   cmp R,DefineMany
   eq Larray_keys
-  jump Lthrow_type_error
+  jump Lthrow_to_object
 Larray_integrity:
   mov C,A
   untag C
@@ -156,7 +156,7 @@ Lintegrity_nonarray:
   cmp A,C
   hs 1f
   cmp R,GetProto
-  ne Lthrow_type_error
+  ne Lthrow_to_object
   untag A
   ld(C,A,0)
   mov B,A
@@ -236,7 +236,7 @@ Lintegrity:
   eq 3f
   cmp R,IsSealed
   hs Lreturn_false
-  jump Lthrow_type_error
+  jump Lthrow_freeze_view
 3:
   cmp R,Prevent
   eq 1f
@@ -248,7 +248,7 @@ Lintegrity:
   cmp R,IsSealed
   hs Lreturn_false
   seal_object C,D
-  jump Lthrow_type_error
+  jump Lthrow_freeze_view
 1:
   keep(D,D)
   invoke(Lclosure_expand)
@@ -282,7 +282,7 @@ Lintegrity:
   mov E,D
   mask(E,MODULE_ALIAS)
   cmp E,0
-  ne Lthrow_type_error
+  ne Lthrow_freeze_module
   // Freezing a mapped argument captures its current parameter value.
   mov E,D
   mask(E,ARGUMENT_ALIAS)

@@ -25,17 +25,6 @@
 #ifdef __aarch64__
 #include "interp_arm64.inc"
 #include "jit_arm64.inc"
-// Conditional branches reach 1 MiB: the code below throws from here.
-  .balign 4
-Lthrow_syntax_error_hop:
-  b Lthrow_syntax_error
-Lthrow_limit_hop:
-  b Lthrow_limit
-Lthrow_type_error_hop:
-  b Lthrow_type_error
-#define Lthrow_syntax_error Lthrow_syntax_error_hop
-#define Lthrow_limit Lthrow_limit_hop
-#define Lthrow_type_error Lthrow_type_error_hop
 #else
 #include "interp_x64.inc"
 #ifndef LJS_VM_NOJIT
@@ -67,6 +56,8 @@ Lthrow_type_error_hop:
 #include "object_copy_arm64.inc"
 #endif
 #include "json.inc"
+// Conditional branches reach 1 MiB, so this is near the middle.
+#include "exception_message.inc"
 #include "builtin.inc"
 #include "date.inc"
 #include "symbol.inc"
@@ -91,6 +82,7 @@ Lthrow_type_error_hop:
 #endif
 #include "array_from.inc"
 #include "iterator.inc"
+#include "exception_sites.inc"
 #include "typed_array.inc"
 #include "buffer.inc"
 #include "wasm_js.inc"

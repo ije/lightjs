@@ -47,7 +47,7 @@ Lmodule_locals:
 5:
   ld(A,R,MODULE_ENTRY_FROM)
   invoke(Lmodule_local)
-  jz(B,Lthrow_syntax_error)
+  jz(B,Lmodule_undeclared)
   mov A,R
   invoke(Lmodule_slot)
   jump 1b
@@ -268,9 +268,10 @@ Lmodule_link:
   jz(R,8f)
   mov A,R
   invoke(Lmodule_resolve)
-  jz(A,Lresolution)
+  ld(B,SP,0)
+  jz(A,Lmodule_unbound)
   cmp A,-1
-  eq Lresolution
+  eq Lmodule_unbound
   st(A,R,MODULE_ENTRY_SLOT)
   ld(R,R,0)
   jump 7b
@@ -303,13 +304,21 @@ Lmodule_sort:
   mov A,P
   ld(P,P,0)
   ld(B,A,MODULE_ENTRY_SLOT)
-  jz(B,Lresolution)
+  jz(B,7f)
   cmp B,-1
   ne 3f
   ld(B,A,MODULE_ENTRY_DEP)
   cmp A,B
-  ne Lresolution
-  jump 2b
+  eq 2b
+  mov B,R
+  mov R,A
+  imm(A,-1)
+  jump Lmodule_unbound
+7:
+  mov B,R
+  mov R,A
+  imm(A,0)
+  jump Lmodule_unbound
 3:
   imm(B,0)
   st(B,A,0)

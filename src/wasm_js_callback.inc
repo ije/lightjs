@@ -138,7 +138,7 @@ wasm_entry js_wasm_import
   ld(A,A,24)
   low32 A
   cmp A,C
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   minus(B,16)
 Lwasm_import_results:
   st(B,R,80)

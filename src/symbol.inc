@@ -53,7 +53,7 @@ Lsymbol_make:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   invoke(Lto_text)
   imm(B,StrTag)
   bits(A,B)
@@ -176,7 +176,7 @@ Lsymbol_methods:
   jump Ldispatch_done
 2:
   invoke(Lis_symbol)
-  ne Lthrow_type_error
+  ne Lthrow_not_symbol
   mov E,A
   invoke(Lsymbol_registered)
   imm(A,Tag)
@@ -190,12 +190,12 @@ Lsymbol_methods:
   lo 1f
   imm(B,FnTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_this_symbol
   untag A
   ld(A,A,BOX_VALUE)
 1:
   invoke(Lis_symbol)
-  ne Lthrow_type_error
+  ne Lthrow_this_symbol
   cmp C,NativeSymbolText
   ne 2f
   invoke(Lsymbol_string)

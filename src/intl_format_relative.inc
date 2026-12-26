@@ -1176,7 +1176,7 @@ Lintl_relative:
   addr(B,Lintl_rel_units)
   invoke(Llocale_alias)
   cmp B,0
-  eq Lthrow_range_error
+  eq Lthrow_relative_unit
   byte(b,A,0)
   minus(B,1)
   plus(A,1)
@@ -1185,7 +1185,7 @@ Lintl_relative:
   ld(A,R,0)
   imm(C,0x7ff0000000000000)
   cmp A,C
-  hs Lthrow_range_error
+  hs Lthrow_relative_number
   ld(G,R,64)
   ld(A,G,40)
   ld(A,A,LOCALE_LANG)

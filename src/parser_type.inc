@@ -88,7 +88,7 @@ Lparse_brackets:
 // The same from inside the group. A = closing bracket.
 Lparse_brackets_to:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   mov R,A
 1:
   invoke(Llex_next)
@@ -163,7 +163,7 @@ erased Lparse_annotation,ERASED_TYPE
 Lparse_type:
   entry
 1:
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   invoke(Ltype_plain)
   cmp K,TOK_EXTENDS
   ne 2f

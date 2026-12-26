@@ -155,7 +155,7 @@ interp_op KeyPrimitive,OP_KeyPrimitive
   interp_save
   sub x1,x1,JS_TAG
   cmp x1,1
-  b.LS Lthrow_type_error
+  b.LS Lthrow_key_primitive
   mov A,ACC
   mov B,2
   bl Lto_primitive
@@ -276,7 +276,7 @@ interp_op RequireObject,OP_RequireObject
   cmp x9,1
   b.HI 1f
   interp_save
-  b Lthrow_type_error
+  b Lthrow_destructure
 1:
   interp_next
 .macro interp_bind_op name,op,helper
@@ -297,7 +297,7 @@ interp_op TDZ,OP_TDZ
   cmp ACC,x9
   b.NE 1f
   interp_save
-  b Lthrow_reference_error
+  b Lthrow_uninitialized
 1:
   interp_next
 interp_op RestArgs,OP_RestArgs

@@ -243,7 +243,7 @@ Lkey_name:
   entry
   imm(C,FnTag)
   cmp A,C
-  lo Lthrow_type_error
+  lo Lthrow_value_callback
   untag A
   mov C,A
   invoke(Lclosure_expand)

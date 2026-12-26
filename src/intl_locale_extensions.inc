@@ -7,18 +7,18 @@ Llocale_extensions:
   mov A,P
   invoke(Llocale_class)
   cmp B,1
-  ne Lthrow_range_error
+  ne Lthrow_locale
   mov K,P
   mov P,D
   byte(b,P,0)
   cmp B,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   byte(c,K,0)
   cmp C,120
   eq Llocale_private_use
   byte(b,P,1)
   cmp B,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   cmp C,117
   eq Llocale_unicode_ext
   cmp C,116
@@ -108,18 +108,18 @@ Llocale_tfields:
   invoke(Llocale_class)
   cmp B,2
   lo 2f
-  ne Lthrow_range_error
+  ne Lthrow_locale
   byte(c,P,0)
   cmp C,97
-  lo Lthrow_range_error
+  lo Lthrow_locale
   byte(c,P,1)
   cmp C,57
-  hi Lthrow_range_error
+  hi Lthrow_locale
   keep(P,K)
   mov P,D
   invoke(Llocale_type)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   ld(B,SP,0)
   byte(c,B,0)
   cmp C,109
@@ -157,10 +157,10 @@ Llocale_unicode_ext:
 Llocale_unicode_key:
   cmp B,2
   lo 1f
-  hi Lthrow_range_error
+  hi Lthrow_locale
   byte(c,A,1)
   cmp C,97
-  lo Lthrow_range_error
+  lo Lthrow_locale
   mov P,D
   keep(A,K)
   invoke(Llocale_type)

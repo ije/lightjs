@@ -206,7 +206,7 @@ Lintl_date_field:
   ne 1f
   ld(A,R,136)
   cmp A,-1
-  eq Lthrow_type_error
+  eq Lthrow_date_kind
   jump Lintl_finish
 1:
   plus(G,1)
@@ -676,7 +676,7 @@ Lintl_date_year:
   mov E,D
   cmp D,3
   eq Lintl_date_digits
-  hi Lthrow_range_error
+  hi Lthrow_date_width
   cmp D,1
   ne 5f
   calendar_div 100

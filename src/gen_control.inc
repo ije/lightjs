@@ -3,7 +3,7 @@
 Lgen_find:
   ld(B,S,GEN_LOOP)
 Lgen_find_record:
-  jz(B,Lcompile_reject)
+  jz(B,Lreject_jump_target)
   ld(D,B,CONTROL_KIND)
   jnz(A,Lgen_find_label)
   // Unlabeled break accepts loops and switches. Continue requires a loop.
@@ -26,7 +26,7 @@ Lgen_find_next_label:
   jump Lgen_find_next_label
 Lgen_find_match:
   jz(C,Lgen_find_done)
-  jnz(D,Lcompile_reject)
+  jnz(D,Lreject_continue_label)
   ret
 Lgen_find_parent:
   ld(B,B,CONTROL_PARENT)

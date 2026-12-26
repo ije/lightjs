@@ -111,24 +111,24 @@ Llocale_lower:
   mov E,C
   minus(E,97)
   cmp E,25
-  hi Lthrow_range_error
+  hi Lthrow_locale
 2:
   plus(F,1)
   cmp F,8
-  hi Lthrow_range_error
+  hi Lthrow_locale
   put(c,D,0)
   plus(D,1)
   jump 1b
 3:
   cmp F,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   imm(F,0)
   put(f,D,0)
   plus(D,1)
   jump 1b
 4:
   cmp F,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   put(c,D,0)
   put(c,D,1)
   plus(D,2)
@@ -212,7 +212,7 @@ Llocale_insert:
   cmp H,0
   ne 1b
   cmp B,1
-  eq Lthrow_range_error
+  eq Lthrow_locale
   lo 2f
   ld(E,C,0)
   st(D,E,16)
@@ -250,7 +250,7 @@ Llocale_text:
   shrq(C,48)
   imm(D,0xfffa)
   cmp C,D
-  lo Lthrow_type_error
+  lo Lthrow_locale_type
   eq Lflatten
   plus(D,3)
   cmp C,D
@@ -317,17 +317,17 @@ Llocale_new:
 
 Llocale_language:
   cmp C,1
-  ne Lthrow_range_error
+  ne Lthrow_locale
   cmp B,2
-  lo Lthrow_range_error
+  lo Lthrow_locale
   cmp B,4
-  eq Lthrow_range_error
+  eq Lthrow_locale
   ret
 Llocale_script:
   cmp C,1
-  ne Lthrow_range_error
+  ne Lthrow_locale
   cmp B,4
-  ne Lthrow_range_error
+  ne Lthrow_locale
   byte(e,A,0)
   minus(E,32)
   put(e,A,0)
@@ -336,13 +336,13 @@ Llocale_region:
   cmp C,2
   ne 1f
   cmp B,3
-  ne Lthrow_range_error
+  ne Lthrow_locale
   ret
 1:
   cmp C,1
-  ne Lthrow_range_error
+  ne Lthrow_locale
   cmp B,2
-  ne Lthrow_range_error
+  ne Lthrow_locale
   byte(e,A,0)
   minus(E,32)
   put(e,A,0)
@@ -359,11 +359,11 @@ Llocale_variants:
   cmp B,1
   ls 3f
   cmp B,4
-  lo Lthrow_range_error
+  lo Lthrow_locale
   hi 2f
   byte(e,A,0)
   cmp E,57
-  hi Lthrow_range_error
+  hi Lthrow_locale
 2:
   mov P,D
   mov C,R

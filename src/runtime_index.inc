@@ -206,7 +206,7 @@ Lindex_flat:
   ld(A,D,PROP_VALUE)
   tagged E,ArrayHole
   cmp A,E
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized_property
   leave
 1:
   addr(D,Llength_name)
@@ -281,7 +281,7 @@ Lindex_slow:
   mov D,B
   minus(D,C)
   cmp D,1
-  ls Lthrow_type_error
+  ls Lthrow_read
   cmp D,HostLast+1
   hs 8f
   keep(A,B)

@@ -55,6 +55,11 @@ Lparse_arguments:
   jump 6f
 5:
   // async (x: T) => x
+  cmp K,63
+  eq 51f
+  cmp K,58
+  ne Lreject_arguments
+51:
   invoke(Lparse_arrow_head)
 6:
   take(A,B)
@@ -139,7 +144,7 @@ Lparse_optional_call:
   cmp K,96
   ne 51f
   ld(A,SP,0)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_optional_template)
   invoke(Lparse_tagged)
   jump 3b
 51:
@@ -239,7 +244,7 @@ Lparse_optional_name:
   cmp K,TOK_NAME
   eq 1f
   cmp K,TOK_KEYWORD
-  lo Lcompile_reject
+  lo Lreject_optional_token
 1:
   parse_node AST_MEMBER,32
   ld(B,SP,0)
@@ -287,7 +292,7 @@ Lparse_member_index:
 
 Lparse_new:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   parse_node AST_NEW,40
   mov R,A
   invoke(Llex_next)
@@ -311,7 +316,7 @@ Lparse_new:
   imm(D,FUNC_FLAG_SCRIPT+FUNC_FLAG_TARGET)
   mask(C,D)
   cmp C,FUNC_FLAG_SCRIPT
-  eq Lcompile_reject
+  eq Lreject_new_target
   mov C,B
   mask(C,FUNC_FLAG_ARROW)
   jz(C,2f)
@@ -338,14 +343,14 @@ Lparse_new:
   invoke(Lparse_primary)
   ld32(b,A,AST_KIND)
   cmp B,AST_SUPER_CALL
-  eq Lcompile_reject
+  eq Lreject_super
   jump 2f
 11:
   cmp K,TOK_IMPORT
   ne 12f
   invoke(Lparse_primary)
   ld(B,A,AST_A)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_new_import)
   jump 2f
 12:
   invoke(Lparse_primary)
@@ -373,7 +378,7 @@ Lparse_new:
   take(R,B)
   st(A,R,AST_A)
   cmp K,TOK_OPTIONAL
-  eq Lcompile_reject
+  eq Lreject_optional_new
   cmp K,40
   ne 6f
   invoke(Llex_next)
@@ -427,7 +432,7 @@ Lparse_tagged:
   invoke(Llex_next)
   invoke(Lparse_expression_in)
   cmp K,125
-  ne Lcompile_reject
+  ne Lreject_template_close
   ld(B,SP,32)
   st(A,B,AST_NEXT)
   st(A,SP,32)

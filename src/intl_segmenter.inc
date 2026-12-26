@@ -73,7 +73,7 @@ Lsegmenter_method:
   cmp R,40
   eq Lsegmenter_next
   cmp B,IntlSegmenter+38
-  ne Lthrow_type_error
+  ne Lthrow_intl_object
   cmp R,38
   eq Lsegmenter_find
   mov R,A
@@ -90,7 +90,7 @@ Lsegmenter_method:
 
 Lsegmenter_next:
   cmp B,IntlSegmenter+40
-  ne Lthrow_type_error
+  ne Lthrow_intl_object
   mov R,A
   ld(G,R,40)
   ld(A,R,32)

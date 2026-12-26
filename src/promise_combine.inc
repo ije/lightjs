@@ -36,7 +36,7 @@ Lpromise_combine:
   imm(C,At)
   invoke(Lbinary)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_promise_callable
   st(A,R,GROUP_RESOLVE)
   ld(B,R,GROUP_OP)
   cmp B,PromiseAllKeyed
@@ -157,7 +157,7 @@ Lpromise_keys:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_not_object
 1:
   imm(C,DefineMany)
   invoke(Lunary)

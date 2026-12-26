@@ -121,7 +121,7 @@ Lregexp_starts:
 // Clobbers: B-H, T. Preserves: P, K, J, S, R
 Lregexp_ends:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
 1:
   jz(A,9f)
   mov R,A
@@ -176,7 +176,7 @@ Lregexp_ends:
 // Clobbers: A-H, T. Preserves: P, K, J, S, R
 Lregexp_tail_list:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   keep(J,J)
   mov R,A
 1:
@@ -299,7 +299,7 @@ Lregexp_join_members:
 // Clobbers: B-H, T. Preserves: P, K, J, S, R
 Lregexp_list_width:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   mov R,A
   imm(A,0)
   keep(A,A)

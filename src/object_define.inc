@@ -286,7 +286,7 @@ Lliteral_check_proto:
   cmp D,0
   ne 7f
   sealed_object F,C
-  ne Lthrow_type_error
+  ne Lthrow_not_definable
   invoke(Ladd_property)
   jump 1f
 7:
@@ -300,13 +300,13 @@ Lliteral_check_proto:
   ld(G,D,PROP_VALUE)
   cmp G,F
   eq 1f
-  jump Lthrow_type_error
+  jump Lthrow_redefine
 8:
   cmp R,OwnSet
-  ne Lthrow_type_error
+  ne Lthrow_redefine
   ld(G,D,PROP_SETTER)
   cmp G,F
-  ne Lthrow_type_error
+  ne Lthrow_redefine
 1:
   cmp R,OwnData
   eq 1f

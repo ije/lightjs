@@ -65,7 +65,7 @@ Lregexp_legacy_init:
   leave
 
 Lregexp_recompile:
-  regexp_is A,B,E,Lthrow_type_error
+  regexp_is A,B,E,Lthrow_regexp_receiver
   mov R,B
   ld(E,R,PROTO)
   mov B,S
@@ -73,7 +73,7 @@ Lregexp_recompile:
   imm(C,ObjTag)
   bits(B,C)
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_regexp_receiver
   imm(A,Tag)
   mov B,A
   cmp F,0
@@ -86,7 +86,7 @@ Lregexp_recompile:
   regexp_is A,D,E,2f
   imm(A,Tag)
   cmp B,A
-  ne Lthrow_type_error
+  ne Lthrow_regexp_pattern
   ld(A,D,32)
   jump 3f
 2:
@@ -106,7 +106,7 @@ Lregexp_recompile:
   ld(E,D,24)
   mask(E,WRITABLE)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_last_index
   imm(A,0)
   st(A,D,16)
   tag_object A,R
@@ -190,7 +190,7 @@ Lregexp_legacy:
   eq Lregexp_recompile
   tagged B,NativeRef+RegExpCtor
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_regexp_receiver
   ld(R,S,REGEXP_STATE)
   cmp C,RegExpInput
   hi 2f

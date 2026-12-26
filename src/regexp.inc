@@ -134,11 +134,11 @@ Lregexp_prototype_get:
   imm(C,ObjTag)
   bits(B,C)
   cmp B,A
-  ne Lthrow_type_error
+  ne Lthrow_regexp_receiver
   cmp R,RegExpSource
-  lo Lthrow_type_error
+  lo Lthrow_regexp_receiver
   cmp R,RegExpMatch
-  hs Lthrow_type_error
+  hs Lthrow_regexp_receiver
   cmp R,RegExpSource
   ne Lreturn_undefined
   addr(A,Lregexp_empty)
@@ -146,7 +146,7 @@ Lregexp_prototype_get:
 
 Lregexp_text:
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_regexp_receiver
   mov R,A
   mov C,A
   string_key Lregexp_source_key
@@ -178,7 +178,7 @@ Lregexp_get_flags:
   leave
 1:
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_regexp_receiver
   mov R,A
   addr(G,Lregexp_flag_names)
   imm(H,1)

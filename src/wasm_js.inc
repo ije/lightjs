@@ -212,7 +212,7 @@ Lwasm_method:
   untag A
   ld(B,A,8)
   cmp B,WasmInstance
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(A,A,32)
   leave
 1:

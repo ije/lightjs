@@ -189,7 +189,7 @@ Lto_primitive:
   cmp A,C
   eq 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   keep(A,R)
   addr(A,Ldefault_hint)
   cmp B,0
@@ -208,9 +208,9 @@ Lto_primitive:
   plus(SP,32)
   imm(C,ArrTag)
   cmp A,C
-  hs Lthrow_type_error
+  hs Lthrow_to_primitive
   invoke(Lcallable)
-  eq Lthrow_type_error
+  eq Lthrow_to_primitive
   leave
 1:
 Lordinary_primitive:
@@ -249,7 +249,7 @@ Lordinary_primitive:
   minus(F,1)
   cmp F,0
   ne 3b
-  jump Lthrow_type_error
+  jump Lthrow_to_primitive
 7:
   leave
 8:

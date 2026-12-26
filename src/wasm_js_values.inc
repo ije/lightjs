@@ -96,9 +96,9 @@ Lwasm_ref_kind:
 1:
   mask(C,127)
   cmp C,0x69
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   cmp C,0x74
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
 2:
   ret
 
@@ -111,7 +111,7 @@ Lwasm_ref_in:
   ne 1f
   mask(B,128)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   imm(A,0)
   leave
 1:
@@ -119,14 +119,14 @@ Lwasm_ref_in:
   ne 2f
   imm(E,FnTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_wasm_type
   untag A
   ld(E,A,32)
   ld(A,A,8)
   ld(F,A,ENTRY_PC)
   addr(G,Lwasm_call)
   cmp F,G
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(F,A,WASM_INDEX)
   shlq(F,5)
   plus_at F,E,AtFuncs
@@ -199,7 +199,7 @@ Lwasm_match_ref:
   imm(E,0)
   system(js_wasm_matches)
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   take(A,D)
 5:
   leave
@@ -209,7 +209,7 @@ Lwasm_external:
   cmp C,0x6e
   eq 1f
   cmp C,0x6f
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
 1:
   invoke(Lwasm_external_box)
   leave

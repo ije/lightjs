@@ -26,7 +26,7 @@ Lparse_semicolon:
   eq 1f
   ld(A,S,TOK_NL)
   jnz(A,1f)
-  jump Lcompile_reject
+  jump Lreject_statement_end
 1:
   ret
 
@@ -120,7 +120,7 @@ Lparse_scope_close:
   jz(D,11f)
   ld32(d,A,VAR_KIND)
   cmp D,VAR_ARGUMENTS
-  ne Lcompile_reject
+  ne Lreject_strict_binding
 11:
   // A body lexical binding shadows the function name or arguments binding
   // used by default parameters. The body declaration comes first.
@@ -153,7 +153,7 @@ Lparse_scope_close:
   jz(B,22f)
   ld(D,B,AST_A)
   cmp D,C
-  eq Lcompile_reject
+  eq Lreject_field_arguments
   ld(B,B,AST_C)
   jump 21b
 22:
@@ -266,7 +266,7 @@ Lparse_scope_unresolved:
   // Generation skips some operands, so check private names here.
   ld32(c,A,AST_KIND)
   cmp C,AST_PRIVATE
-  eq Lcompile_reject
+  eq Lreject_private_reference
 #ifdef __aarch64__
   ld(C,A,AST_D)
   bic C,C,2
@@ -719,7 +719,7 @@ Lparse_declare:
   hi 9f
   ld32(d,A,NAME_TOKEN)
   cmp D,TOK_LET
-  eq Lcompile_reject
+  eq Lreject_let_name
 9:
   cmp B,VAR_CATCH
   eq 2f
@@ -744,19 +744,19 @@ Lparse_declare:
   jz(D,11f)
   ld32(e,D,VAR_KIND)
   cmp E,VAR_CATCH
-  eq Lcompile_reject
+  eq Lreject_redeclared
 11:
   parse_find SCOPE_DECLS,SCOPE_DECLS_INDEX
   jz(D,14f)
   ld(E,D,16)
   cmp B,E
-  ne Lcompile_reject
+  ne Lreject_redeclared
   cmp B,TOK_VAR
   eq 15f
   ld(E,T,SCOPE_FN)
   ld(E,E,FUNC_FLAGS)
   mask(E,FUNC_FLAG_STRICT)
-  jnz(E,Lcompile_reject)
+  jnz(E,Lreject_redeclared)
   jump 15f
 14:
   ld(D,T,SCOPE_DECLS)
@@ -797,9 +797,9 @@ Lparse_declare_owner:
   ld(F,S,MODULE_CURRENT)
   jz(F,43f)
   cmp B,TOK_FUNCTION
-  eq Lcompile_reject
+  eq Lreject_redeclared
   cmp E,TOK_FUNCTION
-  eq Lcompile_reject
+  eq Lreject_redeclared
   cmp B,TOK_VAR
   ne 43f
   ld(F,F,MODULE_EXPORTING)
@@ -814,12 +814,12 @@ Lparse_declare_owner:
   eq Lparse_declare_new
   cmp E,VAR_ARGUMENTS
   eq Lparse_declare_new
-  jump Lcompile_reject
+  jump Lreject_redeclared
 46:
   cmp E,TOK_LET
-  eq Lcompile_reject
+  eq Lreject_redeclared
   cmp E,TOK_CONST
-  eq Lcompile_reject
+  eq Lreject_redeclared
   // A hoisted declaration still writes through a mapped parameter.
   cmp E,VAR_PARAM
   eq 401f
@@ -868,7 +868,7 @@ Lparse_declare_check_eval:
 500:
   // The list has the names that the eval code redeclares for its caller.
   parse_find SCOPE_DECLS,SCOPE_DECLS_INDEX
-  jnz(D,Lcompile_reject)
+  jnz(D,Lreject_redeclared)
   imm(C,SCOPE_EVAL_CODE)
   jump Lparse_declare_new
 501:
@@ -910,7 +910,7 @@ Lparse_declare_check_eval:
   eq 511f
   minus(E,TOK_LET)
   cmp E,1
-  ls Lcompile_eval_conflict
+  ls Lreject_redeclared
   ld(E,S,EVAL_VARS)
   cmp G,E
   ne 511f
@@ -931,7 +931,7 @@ Lparse_declare_check_eval:
   mov B,A
   invoke(Lparse_global_binding)
   take(A,B)
-  jnz(C,Lcompile_eval_conflict)
+  jnz(C,Lreject_redeclared)
 #ifdef __aarch64__
   take(R,x30)
 #else
@@ -1005,11 +1005,11 @@ Lparse_declare_new:
   ld(E,D,16)
   minus(E,Let)
   cmp E,1
-  ls Lcompile_reject
+  ls Lreject_redeclared_global
   cmp B,TOK_LET
-  eq Lcompile_reject
+  eq Lreject_redeclared_global
   cmp B,TOK_CONST
-  eq Lcompile_reject
+  eq Lreject_redeclared_global
   ld(E,D,24)
   minus(E,GLOBALS)
   st(E,A,VAR_SLOT)
@@ -1184,7 +1184,7 @@ Lparse_ident:
   ld(C,S,PARSE_FN)
   ld(C,C,FUNC_FLAGS)
   mask(C,FUNC_FLAG_STRICT)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_strict_reserved)
 2:
   // The innermost function then needs its arguments object.
   ld(C,S,ARGS_NAME)

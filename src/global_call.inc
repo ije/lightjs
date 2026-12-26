@@ -7,7 +7,7 @@ Lglobal_call:
   cmp C,WasmExports
   hi 1f
   cmp C,WasmCompileError
-  lo Lthrow_type_error
+  lo Lthrow_needs_new
   cmp C,WasmRuntimeError
   hi 2f
   invoke(Lerror_new)
@@ -17,7 +17,7 @@ Lglobal_call:
   jump Ldispatch_done
 1:
   cmp C,AbstractModuleCtor
-  eq Lthrow_type_error
+  eq Lthrow_needs_new
   cmp C,AbstractModuleTag
   ne 1f
   // JavaScript modules do not expose a source-phase module object.
@@ -40,13 +40,13 @@ Lglobal_call:
   cmp C,BigUintN
   eq Lbigint_bits
   cmp C,NativeRef+ShadowCtor
-  eq Lthrow_type_error
+  eq Lthrow_needs_new
   cmp C,ShadowEvaluate
   eq Lshadow_method
   cmp C,ShadowImport
   eq Lshadow_method
   cmp C,NativeRef+FinalCtor
-  eq Lthrow_type_error
+  eq Lthrow_needs_new
   cmp C,FinalRegister
   eq Lfinal_method
   cmp C,FinalUnregister
@@ -114,7 +114,7 @@ Lglobal_call:
   cmp C,AsyncDisposeState
   hi 1f
   cmp C,SuppressedCtor
-  lo Lthrow_type_error
+  lo Lthrow_needs_new
   ne 2f
   invoke(Lresource_new)
   jump Ldispatch_done
@@ -226,7 +226,7 @@ Lglobal_call:
   cmp C,SetCtor
   lo 1f
   cmp C,PromiseCtor
-  ls Lthrow_type_error
+  ls Lthrow_needs_new_ref
 1:
   cmp C,TypedMethods
   lo 1f
@@ -246,7 +246,7 @@ Lglobal_call:
   ls Ltyped_method
 1:
   cmp C,ProxyCtor
-  eq Lthrow_type_error
+  eq Lthrow_needs_new_ref
   cmp C,ProxyRevocable
   ne 1f
   invoke(Lproxy_create)
@@ -256,24 +256,24 @@ Lglobal_call:
   lo 1f
   ne 2f
   cmp F,3
-  lo Lthrow_type_error
+  lo Lthrow_array_like
   ld(A,D,-16)
   ld(B,D,-48)
   imm(C,Tag)
   minus(B,C)
   cmp B,1
-  ls Lthrow_type_error
+  ls Lthrow_array_like
   minus(D,16)
   minus(F,1)
   jump Lfunction_apply
 2:
   cmp C,RefSetProto
-  hi Lthrow_type_error
+  hi Lthrow_not_callable
   invoke(Lreflect)
   jump Ldispatch_done
 1:
   cmp C,Float16View
-  hs Lthrow_type_error
+  hs Lthrow_needs_new_ref
   cmp C,FromChar
   eq 1f
   cmp C,FromPoint

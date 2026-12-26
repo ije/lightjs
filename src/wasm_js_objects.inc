@@ -33,7 +33,7 @@ Lwasm_text:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   invoke(Lto_text)
   untag A
   leave
@@ -64,7 +64,7 @@ Lwasm_type_string:
   plus(R,1)
   byte(b,R,0)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   jump 1b
 3:
   byte(a,R,0)
@@ -192,15 +192,15 @@ Lwasm_global_method:
   untag A
   ld(B,A,8)
   cmp B,WasmGlobal
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(A,A,32)
   cmp C,WasmGlobalSet
   ne 1f
   ld(B,A,8)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   ld(C,G,-16)
   invoke(Lwasm_set_global)
   jump Lreturn_undefined
@@ -245,7 +245,7 @@ Lwasm_table_descriptor:
   string_key Lwasm_element
   invoke(Lwasm_type_name)
   cmp A,0x70
-  hi Lthrow_type_error
+  hi Lthrow_wasm_type
   st(A,R,8)
   ld(C,R,0)
   invoke(Lwasm_address_type)
@@ -275,10 +275,10 @@ Lwasm_table_descriptor:
 2:
   ld(B,SP,8)
   cmp B,A
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   imm32 C,MaxTableEntries
   cmp B,C
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   mov B,A
   cmp B,C
   ls 3f
@@ -293,7 +293,7 @@ Lwasm_table_descriptor:
   shlq(D,3)
   system(js_wasm_alloc)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_wasm_range
   take(B,C)
   st(B,A,TableMax)
   take(B,C)
@@ -339,12 +339,12 @@ Lwasm_table_index:
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
-  hs Lthrow_type_error
+  hs Lthrow_wasm_type
   invoke(Larray_integer)
   mov B,A
   shrq(B,32)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   leave
 
 Lwasm_table_method:
@@ -353,7 +353,7 @@ Lwasm_table_method:
   untag A
   ld(B,A,8)
   cmp B,WasmTable
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(A,A,32)
   cmp C,WasmTableLength
   ne 1f
@@ -362,7 +362,7 @@ Lwasm_table_method:
   jump Lwasm_index_result
 1:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   imm(B,Tag)
   cmp F,2
   lo 2f
@@ -380,7 +380,7 @@ Lwasm_table_method:
   eq 3f
   ld(C,E,TableSize)
   cmp A,C
-  hs Lthrow_range_error
+  hs Lthrow_wasm_range
   shlq(A,3)
   ld(F,E,TableData)
   plus(F,A)
@@ -408,12 +408,12 @@ Lwasm_table_method:
   ld(B,E,TableMax)
   minus(B,F)
   cmp C,B
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   mov B,C
   plus(B,F)
   imm32 D,MaxTableEntries
   cmp B,D
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   st(B,E,TableSize)
   ld(D,S,WASM_STATE)
   ld(B,D,MapCharge)

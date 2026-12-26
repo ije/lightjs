@@ -7,7 +7,7 @@ Llocale_options:
   eq Llocale_finish
   plus(A,1)
   cmp B,A
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   invoke(Llocale_base_alias)
   imm(K,0)
 Llocale_option_next:
@@ -55,7 +55,7 @@ Llocale_option_next:
 2:
   invoke(Lintl_member)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   mov D,A
   jump Llocale_set_option
 1:
@@ -66,7 +66,7 @@ Llocale_option_next:
   hs 2f
   byte(e,D,0)
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_locale
   cmp K,0
   ne 1f
   invoke(Llocale_language)
@@ -90,7 +90,7 @@ Llocale_option_next:
   invoke(Llocale_variants)
   byte(a,P,0)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_locale
   jump Llocale_next
 3:
   cmp K,6
@@ -99,11 +99,11 @@ Llocale_option_next:
   ne 4f
   byte(c,D,0)
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_locale
   byte(c,P,0)
   minus(C,48)
   cmp C,7
-  hi Lthrow_range_error
+  hi Lthrow_locale
   shlq(C,2)
   addr(D,Llocale_days)
   plus(D,C)
@@ -111,10 +111,10 @@ Llocale_option_next:
 4:
   invoke(Llocale_type)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_locale
   byte(b,P,0)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_locale
   mov D,A
 Llocale_set_option:
   mov C,K

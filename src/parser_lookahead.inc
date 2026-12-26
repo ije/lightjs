@@ -76,9 +76,9 @@ Lparse_using_head:
   cmp A,SCOPE_SCRIPT
   lo 4f
   ld(A,S,MODULE_CURRENT)
-  jz(A,Lcompile_reject)
+  jz(A,Lparse_using_outside)
   ld(A,S,EVAL_SITE)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lparse_using_outside)
 4:
   imm(K,TOK_CONST)
   invoke(Lparse_var)
@@ -104,10 +104,10 @@ Lparse_using_head:
   plus(B,1)
   st(B,A,AST_D)
   ld(D,R,AST_B)
-  jz(D,Lcompile_reject)
+  jz(D,Lreject_using_start)
   ld32(e,D,AST_KIND)
   cmp E,AST_IDENT
-  ne Lcompile_reject
+  ne Lreject_using_start
   st(R,A,AST_C)
   mov A,R
   leave
@@ -115,7 +115,7 @@ Lparse_using_head:
   ld(D,C,AST_B)
   ld32(e,D,AST_KIND)
   cmp E,AST_IDENT
-  ne Lcompile_reject
+  ne Lreject_using_start
   imm(E,AST_USING_BIND)
   st32(e,C,AST_KIND)
   st(R,C,AST_A)
@@ -125,6 +125,9 @@ Lparse_using_head:
   st(B,A,AST_D)
   mov A,R
   leave
+Lparse_using_outside:
+  invoke(Llex_next)
+  jump Lcompile_reject
 Lparse_using_drop_head:
   plus(SP,16)
 Lparse_using_restore:
@@ -189,16 +192,16 @@ Lparse_let_head:
   cmp A,91
   ne 1f
   cmp R,1
-  ne Lcompile_reject
+  ne Lreject_lexical
   jump 2f
 1:
   cmp R,1
   eq 11f
   jnz(D,3f)
   cmp A,TOK_NAME
-  eq Lcompile_reject
+  eq Lreject_lexical
   cmp A,123
-  eq Lcompile_reject
+  eq Lreject_lexical
   jump 3f
 11:
   cmp A,TOK_YIELD

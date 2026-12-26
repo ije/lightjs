@@ -337,7 +337,7 @@ Lts_name:
 // The body of a namespace with only types.
 Lts_namespace:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   invoke(Llex_next)
 1:
   cmp K,125

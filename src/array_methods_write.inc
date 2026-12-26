@@ -8,11 +8,13 @@ Larray_write:
   entry
   mov A,B
   mov B,C
+  keep(A,B)
   imm(C,Delete)
   invoke(Lbinary)
+  take(D,E)
   tagged B,2
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_array_delete
   leave
 
 Larray_set_length:
@@ -45,26 +47,28 @@ Larray_set:
   ld(F,D,24)
   mask(F,ACCESSOR+WRITABLE)
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_array_write
   cmp F,ACCESSOR
   ne 1f
   ld(D,D,32)
   imm(E,Tag)
   cmp D,E
-  eq Lthrow_type_error
+  eq Lthrow_array_write
   jump 3f
 1:
   cmp C,E
   eq 3f
 2:
   sealed_object D,C
-  ne Lthrow_type_error
+  ne Lthrow_array_write
 3:
   take(B,C)
 4:
+  keep(B,C)
   invoke(Lset_index_value)
   cmp D,-1
-  eq Lthrow_type_error
+  eq Lthrow_array_write
+  plus(SP,16)
   leave
 5:
   mov E,A
@@ -74,7 +78,7 @@ Larray_set:
   invoke(Lproxy_call)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_set_trap_name
   leave
 
 Larray_push:
@@ -82,7 +86,7 @@ Larray_push:
   plus(A,B)
   imm(C,0x1fffffffffffff)
   cmp A,C
-  hi Lthrow_type_error
+  hi Lthrow_push_size
   st(A,R,ARRAY_METHOD_STOP)
 1:
   ld(B,R,ARRAY_METHOD_LEN)
@@ -134,7 +138,7 @@ Larray_slice:
   hs Larray_out
   byte(d,E,TYPED_BAD)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_array_detached
   ld(D,E,TYPED_COUNT)
   cmp D,B
   hs 1f
@@ -287,7 +291,7 @@ Larray_fill:
   eq 2f
   byte(b,E,TYPED_BAD)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_array_detached
   ld(B,E,TYPED_COUNT)
   cmp A,B
   ls 2f
@@ -500,7 +504,7 @@ Larray_copy:
   eq Larray_receiver
   byte(b,E,TYPED_BAD)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_array_detached
   ld(B,R,ARRAY_METHOD_DEST)
   ld(C,R,ARRAY_METHOD_SRC)
   ld(D,E,TYPED_COUNT)

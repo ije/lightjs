@@ -61,7 +61,7 @@ Linterp_run:
   sub SP,G
   lea T,[SP+STACK_BUDGET]
   cmp T,BP
-  jb Lthrow_limit
+  jb Lthrow_stack
   interrupted Linterrupted
   mov B,[K+PARENT]
   test qword ptr [E+FLAGS],NEED_ARGS
@@ -127,7 +127,7 @@ Linterp_bad:
 Linterp_op_TDZ:
   mov B,Tag+ArrayHole
   cmp R,B
-  je Lthrow_reference_error
+  je Lthrow_uninitialized
   jmp Linterp_dispatch
 
 // Offset from SP in the area of the object tier: the instruction of the

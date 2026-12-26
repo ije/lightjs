@@ -4,7 +4,7 @@ Lregexp_strings:
   entry
   rx_unit(a,P)
   cmp A,123
-  ne Lregexp_invalid
+  ne Lregexp_bad_escape
   plus(P,2)
   imm(R,0)
 1:
@@ -21,7 +21,7 @@ Lregexp_strings:
 2:
   ld(A,K,40)
   cmp P,A
-  hs Lregexp_invalid
+  hs Lregexp_bad_class_end
   rx_unit(a,P)
   cmp A,125
   eq 5f
@@ -31,14 +31,14 @@ Lregexp_strings:
   jump 1b
 3:
   cmp A,91
-  eq Lregexp_invalid
+  eq Lregexp_bad_escape
   cmp A,92
   ne 4f
   plus(P,2)
   imm(E,2)
   invoke(Lregexp_escape)
   cmp A,REGEXP_CHAR
-  ne Lregexp_invalid
+  ne Lregexp_bad_escape
   jump 3f
 4:
   invoke(Lregexp_set_char)
@@ -72,7 +72,7 @@ Lregexp_strings:
 // The complement of a set that may contain strings is a syntax error.
 Lregexp_set_width:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   imm(R,0)
 1:
   cmp B,0
@@ -90,7 +90,7 @@ Lregexp_set_width:
   cmp A,0
   eq 8f
   cmp C,REGEXP_NOTSET
-  eq Lregexp_invalid
+  eq Lregexp_bad_negated
   jump 7f
 2:
   cmp C,REGEXP_EMOJI

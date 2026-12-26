@@ -324,7 +324,7 @@ Lgen_store_binding:
   ld(B,S,PARSE_FN)
   ld(B,B,FUNC_FLAGS)
   mask(B,FUNC_FLAG_STRICT)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_strict_store)
 1:
   jz(G,11f)
   imm(D,0)

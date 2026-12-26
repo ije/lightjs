@@ -154,7 +154,7 @@ Linterp_spread_call:
   sub x9,sp,x10,lsl 4
   add x9,x9,STACK_BUDGET
   cmp x9,BP
-  b.LO Lthrow_limit
+  b.LO Lthrow_stack
   mov x0,x10
   stp x12,x13,[sp,-16]!
   cbz x10,3f

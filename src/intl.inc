@@ -212,7 +212,7 @@ Lintl_method:
   cmp C,IntlDateTime
   eq 2f
   cmp C,IntlNumber
-  ne Lthrow_type_error
+  ne Lthrow_intl_new
 2:
   imm(B,ObjTag)
   cmp A,B
@@ -253,7 +253,7 @@ Lintl_method:
   shrq(B,48)
   imm(E,0xfffd)
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_intl_receiver
   untag A
   ld(B,A,8)
   minus(C,R)
@@ -267,12 +267,12 @@ Lintl_method:
   cmp R,4
   eq 2f
   cmp R,28
-  ne Lthrow_type_error
+  ne Lthrow_intl_kind
 2:
   cmp C,IntlNumber
   eq 2f
   cmp C,IntlDateTime
-  ne Lthrow_type_error
+  ne Lthrow_intl_kind
 2:
   imm(B,ObjTag)
   bits(A,B)
@@ -285,7 +285,7 @@ Lintl_method:
   ld(A,SP,8)
   invoke(Lhas_proto)
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_intl_object
   invoke(Lintl_symbol)
   ld(B,SP,8)
   imm(C,At)
@@ -295,11 +295,11 @@ Lintl_method:
   shrq(B,48)
   imm(E,0xfffd)
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_intl_object
   untag A
   ld(B,A,8)
   cmp B,C
-  ne Lthrow_type_error
+  ne Lthrow_intl_object
 3:
   cmp C,IntlLocale
   ne Lintl_format_method
@@ -316,9 +316,9 @@ Lintl_new:
   mov R,C
   mask(C,63)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_intl_method
   cmp R,IntlSegmenter
-  hi Lthrow_type_error
+  hi Lthrow_intl_method
   imm(A,Tag)
   mov B,A
   cmp F,0
@@ -504,7 +504,7 @@ Lintl_member:
 
 Lintl_values:
   cmp F,0
-  eq Lthrow_range_error
+  eq Lthrow_no_intl_key
   ld(A,D,-16)
   imm(C,Template)
   invoke(Lunary)
@@ -513,7 +513,7 @@ Lintl_values:
 1:
   byte(a,G,0)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_intl_key
   mov A,R
   mov B,G
   keep(G,R)
@@ -576,7 +576,7 @@ Lintl_supported_list:
   eq Lintl_list_end
   plus(B,1)
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   mov C,A
   shrq(C,48)
   imm(B,0xfffa)

@@ -565,7 +565,7 @@ Lintl_format_list:
 2:
   mov B,R
   invoke(Literation_close)
-  jump Lthrow_type_error
+  jump Lthrow_list_item
 
 Lintl_list_ready:
   ld(H,R,64)

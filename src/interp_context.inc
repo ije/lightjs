@@ -36,7 +36,7 @@ Linterp_reset_slot:
   ld(E,D,8)
   imm(F,Tag)
   cmp E,F
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized
   ld(E,E,0)
 3:
   imm(C,32)
@@ -69,7 +69,7 @@ Linterp_cell_slot:
   ld(D,D,8)
   imm(E,Tag)
   cmp D,E
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized
   jnz(A,4f)
   ld(R,D,0)
   interp_next

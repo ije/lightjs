@@ -288,6 +288,8 @@ Lcoerce_remainder:
   cmp R,Delete
   ne Lbinary_after_delete
   // Delete takes the receiver in B and the key in A.
+  st(A,S,DELETE_KEY)
+  st(B,S,DELETE_OBJECT)
   if_proxy B,C,D,Lproxy_delete
   imm(C,ArrTag)
   cmp B,C
@@ -299,10 +301,10 @@ Lcoerce_remainder:
   imm(D,Tag)
   minus(D,A)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   plus(D,1)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   literal Tag+MathObject
   cmp A,B
   eq Ldelete_native
@@ -417,9 +419,9 @@ Lbinary_after_delete:
   cmp R,62
   eq 5f
   cmp R,LessEq
-  lo Lthrow_type_error
+  lo Lthrow_symbol_number
   cmp R,MoreEq
-  hi Lthrow_type_error
+  hi Lthrow_symbol_number
 5:
   imm(C,ArrTag)
   cmp A,C
@@ -454,8 +456,8 @@ Lbinary_after_delete:
   eq Lprimitive_pair
   cmp R,Unequal
   eq Lprimitive_pair
-  symbol_offset D,Lthrow_type_error
-  symbol_offset E,Lthrow_type_error
+  symbol_offset D,Lthrow_symbol_operand
+  symbol_offset E,Lthrow_symbol_operand
 Lprimitive_pair:
   imm(C,StrTag)
   cmp R,43

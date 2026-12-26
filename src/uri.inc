@@ -18,7 +18,7 @@ Luri_method:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   invoke(Lpool_text)
   untag A
   mov B,A
@@ -297,5 +297,6 @@ Luri_finish:
   jump Lreturn_pooled_scratch
 
 Luri_bad:
+  addr(A,Ltext_uri)
   imm(B,UriErr)
   jump Lraise_error

@@ -94,7 +94,7 @@ Ljsx_primary:
 // Preserves: S, R
 Ljsx_element:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   parse_node AST_CALL,48
   mov R,A
   invoke(Ljsx_tag)

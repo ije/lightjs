@@ -50,7 +50,7 @@ Ltyped_method:
   eq 3f
 2:
   cmp C,BufferView
-  ne Lthrow_type_error
+  ne Lthrow_not_typed
   literal Tag+2
   jump Ldispatch_done
 3:
@@ -70,7 +70,7 @@ Ltyped_method:
 1:
   byte(g,E,TYPED_BAD)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_view_method
   cmp C,TypedMethods+5
   eq 3f
   cmp C,TypedMethods+7
@@ -81,7 +81,7 @@ Ltyped_method:
   ne 2f
 3:
   typed_immutable E,G
-  ne Lthrow_type_error
+  ne Lthrow_immutable
 2:
   cmp C,TypedSet
   eq Ltyped_set
@@ -103,7 +103,7 @@ Ltyped_method:
   cmp C,364
   eq 4f
   cmp C,361
-  ne Lthrow_type_error
+  ne Lthrow_not_typed
   keep(A,A)
   ld(A,E,TYPED_KIND)
   invoke(Ltyped_size)
@@ -224,24 +224,24 @@ Ltyped_result_new:
   take(B,E)
   invoke(Ltyped_result_check)
   typed_immutable C,D
-  ne Lthrow_type_error
+  ne Lthrow_immutable
   leave
 
 Ltyped_result_check:
   imm(C,ObjTag)
   cmp A,C
-  lo Lthrow_type_error
+  lo Lthrow_not_typed
   mov C,A
   untag C
   ld(D,C,8)
   cmp D,TypedMarker
-  ne Lthrow_type_error
+  ne Lthrow_not_typed
   byte(d,C,TYPED_BAD)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(D,C,TYPED_COUNT)
   cmp D,B
-  lo Lthrow_type_error
+  lo Lthrow_species_short
   cmp E,0
   eq 2f
   ld(D,C,TYPED_KIND)
@@ -251,11 +251,11 @@ Ltyped_result_check:
   cmp D,1
   hi 1f
   cmp F,1
-  hi Lthrow_type_error
+  hi Lthrow_content_type
   ret
 1:
   cmp F,1
-  ls Lthrow_type_error
+  ls Lthrow_content_type
 2:
   ret
 
@@ -273,7 +273,7 @@ Ltyped_species:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_species
 1:
   mov B,A
   literal Tag+IteratorSymbol+2
@@ -292,11 +292,11 @@ Ltyped_species:
 2:
   minus(C,NativeRef)
   cmp C,Float16View
-  lo Lthrow_type_error
+  lo Lthrow_species
   cmp C,ViewMarker
-  eq Lthrow_type_error
+  eq Lthrow_species
   cmp C,BufferMarker
-  hs Lthrow_type_error
+  hs Lthrow_species
   leave
 3:
   ld(C,R,TYPED_KIND)
@@ -367,7 +367,7 @@ Ltyped_prepare:
   keep(C,C)
   jump 2f
 1:
-  invoke(Literation_call)
+  invoke(Literation_begin)
   minus(SP,32)
   mov B,SP
   invoke(Literator_record)
@@ -397,11 +397,11 @@ Ltyped_static:
   cmp A,TypedBase
   eq 2f
   cmp A,ViewMarker
-  eq Lthrow_type_error
+  eq Lthrow_typed_constructor
   cmp A,Float16View
-  lo Lthrow_type_error
+  lo Lthrow_typed_constructor
   cmp A,BufferMarker
-  hs Lthrow_type_error
+  hs Lthrow_typed_constructor
 2:
   keep(A,C)
   cmp C,TypedOf
@@ -417,7 +417,7 @@ Ltyped_static:
   jump 6f
 3:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_iterable
   imm(A,Tag)
   mov B,A
   cmp F,2
@@ -426,7 +426,7 @@ Ltyped_static:
   cmp A,B
   eq 5f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   cmp F,3
   lo 5f
   ld(B,D,-48)
@@ -438,7 +438,7 @@ Ltyped_static:
   keep(A,B)
   ld(C,SP,32)
   cmp C,TypedBase
-  eq Lthrow_type_error
+  eq Lthrow_typed_constructor
   mov A,B
   invoke(Ltyped_result_new)
   keep(A,C)

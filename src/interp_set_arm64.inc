@@ -197,7 +197,8 @@ Linterp_set_field:
   b.NE 0f
   ldr w9,[PC,IC_SET-8]
   cbz w9,Linterp_set_learn_done
-  b Lthrow_type_error
+  ldp B,C,[sp,16]
+  b Lthrow_denied
 0:
   cbz x12,Linterp_set_learn_done
   ldp x1,x2,[sp,16]

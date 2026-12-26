@@ -88,7 +88,7 @@ Lregexp_legacy_captures:
 Lregexp_escape:
   ld(B,K,40)
   cmp P,B
-  hs Lregexp_invalid
+  hs Lregexp_bad_escape_end
   rx_unit(b,P)
   plus(P,2)
   mov A,B
@@ -153,10 +153,10 @@ Lregexp_escape:
   leave
 1:
   cmp E,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_named_reference
   rx_unit(a,P)
   cmp A,60
-  ne Lregexp_invalid
+  ne Lregexp_bad_named_reference
   plus(P,2)
   invoke(Lregexp_group_name)
   regexp_alloc D,24,E,F
@@ -219,7 +219,7 @@ Lregexp_octal:
   ld(A,K,8)
   mask(A,REGEXP_U+REGEXP_V)
   cmp A,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_decimal
   minus(B,48)
   cmp B,7
   ls 2f
@@ -279,7 +279,7 @@ Lregexp_octal:
   ld(C,K,8)
   mask(C,REGEXP_U+REGEXP_V)
   cmp C,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_unicode
   cmp E,0
   eq 3f
   cmp A,95
@@ -314,7 +314,7 @@ Lregexp_octal:
   plus(P,2)
   rx_unit(a,P)
   cmp A,125
-  eq Lregexp_invalid
+  eq Lregexp_bad_unicode
   imm(C,0)
 2:
   mov F,P
@@ -343,7 +343,7 @@ Lregexp_octal:
   bits(D,A)
   imm(A,0x110000)
   cmp D,A
-  hs Lregexp_invalid
+  hs Lregexp_bad_unicode
   plus(P,2)
   cmp C,0
   eq 3b
@@ -434,7 +434,7 @@ Lregexp_identity:
 1:
   byte(a,C,0)
   cmp A,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_escape
   plus(C,1)
   cmp A,B
   ne 1b
@@ -453,7 +453,7 @@ Lregexp_parse_set:
   jump Lregexp_quantifier
 Lregexp_set_list:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   imm(B,REGEXP_SET)
   rx_unit(a,P)
   cmp A,94
@@ -465,7 +465,7 @@ Lregexp_set_list:
 Lregexp_set_next:
   ld(A,K,40)
   cmp P,A
-  hs Lregexp_invalid
+  hs Lregexp_bad_class_end
   rx_unit(a,P)
   cmp A,93
   ne 1f
@@ -494,7 +494,7 @@ Lregexp_set_next:
 2:
   ld(B,D,8)
   cmp B,REGEXP_INTERSECT
-  hs Lregexp_invalid
+  hs Lregexp_bad_set_operation
 Lregexp_set_operand:
   invoke(Lregexp_set_char)
   mov C,B
@@ -529,7 +529,7 @@ Lregexp_set_operand:
   cmp D,0
   ne 4f
   cmp C,B
-  lo Lregexp_invalid
+  lo Lregexp_bad_range
   imm(A,1)
   jump 2b
 4:
@@ -537,7 +537,7 @@ Lregexp_set_operand:
   ld(E,K,8)
   mask(E,REGEXP_U+REGEXP_V)
   cmp E,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_class
   keep(C,D)
   mov C,B
   invoke(Lregexp_set_member)
@@ -573,21 +573,21 @@ Lregexp_set_member:
 Lregexp_set_operator:
   ld(C,D,0)
   cmp C,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_set_operation
   ld(C,D,8)
   cmp C,1
-  eq Lregexp_invalid
+  eq Lregexp_bad_set_operation
   cmp C,REGEXP_INTERSECT
   lo 1f
   cmp C,E
-  ne Lregexp_invalid
+  ne Lregexp_bad_set_operation
 1:
   plus(P,4)
   rx_unit(a,P)
   cmp A,93
-  eq Lregexp_invalid
+  eq Lregexp_bad_set_operation
   cmp A,38
-  eq Lregexp_invalid
+  eq Lregexp_bad_set_operation
   keep(D,E)
   invoke(Lregexp_set_char)
   take(D,E)
@@ -608,7 +608,7 @@ Lregexp_set_operator:
 Lregexp_set_char:
   ld(A,K,40)
   cmp P,A
-  hs Lregexp_invalid
+  hs Lregexp_bad_class_end
   rx_unit(a,P)
   plus(P,2)
   cmp A,92
@@ -639,7 +639,7 @@ Lregexp_set_char:
   cmp D,0
   eq 5f
   cmp A,D
-  eq Lregexp_invalid
+  eq Lregexp_bad_set_char
   plus(C,1)
   jump 4b
 5:
@@ -652,7 +652,7 @@ Lregexp_set_char:
   cmp D,0
   eq 3f
   cmp A,D
-  eq Lregexp_invalid
+  eq Lregexp_bad_set_char
   plus(C,1)
   jump 4b
 3:

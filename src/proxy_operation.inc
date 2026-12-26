@@ -51,7 +51,7 @@ Lproxy_op:
   untag A
   ld(B,A,56)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_proxy_revoked
   ld(A,A,48)
   st(A,R,0)
   st(B,R,40)
@@ -72,7 +72,7 @@ Lproxy_op:
   cmp D,1
   ls Lproxy_forward
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_proxy_trap
   ld(B,R,40)
   keep(A,B)
   ld(A,R,0)
@@ -205,13 +205,13 @@ Lproxy_op:
   cmp E,RefSet
   eq 2f
   cmp G,0
-  eq Lthrow_type_error
+  eq Lthrow_proxy_config
   ld(A,R,0)
   imm(C,IsExtensible)
   invoke(Lunary)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_extensible
   jump Lproxy_done
 2:
   imm(G,CONFIG+WRITABLE+ACCESSOR)
@@ -227,9 +227,9 @@ Lproxy_op:
   cmp B,C
   ne Lproxy_done
   cmp E,RefSet
-  eq Lthrow_type_error
+  eq Lthrow_proxy_set_accessor
   cmp A,C
-  ne Lthrow_type_error
+  ne Lthrow_proxy_get_accessor
   jump Lproxy_done
 3:
   cmp F,0
@@ -243,7 +243,7 @@ Lproxy_op:
   invoke(Lbinary)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_value
 Lproxy_done:
   ld(A,R,40)
   plus(SP,128)
@@ -260,7 +260,7 @@ Lproxy_extensible:
   minus(B,1)
 1:
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_extensible_result
   jump Lproxy_done
 
 Lproxy_proto:
@@ -273,7 +273,7 @@ Lproxy_proto:
   cmp A,B
   eq 2f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_proxy_proto_type
 2:
   keep(A,A)
   ld(A,R,0)
@@ -287,7 +287,7 @@ Lproxy_proto:
   invoke(Lunary)
   ld(B,SP,0)
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_proto
 3:
   plus(SP,16)
   jump Lproxy_done
@@ -323,7 +323,7 @@ Lproxy_desc:
   ld(E,R,120)
   tagged G,3
   cmp E,G
-  ne Lthrow_type_error
+  ne Lthrow_proxy_adding
   imm(E,CONFIG)
   jump 3f
 2:
@@ -337,7 +337,7 @@ Lproxy_desc:
   mask(G,D)
   mask(G,CONFIG+ENUMERABLE+WRITABLE)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_proxy_incompatible
   mov G,E
   mask(G,ACCESSOR)
   cmp G,0
@@ -345,27 +345,27 @@ Lproxy_desc:
   imm(G,HAS_VALUE+WRITABLE)
   mask(G,D)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_proxy_incompatible
   mov G,D
   mask(G,HAS_GET)
   cmp G,0
   eq 7f
   ld(G,F,16)
   cmp A,G
-  ne Lthrow_type_error
+  ne Lthrow_proxy_incompatible
 7:
   mask(D,HAS_SET)
   cmp D,0
   eq 4f
   ld(G,F,32)
   cmp B,G
-  ne Lthrow_type_error
+  ne Lthrow_proxy_incompatible
   jump 4f
 6:
   mov G,D
   mask(G,HAS_GET+HAS_SET)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_proxy_incompatible
   mask(E,WRITABLE)
   cmp E,0
   ne 4f
@@ -379,7 +379,7 @@ Lproxy_desc:
   invoke(Lbinary)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_incompatible
   take(C,D)
   take(A,B)
   jump 4f
@@ -395,7 +395,7 @@ Lproxy_desc:
   mov G,C
   mask(G,CONFIG)
   cmp G,0
-  eq Lthrow_type_error
+  eq Lthrow_proxy_configurable
 4:
   ld(G,R,32)
   cmp G,RefDefine
@@ -408,7 +408,7 @@ Lproxy_desc:
 
 Lproxy_keys:
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_array_like
   // The trap returns an array-like. Build a fresh key list in index order.
   keep(A,A)
   invoke(Larray_length)
@@ -459,12 +459,12 @@ Lproxy_keys:
 3:
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_property_name
   imm(B,StrTag)
   cmp A,B
   hs 2f
   invoke(Lis_symbol)
-  ne Lthrow_type_error
+  ne Lthrow_property_name
 2:
   st(A,D,0)
   plus(D,8)
@@ -568,7 +568,7 @@ Lproxy_keys_done:
   jump Lproxy_done
 Lproxy_keys_fail:
   plus(SP,16)
-  jump Lthrow_type_error
+  jump Lthrow_proxy_keys
 
 // Indexed targets have keys outside the descriptor list. Nested proxies
 // can also run user code. Visit every descriptor before reporting a
@@ -634,11 +634,11 @@ Lproxy_keys_exotic:
   plus(SP,16)
   ld(B,R,16)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_proxy_missing
   ld(B,R,24)
   cmp B,0
   ne Lproxy_done
   ld(C,R,8)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_proxy_extra
   jump Lproxy_done

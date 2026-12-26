@@ -136,7 +136,7 @@ Ljson_extend:
 .endm
 Ljson_circular:
   json_leave
-  jump Lthrow_type_error
+  jump Lthrow_circular
 Ljson_overflow:
   json_leave
   jump Lthrow_limit
@@ -426,7 +426,7 @@ Ljson_option:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   jump Lbox_text
   // String.prototype has [[StringData]].
 4:
@@ -619,7 +619,7 @@ Ljson_to:
   cmp C,B
   ls 4f
   big_test C,B
-  eq Lthrow_type_error
+  eq Lthrow_bigint_json
   imm(B,StrTag)
   cmp C,B
   lo 6f
@@ -643,7 +643,7 @@ Ljson_to:
   leave
 7:
   big_test A,B
-  eq Lthrow_type_error
+  eq Lthrow_bigint_json
   invoke(Lis_symbol)
   eq Lreturn_undefined
   invoke(Lcallable)

@@ -56,7 +56,8 @@
 #define rx_unit(a,b) movzx q##a,word ptr [b]
 #endif
 
-// A and B are the original pattern and flags. C distinguishes early errors.
+// A and B are the original pattern and flags. C is the end of a literal in the
+// source, or 0.
 Lregexp_compile:
   entry
   keep(P,K)
@@ -73,6 +74,7 @@ Lregexp_compile:
   st(C,K,96)
   st(C,K,104)
   st(C,K,REGEXP_TAIL)
+  st(B,K,48)
   untag B
 1:
   byte(c,B,0)
@@ -83,7 +85,7 @@ Lregexp_compile:
 2:
   byte(f,D,0)
   cmp F,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_bad_flags
   cmp F,C
   eq 4f
   shlq(E,1)
@@ -94,12 +96,12 @@ Lregexp_compile:
   mov G,F
   mask(G,E)
   cmp G,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_bad_flags
   bits(F,E)
   mov G,F
   mask(G,REGEXP_U+REGEXP_V)
   cmp G,REGEXP_U+REGEXP_V
-  eq Lregexp_invalid
+  eq Lregexp_bad_bad_flags
   st(F,K,8)
   plus(B,1)
   jump 1b
@@ -132,7 +134,7 @@ Lregexp_compile:
   invoke(Lregexp_sequence)
   ld(B,K,40)
   cmp P,B
-  ne Lregexp_invalid
+  ne Lregexp_bad_unmatched
   st(A,K,0)
   ld(A,K,8)
   mask(A,REGEXP_U+REGEXP_V)
@@ -141,7 +143,7 @@ Lregexp_compile:
   ld(A,K,56)
   ld(B,K,16)
   cmp A,B
-  hi Lregexp_invalid
+  hi Lregexp_bad_escape
 1:
   ld(R,K,80)
 3:
@@ -150,7 +152,7 @@ Lregexp_compile:
   ld(B,K,72)
 4:
   cmp B,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_reference
   keep(B,R)
   ld(A,R,8)
   ld(B,B,8)
@@ -408,7 +410,7 @@ Lregexp_edges_done:
 // contribute their characters as well as those of the next atom.
 Lregexp_first:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   mov R,A
 1:
   cmp R,0
@@ -538,7 +540,7 @@ Lregexp_first_group:
 // inside optional groups and alternatives, where no literal is required.
 Lregexp_prefix:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   mov R,A
 1:
   cmp R,0
@@ -663,15 +665,33 @@ Lregexp_prefix:
 8:
   leave
 
-Lregexp_invalid:
+// The stubs Lregexp_bad_NAME get here.
+Lregexp_reject:
+#ifdef __aarch64__
+  stub_text x30
+#else
+  pop A
+  stub_text A
+#endif
   // Release the decoded pattern with what the parser left after it.
-  ld(A,K,104)
-  jz(A,1f)
-  st(A,S,HEAP)
+  ld(B,K,104)
+  jz(B,1f)
+  st(B,S,HEAP)
 1:
-  ld(A,K,64)
-  cmp A,0
-  ne Lthrow_syntax_error
+  addr(B,Ltext_bad_bad_flags)
+  ld(P,K,64)
+  jz(P,1f)
+  cmp A,B
+  ne Lreject_place
+  addr(A,Ltext_literal_flags)
+  jump Lreject_place
+1:
+  cmp A,B
+  ld(B,K,48)
+  eq Lthrow_regexp_flags
+  imm(B,-1)
+  st(B,S,SYNTAX_END)
+  invoke(Lerror_message)
   imm(B,SyntaxErr)
   jump Lraise_error
 

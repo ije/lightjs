@@ -47,7 +47,7 @@ Lparse_decorators:
 // methods close over a separate immutable name.
 Lparse_class_body:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   keep(A,A)
   parse_node AST_CLASS,AST_CLASS_SIZE
   mov R,A
@@ -312,7 +312,7 @@ Lparse_class_field:
   plus(A,1)
   addr(B,Lconstructor_key)
   system(strcmp)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_constructor_member_field)
   ld(B,SP,8)
   ld(D,B,AST_C)
   ld(B,B,AST_A)
@@ -333,11 +333,11 @@ Lparse_class_field:
   mask(F,7)
   minus(F,1)
   cmp F,1
-  hi Lcompile_reject
+  hi Lreject_redeclared_member
   ld32(f,E,VAR_HOME)
   xorq(F,D)
   cmp F,3
-  ne Lcompile_reject
+  ne Lreject_redeclared_member
   bits(D,3)
   st32(d,E,VAR_HOME)
   jump Lparse_class_member
@@ -370,7 +370,7 @@ Lparse_class_field:
   lo 51f
   addr(B,Lproto_key)
   system(strcmp)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_static_prototype)
   ld(B,SP,8)
   ld(C,B,AST_C)
   cmp C,11
@@ -382,7 +382,7 @@ Lparse_class_field:
   untag A
   addr(B,Lconstructor_key)
   system(strcmp)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_constructor_member_field)
   jump Lparse_class_member
 51:
   addr(B,Lconstructor_key)
@@ -390,13 +390,13 @@ Lparse_class_field:
   jnz(A,Lparse_class_member)
   ld(B,SP,8)
   ld(C,B,AST_B)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_constructor_mode)
   ld(C,B,AST_C)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_constructor_member)
   ld(C,B,AST_D)
   jnz(C,Lcompile_reject)
   ld(C,R,AST_A)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_constructor_again)
   take(B,C)
   imm(A,0)
   invoke(Lparse_function)
@@ -495,11 +495,11 @@ Lparse_class_member:
   mask(E,7)
   jz(E,Lparse_class_append)
   mask(C,FUNC_FLAG_REST)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_member_accessor)
   minus(E,1)
   ld(C,B,FUNC_NPARAMS)
   cmp C,E
-  ne Lcompile_reject
+  ne Lreject_member_accessor
 Lparse_class_append:
   take(C,B)
   st(A,B,AST_B)

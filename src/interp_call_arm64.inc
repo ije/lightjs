@@ -347,4 +347,4 @@ Linterp_stop:
   b Linterrupted
 Linterp_overflow:
   interp_save
-  b Lthrow_limit
+  b Lthrow_stack

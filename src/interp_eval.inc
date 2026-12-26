@@ -147,7 +147,7 @@ Linterp_eval_global_ref:
   mov D,K
   minus(D,T)
   ld(E,D,-8)
-  jz(E,Lthrow_reference_error)
+  jz(E,Lthrow_undefined_eval)
   jump 9b
 
 Linterp_with_var:

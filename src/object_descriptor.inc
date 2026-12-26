@@ -93,7 +93,11 @@ Ldescribe_fields:
   cmp A,C
   eq 981f
   invoke(Lcallable)
-  ne Lthrow_type_error
+.if \flag == HAS_GET
+  ne Lthrow_getter_type
+.else
+  ne Lthrow_setter_type
+.endif
 981:
 .if \flag == HAS_GET
   st(A,SP,DESC_VALUE)
@@ -151,7 +155,7 @@ Lread_descriptor:
   cmp A,D
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_descriptor
 1:
   mov R,A
   imm(B,0)
@@ -173,7 +177,7 @@ Lread_descriptor:
   imm(E,HAS_VALUE+WRITABLE)
   mask(E,D)
   cmp E,0
-  ne Lthrow_type_error
+  ne Lthrow_descriptor_mix
   bits(C,ACCESSOR)
 1:
   leave
@@ -247,14 +251,14 @@ Ldefine_object:
   ld(C,SP,DESC_SIZE+8)
   invoke(Lapply_descriptor)
 2:
-  plus(SP,DESC_SIZE+16)
   cmp R,RefDefine
   eq 1f
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_define_failed
   mov A,R
 1:
+  plus(SP,DESC_SIZE+16)
   leave
 
 // C is the untagged target, B is the normalized key, A points at the fields.

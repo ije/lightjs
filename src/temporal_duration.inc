@@ -12,7 +12,7 @@ Ltemporal_relative:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 1:
   addr(B,Ltemporal_relative_key)
   invoke(Ltemporal_option)
@@ -21,7 +21,7 @@ Ltemporal_relative:
   eq Ltemporal_no_date
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(B,ArrTag)
   cmp A,B
   lo 3f
@@ -60,7 +60,7 @@ Ltemporal_relative:
 4:
   byte(d,B,0)
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   plus(B,1)
   cmp D,61
   eq 5f
@@ -259,16 +259,16 @@ Lduration_measure:
   plus(D,B)
   shlq(B,1)
   cmp D,B
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   leave
 
 Lduration_total:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(B,ArrTag)
   cmp A,B
   hs 1f
@@ -285,16 +285,16 @@ Lduration_total:
   invoke(Ltemporal_option)
   imm(B,Tag)
   cmp A,B
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
 2:
   invoke(Ltemporal_unit)
   cmp A,10
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
   take(B,R)
   cmp B,0
   ne 3f
   cmp A,3
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
 3:
   keep(A,B)
   mov A,B
@@ -337,7 +337,7 @@ Lduration_elapsed:
   ld(C,R,48)
   bits(B,C)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   mov H,R
   jump Lduration_seconds
 1:
@@ -352,7 +352,7 @@ Lduration_elapsed:
   literal 8640000086400000
   plus(A,C)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   mov A,C
 2:
   ld(H,SP,8)
@@ -429,8 +429,8 @@ Lduration_calendar_total:
   ld(D,R,SPAN_SIGN)
   product A,D
   cmp A,0
-  eq Lthrow_range_error
-  negv Lthrow_range_error
+  eq Lthrow_temporal_range
+  negv Lthrow_temporal_range
   calendar_div 1000
   mov H,A
   ld(A,R,SPAN_DEST)

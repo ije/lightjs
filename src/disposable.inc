@@ -143,7 +143,7 @@ Lresource_new:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_disposable_type
   invoke(Lto_text)
   imm(B,StrTag)
   bits(A,B)
@@ -208,7 +208,7 @@ Lresource_method:
 2:
   ld(A,R,DISPOSE_DONE)
   cmp A,0
-  ne Lthrow_reference_error
+  ne Lthrow_disposed
   cmp C,DisposeMove
   eq 5f
   imm(A,Tag)
@@ -225,7 +225,7 @@ Lresource_method:
   cmp C,DisposeDefer
   ne 4f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   mov E,B
   imm(B,Tag)
   mov D,B
@@ -234,13 +234,13 @@ Lresource_method:
   jump Lreturn_undefined
 4:
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_no_callback
   mov E,B
   plus(E,3)
   mov F,A
   ld(A,D,-32)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   mov D,F
   keep(D,R)
   imm(B,Tag)
@@ -260,10 +260,10 @@ Lresource_method:
   leave
 9:
   cmp C,AsyncDisposeNow
-  ne Lthrow_type_error
+  ne Lthrow_async_receiver
   invoke(Lpromise_new)
   mov R,A
-  addr(A,Lempty)
+  addr(A,Ltext_async_receiver)
   imm(B,TypeErr)
   invoke(Lmake_error)
   mov C,R
@@ -305,7 +305,7 @@ Lresource_use:
   cmp A,E
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_disposable_type
 1:
   keep(A,B)
   cmp B,0
@@ -330,7 +330,7 @@ Lresource_use:
   ld(E,SP,8)
 3:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_disposable_type
   ld(B,SP,0)
   imm(D,Tag)
 4:
@@ -551,11 +551,11 @@ Linterp_require:
   mov A,R
   jnz(B,1f)
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   jump Linterp_gen_next
 1:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   jump Linterp_gen_next
 
 Linterp_suppress:

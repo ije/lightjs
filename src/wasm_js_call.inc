@@ -4,7 +4,7 @@ Lwasm_kinds: .byte 10,9,0,7
 Lwasm_kind:
   minus(A,124)
   cmp A,3
-  hi Lthrow_type_error
+  hi Lthrow_wasm_type
   addr(B,Lwasm_kinds)
   plus(B,A)
   byte(a,B,0)
@@ -23,7 +23,7 @@ Lwasm_call:
   st(B,R,0)
   ld(E,B,WASM_OPAQUE)
   cmp E,0
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(E,B,WASM_SIGNATURE)
   st(E,R,8)
   imm(A,1)

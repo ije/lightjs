@@ -386,6 +386,19 @@
 #define CURRENCY_NAMES 0x2df8  // decoded names of currencies, newest first
 #define FUSED_CLOSURES 0x2e00  // cells that keep the closures in fused constants alive
 // x64: 32-bit indices of slots that stopped a scan for numeric elements.
+// The last syntax error of a script, a module, eval, a function constructor or
+// a regular expression.
+#define SYNTAX_TEXT 0x2e08  // raw source text
+#define SYNTAX_AT   0x2e10  // byte offset of the token that is wrong
+#define SYNTAX_END  0x2e18  // its end
+#define SYNTAX_MESSAGE 0x2e20  // text in exception_text.inc
+#define ERROR_NAME 0x2e28  // private name of the last lookup without a cache
+#define JSON_SOURCE 0x2e30 // text of the last JSON.parse
+#define DELETE_KEY 0x2e38  // operands of the last delete
+#define DELETE_OBJECT 0x2e40
+#define ERROR_REST 0x2e48  // rest of a text while a part of it is printed, or 0
+#define SYNTAX_NAME 0x2e50  // raw name of the import or export that is wrong
+#define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric

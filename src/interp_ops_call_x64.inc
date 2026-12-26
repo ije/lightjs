@@ -161,7 +161,7 @@ Linterp_stage_ready:
 Linterp_stage_deep:
   add T,STACK_BUDGET-TAIL_SPACE
   cmp T,BP
-  jb Lthrow_limit
+  jb Lthrow_stack
   cmp C,OP_Call
   jne Linterp_stage_ready
   mov T,J

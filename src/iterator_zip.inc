@@ -4,10 +4,10 @@ Literator_zip:
   entry
   check_stack
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_iterable
   ld(A,D,-16)
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   keep(A,C)
   imm(B,Tag)
   cmp F,2
@@ -39,7 +39,7 @@ Literator_zip:
   eq 4f
   mov A,B
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   keep(B,B)
   addr(A,Lzip_mode_key)
   imm(C,StrTag)
@@ -52,10 +52,10 @@ Literator_zip:
   eq 4f
   imm(C,StrTag)
   cmp A,C
-  lo Lthrow_type_error
+  lo Lthrow_option_value
   imm(C,ArrTag)
   cmp A,C
-  hs Lthrow_type_error
+  hs Lthrow_option_value
   flat_leaf
   untag A
   keep(A,B)
@@ -80,7 +80,7 @@ Literator_zip:
   addr(B,Lzip_longest)
   system(strcmp)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_option_value
   take(A,B)
   imm(A,1)
   st(A,R,ITER_HELPER_ARG)
@@ -93,7 +93,7 @@ Literator_zip:
   cmp A,B
   eq 4f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   st(A,R,ITER_HELPER_ITEM)
 4:
   addr(A,Lzip_open_failed)
@@ -213,7 +213,7 @@ Lzip_ready:
 Lzip_add:
   entry
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   record_cell C,64
   st(B,C,32)
   imm(D,Tag)
@@ -316,7 +316,7 @@ Lzip_next:
   ne 2f
   ld(C,R,ITER_HELPER_INNER+8)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_zip_length
 2:
   st(B,R,ITER_HELPER_INNER)
   jump 6f
@@ -329,7 +329,7 @@ Lzip_next:
   ne 4f
   ld(C,R,ITER_HELPER_INNER)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_zip_length
 4:
   imm(B,1)
   st(B,R,ITER_HELPER_INNER+8)
@@ -396,7 +396,7 @@ Literator_dispose:
   cmp D,1
   ls 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   keep(A,B)
   mov B,SP
   imm(A,0)

@@ -201,7 +201,7 @@ Linterp_super_store:
   mov A,[A+CODE_HDR_DESC]
   mov eax,[A+FNDESC_STRICT]
   test D,A
-  jnz Lthrow_type_error
+  jnz Lthrow_denied_super
   mov R,Tag
   add J,IC_SETTER
   jmp Linterp_dispatch

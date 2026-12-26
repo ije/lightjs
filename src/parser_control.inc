@@ -29,7 +29,7 @@ Lparse_stmt_return:
   ld(A,A,FUNC_FLAGS)
   imm(B,FUNC_FLAG_SCRIPT+FUNC_FLAG_FIELD)
   mask(A,B)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_return)
   parse_node AST_RETURN,24
   mov R,A
   invoke(Llex_next)
@@ -57,7 +57,7 @@ Lparse_stmt_for:
   ne 21f
   invoke(Lparse_await_flags)
   mask(A,FUNC_FLAG_ASYNC)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_reserved)
   st(A,R,AST_FOR_AWAIT)
   invoke(Llex_next)
 21:
@@ -103,23 +103,23 @@ Lparse_stmt_for:
   jz(B,311f)
   // Annex B permits a single initialized var before in.
   cmp K,TOK_IN
-  ne Lcompile_reject
+  ne Lreject_for_start
   ld(C,A,AST_C)
   cmp C,TOK_VAR
-  ne Lcompile_reject
+  ne Lreject_for_in_start
   ld(C,S,PARSE_FN)
   ld(C,C,FUNC_FLAGS)
   mask(C,FUNC_FLAG_STRICT)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_for_in_start)
   ld(C,A,AST_B)
-  jz(C,Lcompile_reject)
+  jz(C,Lreject_for_in_start)
   ld32(c,C,AST_KIND)
   cmp C,AST_IDENT
-  ne Lcompile_reject
+  ne Lreject_for_in_start
   st(B,R,AST_B)
 311:
   ld(A,A,AST_B)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_for_binding)
   jump 5f
 3:
   // The start of the target, or 0 if it starts with let.
@@ -335,7 +335,7 @@ Lparse_stmt_throw:
   mov R,A
   invoke(Llex_next)
   ld(A,S,TOK_NL)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_throw)
   invoke(Lparse_expression)
   st(A,R,AST_A)
   invoke(Lparse_semicolon)
@@ -419,7 +419,7 @@ Lparse_stmt_try:
   jump 5f
 4:
   ld(A,R,AST_C)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_try)
 5:
   mov A,R
   leave
@@ -429,7 +429,7 @@ Lparse_stmt_with:
   ld(A,S,PARSE_FN)
   ld(A,A,FUNC_FLAGS)
   mask(A,FUNC_FLAG_STRICT)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_with)
   parse_node AST_WITH,56
   mov R,A
   invoke(Llex_next)
@@ -480,7 +480,7 @@ Lparse_stmt_switch:
   cmp K,TOK_DEFAULT
   ne 41f
   ld(B,SP,8)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_default_twice)
   imm(B,1)
   st(B,SP,8)
   invoke(Llex_next)

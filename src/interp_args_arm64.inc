@@ -152,7 +152,7 @@ Linterp_rest_array:
   sub x12,x11,x10,lsl 4
   add x12,x12,STACK_BUDGET
   cmp x12,BP
-  b.LO Lthrow_limit
+  b.LO Lthrow_stack
   mov sp,x11
   stp PC,x30,[sp,-32]!
   str x14,[sp,16]

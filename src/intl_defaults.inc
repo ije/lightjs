@@ -22,7 +22,7 @@ Lintl_number_defaults:
 1:
   ld(C,R,INTL_currency)
   cmp C,E
-  eq Lthrow_type_error
+  eq Lthrow_currency_missing
   ld(G,R,INTL_notation)
   untag G
   byte(g,G,1)
@@ -64,7 +64,7 @@ Lintl_unit_default:
   ne 3f
   ld(C,R,INTL_unit)
   cmp C,E
-  eq Lthrow_type_error
+  eq Lthrow_unit_missing
   jump 4f
 3:
   st(E,R,INTL_unit)
@@ -118,14 +118,14 @@ Lintl_fraction_defaults:
   untag C
   byte(c,C,0)
   cmp C,97
-  ne Lthrow_type_error
+  ne Lthrow_rounding
   imm(D,Tag)
   ld(C,R,INTL_minimumSignificantDigits)
   cmp C,D
-  ne Lthrow_type_error
+  ne Lthrow_rounding
   ld(C,R,INTL_maximumSignificantDigits)
   cmp C,D
-  ne Lthrow_type_error
+  ne Lthrow_rounding
   mov B,A
 1:
   invoke(Ldate_number)
@@ -156,7 +156,7 @@ Lintl_fraction_defaults:
   st(B,R,INTL_maximumSignificantDigits)
 2:
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_fraction
   ld(C,R,INTL_roundingPriority)
   untag C
   byte(c,C,0)
@@ -187,12 +187,12 @@ Lintl_fraction_defaults:
   st(B,R,INTL_maximumFractionDigits)
 6:
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_fraction
   eq Lintl_initialized
   ld(C,R,INTL_roundingIncrement)
   imm(D,One)
   cmp C,D
-  ne Lthrow_range_error
+  ne Lthrow_fraction
   jump Lintl_initialized
 
 // Append a requested Unicode extension only when the resolved option
@@ -310,9 +310,9 @@ Lintl_defaults_next:
   ne 2f
 5:
   cmp A,E
-  ne Lthrow_type_error
+  ne Lthrow_date_style
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_date_style
 1:
   plus(C,8)
   cmp C,D
@@ -332,9 +332,9 @@ Lintl_defaults_next:
   jump 3f
 2:
   cmp A,E
-  ne Lthrow_type_error
+  ne Lthrow_date_style
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_date_style
 3:
   // Minutes and seconds have two digits unless they stand alone.
   ld(A,R,INTL_hour)

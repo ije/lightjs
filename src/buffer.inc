@@ -130,13 +130,13 @@ Lview_method:
 Lbuffer_method:
   imm(E,ObjTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_buffer_receiver
   untag A
   ld(E,A,8)
   cmp C,BufferMethods
   hs Lbuffer_dispatch
   cmp E,ViewMarker
-  ne Lthrow_type_error
+  ne Lthrow_view_receiver_raw
   cmp C,ViewMethods
   ne 1f
   ld(A,A,TYPED_BUFFER)
@@ -161,7 +161,7 @@ Lbuffer_method:
   cmp C,ViewMethods+15
   lo 2f
   typed_immutable A,E
-  ne Lthrow_type_error
+  ne Lthrow_detached
 2:
   minus(SP,128)
   st(A,SP,80)
@@ -226,14 +226,14 @@ Lbuffer_method:
   ld(E,SP,80)
   byte(b,E,TYPED_BAD)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(B,SP,112)
   ld(F,SP,120)
   mov C,B
   plus(C,F)
   ld(D,E,TYPED_COUNT)
   cmp C,D
-  hi Lthrow_range_error
+  hi Lthrow_view_offset
   ld(C,E,TYPED_DATA)
   plus(C,B)
   ld(B,SP,TYPED_DATA)
@@ -275,11 +275,11 @@ Lbuffer_index:
   lo 1f
   imm(B,Inf)
   cmp A,B
-  ls Lthrow_range_error
+  ls Lthrow_buffer_length
 1:
   invoke(Larray_integer)
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_buffer_length
   leave
 
 // Branch if the cell of a buffer holds its bytes. A mapping pays off for a
@@ -304,7 +304,7 @@ Lbuffer_make:
 Lbuffer_target:
   entry
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_buffer_max
   mov R,A
   keep(B,C)
   keep(E,G)
@@ -322,7 +322,7 @@ Lbuffer_target:
   untag B
   ld(D,B,56)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_revoked_target
 4:
   ld(E,SP,0)
 1:
@@ -333,7 +333,7 @@ Lbuffer_target:
   ld(B,SP,32)
   imm(E,BUFFER_MAX)
   cmp B,E
-  hi Lthrow_range_error
+  hi Lthrow_buffer_failed
   if_inline B,R,E,1f
   invoke(Lwasm_collect)
   imm(B,0)
@@ -383,7 +383,7 @@ Lbuffer_target:
   mov A,S
   system(js_wasm_alloc)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_buffer_failed
   mov B,A
   take(A,C)
   st(C,B,0)
@@ -402,7 +402,7 @@ Lbuffer_target:
   mov A,S
   system(js_shared_alloc)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_buffer_failed
   mov B,A
   take(A,C)
   st(C,B,0)
@@ -451,7 +451,7 @@ Lbuffer_adopt:
 Lbuffer_move:
   entry
   cmp A,D
-  hi Lthrow_range_error
+  hi Lthrow_buffer_length
   mov R,B
   keep(D,E)
   keep(A,A)
@@ -640,7 +640,7 @@ Lbuffer_adjust:
 
 Lbuffer_dispatch:
   cmp E,BufferMarker
-  ne Lthrow_type_error
+  ne Lthrow_buffer_receiver_raw
   ld(E,A,TB_FLAGS)
   cmp C,BufferImmutable
   ne 1f
@@ -684,7 +684,7 @@ Lbuffer_number:
 2:
   mask(E,2)
   cmp E,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   invoke(Lbuffer_slice)
   jump Ldispatch_done
 3:
@@ -693,7 +693,7 @@ Lbuffer_number:
   ne 4f
   mask(E,1)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_not_resizable
   imm(A,Tag)
   cmp F,0
   eq 5f
@@ -723,12 +723,12 @@ Lbuffer_number:
   eq Lwasm_resize
 7:
   cmp E,2
-  hs Lthrow_type_error
+  hs Lthrow_detached
   ld(D,B,TB_MAX)
   cmp C,BufferMethods+5
   ne 7f
   cmp A,D
-  hi Lthrow_range_error
+  hi Lthrow_buffer_resize
   mov C,B
   invoke(Lbuffer_adjust)
   imm(A,Tag)
@@ -797,11 +797,11 @@ Lbuffer_slice:
   ld(D,C,TB_FLAGS)
   mask(D,2)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(D,C,TB_SIZE)
   plus(B,A)
   cmp B,D
-  hi Lthrow_range_error
+  hi Lthrow_buffer_length
   mov B,A
   imm(C,TB_IMMUTABLE)
   invoke(Lbuffer_create)
@@ -819,7 +819,7 @@ Lbuffer_slice:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_species
 1:
   mov B,A
   literal Tag+IteratorSymbol+2
@@ -841,23 +841,23 @@ Lbuffer_slice:
   plus(SP,32)
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_species_buffer
   mov C,A
   untag C
   ld(B,R,0)
   cmp C,B
-  eq Lthrow_type_error
+  eq Lthrow_species_buffer
   ld(E,C,8)
   ld(F,B,8)
   cmp E,F
-  ne Lthrow_type_error
+  ne Lthrow_species_buffer
   ld(E,C,TB_FLAGS)
   mask(E,TB_IMMUTABLE+2)
-  jnz(E,Lthrow_type_error)
+  jnz(E,Lthrow_species_buffer)
   ld(E,C,TB_SIZE)
   ld(F,SP,8)
   cmp E,F
-  lo Lthrow_type_error
+  lo Lthrow_species_buffer
   jump 8f
 7:
   ld(E,R,0)
@@ -873,7 +873,7 @@ Lbuffer_slice:
   ld(F,B,TB_FLAGS)
   mask(F,2)
   cmp F,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(F,B,TB_SIZE)
   cmp D,F
   hs 6f

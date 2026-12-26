@@ -56,7 +56,7 @@ Ljson_method:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   invoke(Lto_text)
   take(B,R)
   jump Ljson_parse

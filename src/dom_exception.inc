@@ -3,7 +3,6 @@
 #define DOM_MESSAGE 40
 
 Ldom_code_key: .asciz "code"
-Lclone_message: .asciz "Value could not be cloned"
 Ldom_codes:
   .asciz "INDEX_SIZE_ERR","IndexSizeError"
   .asciz "DOMSTRING_SIZE_ERR",""
@@ -90,11 +89,11 @@ Ldom_proto:
 Ldom_get:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_receiver
   untag A
   ld(B,A,OBJ_KIND)
   cmp B,DomException
-  ne Lthrow_type_error
+  ne Lthrow_receiver_raw
   cmp C,DomMessage
   ne 1f
   ld(A,A,DOM_MESSAGE)
@@ -166,8 +165,13 @@ Ldom_construct:
   leave
 
 Lthrow_clone_error:
-  string_key Lclone_message
-  mov A,B
+  minus(SP,TEXT_SAVED)
+  mov B,SP
+  st(R,B,TEXT_R)
+  addr(A,Ltext_clone)
+  invoke(Lerror_message)
+  imm(B,StrTag)
+  bits(A,B)
   string_key Lclone_error_name
   invoke(Ldom_new)
   jump Lraise

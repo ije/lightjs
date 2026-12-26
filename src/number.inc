@@ -115,7 +115,7 @@ Lparse_float:
   cmp A,B
   hs 1f
   big_test A,B
-  ne Lthrow_type_error
+  ne Lthrow_symbol_number
 1:
   invoke(Lto_text)
   cmp R,ParseFloat

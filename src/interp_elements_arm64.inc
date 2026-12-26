@@ -368,7 +368,7 @@ Linterp_set_keyed:
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
   ldr x9,[x9,FNDESC_STRICT]
-  cbnz x9,Linterp_write_failed
+  cbnz x9,Linterp_keyed_failed
 1:
   interp_next
 // Memory for feedback of a function. The machine code of the function holds

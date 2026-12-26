@@ -35,10 +35,10 @@ Lcollection_clear:
 
 Lcollection_each:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_callback_type
   ld(A,D,-16)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   imm(E,Tag)
   cmp F,1
   eq 1f
@@ -126,13 +126,13 @@ Lcollection_iterator:
 Lcollection_next:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_collection_next
   untag A
   mov C,A
   ld(B,C,8)
   addr(D,Lcollection_next)
   cmp B,D
-  ne Lthrow_type_error
+  ne Lthrow_collection_next_raw
   invoke(Lcollection_step)
   jump Lgenerator_result
 // Advance iterator C. Return the value in A and done in B.

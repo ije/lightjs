@@ -52,11 +52,11 @@ Lintl_date:
   cmp C,0
   ne Lintl_legacy_date
   cmp B,TmDuration
-  eq Lthrow_type_error
+  eq Lthrow_date_kind
   cmp B,TmZoned
   ne 2f
   cmp H,TmZoned
-  ne Lthrow_type_error
+  ne Lthrow_date_kind
 2:
   mov H,B
   mov G,A
@@ -84,19 +84,19 @@ Lintl_date:
   ld(A,A,INTL_timeStyle)
   imm(B,Tag)
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_date_kind
 3:
   cmp H,TmYearMonth
-  eq Lthrow_range_error
+  eq Lthrow_date_calendar
   cmp H,TmMonthDay
-  eq Lthrow_range_error
+  eq Lthrow_date_calendar
   ld(A,G,TEMPORAL_CAL)
   addr(B,Liso_calendar)
   keep(G,H)
   invoke(Lstring_compare)
   take(G,H)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_date_calendar
   jump Lintl_adjust
 Lintl_legacy_date:
   mov A,G
@@ -123,7 +123,7 @@ Lintl_adjust:
   ne 1f
   ld(D,B,480)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_date_kind
   ld(D,G,TEMPORAL_ZONE)
   st(D,B,INTL_timeZone)
   imm(D,0)
@@ -158,10 +158,10 @@ Lintl_adjust:
   eq 3f
   ld(A,R,72)
   cmp A,38
-  eq Lthrow_type_error
+  eq Lthrow_date_kind
   ld(A,B,INTL_timeStyle)
   cmp A,C
-  eq Lthrow_type_error
+  eq Lthrow_date_kind
 3:
   addr(A,Lintl_time_mask)
   st(A,R,112)
@@ -183,15 +183,15 @@ Lintl_adjust:
   eq Lintl_adjust_result
   ld(A,R,72)
   cmp A,38
-  eq Lthrow_type_error
+  eq Lthrow_date_kind
   ld(A,B,INTL_dateStyle)
   cmp A,C
-  eq Lthrow_type_error
+  eq Lthrow_date_kind
   jump Lintl_adjust_result
 Lintl_date_legacy:
   ld(A,B,INTL_timeStyle)
   cmp A,C
-  ne Lthrow_type_error
+  ne Lthrow_date_kind
   ld(A,B,INTL_dateStyle)
   cmp A,C
   ne Lintl_adjust_result
@@ -217,7 +217,7 @@ Lintl_date_legacy:
 Lintl_time_legacy:
   ld(A,B,INTL_dateStyle)
   cmp A,C
-  ne Lthrow_type_error
+  ne Lthrow_date_kind
   ld(A,B,488)
   cmp A,0
   ne 1f
@@ -292,7 +292,7 @@ Lintl_to_ms:
   plus(C,D)
   plus(D,D)
   cmp C,D
-  hi Lthrow_range_error
+  hi Lthrow_time
 2:
 Lintl_offset:
   ld(B,R,64)

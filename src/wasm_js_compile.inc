@@ -19,7 +19,7 @@ Lwasm_load:
   entry
   mov R,C
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   keep(D,F)
   invoke(Lwasm_collect)
   take(D,F)
@@ -57,13 +57,13 @@ Lwasm_load:
   mov A,E
   invoke(Lis_object)
   take(A,B)
-  lo Lthrow_type_error
+  lo Lthrow_wasm_type
 1:
   keep(E,E)
   cmp B,WasmModule
   eq Lwasm_instance
   cmp R,WasmInstance
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
 2:
   keep(A,B)
   imm(A,Tag)
@@ -96,7 +96,7 @@ Lwasm_load:
   cmp B,TypedMarker
   eq 1f
   cmp B,ViewMarker
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
 1:
   imm(C,0)
   byte(e,A,TYPED_BAD)
@@ -128,6 +128,7 @@ Lwasm_load:
 1:
   cmp A,0
   eq 1f
+  addr(A,Ltext_wasm_module)
   imm(B,WasmCompileError)
   jump Lraise_error
 1:
@@ -172,10 +173,12 @@ Lwasm_wrap:
   leave
 
 Lwasm_runtime_error:
+  addr(A,Ltext_wasm_trap)
   imm(B,WasmRuntimeError)
   jump Lraise_trap
 
 Lwasm_link_error:
+  addr(A,Ltext_wasm_link)
   imm(B,WasmLinkError)
   jump Lraise_error
 

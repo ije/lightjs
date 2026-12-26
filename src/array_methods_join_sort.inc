@@ -31,7 +31,7 @@ Larray_string:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   invoke(Lpool_text)
   untag A
   leave
@@ -114,12 +114,12 @@ Larray_join_throw:
   ne 9f
   imm(C,ArrTag)
   cmp B,C
-  hs Lthrow_type_error
+  hs Lthrow_callback
   mov A,B
   jump 8f
 9:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   keep(A,B)
   ld(A,R,ARRAY_METHOD_X)
   keep(A,A)
@@ -222,11 +222,11 @@ Larray_sort:
   ne 1f
   imm(B,0xffffffff)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_array_length
 1:
   imm(B,DENSE_MAX)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_array_length
   // A typed array sorts its numbers without calls.
   ld(E,R,ARRAY_METHOD_VIEW)
   jz(E,1f)
@@ -630,7 +630,7 @@ Larray_iterator:
   mov B,A
   minus(B,E)
   cmp B,1
-  ls Lthrow_type_error
+  ls Lthrow_to_object
   keep(A,C)
   imm(B,56)
   invoke(Lallocate_object)
@@ -659,11 +659,11 @@ Larray_iterator_step:
   entry
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_array_next
   untag A
   ld(B,A,8)
   cmp B,ArrayNext
-  ne Lthrow_type_error
+  ne Lthrow_array_next_raw
   mov E,A
   ld(A,E,32)
   imm(B,Tag)
@@ -679,7 +679,7 @@ Larray_iterator_step:
   ne 1f
   byte(c,B,TYPED_BAD)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(C,B,TYPED_COUNT)
   mov B,A
   mov A,C

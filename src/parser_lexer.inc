@@ -252,7 +252,7 @@ Llex_skip:
   ne 3f
   byte(a,P,2)
   cmp A,46
-  ne Lcompile_reject
+  ne Lreject_dot
   plus(P,3)
   imm(K,TOK_SPREAD)
   ret
@@ -271,7 +271,7 @@ Llex_skip:
   ne 11f
   ld(A,S,SOURCE)
   cmp P,A
-  ne Lcompile_reject
+  ne Lreject_illegal
   jump Llex_line_comment
 11:
   cmp A,128
@@ -282,19 +282,19 @@ Llex_skip:
   plus(B,A)
   byte(a,B,0)
   cmp A,3
-  ne Lcompile_reject
+  ne Lreject_illegal
 12:
   entry
   // Include # in the interned spelling so ordinary names never collide.
   invoke(Llex_name)
   ld32(b,A,NAME_LENGTH)
   cmp B,1
-  eq Lcompile_reject
+  eq Lreject_illegal
   imm(K,TOK_PRIVATE)
   leave
 3:
   cmp A,10
-  ne Lcompile_reject
+  ne Lreject_illegal
   imm(K,TOK_EOF)
   ret
 // A non-ASCII space, line terminator or name start.
@@ -350,7 +350,7 @@ Llex_line_comment:
 3:
   byte(a,P,0)
   cmp A,0
-  eq Lcompile_reject
+  eq Lreject_illegal
   lex_line_break 5f
   plus(P,1)
   cmp A,42

@@ -30,10 +30,10 @@ Lhost_timer:
   ls Lclear_timer
 1:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_callback
   ld(A,D,-16)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   cmp C,QueueMicrotask
   eq Lqueue_microtask
   imm(A,0)
@@ -358,14 +358,14 @@ Lclear_timer:
 // Each node holds next, previous and the tagged Promise.
 Lasync_op:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_string_argument
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_string_argument
   imm(E,ArrTag)
   cmp A,E
-  hs Lthrow_type_error
+  hs Lthrow_string_argument
   untag A
   addr(C,Lempty)
   cmp F,2
@@ -375,9 +375,9 @@ Lasync_op:
   cmp F,G
   eq 1f
   cmp F,B
-  lo Lthrow_type_error
+  lo Lthrow_string_argument
   cmp F,E
-  hs Lthrow_type_error
+  hs Lthrow_string_argument
   mov C,F
   untag C
 1:
@@ -395,7 +395,7 @@ Lasync_op:
   cmp A,0
   eq Lthrow_limit
   cmp A,1
-  ne Lthrow_type_error
+  ne Lthrow_unsupported
   take(A,D)
   ld(B,S,ASYNC_ROOTS)
   st(B,D,0)

@@ -18,8 +18,8 @@ Lmath_half:
 // limbs cover 2^53 finite doubles, even when partial sums overflow.
 Lmath_sum:
   cmp F,0
-  eq Lthrow_type_error
-  check_stack fail=Lthrow_limit
+  eq Lthrow_no_iterable
+  check_stack
   ld(A,D,-16)
   minus(SP,608)
   mov B,SP
@@ -131,11 +131,11 @@ Lsum_next:
 Lsum_invalid:
   addr(A,Literation_throw)
   protect
-  jump Lthrow_type_error
+  jump Lthrow_sum
 Lsum_overflow:
   addr(A,Literation_throw)
   protect
-  jump Lthrow_range_error
+  jump Lthrow_sum_size
 Lsum_special:
   cmp B,0
   eq 1f

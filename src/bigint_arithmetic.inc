@@ -6,7 +6,7 @@ Lbigint_unary:
   leave
 1:
   cmp R,43
-  eq Lthrow_type_error
+  eq Lthrow_bigint_number
   big_words C,A
   plus(C,2)
   keep(A,A)
@@ -52,7 +52,7 @@ Lbigint_unary:
   jump 3f
 1:
   cmp R,126
-  ne Lthrow_type_error
+  ne Lthrow_bigint_number
   ld(B,S,BIG_N)
   plus(B,A)
   imm(C,-1)
@@ -139,7 +139,7 @@ Lbigint_sized:
   cmp R,94
   eq 2f
   cmp R,124
-  ne Lthrow_type_error
+  ne Lthrow_bigint_shift
 2:
   mov A,P
   mov B,K
@@ -189,7 +189,7 @@ Lbigint_power_size:
   cell_ptr E
   ld(F,E,8)
   cmp F,0
-  ne Lthrow_range_error
+  ne Lthrow_bigint_exponent
   ld(G,E,0)
   imm(H,0)
   cmp G,0
@@ -230,7 +230,7 @@ Lbigint_power_size:
   mov C,H
   shrq(C,32)
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_bigint_size
   mov C,G
   product C,H
   shrq(C,5)
@@ -268,7 +268,7 @@ Lbigint_shift_size:
   cmp T,0
   eq Lbigint_sized
   cmp G,8
-  hi Lthrow_range_error
+  hi Lthrow_bigint_size
   shrq(H,5)
   plus(C,H)
   plus(C,1)
@@ -564,7 +564,7 @@ Lbigint_divide:
   invoke(Llimbs_pack)
   mov R,C
   minus(R,K)
-  jz(R,Lthrow_range_error)
+  jz(R,Lthrow_bigint_zero)
   mov A,P
   invoke(Lbigint_len)
   mov B,P

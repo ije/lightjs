@@ -268,7 +268,7 @@ Lto_number:
   lo 1f
   entry
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   jump 3f
 2:
   entry
@@ -286,7 +286,7 @@ Lto_number:
   hs 4f
   minus(A,B)
   cmp A,Primitive
-  hs Lthrow_type_error
+  hs Lthrow_to_number
   cmp A,0
   eq 2f
   cmp A,3

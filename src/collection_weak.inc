@@ -3,11 +3,11 @@
 Lweak_deref:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_deref_receiver
   untag A
   ld(B,A,8)
   cmp B,WeakRefCtor
-  ne Lthrow_type_error
+  ne Lthrow_deref_receiver_raw
   ld(B,S,REALM_ROOT)
   ld(B,B,WEAK_EPOCH)
   st(B,A,40)
@@ -84,18 +84,18 @@ Lfinal_job:
 Lfinal_method:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_final_receiver
   mov G,A
   untag G
   ld(B,G,8)
   cmp B,FinalCtor
-  ne Lthrow_type_error
+  ne Lthrow_final_receiver
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_final_target
   mov H,D
   ld(E,H,-16)
   invoke(Lweak_key)
-  ne Lthrow_type_error
+  ne Lthrow_final_target
   cmp C,FinalUnregister
   eq 5f
   mov B,E
@@ -105,7 +105,7 @@ Lfinal_method:
   lo 1f
   ld(A,H,-32)
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_final_holdings
   cmp F,3
   lo 1f
   ld(E,H,-48)
@@ -113,7 +113,7 @@ Lfinal_method:
   cmp E,D
   eq 1f
   invoke(Lweak_key)
-  ne Lthrow_type_error
+  ne Lthrow_final_token
   ld(A,H,-32)
 1:
   record_cell D,-40

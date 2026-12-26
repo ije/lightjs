@@ -8,7 +8,7 @@ Lregexp_check_object:
   hs 1f
   entry
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_regexp_exec
   leave
 1:
   ret
@@ -51,7 +51,7 @@ Lregexp_write_index:
   ldr D,[D,40]
   ldr E,[D,24]
   tst E,WRITABLE
-  eq Lthrow_type_error
+  eq Lthrow_last_index
   str A,[D,16]
   ret
 1:
@@ -60,7 +60,7 @@ Lregexp_write_index:
   string_key Lregexp_last_key
   invoke(Lset_index_value)
   cmp D,-1
-  eq Lthrow_type_error
+  eq Lthrow_last_index
   leave
 
 // RegExpExec takes the receiver in A and the subject in B.
@@ -92,7 +92,7 @@ Lregexp_exec_with:
 2:
   leave
 1:
-  regexp_is B,C,D,Lthrow_type_error
+  regexp_is B,C,D,Lthrow_regexp_receiver
   mov A,E
   imm(C,RegExpExec)
   invoke(Lregexp_run)
@@ -210,7 +210,7 @@ Lregexp_plain_flags:
 Lregexp_symbol:
   invoke(Lregexp_check_object)
   minus(SP,160)
-  check_stack fail=Lthrow_limit
+  check_stack
   st(R,SP,24)
   mov R,SP
   st(A,R,0)
@@ -516,11 +516,11 @@ Lregexp_iter_next:
   shrq(A,48)
   imm(B,0xfffd)
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_regexp_receiver
   untag R
   ld(B,R,8)
   cmp B,RegExpNext
-  ne Lthrow_type_error
+  ne Lthrow_regexp_receiver
   ld(A,R,56)
   cmp A,0
   ne 3f

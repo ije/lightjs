@@ -8,7 +8,7 @@ Lwasm_alloc_memory:
   mov C,B
   low32 C
   cmp C,MaxMemoryPages
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   ld(D,R,Shared)
   jz(D,1f)
   mov A,S
@@ -16,7 +16,7 @@ Lwasm_alloc_memory:
   imm(C,0)
   system(js_shared_memory)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_wasm_range
   leave
 1:
   shrq(B,32)
@@ -28,7 +28,7 @@ Lwasm_alloc_memory:
   mov A,S
   system(js_wasm_alloc)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_wasm_range
   ld(B,R,MemBound)
   st(B,A,MemBound)
   st(A,A,MemRecord)
@@ -227,15 +227,15 @@ Lwasm_growable:
 Lwasm_resize:
   ld(D,B,TB_MAX)
   cmp A,D
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   ld(D,B,TB_SIZE)
   cmp A,D
-  lo Lthrow_range_error
+  lo Lthrow_wasm_range
   minus(A,D)
   mov D,A
   mask(D,65535)
   cmp D,0
-  ne Lthrow_range_error
+  ne Lthrow_wasm_range
   ld(C,B,TB_BYTES)
   mov B,A
   shrq(B,16)
@@ -243,7 +243,7 @@ Lwasm_resize:
   ld(A,C,WASM_POINTER)
   invoke(Lwasm_grow)
   cmp A,-1
-  eq Lthrow_range_error
+  eq Lthrow_wasm_range
   imm(A,Tag)
   jump Ldispatch_done
 
@@ -432,7 +432,7 @@ Lwasm_address_type:
   addr(B,Lwasm_i64)
   system(strcmp)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   imm(A,1)
   leave
 1:
@@ -474,7 +474,7 @@ Lwasm_memory_new:
   st(B,R,MemBound)
   ld(B,R,Pages)
   cmp B,A
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   shlq(A,32)
   bits(A,B)
   st(A,R,Pages)
@@ -485,7 +485,7 @@ Lwasm_memory_new:
   st(A,R,Shared)
   ld(B,R,MemBound)
   cmp A,B
-  hi Lthrow_type_error
+  hi Lthrow_wasm_type
   mov A,R
   invoke(Lwasm_alloc_memory)
   plus(SP,48)
@@ -514,21 +514,21 @@ Lwasm_page_value:
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
-  hs Lthrow_type_error
+  hs Lthrow_wasm_type
   invoke(Larray_integer)
   cmp A,0
-  negv Lthrow_type_error
+  negv Lthrow_wasm_type
   mov B,A
   shrq(B,32)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   cmp A,65536
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   leave
 1:
   invoke(Lwasm_u64)
   cmp A,MaxMemoryPages
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
   leave
 
 // Address arguments must fit in u64 before conversion to a guest index.
@@ -540,10 +540,10 @@ Lwasm_u64:
   cell_ptr H
   ld(B,H,0)
   cmp B,16
-  hi Lthrow_type_error
+  hi Lthrow_wasm_type
   ld(B,H,8)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
 1:
   leave
 
@@ -554,20 +554,20 @@ Lwasm_memory_method:
   untag A
   ld(B,A,8)
   cmp B,WasmMemory
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   cmp R,WasmGrow
   mov C,R
   ld(R,A,32)
   ne Lwasm_buffer
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   ld(A,E,-16)
   invoke(Lwasm_page_value)
   mov B,A
   mov A,R
   invoke(Lwasm_grow)
   cmp A,-1
-  eq Lthrow_range_error
+  eq Lthrow_wasm_range
   ld(B,R,MemRecord)
   ld(B,B,Memory64)
 Lwasm_index_result:
@@ -593,10 +593,10 @@ Lwasm_buffer:
   ne 1f
   ld(B,R,MemRecord)
   ld(B,B,MemBound)
-  jz(B,Lthrow_type_error)
+  jz(B,Lthrow_wasm_type)
   imm32 D,MaxMemoryPages+1
   cmp B,D
-  hi Lthrow_range_error
+  hi Lthrow_wasm_range
 1:
   ld(A,R,MemBuffer)
   jz(A,1f)

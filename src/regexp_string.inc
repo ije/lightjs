@@ -96,7 +96,7 @@ Lregexp_string:
   imm(B,Tag)
   minus(C,B)
   cmp C,1
-  ls Lthrow_type_error
+  ls Lthrow_regexp_global_name
   imm(C,Template)
   invoke(Lunary)
   untag A
@@ -104,7 +104,7 @@ Lregexp_string:
 1:
   byte(b,A,0)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_regexp_global_name
   plus(A,1)
   cmp B,103
   ne 1b
@@ -148,17 +148,17 @@ Lregexp_string:
   ne 2f
   ld(A,SP,0)
   regexp_is A,B,C,Lregexp_string_default
-  jump Lthrow_type_error
+  jump Lthrow_regexp_argument_name
 2:
   invoke(Lis_truthy)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_regexp_argument_name
   jump Lregexp_string_default
 1:
   cmp C,1
   ls Lregexp_string_default
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   take(E,H)
   take(B,F)
   keep(A,E)
@@ -220,7 +220,7 @@ Lregexp_string_default:
   imm(C,At)
   invoke(Lbinary)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   take(B,R)
   take(C,R)
   keep(A,B)
@@ -233,7 +233,7 @@ Lregexp_string_default:
 
 Lregexp_test_method:
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_regexp_receiver
   keep(A,R)
   imm(A,Tag)
   cmp F,0
@@ -272,10 +272,10 @@ Lregexp_test_method:
   cmp A,B
   eq Lreturn_false
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_regexp_exec
   jump Lreturn_true
 2:
-  regexp_is B,C,D,Lthrow_type_error
+  regexp_is B,C,D,Lthrow_regexp_receiver
 3:
   mov A,E
   imm(C,RegExpTest)

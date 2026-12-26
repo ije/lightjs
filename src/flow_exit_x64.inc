@@ -264,8 +264,8 @@ Lflow_derived:
   mov [S+INTERP_PC],J
   sub A,S
   cmp A,SCRIPT_SIZE
-  jb Lthrow_reference_error
-  jmp Lthrow_type_error
+  jb Lthrow_this_missing
+  jmp Lthrow_derived_result
 // An inlined function returned after an exit. K, J and P are those of the
 // caller and SP points at its new object.
 Lflow_constructed:

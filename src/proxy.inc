@@ -18,7 +18,7 @@ Lproxy_new:
 Lproxy_create:
   entry
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_proxy_object
   mov R,C
   ld(A,D,-16)
   ld(B,D,-32)
@@ -29,14 +29,14 @@ Lproxy_create:
   mov A,B
   invoke(Lcallable)
   take(A,B)
-  ne Lthrow_type_error
+  ne Lthrow_proxy_object
 1:
   invoke(Lcallable)
   imm(D,FnTag)
   eq 2f
   imm(D,ObjTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_proxy_object
 2:
   keep(A,B)
   keep(D,D)
@@ -118,14 +118,20 @@ Lproxy_array:
   untag A
   ld(A,A,48)
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_revoked_array
   jump Lis_array
 Lproxy_delete:
+  keep(A,B)
   mov C,A
   mov A,B
   mov B,C
   imm(C,RefDelete)
-  jump Lproxy_op
+  invoke(Lproxy_call)
+  // The trap can delete too.
+  take(B,C)
+  st(B,S,DELETE_KEY)
+  st(C,S,DELETE_OBJECT)
+  leave
 
 // A = proxy, B = property key, E = value, G = receiver, C = Reflect operation.
 Lproxy_call:
@@ -232,10 +238,12 @@ Lproxy_define:
   mov A,C
   imm(C,RefDefine)
 Lproxy_mutate:
+  keep(C,B)
   invoke(Lproxy_call)
+  take(C,D)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_mutate
   mov A,R
   leave
 
@@ -268,7 +276,7 @@ Lproxy_integrity:
   cmp R,IsSealed
   hs 2f
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_prevent
   jump 3f
 2:
   cmp A,B
@@ -333,7 +341,7 @@ Lproxy_integrity:
   invoke(Lproxy_call)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_proxy_freeze
 7:
   take(B,D)
   plus(B,8)

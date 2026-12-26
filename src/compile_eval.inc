@@ -2,16 +2,11 @@
 // record of the call site (see Lgen_snapshot). Returns the descriptor of
 // the code in A.
 Lcompile_eval:
-  // The site starts with a strict bit, 2 for an invalid literal, or the
-  // descriptor of a precompiled literal. Each run gets a fresh frame.
+  // The site starts with a strict bit or the descriptor of a precompiled
+  // literal. Each run gets a fresh frame.
   ld(C,B,0)
   cmp C,1
   ls 1f
-  cmp C,2
-  ne 11f
-  imm(B,SyntaxErr)
-  jump Lraise_error
-11:
   mov A,C
   ret
 1:
@@ -194,14 +189,15 @@ Lcompile_eval_recycle:
   system(js_vm_recycle)
   ld(R,S,SCRIPT_DESC)
   jump 1f
-// Invalid source is a runtime exception only if this eval executes.
+// Invalid source is a runtime exception only if this eval executes. Keep the
+// strict bit of the site, so that the eval compiles it again.
 Lcompile_eval_early:
+  ld(R,A,0)
   ld(A,A,-40)
   mov SP,A
   ld(A,S,ARENA)
   imm(B,ARENA_SIZE)
   system(js_vm_release)
-  imm(R,2)
 1:
   ld(B,S,SOURCE)
   compile_eval_restore
@@ -245,10 +241,6 @@ Lcompile_eval_fail:
   jump Lraise
 13:
   compile_eval_restore
-  cmp R,-1
-  ne 1f
-  imm(R,SyntaxErr)
-1:
   mov B,R
   take(P,K)
 #ifdef __aarch64__
@@ -257,6 +249,9 @@ Lcompile_eval_fail:
   pop R
   add SP,8
 #endif
+  cmp B,-1
+  eq Lraise_syntax
+  ld(A,S,SYNTAX_MESSAGE)
   jump Lraise_error
 
 // Build the functions and scopes that eval code sees from the record at

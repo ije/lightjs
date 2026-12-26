@@ -383,7 +383,7 @@ Lasync_iter_dispose:
   leave
 1:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   keep(A,R)
   mov B,SP
   imm(A,0)
@@ -461,7 +461,7 @@ Lasync_request:
   leave
 4:
   mov R,A
-  addr(A,Lempty)
+  addr(A,Ltext_async_receiver)
   imm(B,TypeErr)
   invoke(Lmake_error)
   mov C,R
@@ -486,7 +486,7 @@ Lasync_open:
   leave
 1:
   ld(B,R,16)
-  invoke(Literation_call)
+  invoke(Literation_begin)
   st(A,R,16)
   mov B,A
   addr(A,Literation_next_key)
@@ -515,7 +515,7 @@ Lasync_close:
   cmp B,0
   eq 1f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
   mov R,A
   mov B,R
   addr(A,Literation_done_key)
@@ -691,7 +691,7 @@ Lsync_close_failed:
 Lasync_value:
   entry
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
   jump Literation_check
 
 // A sync iterator awaits its value. An async iterator awaits the step result.
@@ -766,9 +766,9 @@ Lasync_step:
 7:
   // The inner iterator had no throw method and is closed now.
   cmp B,7
-  eq Lthrow_type_error
+  eq Lthrow_iterator_throw
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
   keep(B,R)
   mov B,A
   mov R,A

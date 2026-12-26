@@ -9,14 +9,14 @@ Lwasm_kind_names:
 .p2align 2
 Lwasm_describe:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   mov G,D
   ld(A,G,-16)
   invoke(Lrequire_object)
   untag A
   ld(B,A,8)
   cmp B,WasmModule
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(A,A,32)
   imm(B,0)
   keep(C,B)
@@ -28,7 +28,7 @@ Lwasm_describe:
   cmp C,WasmModuleExports
   eq 2f
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_wasm_type
   ld(B,A,CustomFirst)
   st(B,R,0)
   ld(A,G,-32)

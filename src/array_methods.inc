@@ -328,7 +328,7 @@ Ltyped_array_methods:
   mov E,A
   minus(E,B)
   cmp E,1
-  ls Lthrow_type_error
+  ls Lthrow_array_receiver
   imm(E,ArrTag)
   cmp A,E
   hs 3f
@@ -350,7 +350,7 @@ Ltyped_array_methods:
   cmp A,B
   eq 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_comparator
 1:
   ld(A,R,ARRAY_METHOD_OBJ)
 2:
