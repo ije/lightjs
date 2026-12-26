@@ -153,19 +153,6 @@ Lscan_unsynced:
   take(A,T)
   leave
 
-#ifdef __aarch64__
-// Map the first two letters of a name to a bit of OBJECT_KEYS_MASK.
-.macro first_letters dst,key,tmp
-  ldrb \tmp,[\key]
-  cbz \tmp,971f
-  ldrb \tmp,[\key,1]
-  lsl \tmp,\tmp,2
-971:
-  ldrb \dst,[\key]
-  add \dst,\dst,\tmp
-.endm
-#endif
-
 // Cache both hits and misses on a prototype while its descriptor list
 // head and deletion epoch agree. F = cache entry on a miss.
 .macro scan_cached list,miss

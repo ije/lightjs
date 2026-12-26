@@ -76,6 +76,16 @@ Lgen_check_parameters:
   plus(A,1)
   st(A,R,FUNC_NLOCALS)
 1:
+  // Reads from this register pass FRAME_THIS to a getter.
+  ld(B,R,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_SUPER)
+  jz(B,1f)
+  imm(B,-1)
+  minus(B,A)
+  st(B,R,FUNC_HOME)
+  plus(A,1)
+  st(A,R,FUNC_NLOCALS)
+1:
   st(A,S,GEN_TEMP)
   // The frame covers all parameters.
   ld(B,R,FUNC_NPARAMS)

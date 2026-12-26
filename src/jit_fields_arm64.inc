@@ -190,7 +190,22 @@ Ljit_watch_chain:
   mov x30,x14
   cbnz x12,90f
 91:
+  // The slot belongs to a descriptor. Other keys do not matter.
+  ldr x0,[x9]
+  ldur x0,[x0,PROP_KEY-PROP_VALUE]
+// Watch prototypes for changes of one key.
+// In:  x0 = raw key, x10 = object, x11 = number of further objects in the
+//      chain record x9
+// Out: x0 = 0 if one cannot be watched
+// Clobbers: x9-x15 and flags
+Ljit_depend_key:
+  key_bit 14,x0,15
+  mov x0,x14
+  b 1f
+// The same for changes of any key.
 Ljit_depend:
+  mov x0,-1
+1:
   add x12,CTX,0x3000
   add x12,x12,JIT_DEPS-0x3000
   ldr x13,[CTX,JIT_NDEPS]
@@ -199,19 +214,35 @@ Ljit_depend:
   b.HS 90f
   add x9,x9,16
 92:
+  // Code for a prototype that keeps changing checks the epoch instead.
+  stp x16,x17,[sp,-16]!
+  proto_cell x14,x10,x15,x16
+  cbz x14,1f
+  ldr w14,[x14,PROTO_CELL_CHANGES]
+1:
+  ldp x16,x17,[sp],16
+  cmp x14,PROTO_CHANGES
+  b.HS 90f
   mov x14,0
 93:
+  add x15,x12,x14,lsl 4
   cmp x14,x13
   b.EQ 94f
-  ldr x15,[x12,x14,lsl 3]
+  ldr x15,[x15]
   cmp x15,x10
   b.EQ 95f
   add x14,x14,1
   b 93b
 94:
-  str x10,[x12,x13,lsl 3]
+  stp x10,x0,[x15]
   add x13,x13,1
+  b 951f
 95:
+  add x15,x12,x14,lsl 4
+  ldr x14,[x15,8]
+  orr x14,x14,x0
+  str x14,[x15,8]
+951:
   cbz x11,96f
   ldr x10,[x9],24
   sub x11,x11,1

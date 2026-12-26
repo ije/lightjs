@@ -33,17 +33,19 @@ Lvector_local:
 Lvector_global:
   cmp w26, #OpGlobalGet
   b.eq 1f
-  ldrb w0, [x1, #4]
-  cbz w0, Lbad
   vector_pop 0
-1:
-  emit_offset 0
-  cmp w26, #OpGlobalGet
-  b.eq 2f
-  emit str q0, [x25, x0, lsl #4]
+  bl Lglobal_slot
+  template str q0, [x0]
+  orr w16, w16, w6, lsl #5
+  orr w16, w16, w27, lsl #10
+  str w16, [x22], #4
   b Lop
-2:
-  emit ldr q0, [x25, x0, lsl #4]
+1:
+  bl Lglobal_slot
+  template ldr q0, [x0]
+  orr w16, w16, w6, lsl #5
+  orr w16, w16, w27, lsl #10
+  str w16, [x22], #4
   b Lvector_push
 Lvector_select:
   // A true condition leaves the first operand in place.

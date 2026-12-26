@@ -1,3 +1,14 @@
+// Set the zero flag while this has no value: undefined or a raw closure.
+.macro this_unbound reg,tmp
+  mov \tmp,\reg
+  shrq(\tmp,48)
+  cmp \tmp,0
+  eq 979f
+  imm(\tmp,Tag)
+  cmp \reg,\tmp
+979:
+.endm
+
 // Stage the decorators in the same order as the shared class runtime.
 Linterp_decorate:
   ld(B,G,-8)
@@ -57,29 +68,27 @@ Linterp_super_base:
   ld(D,C,8)
   jump Lsuper_home
 
-// In: K = frame, PC saved
-// Out: C = prototype of the home object
-Linterp_super_load:
-  entry
-  invoke(Linterp_super_base)
-  leave
-
-// Read a property of the prototype of the home object for this.
-// In: A = tagged name, C = prototype, K = frame, PC saved
-// Out: A = value
-// Clobbers: B, C, D, E, F, G, H, T
-// Preserves: P, K, J, S, R
-Linterp_super_value:
-  entry
-  ld(B,K,FRAME_THIS)
-  keep(C,B)
-  keep(A,A)
-  mov B,SP
-  invoke(Lsuper_read)
-  plus(SP,32)
-  leave
-
 Linterp_super_read:
+#ifdef __aarch64__
+  // Methods read cached data without a call.
+  ldr E,[K,FRAME_CONSTS]
+  ldr E,[E,CODE_HDR_DESC]
+  ldr A,[E,FLAGS]
+  mov B,LEXICAL+IS_CLASS
+  tst A,B
+  b.NE 1f
+  ldr C,[K,SELF]
+  untag C
+  ldr C,[C,HOME_OBJECT]
+  cbz C,1f
+  untag C
+  ldr B,[C,PROTO]
+  mov A,R
+  member_load 1f
+  mov R,A
+  interp_next
+1:
+#endif
   st(J,S,INTERP_PC)
   invoke(Linterp_super_base)
   imm(E,0)
@@ -122,6 +131,91 @@ Linterp_super_set:
   mask(C,D)
   jnz(C,Lthrow_type_error)
   jump Linterp_dispatch
+
+// Finish the instruction after a super().
+// In: R = its result, E = this in the frame of that call
+// Out: this is bound, R = this
+Linterp_bind_this:
+  mov A,R
+  invoke(Lis_object)
+  hs 2f
+  mov A,E
+  invoke(Lis_object)
+  hs 2f
+  st(J,S,INTERP_PC)
+  cmp R,E
+  eq Lthrow_reference_error
+  imm(D,Tag)
+  cmp R,D
+  eq Lthrow_reference_error
+  jump Lthrow_type_error
+2:
+  ld(D,K,FRAME_THIS)
+  this_unbound D,E
+  eq 3f
+  st(J,S,INTERP_PC)
+  jump Lthrow_reference_error
+3:
+  st(A,K,FRAME_THIS)
+  mov R,A
+  interp_next
+
+Linterp_check_this:
+  mov A,R
+  invoke(Lis_object)
+  lo 1f
+  interp_next
+1:
+  st(J,S,INTERP_PC)
+  jump Lthrow_reference_error
+
+Linterp_super_homeless:
+  st(J,S,INTERP_PC)
+  jump Lthrow_reference_error
+
+// Leave the only initializer function of the class in R, or run all of them.
+Linterp_class_fields:
+  ld(B,K,FRAME_CALLEE)
+  untag B
+  // Another construction can have fused the class of this frame.
+  mov C,B
+  fused_fields B,C,D
+  imm(R,Tag)
+  jz(B,2f)
+  // A run of fields stores them itself.
+  ld(C,B,0)
+  ld(D,B,8)
+  bits(C,D)
+  ld(D,B,32)
+  bits(C,D)
+  jnz(C,1f)
+  ld(C,B,24)
+  mask(C,7)
+  cmp C,4
+  ne 1f
+  ld(R,B,16)
+  interp_next
+1:
+  st(J,S,INTERP_PC)
+  ld(A,K,FRAME_THIS)
+  invoke(Lclass_fields)
+2:
+  interp_next
+
+// The prototype property of a class cannot change, but decorators can call
+// a class before it has its CLASS_HOME.
+// In: C = constructor
+// Out: R = prototype of its prototype
+Linterp_class_home:
+  st(J,S,INTERP_PC)
+  mov R,C
+  addr(B,Lproto_key)
+  imm(D,StrTag)
+  bits(B,D)
+  invoke(Llookup)
+  untag A
+  ld(R,A,PROTO)
+  interp_next
 
 #ifndef __aarch64__
 // Lsuper_bind binds the hidden receiver on the constructor dispatch frame.

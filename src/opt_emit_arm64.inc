@@ -74,6 +74,7 @@ Lopt_emit:
   orr w0,w0,w2,lsr 2
   str w0,[x1]
 91:
+  bl Ljit_deep_start
   bl Ljit_base
   // The caller already put the arguments and receiver in their homes.
   // A spill-free leaf reads them through x21 and keeps its native
@@ -85,7 +86,7 @@ Lopt_emit:
   orr x0,x0,x1
   ldr w1,[CTX,OPT_REGS+11*4]
   orr x0,x0,x1
-  ldr x1,[CTX,JIT_TRY]
+  ldr x1,[CTX,OPT_HANDLED]
   orr x0,x0,x1
   cbnz x0,99f
   ldr x11,[CTX,JIT_DESC]
@@ -418,14 +419,14 @@ Lopt_lower:
   sub x2,x2,x1
   cmp x2,0x60000
   b.HS Lopt_fail
+  cmp w28,OP_IterOpen
+  b.EQ Lopt_emit_open
   cmp w28,OP_JmpArrays
   b.NE 154f
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
-  opt_emit ldr x16,[x22,ARRAY_PROTO]
-  opt_emit ldr x17,[x22,ITER_ARRAY_PROTO]
-  opt_emit orr x16,x16,x17
+  opt_emit ldr x16,[x22,ITERATION_CHANGED]
   opt_emit cmp x16,0
   opt_guard NE
   b Lopt_advance
@@ -463,6 +464,12 @@ Lopt_lower:
 15:
   cmp w28,SSAOP_ARG
   b.EQ Lopt_arg
+  cmp w28,OP_SuperBase
+  b.EQ Lopt_emit_super
+  cmp w28,OP_CheckThis
+  b.EQ Lopt_emit_super
+  cmp w28,SSAOP_PINNED
+  b.EQ Lopt_emit_pinned
   cmp w28,SSAOP_FRESH_PROTO
   b.EQ Lopt_check_fresh
   cmp w28,SSAOP_CTOR
@@ -521,8 +528,10 @@ Lopt_lower:
   b.EQ Lopt_emit_number
   cmp w28,OP_IsType
   b.EQ Lopt_emit_type
-  cmp w28,OP_IsMethod
-  b.EQ Lopt_emit_method
+  cmp w28,OP_ToNumeric
+  b.EQ Lopt_emit_truth
+  cmp w28,SSAOP_LOOKUP
+  b.EQ Lopt_emit_lookup
   cmp w28,OP_InstanceOf
   b.EQ Lopt_emit_instance
   cmp w28,SSAOP_NIL
@@ -636,6 +645,8 @@ Lopt_lower:
   sub w0,w28,OP_GetNamedArray
   cmp w0,OP_GetNamedFn-OP_GetNamedArray
   b.LS Lopt_load_method
+  cmp w28,OP_GetNamedKind
+  b.EQ Lopt_load_method
   cmp w28,OP_GetNamedProto
   b.EQ Lopt_load_method
   cmp w28,OP_GetNamedChain
@@ -711,10 +722,12 @@ Lopt_advance:
 #include "opt_emit_loop_arm64.inc"
 #include "opt_emit_values_arm64.inc"
 #include "opt_emit_scope_arm64.inc"
+#include "opt_emit_super_arm64.inc"
 #include "opt_emit_guards_arm64.inc"
 #include "opt_emit_objects_arm64.inc"
 #include "opt_emit_fields_arm64.inc"
 #include "opt_emit_elements_arm64.inc"
+#include "opt_emit_view_arm64.inc"
 #include "opt_emit_numeric_arm64.inc"
 #include "opt_emit_math_arm64.inc"
 #include "opt_emit_return_arm64.inc"

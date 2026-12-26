@@ -75,6 +75,12 @@
   mov [rcx-4],eax
 .endm
 
+// Store eax in the 32-bit field that ends AFTER bytes before the code cursor.
+.macro stub_field after
+  .set Lstub_at,-4-(\after)
+  mov [r15+Lstub_at],eax
+.endm
+
 // Check the size of a template between two labels.
 .macro size_is first,last,n
 .if (\last-\first) != \n
@@ -441,6 +447,48 @@ Lref_emit:
   mov eax,[r14+RefResult]
   jmp Lhelper
 
+// Emit a call of the runtime for the instruction in RefOpcode.
+Lref_call:
+  mov ebx,[r14+RefOpcode]
+  mov rax,[r14+RefImm]
+  mov [rbp+MemImm],rax
+  jmp Lemit_runtime
+
+// The type check has popped the operand into slot rbx.
+Lemit_is_null:
+  take(G,H)
+  mov r10d,ebx
+  lea r9,[rip+Loperations]
+  add r9,(OpI64Eqz-OpI32Eqz)*8
+  jmp Lnumeric_popped
+
+// The index of type eax is in slot rbx.
+Lemit_table_get:
+  take(G,H)
+  mov r10d,ebx
+  mov edx,eax
+  mov ecx,0x8b
+  cmp eax,126
+  jne 1f
+  or ecx,RexW
+1:
+  push rcx
+  mov eax,r10d
+  call Lloc
+  call Lfold_get
+  pop rcx
+  xor edx,edx
+  call Lrm
+  push r15
+  emit LTentry_get,LTentry_get_end
+  mov edi,[r14+RefImm]
+  call Ltable_offset
+  pop rcx
+  mov [rcx+3],eax
+  mov eax,[r14+RefResult]
+  call Lpush_rax
+  jmp Lop
+
 // Access a struct field or array element that is not a vector, or read an array
 // length. The object is in slot r10, then an index, then a value to store.
 Lemit_access:
@@ -541,6 +589,18 @@ Lemit_access:
   mov eax,[r14+RefResult]
   jmp Lload_indexed
 
+LTentry_get:
+  mov rcx,[rdi+Patch32]
+  cmp rax,[rcx]
+  jb 1f
+  jmp qword ptr [rbp+TrapAt]
+1:
+  mov rcx,[rcx+TableData]
+  mov rax,[rcx+rax*8]
+LTentry_get_end:
+LTflag:
+  test eax,eax
+LTflag_end:
 LTobject:
   test rcx,rcx
   jnz 1f
@@ -560,16 +620,16 @@ LTindex_end:
 // The runtime stores the operand ref and a flag that selects the branch.
 Lemit_ref_branch:
   take(G,H)
+  cmp dword ptr [r14+RefForm],CAST_RUNTIME
+  jne Lemit_test_branch
   mov eax,r10d
   call Lspill
   mov r10d,ebx
   push rbx
-  mov ebx,[r14+RefOpcode]
-  mov rax,[r14+RefImm]
-  mov [rbp+MemImm],rax
-  call Lemit_runtime
+  call Lref_call
   lea eax,[r10+1]
   call Lreload
+Lemit_flag_branch:
   mov eax,[r14+RefDepth]
   call Ltarget_depth
   call Llabel_types
@@ -581,11 +641,17 @@ Lemit_ref_branch:
   push_type
 1:
   call Lpop_types
+  cmp dword ptr [r14+RefForm],CAST_RUNTIME
+  je 1f
+  emit LTflag,LTflag_end
+  jmp 2f
+1:
   mov eax,[rsp]
   add eax,17
   mov ecx,0x83|RexW|Imm8
   mov edx,7
   call Lrm
+2:
   mov word ptr [r15],0x840f
   mov dword ptr [r15+2],0
   add r15,6

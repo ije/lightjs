@@ -52,3 +52,14 @@
 // Values in the start map, which is GcMarks of the state record.
 #define GcOccupied 1
 #define GcMarked 2
+
+// How generated code tests the type of a reference
+#define CAST_RUNTIME 0
+#define CAST_OBJECT 1
+#define CAST_FUNC 2
+#define CAST_I31 3
+#define CAST_NULL 4
+
+// Frames of calls between JS and Wasm. TYPED_KIND to TYPED_DATA are in use too.
+#define WASM_CONVERT 48   // routine of a converter for all other types
+#define WASM_VALUE 56     // slot that it converts

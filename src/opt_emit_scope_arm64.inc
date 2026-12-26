@@ -1,5 +1,6 @@
 // x12 keeps a live value of x30 over the allocation.
 Lopt_emit_closure:
+  bl Lopt_handler_state
   ldr x8,[STA,NODE_IMM]
   ldr x0,[x8,FLAGS]
   tst x0,METHOD
@@ -33,7 +34,7 @@ Lopt_emit_closure:
 4:
   opt_emit ldr x17,[x20,FRAME_CONTEXT]
 5:
-  ldr x9,[x8,FNDESC_SKIP]
+  ldr w9,[x8,FNDESC_SKIP]
 1:
   cbz x9,2f
   opt_emit ldr x17,[x17]
@@ -241,23 +242,6 @@ Lopt_emit_load_in:
   mov w2,w0
   ldr w3,[STA,NODE_IMM]
   b Lopt_memory_form
-
-// Load the prototype of the home object of the closure in node A.
-Lopt_emit_super:
-  ldr w0,[STA,NODE_A]
-  mov w1,12
-  bl Lopt_src
-  mov w1,16
-  mov w2,w0
-  mov w3,28
-  opt_rrr eor x0,x0,x0
-  opt_emit ldr x16,[x16,HOME_OBJECT]
-  opt_emit and x16,x16,0xffffffffffff
-  mov w1,w24
-  mov w2,16
-  mov w3,PROTO
-  opt_mem ldr x0,[x0]
-  b Lopt_done
 
 // Load a context through the nearest one that is in a register.
 Lopt_emit_context:

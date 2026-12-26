@@ -278,7 +278,7 @@ Lgen_class:
   take(A,B)
   st(A,S,GEN_TEMP)
   take(A,B)
-  st(B,A,FUNC_FLAGS)
+  invoke(Lgen_restore_flags)
   leave
 
 // Encode literal arrays in a single constant. A child array points to
@@ -509,7 +509,8 @@ Lgen_literal_names:
   mov E,C
   mask(E,FUNC_FLAG_METHOD)
   jz(E,11f)
-  mask(C,FUNC_FLAG_SUPER)
+  imm32 E,(FUNC_FLAG_SUPER+FUNC_FLAG_SUPER_ARROW)
+  mask(C,E)
   jnz(C,2f)
 11:
   untag D

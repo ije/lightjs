@@ -367,25 +367,40 @@ Linit_miss:
   add \size,\size,32
 .endm
 
-// Use the capacity learned for prototype x15. Return the size in B and
-// the initial kind in D.
+// Use the capacity learned for prototype x15, or that of constructor [R].
+// Return the size in B and the initial kind in D.
 .macro fresh_layout
   shape_hint E,x15,F
   ldp F,G,[E]
+  cmp F,x15
+  eq 980f
+  ldr F,[R]
+  eor F,F,FUNCTION_TAG
+  ldr G,[F,8]
+  ldr C,[G,FLAGS]
+  tst C,DERIVED
+  ne 979f
+  ldr G,[G,FNDESC_CTOR_FIELDS]
+  tst C,IS_CLASS
+  eq 978f
+  ldr F,[F,INSTANCE_LIST]
+  cmp F,0
+  csel G,G,xzr,EQ
+978:
+  mov x16,x30
+  bl Lsize_layout
+  mov x30,x16
+  lo 980f
+979:
   mov B,32+SHAPE_FIELDS*8
   mov D,EMPTY_KIND
-  cmp F,x15
-  ne 981f
+  b 981f
+980:
+  mov D,EMPTY_KIND
   ldr B,[G,-16]
   add B,B,32
   orr D,D,G
 981:
-.endm
-
-.macro instance_list dst
-  ldr \dst,[R]
-  eor \dst,\dst,FUNCTION_TAG
-  ldr \dst,[\dst,INSTANCE_LIST]
 .endm
 
 // One plan per constructor, independent of the call site. Deletion,
@@ -429,17 +444,15 @@ Lplan_template:
   ccmp x9,0,0,LO
   ne 9f
   mov x10,C
-  adr x11,Lclass_default
 1:
   eor x12,x10,FUNCTION_TAG
   sub x13,x12,S
   cmp x13,SCRIPT_SIZE
   hs 9f
   ldr x13,[x12,8]
-  ldp x14,x15,[x13]
   ldr x13,[x13,FLAGS]
-  cmp x14,x11
-  ne Lplan_inherit_learn
+  tst x13,DEFAULT_CTOR
+  eq Lplan_inherit_learn
   ldr x14,[x12,INSTANCE_LIST]
   cbnz x14,9f
   tst x13,DERIVED

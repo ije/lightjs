@@ -240,15 +240,8 @@ Lregexp_test_method:
   eq 1f
   ld(A,D,-16)
 1:
-  // Flat text needs no conversion.
-  imm(B,StrTag)
-  xorq(B,A)
-  shrq(B,47)
-  cmp B,0
-  eq 1f
   imm(C,Template)
-  invoke(Lunary)
-1:
+  invoke(Lunary_code)
   st(A,SP,8)
   // Skip the lookup while exec is the built-in method.
   ld(A,SP,0)

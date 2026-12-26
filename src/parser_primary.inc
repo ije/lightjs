@@ -127,9 +127,8 @@ Lparse_primary_super:
   mask(D,FUNC_FLAG_ARROW)
   jnz(D,16b)
   bits(C,FUNC_FLAG_SUPER_ARROW)
-15:
-  bits(C,FUNC_FLAG_SUPER)
   st(C,B,FUNC_FLAGS)
+15:
   parse_node AST_SUPER_GET,32
   mov R,A
   imm(B,0)
@@ -147,6 +146,14 @@ Lparse_primary_super:
   invoke(Lparse_arguments)
   jump 14f
 11:
+  ld(B,S,PARSE_FN)
+  ld(C,B,FUNC_FLAGS)
+  mov D,C
+  mask(D,FUNC_FLAG_ARROW)
+  jnz(D,16f)
+  bits(C,FUNC_FLAG_SUPER)
+  st(C,B,FUNC_FLAGS)
+16:
   cmp K,91
   ne 12f
   invoke(Llex_next)

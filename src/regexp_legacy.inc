@@ -218,6 +218,7 @@ Lregexp_legacy:
   cmp A,0
   eq Lregexp_legacy_empty
   keep(C,R)
+  invoke(Lflatten)
   invoke(Lstring_units)
   take(C,R)
   cmp C,3

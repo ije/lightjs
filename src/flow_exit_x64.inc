@@ -172,10 +172,16 @@ Lflow_exit:
   mov [T+144],K
   mov [T+152],A
   mov qword ptr [T+160],0
-  lea A,[rip+Lflow_returned]
+  lea A,[rip+Lflow_each_returned]
   cmp word ptr [B+EF_KIND],FRAME_NEW
-  jne 81f
+  ja 81f
+  lea A,[rip+Lflow_returned]
+  jb 81f
   lea A,[rip+Lflow_constructed]
+  mov edx,[B+EF_DESC]
+  test qword ptr [S+C+FLAGS],DERIVED
+  jz 81f
+  lea A,[rip+Lflow_derived]
 81:
   mov [T+168],A
   mov A,[T+FRAME_THIS]
@@ -204,6 +210,17 @@ Lflow_exit:
 .p2align 3
 Lflow_tag_values:
   .quad ObjTag,ArrTag,FnTag
+
+// The stack is too deep for the code. J = start of the region
+Lflow_deep:
+  mov E,[K+FRAME_CONSTS]
+  mov E,[E+CODE_HDR_DESC]
+  mov A,[E+FNDESC_BASE_JIT]
+  test A,A
+  jz Linterp_dispatch
+  cmp J,[E+FNDESC_CODE]
+  jne Linterp_dispatch
+  jmp A
 
 // In: A = slot index over all frames, E = SP of the code, F = end of its
 // area, J = exit data, K = first frame
@@ -235,6 +252,20 @@ Lflow_address:
   mov A,E
   ret
 
+// The same for the constructor of a derived class, which returns its this
+// itself. A raw new.target is a this without an object.
+Lflow_derived:
+  mov T,ArrTag
+  cmp A,T
+  jae Lflow_returned
+  call Lcallable
+  je Lflow_returned
+  mov SP,[K+FRAME_SP]
+  mov [S+INTERP_PC],J
+  sub A,S
+  cmp A,SCRIPT_SIZE
+  jb Lthrow_reference_error
+  jmp Lthrow_type_error
 // An inlined function returned after an exit. K, J and P are those of the
 // caller and SP points at its new object.
 Lflow_constructed:
@@ -247,6 +278,39 @@ Lflow_returned:
   mov R,A
   mov SP,[K+FRAME_SP]
   jmp Ljit_continue
+
+// Allocate the map of failed guesses of a function. It lives as long as the
+// descriptor. The collector does not scan the compiled functions of the script.
+// In: G = descriptor, D = size, a multiple of 8
+// Out: A = zeroed memory, or 0
+// Clobbers: B, C, D, T, flags
+Lflow_feedback:
+  cmp G,[S+POOL_START]
+  jb 1f
+  mov A,[S+HEAP]
+  lea A,[A+D+64]
+  sub A,S
+  cmp A,SCRIPT_SIZE
+  ja 2f
+  mov B,D
+  jmp Lzero_cell
+1:
+  mov T,[S+SHAPE_NEXT]
+  lea B,[T+D]
+  mov A,B
+  sub A,[S+SHAPE_BASE]
+  cmp A,0x1000000-16
+  ja 2f
+  mov [S+SHAPE_NEXT],B
+  mov B,T
+  mov C,D
+  xor eax,eax
+  rep stosb
+  mov A,B
+  ret
+2:
+  xor A,A
+  ret
 
 // Count an exit. Too many of them remove the code. The next compilation
 // avoids the guesses that failed.
@@ -261,24 +325,14 @@ Lflow_count:
   mov A,[G+FNDESC_NOSPEC]
   test A,A
   jnz 1f
-  mov D,[G+FNDESC_CODE_END]
-  sub D,[G+FNDESC_CODE]
-  shr D,3
-  add D,8
-  and D,-8
-  mov T,[S+SHAPE_NEXT]
-  lea B,[T+D]
-  mov A,B
-  sub A,[S+SHAPE_BASE]
-  cmp A,0x1000000-16
-  ja 2f
-  mov [S+SHAPE_NEXT],B
-  mov [G+FNDESC_NOSPEC],T
-  xor eax,eax
-  push T
-  rep stosb
-  pop A
+  flow_map_size
+  add D,WAY_ROOM
+  call Lflow_feedback
+  test A,A
+  jz 2f
+  mov [G+FNDESC_NOSPEC],A
 1:
+  call Lflow_remember
   mov C,J
   sub C,[G+FNDESC_CODE]
   shr C,1
@@ -449,6 +503,37 @@ Lflow_empty:
   jmp 2b
 8:
   test SP,SP
+9:
+  ret
+
+// Find the prototype for the object of a derived constructor before super().
+// In: K = its frame
+// Out: ZF = 1 and A = object, or ZF = 0. Clobbers: C, T, flags
+Lflow_run_target:
+  mov C,[K+FRAME_THIS]
+  mov A,C
+  shr A,48
+  jnz 1f
+  mov A,[C+CLASS_HOME]
+  jmp 2f
+1:
+  cmp C,[S+JIT_AT_TAG]
+  jne 9f
+  // Lsuper_construct finds it in the same place.
+  mov C,[K+FRAME_CALLER]
+  mov T,[C+SELF]
+  untag T
+  mov T,[T+8]
+  add C,[T+FRAME_SIZE]
+  mov C,[C-8]
+  untag C
+  mov A,[C+PROTO]
+2:
+  mov C,A
+  sub C,[S+JIT_AT_OBJECT]
+  cmp C,SCRIPT_SIZE
+  jae 9f
+  cmp A,A
 9:
   ret
 
@@ -996,3 +1081,612 @@ Lflow_run_late:
   test D,D
   jz 8b
   jmp 1b
+
+// Out: D = result of function C for the number A
+Lflow_run_math:
+  flow_save
+  call Lmath_number
+  mov D,A
+  flow_restore
+  ret
+// Out: D = the smaller of the numbers in xmm0 and xmm14, or the larger one
+// if C = 1. Clobbers A, flags
+Lflow_run_extreme:
+  movq A,xmm0
+  movq D,xmm14
+  ucomisd xmm0,xmm14
+  jp 3f
+  je 2f
+  // The carry tells that A is smaller.
+  sbb eax,eax
+  xor eax,edx
+  test al,1
+  jz 1f
+  movq D,xmm0
+1:
+  ret
+2:
+  // Equal numbers differ only in the sign of zero.
+  test C,C
+  jz 1f
+  and D,A
+  ret
+1:
+  or D,A
+  ret
+3:
+  mov D,NaNValue
+  ret
+
+// In: C = string, D = index as a number
+// Out: D = number for the code unit
+Lflow_run_char:
+  flow_save
+  mov A,C
+  mov E,D
+  mov B,Tag
+  push E
+  push E
+  lea D,[SP+16]
+  mov F,1
+  mov C,ID_CHAR_CODE
+  call Lstring_methods
+  add SP,16
+  mov D,A
+  flow_restore
+  ret
+
+// Find a key that is an integer, an object or flat text.
+// In: A = key, C = raw Map or Set
+// Out: CF = 0 and T = entry or 0, or CF = 1 for the general lookup
+// Clobbers: D, T, xmm0, xmm14, flags. A = canonical key if CF = 0
+// Preserves: B, C, E, F, G, H, P, K, J, S, R
+Lflow_run_find:
+  mov T,[S+JIT_AT_TAG]
+  cmp A,T
+  jae 1f
+  movq xmm0,A
+  cvttsd2si ecx,xmm0
+  cvtsi2sd xmm14,ecx
+  ucomisd xmm0,xmm14
+  jp 9f
+  jne 9f
+  test ecx,ecx
+  jnz 11f
+  xor eax,eax
+11:
+  mov edi,ecx
+  shr edi,13
+  xor ecx,edi
+  jmp 5f
+1:
+  // A rope that was flattened keeps its text.
+  mov T,A
+  shr T,47
+  cmp edi,((StrTag>>47)&0x1ffff)+1
+  jne 1f
+  mov T,A
+  rope_node T
+  mov T,[T+24]
+  test T,T
+  jz 9f
+  mov A,StrTag
+  or A,T
+  jmp 2f
+1:
+  mov D,A
+  cmp edi,(StrTag>>47)&0x1ffff
+  je 2f
+  cmp edi,(ArrTag>>47)&0x1ffff
+  jb 9f
+  jmp 3f
+2:
+  call Lflow_run_hash
+3:
+  .irp bits,32,16,8,3
+    mov T,D
+    shr T,\bits
+    xor D,T
+  .endr
+5:
+  mov T,[C+COLLECTION_MASK]
+  test T,T
+  jz 8f
+  and T,D
+  shl T,3
+  add T,[C+COLLECTION_TABLE]
+  mov T,[T]
+  jmp 7f
+6:
+  cmp D,[T+COLLECTION_HASH]
+  je 1f
+61:
+  mov T,[T+COLLECTION_CHAIN]
+7:
+  test T,T
+  jz 8f
+  cmp A,[T+COLLECTION_KEY]
+  jne 6b
+8:
+  clc
+  ret
+9:
+  stc
+  ret
+1:
+  // Two flat texts with the same bytes are the same key.
+  push B
+  push E
+  push D
+  mov B,StrTag
+  mov D,[T+COLLECTION_KEY]
+  xor D,B
+  xor B,A
+  mov E,B
+  or E,D
+  shr E,47
+  jnz 3f
+2:
+  mov r8b,[B]
+  cmp r8b,[D]
+  jne 3f
+  inc B
+  inc D
+  test r8b,r8b
+  jnz 2b
+  pop D
+  pop E
+  pop B
+  jmp 8b
+3:
+  pop D
+  pop E
+  pop B
+  jmp 9b
+
+// In: A = tagged flat text
+// Out: D = its hash_text
+// Clobbers: T, flags
+Lflow_run_hash:
+  push A
+  push F
+  push H
+  push B
+  mov H,A
+  untag H
+  mov B,H
+  shr esi,3
+  and esi,TEXT_HASH_COUNT-1
+  shl esi,4
+  lea B,[S+B+TEXT_HASHES]
+  mov D,[B+8]
+  cmp H,[B]
+  je 9f
+  mov T,H
+  xor D,D
+1:
+  movzx eax,byte ptr [H]
+  test eax,eax
+  jz 2f
+  imul D,D,33
+  add D,A
+  inc H
+  jmp 1b
+2:
+  // Only sealed text of the pool keeps its contents.
+  mov A,[SP+24]
+  cmp A,[S+APPEND_OPEN]
+  je 9f
+  cmp T,[S+POOL_FRESH]
+  jae 9f
+  cmp T,[S+POOL_START]
+  jb 9f
+  mov [B],T
+  mov [B+8],D
+9:
+  pop B
+  pop H
+  pop F
+  pop A
+  ret
+
+// Methods of a Map or a Set.
+// In: A = key, C = raw receiver, D = value to set
+// Out: D = result
+// Clobbers: A, C, T, xmm0, xmm14, flags
+Lflow_run_get:
+  call Lflow_run_find
+  jc 1f
+  mov D,[S+JIT_AT_TAG]
+  test T,T
+  jz 9f
+  mov D,[T+COLLECTION_VALUE]
+9:
+  ret
+1:
+  mov T,CollectionMethods+CALL_GET
+  jmp Lflow_run_method
+Lflow_run_has:
+  call Lflow_run_find
+  jc 1f
+  mov D,[S+JIT_AT_FALSE]
+  cmp T,1
+  sbb D,-1
+  ret
+1:
+  mov T,CollectionMethods+1
+  jmp Lflow_run_method
+Lflow_run_set:
+  push D
+  call Lflow_run_find
+  pop D
+  jc 1f
+  test T,T
+  jz 1f
+  mov [T+COLLECTION_VALUE],D
+  ret
+Lflow_run_add:
+  call Lflow_run_find
+  jc 1f
+  test T,T
+  jnz 9b
+1:
+  mov T,CollectionMethods+CALL_ADD
+  jmp Lflow_run_method
+Lflow_run_delete:
+  mov T,CollectionMethods+CALL_DELETE
+// Call method T of a Set, or the same of a Map.
+Lflow_run_method:
+  flow_save
+  mov B,[C+OBJ_KIND]
+  sub B,SetCtor
+  shl B,4
+  add T,B
+  add T,[S+JIT_AT_TAG]
+  tag_object B,C
+  push B
+  push T
+  push A
+  push A
+  push D
+  push D
+  lea B,[SP]
+  mov A,2
+  call Ldispatch
+  mov D,A
+  add SP,48
+  flow_restore
+  ret
+
+// Look for key A in the object C.
+// In: A, C = tagged values
+// Out: ZF = 1 and D = boolean, or ZF = 0 if this could run other code
+// Clobbers: A, C, T, xmm0, xmm14, flags
+Lflow_run_in:
+  mov T,C
+  shr T,48
+  cmp edi,(ArrTag>>48)&65535
+  jne 2f
+  cmp A,[S+JIT_AT_TAG]
+  jae 4f
+  mov D,C
+  untag D
+  movq xmm0,A
+  cvttsd2si T,xmm0
+  cvtsi2sd xmm14,T
+  ucomisd xmm0,xmm14
+  jne 4f
+  jp 4f
+  cmp T,[D+ARR_LENGTH]
+  jae 4f
+  mov D,[D+ARR_ELEMENTS]
+  mov D,[D+T*8]
+  cmp D,[S+JIT_AT_HOLE]
+  je 4f
+  mov D,[S+JIT_AT_FALSE]
+  inc D
+  cmp D,D
+  ret
+2:
+  // Every object of the chain has its own list and prototype.
+  mov D,C
+3:
+  mov T,D
+  shr T,48
+  or edi,2
+  cmp edi,(FnTag>>48)&65535
+  jne 5f
+  untag D
+  lea T,[rip+Lproxy_marker]
+  cmp T,[D+OBJ_KIND]
+  je 8f
+  mov D,[D+PROTO]
+  jmp 3b
+5:
+  // The end of the chain is null.
+  cmp C,D
+  je 8f
+  mov T,[S+JIT_AT_TAG]
+  inc T
+  cmp D,T
+  jne 8f
+  jmp 6f
+4:
+  mov D,C
+  untag D
+  mov T,[D+ARR_BACKING]
+  test T,T
+  jnz 8f
+6:
+  cmp A,[S+JIT_AT_TAG]
+  jb 7f
+  mov T,A
+  shr T,48
+  cmp edi,(StrTag>>48)&65535
+  jne 9f
+7:
+  flow_save
+  push A
+  push C
+  call Lflow_has_name
+  pop A
+  pop B
+  test D,D
+  jnz 71f
+  mov C,InOp
+  call Lbinary
+  mov D,A
+71:
+  cmp A,A
+  flow_restore
+  ret
+8:
+  test SP,SP
+9:
+  ret
+
+// Look for a name that is no index in objects with shapes or lists.
+// In: A = key, C = object, both tagged
+// Out: D = boolean, or 0 if the general lookup must decide
+// Clobbers: all but P, K, J, S
+Lflow_has_name:
+  mov R,C
+  mov B,StrTag
+  xor B,A
+  mov T,B
+  shr T,47
+  jnz 9f
+  cmp byte ptr [B],'A'
+  jb 9f
+1:
+  mov T,R
+  shr T,48
+  cmp edi,(ObjTag>>48)&65535
+  jne 5f
+  mov C,R
+  untag C
+  mov D,[C+OBJ_KIND]
+  test D,D
+  jz 3f
+  mov T,D
+  shr T,48
+  cmp edi,SHAPE_KIND+1
+  je 2f
+  cmp edi,SHAPE_KIND
+  jne 9f
+  push B
+  push C
+  call Lshape_find
+  pop C
+  pop B
+  test D,D
+  jnz 6f
+2:
+  cmp qword ptr [C+OBJ_HEAD],0
+  je 4f
+3:
+  push B
+  push C
+  call Lscan_prototype
+  pop C
+  pop B
+  test D,D
+  jnz 6f
+  // Other built-in objects can lack names that they get on first use.
+  mov T,C
+  sub T,S
+  cmp T,OBJECT_PROTO
+  je 4f
+  cmp T,COMPACT_SIZE
+  jb 9f
+4:
+  mov R,[C+PROTO]
+  jmp 1b
+5:
+  mov D,[S+JIT_AT_FALSE]
+  lea A,[D-1]
+  cmp A,R
+  je 8f
+9:
+  xor ecx,ecx
+8:
+  ret
+6:
+  mov D,[S+JIT_AT_FALSE]
+  inc D
+  ret
+
+// Test that A is a number, undefined, null, a boolean or text.
+// Out: ZF. Clobbers: T
+Lflow_is_plain:
+  mov T,A
+  sub T,[S+JIT_AT_TAG]
+  jb 1f
+  cmp T,3
+  jbe 1f
+  shr T,48
+  cmp edi,(StrTag-Tag)>>48
+  ret
+1:
+  cmp T,T
+  ret
+
+// Run operator D on two primitives.
+// In: C = left operand, A = right operand
+// Out: ZF = 1 and D = result, or ZF = 0
+// Clobbers: A, C, T, xmm0, xmm14, xmm15, flags
+Lflow_run_text:
+  call Lflow_is_plain
+  jne 9f
+  xchg A,C
+  call Lflow_is_plain
+  jne 9f
+  flow_save
+  mov B,A
+  mov A,C
+  mov C,D
+  call Lbinary
+  jmp Lflow_run_end
+Lflow_run_template:
+  call Lflow_is_plain
+  jne 9f
+  flow_save
+  mov C,Template
+  call Lunary
+  jmp Lflow_run_end
+Lflow_run_typeof:
+  flow_save
+  mov C,Typeof
+  call Lunary
+Lflow_run_end:
+  mov D,A
+  cmp A,A
+  flow_restore
+9:
+  ret
+// In: A = string. Out: D = its length
+Lflow_run_length:
+  flow_save
+  call Linterp_text_length
+  jmp Lflow_run_end
+// In: C = string, D = index as a number. Out: as above
+Lflow_run_element:
+  mov T,[S+INDEXED_PROTO]
+  or T,[S+REALM_NEXT]
+  jnz 9b
+  movq xmm0,D
+  cvttsd2si ecx,xmm0
+  cvtsi2sd xmm14,ecx
+  ucomisd xmm0,xmm14
+  jne 9b
+  jp 8f
+  test ecx,ecx
+  js 8f
+  flow_save
+  movq A,xmm0
+  mov B,C
+  mov C,At
+  call Lbinary
+  jmp Lflow_run_end
+8:
+  test SP,SP
+  ret
+
+// Branch if the array C can change without other code: it has no list, no
+// object below it has an index, and no flag denies the change.
+// Clobbers: T
+.macro run_array_free where
+  mov T,[C+ARR_BACKING]
+  or T,[S+INDEXED_PROTO]
+  or T,[S+REALM_NEXT]
+  jnz 981f
+  test dword ptr [C+ARR_CAPACITY],FROZEN_FLAG+LENGTH_LOCK+SEALED_FLAG
+  jz \where
+981:
+.endm
+
+// In: C = raw array, A = value
+// Out: ZF = 1 and D = new length as a number, or ZF = 0
+// Clobbers: A, C, T, xmm0, flags
+Lflow_run_push:
+  run_array_free 1f
+  ret
+1:
+  mov ecx,[C+ARR_CAPACITY]
+  and ecx,~DOUBLE_ELEMENTS
+  mov T,[C+ARR_LENGTH]
+  cmp ecx,SEALED_FLAG
+  jae 3f
+  cmp T,D
+  jae 3f
+  cmp A,[S+JIT_AT_TAG]
+  jb 2f
+  and dword ptr [C+ARR_CAPACITY],~DOUBLE_ELEMENTS
+2:
+  mov D,[C+ARR_ELEMENTS]
+  mov [D+T*8],A
+  inc T
+  mov [C+ARR_LENGTH],T
+  xorpd xmm0,xmm0
+  cvtsi2sd xmm0,T
+  movq D,xmm0
+  cmp A,A
+  ret
+3:
+  mov D,1
+  mov T,ID_PUSH
+  jmp Lflow_run_array
+// The same for pop. Out: D = element
+Lflow_run_pop:
+  run_array_free 1f
+  ret
+1:
+  xor ecx,ecx
+  mov T,ID_POP
+// Call method T of the array C with D arguments, the first of which is A.
+Lflow_run_array:
+  flow_save
+  add T,[S+JIT_AT_TAG]
+  tag_array B,C
+  push B
+  push T
+  push A
+  push A
+  mov A,D
+  shl A,4
+  neg A
+  lea B,[SP+A+16]
+  mov B,SP
+  mov A,1
+  test D,D
+  jnz 1f
+  add B,16
+  xor eax,eax
+1:
+  call Ldispatch
+  add SP,32
+  jmp Lflow_run_end
+// Store A at index D, a number, of the array C.
+// Out: ZF = 1, or ZF = 0. Clobbers: A, C, D, T, xmm0, xmm14, flags
+Lflow_run_store:
+  run_array_free 1f
+  ret
+1:
+  movq xmm0,D
+  cvttsd2si T,xmm0
+  cvtsi2sd xmm14,T
+  ucomisd xmm0,xmm14
+  jne 9f
+  jp 8f
+  cmp T,[C+ARR_LENGTH]
+  ja 9f
+  flow_save
+  movq B,xmm0
+  tag_array T,C
+  mov C,T
+  call Lset_index_value
+  jmp Lflow_run_end
+8:
+  test SP,SP
+9:
+  ret

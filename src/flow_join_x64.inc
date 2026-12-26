@@ -419,6 +419,13 @@ Lflow_bind:
 // Out: C = uses, D = definitions, 0 in both for an unknown effect
 // Clobbers: A, B, T, flags
 Lflow_effects:
+  push A
+  call Lflow_operands
+  pop A
+  cmp C,-1
+  jne Lflow_super_effects
+  ret
+Lflow_operands:
   lea B,[rip+Lflow_formats]
   movzx esi,byte ptr [B+A]
   mov T,A
@@ -529,6 +536,36 @@ Lflow_effects:
   xor D,D
   ret
 
+// Add the slots that the handlers of instruction K need to A.
+// In: E = descriptor, F = code, H = FR_* record
+// Clobbers: B, C, D, T
+Lflow_handled:
+  mov T,[E+FNDESC_CONSTS]
+  mov T,[T+CODE_HDR_HANDLERS]
+  test T,T
+  jz 9f
+  mov C,K
+  sub C,F
+1:
+  mov ecx,[T+RANGE_START]
+  cmp ecx,-1
+  je 9f
+  cmp edx,ecx
+  jb 2f
+  cmp edx,[T+RANGE_END]
+  ja 2f
+  mov ecx,[T+RANGE_HANDLER]
+  shl D,2
+  add D,[H+FR_LIVE]
+  mov D,[D]
+  btr D,FS_ACC
+  or A,D
+2:
+  add T,RANGE_SIZE
+  jmp 1b
+9:
+  ret
+
 // Find the labels and the live slots of a function. A block that another
 // function inlines may have no loops and no unknown effects.
 // In: E = descriptor, F = start, G = end, H = FR_* record
@@ -549,9 +586,14 @@ Lflow_scan:
   sub B,F
   cmp B,FLOW_BYTES
   ja Lflow_scan_no
+  // An inlined function has no exception record of its own.
+  lea T,[R+FL_FRAMES]
+  cmp H,T
+  je 1f
   mov T,[E+FNDESC_CONSTS]
   cmp qword ptr [T+CODE_HDR_HANDLERS],0
   jne Lflow_scan_no
+1:
   mov A,[E+FNDESC_FRAME]
   cmp A,FS_ACC*8
   ja Lflow_scan_no
@@ -604,7 +646,8 @@ Lflow_scan_op:
   jb 2f
   cmp K,[R+JIT_END]
   jae 2f
-  test C,C
+  // Nothing falls into a handler, and the runtime continues there.
+  or C,[SP+SC_OPEN]
   jz Lflow_scan_no
   cmp A,OP_JmpLoop
   jne 2f
@@ -661,6 +704,8 @@ Lflow_scan_op:
   cmp A,OP_IterNext
   je 5f
   cmp A,OP_ForIn
+  je 5f
+  cmp A,OP_JmpIfNotSmi
   je 5f
   jmp 9f
 4:
@@ -746,6 +791,8 @@ Lflow_scan_back:
   cmp A,OP_IterNext
   je 21f
   cmp A,OP_ForIn
+  je 21f
+  cmp A,OP_JmpIfNotSmi
   jne 3f
 21:
   cmp B,F
@@ -766,6 +813,7 @@ Lflow_scan_back:
   not D
   and A,D
   or A,C
+  call Lflow_handled
   mov C,K
   sub C,F
   shl C,2

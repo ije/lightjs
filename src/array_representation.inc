@@ -1,21 +1,26 @@
 // Convert between integer, double and tagged element arrays.
 
 #ifdef __aarch64__
+// In: x16 = array. Out: dst = its row in SCAN_TIMES
+.macro scan_row dst
+  ubfx \dst,x16,6,2
+  add \dst,S,\dst,lsl 4
+  add \dst,\dst,SCAN_TIMES&0xf000
+  add \dst,\dst,SCAN_TIMES&0xfff
+.endm
 // In: x16 array, x14 its length. Branch to miss if the last scan was too
 // recent. Clobbers x12, x15, x17 and flags.
 .macro scan_budget miss
   cmp x14,SCAN_TIMED_MIN
   b.LO 992f
-  ubfx x12,x16,6,2
-  add x12,S,x12,lsl 4
-  add x12,x12,SCAN_TIMES&0xf000
-  add x12,x12,SCAN_TIMES&0xfff
+  scan_row x12
+  ldr x15,[x12,8]
+  mrs x17,cntvct_el0
+  subs x17,x17,x15
+  b.LT \miss
   ldr x15,[x12]
   cmp x15,x16
   b.NE 991f
-  ldr x15,[x12,8]
-  mrs x17,cntvct_el0
-  sub x17,x17,x15
   mrs x15,cntfrq_el0
   mul x15,x15,x14
   cmp x17,x15,lsr 31
@@ -106,12 +111,27 @@ Larray_tagged:
   ldr x13,[x16,ARR_ELEMENTS]
   ldr x14,[x16,ARR_LENGTH]
   cbz x14,3f
+  mrs x17,cntvct_el0
+  stp x17,x15,[sp,-16]!
 1:
   ldr w17,[x13]
   scvtf d31,w17
   str d31,[x13],8
   subs x14,x14,1
   b.NE 1b
+  ldp x17,x15,[sp],16
+  ldr x14,[x16,ARR_LENGTH]
+  cmp x14,SCAN_TIMED_MIN
+  b.LO 1f
+  scan_row x13
+  mrs x14,cntvct_el0
+  sub x17,x14,x17
+  add x14,x14,x17,lsl SCAN_HOLD
+  ldr x17,[x13,8]
+  cmp x14,x17
+  csel x14,x14,x17,GT
+  stp x16,x14,[x13]
+1:
   ldr x17,[x16,ARR_CAPACITY]
 3:
   bic x17,x17,ELEMENT_KIND
@@ -149,8 +169,7 @@ Larray_private:
 
 Lclone_array:
   ldr E,[A,8]
-  add B,E,4
-  lsl B,B,3
+  array_bytes B,E
   cmp B,1008
   hi 4f
   reserve_cell 4f
@@ -187,6 +206,13 @@ Lclone_array:
   cmp H,[A+ARR_LENGTH]
   jae \miss
 .endm
+// In: C = array. Out: H + SCAN_TIMES = its row
+.macro scan_row
+  mov H,C
+  shr H,2
+  and H,48
+  add H,S
+.endm
 // In: A array, D its length. Jump to miss if the last scan was too recent.
 // Clobbers H and flags.
 .macro scan_budget miss
@@ -194,14 +220,11 @@ Lclone_array:
   jb 992f
   push A
   push C
-  rdtsc
-  shl C,32
-  or A,C
+  mark_ticks A
   mov C,[SP+8]
-  mov H,C
-  shr H,2
-  and H,48
-  add H,S
+  scan_row
+  cmp A,[H+SCAN_TIMES+8]
+  jl 993f
   cmp C,[H+SCAN_TIMES]
   mov [H+SCAN_TIMES],C
   jne 991f
@@ -211,23 +234,18 @@ Lclone_array:
   jb 993f
 991:
   mov [H+SCAN_TIMES+8],A
-  test A,A
+  pop C
+  pop A
+  jmp 992f
 993:
   pop C
   pop A
-  jb \miss
+  jmp \miss
 992:
 .endm
 Larray_ints:
   test dword ptr [A+ARR_CAPACITY],INT_ELEMENTS
   jnz Larray_numeric
-  // Loops that need doubles and loops that need integers convert the whole
-  // array in turn. Stop after a few rounds unless it is short.
-  cmp dword ptr [A+ARR_CAPACITY+4],UNPACK_LIMIT
-  jb 5f
-  cmp qword ptr [A+ARR_LENGTH],PACKED_MIN
-  jae Larray_not_numeric
-5:
   mov B,[A+ARR_ELEMENTS]
   array_hint 4f
   cvttsd2si dd,qword ptr [B+H*8]
@@ -275,7 +293,7 @@ Larray_doubles:
   test dword ptr [A+ARR_CAPACITY],DOUBLE_ELEMENTS
   jnz Larray_numeric
   test dword ptr [A+ARR_CAPACITY],INT_ELEMENTS
-  jnz 2f
+  jnz Larray_unpack
   mov B,[A+ARR_ELEMENTS]
   array_hint 4f
   cmp [B+H*8],T
@@ -290,12 +308,20 @@ Larray_doubles:
   jae Larray_mixed
   dec D
   jnz 1b
-  jmp 3f
-2:
-  cmp dword ptr [A+ARR_CAPACITY+4],UNPACK_LIMIT
-  adc dword ptr [A+ARR_CAPACITY+4],0
+3:
+  or dword ptr [A+ARR_CAPACITY],DOUBLE_ELEMENTS
+  cmp A,A
+  ret
+
+// Turn the packed integers of raw array A into doubles.
+// Out: ZF = 1. Preserves the other registers except xmm15.
 Larray_unpack:
   keep(B,D)
+  keep(C,H)
+  mov D,A
+  mark_ticks A
+  push A
+  mov A,D
   mov B,[A+ARR_ELEMENTS]
   mov D,[A+ARR_LENGTH]
   test D,D
@@ -306,16 +332,33 @@ Larray_unpack:
   dec D
   jnz 1b
 2:
+  pop B
+  cmp qword ptr [A+ARR_LENGTH],SCAN_TIMED_MIN
+  jb 3f
+  push A
+  mark_ticks A
+  mov D,A
+  sub D,B
+  shl D,SCAN_HOLD
+  add D,A
+  pop A
+  mov C,A
+  scan_row
+  mov [H+SCAN_TIMES],A
+  cmp D,[H+SCAN_TIMES+8]
+  jl 3f
+  mov [H+SCAN_TIMES+8],D
+3:
+  take(C,H)
   take(B,D)
   and dword ptr [A+ARR_CAPACITY],~INT_ELEMENTS
-3:
   or dword ptr [A+ARR_CAPACITY],DOUBLE_ELEMENTS
   cmp A,A
   ret
 
 Lclone_array:
   mov B,[A+8]
-  lea B,[B*8+ARR_HEADER]
+  array_bytes B,B
   cmp B,1008
   ja 1f
   reserve_cell 1f

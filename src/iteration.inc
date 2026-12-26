@@ -66,17 +66,62 @@ Literation_open:
   imm(A,0)
   st(A,R,24)
   untag C
-  ld(C,C,24)
+  mov B,C
+  ld(C,C,ARR_BACKING)
   cmp C,0
   ne 4f
-  invoke(Larray_untouched)
-  jnz(A,6f)
+  mov D,B
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  hs Literation_foreign
+  ld(A,S,ARRAY_PROTO)
+  cmp A,0
+  eq 6f
+  // Remember the descriptor of the method. Deletion and collection change
+  // the epoch.
+  ld(A,S,ITER_METHOD)
+  ld(D,S,ITER_METHOD_EPOCH)
+  ld(E,S,MEMBER_EPOCH)
+  jz(A,21f)
+  cmp D,E
+  eq 22f
+21:
+  ld(A,S,REALM_ROOT)
+  cmp A,S
+  ne 23f
+  literal Tag+IteratorSymbol
+  mov B,A
+  mov C,S
+  plus(C,ARRAY_PROTO)
+  imm(D,ObjTag)
+  bits(C,D)
+  invoke(Lfind_property)
+  mov A,S
+  plus(A,ARRAY_PROTO)
+  cmp A,E
+  ne 23f
+  jz(D,23f)
+  mov A,D
+  st(A,S,ITER_METHOD)
+  ld(E,S,MEMBER_EPOCH)
+  st(E,S,ITER_METHOD_EPOCH)
+22:
+  ld(E,A,PROP_VALUE)
+  tagged D,ArrayValues
+  cmp E,D
+  ne 23f
+  ld(C,S,ITER_ARRAY_PROTO)
+  tagged D,NativeRef+ArrayNext
+  invoke(Literation_untouched)
+  eq 6f
+23:
   mov C,S
   plus(C,ARRAY_PROTO)
 3:
   imm(D,ObjTag)
   bits(C,D)
 4:
+Literation_lookup:
   imm(D,ObjTag)
   cmp C,D
   lo Lthrow_type_error
@@ -154,6 +199,40 @@ Literation_custom:
   st(A,R,24)
 6:
   leave
+// An array of another realm iterates with the prototypes of that realm.
+// B is the raw array.
+Literation_foreign:
+  invoke(Lrealm_find)
+  jz(E,Lthrow_type_error)
+  ld(A,E,ARRAY_PROTO)
+  jz(A,6b)
+  keep(E,E)
+  literal Tag+IteratorSymbol
+  mov B,A
+  mov C,E
+  plus(C,ARRAY_PROTO)
+  imm(D,ObjTag)
+  bits(C,D)
+  invoke(Lfind_property)
+  take(C,F)
+  mov A,C
+  plus(A,ARRAY_PROTO)
+  cmp A,E
+  ne 1f
+  jz(D,1f)
+  ld(E,D,PROP_VALUE)
+  tagged D,ArrayValues
+  cmp E,D
+  ne 1f
+  ld(C,C,ITER_ARRAY_PROTO)
+  tagged D,NativeRef+ArrayNext
+  invoke(Literation_untouched)
+  eq 6b
+1:
+  ld(A,R,16)
+  invoke(Lrealm_array_proto)
+  mov C,A
+  jump Literation_lookup
 
 // Test if iteration of a plain array runs no script.
 // Out: A = 1 if it does not, or 0
@@ -237,6 +316,60 @@ Literation_untouched:
 2:
   cmp C,1
   ret
+
+// In: C = raw object that gets property B or, if B is zero, a new prototype
+// Out: the change is recorded if array iterators inherit from the object and
+//   can find another `return` method
+// Clobbers: D, E, F
+// Preserves: A, B, C, G, H, T, P, K, J, S, R
+Literation_inherit:
+  entry
+  tag_object D,C
+  ld(E,S,REALM_ROOT)
+1:
+  mov F,E
+  plus(F,OBJECT_PROTO)
+  cmp F,C
+  eq 2f
+  ld(F,E,ITER_PROTO)
+  cmp F,D
+  eq 2f
+  ld(F,E,ITER_ARRAY_PROTO)
+  cmp F,D
+  eq 2f
+  ld(E,E,REALM_NEXT)
+  jnz(E,1b)
+  leave
+2:
+  jz(B,4f)
+  mov D,B
+  addr(E,Literation_return_key)
+3:
+  byte(f,D,0)
+  byte(r,E,0)
+  cmp F,R
+  ne 5f
+  plus(D,1)
+  plus(E,1)
+  jnz(R,3b)
+4:
+  invoke(Literation_changed)
+5:
+  leave
+
+// Make array patterns of all realms follow the iteration protocol.
+// Preserves: all registers
+Literation_changed:
+  entry
+  keep(D,E)
+  imm(E,1)
+  ld(D,S,REALM_ROOT)
+1:
+  st(E,D,ITERATION_CHANGED)
+  ld(D,D,REALM_NEXT)
+  jnz(D,1b)
+  take(D,E)
+  leave
 
 Literation_call:
   entry
@@ -489,22 +622,32 @@ Literation_return:
 3:
   // A fast iterator may acquire an inherited return during the loop.
   // Build its receiver with the current cursor only for such a method.
-  ld(C,S,ITER_PROTO)
+  mov R,B
+  mov E,S
+  jnz(A,3f)
+  // An iterator that did not start has no source to close.
+  ld(B,R,16)
+  jz(B,1f)
+  untag B
+  invoke(Lrealm_find)
+  jz(E,Lthrow_type_error)
+3:
+  ld(C,E,ITER_PROTO)
   jnz(C,4f)
-  ld(C,S,OBJECT_PROTO)
-  ld(D,S,INITIAL_PROTO_HEAD)
+  ld(C,E,OBJECT_PROTO)
+  ld(D,E,INITIAL_PROTO_HEAD)
   cmp C,D
   eq 1f
   imm(D,ObjTag)
-  mov C,S
+  mov C,E
   plus(C,OBJECT_PROTO)
   bits(C,D)
 4:
-  mov R,B
-  ld(D,S,ITER_ARRAY_PROTO)
+  ld(A,R,24)
+  ld(D,E,ITER_ARRAY_PROTO)
   cmp A,1
   ne 5f
-  ld(D,S,ITER_STRING_PROTO)
+  ld(D,E,ITER_STRING_PROTO)
 5:
   cmp D,0
   eq 5f
@@ -524,7 +667,17 @@ Literation_return:
   tagged A,ArrayValues
   ne 5f
   tagged A,NativeRef+IterString
+  jump 6f
 5:
+  // The iterator of a foreign array belongs to the realm of the array.
+  ld(B,R,16)
+  untag B
+  mov D,B
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  lo 6f
+  invoke(Lrealm_value)
+6:
   ld(B,R,16)
   invoke(Literation_call)
   mov C,A

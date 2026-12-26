@@ -1,5 +1,8 @@
 // Normalized value types keep the binary code in the low byte. Indexed heap
 // types use (index + 1) << 8. Bit 7 marks a non-nullable reference.
+
+// Check that A is a function type and replace it with the first index of the
+// same type. Clobbers B and flags.
 .macro check_func_type
   mov B,A
   shlq(B,3)
@@ -7,6 +10,9 @@
   byte(b,B,0)
   cmp B,0x60
   ne Lbad
+  shlq(A,3)
+  plus_at A,J,AtTypeIds
+  ld32(a,A,TypeFirst)
 .endm
 
 Lnumeric:
@@ -317,7 +323,18 @@ Lgroup_lookup:
   lo 2b
   ld(D,E,8)
   mov T,R
-  jump Lgroup_ids
+  // The group remembers its first index in the module that used it last.
+  mov R,E
+  ld32(g,R,28)
+  cmp G,K
+  hs 5f
+  mov A,G
+  shlq(A,3)
+  plus_at A,J,AtTypeIds
+  ld32(a,A,TypeId)
+  cmp A,D
+  eq Lgroup_ids
+  ne 5f
 3:
   ld(E,E,0)
   jump 1b
@@ -340,13 +357,18 @@ Lgroup_lookup:
   st(A,G,TypeSerial)
   plus(D,16)
   st(D,R,8)
-  st(F,R,24)
+  st32(f,R,24)
   ld(A,J,TypeNew)
   st(A,R,16)
   st(R,J,TypeNew)
+5:
+  mov G,K
+  st32(g,R,28)
 Lgroup_ids:
-  st(D,S,0)
+  st32(d,S,TypeId)
+  st32(g,S,TypeFirst)
   plus(D,8)
+  plus(G,1)
   plus(S,8)
   minus(P,1)
   cmp P,0
@@ -367,7 +389,7 @@ Lgroup_key:
   minus(B,1)
   shlq(B,3)
   plus_at B,J,AtTypeIds
-  ld(B,B,0)
+  ld32(b,B,TypeId)
   mov C,A
   shrq(C,31)
   bits(B,C)

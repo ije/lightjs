@@ -401,10 +401,13 @@ Lstring_slice_view:
   jump 1f
 7:
   // The node keeps its units.
+Lstring_grown:
   ld(D,S,HEAP)
   st(D,SP,0)
   cmp R,STRING_METHOD_slice
   lo Lstring_char
+  cmp R,STRING_METHOD_repeat
+  hi Lstring_search
   jump Lstring_slice
 8:
   keep(A,E)

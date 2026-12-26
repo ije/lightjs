@@ -34,6 +34,7 @@
 #define minus(r,v) sub r,v
 #define shlq(r,v) shl r,v
 #define shrq(r,v) shr r,v
+#define sarq(r,v) sar r,v
 #define mask(r,v) and r,v
 #define bits(r,v) or r,v
 #define xorq(r,v) xor r,v

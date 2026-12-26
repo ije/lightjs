@@ -68,7 +68,8 @@ Lfinal_job:
 // Cells store next, target, held value, unregister token and the next cell
 // of the same bucket. The registry finds tokens in a table of buckets after
 // a mask and a count. The first unregister after a collection builds it.
-// An unregistered cell gets a hole as target and stays until a collection.
+// An unregistered cell leaves its bucket, gets a hole as target and stays in
+// the list until a collection.
 .macro token_bucket token,table,dst
   mov \dst,\token
   shrq(\dst,14)
@@ -196,11 +197,15 @@ Lfinal_method:
   ld(C,B,0)
   cmp C,0
   eq Ldispatch_done
-  mov B,C
-  plus(B,32)
   ld(F,C,24)
   cmp F,E
-  ne 6b
+  eq 7f
+  mov B,C
+  plus(B,32)
+  jump 6b
+7:
+  ld(F,C,32)
+  st(F,B,0)
   ld(F,C,8)
   cmp F,D
   eq 6b

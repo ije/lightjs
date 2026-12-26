@@ -109,6 +109,35 @@ Lgrown_units:
   plus(SP,GROWN_FRAME)
   leave
 
+// Get text to search. A rope that grows between searches has units.
+// In: A = tagged string
+// Out: A = units and B = count, or A = 0 and B = flat string
+// Clobbers: C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lsearch_units:
+  entry
+  mov R,A
+  rope_test A,B
+  ne 2f
+  mov C,A
+  rope_node C
+  ld(D,C,24)
+  jnz(D,1f)
+  ld(D,C,0)
+  cmp D,0
+  gev 1f
+  invoke(Lgrown_units)
+  jnz(A,3f)
+1:
+  mov A,R
+  invoke(Lflatten)
+  mov R,A
+2:
+  mov B,R
+  imm(A,0)
+3:
+  leave
+
 // Find room for the units of GROWN_ROPE behind those of GROWN_BASE.
 // In: the frame of Lgrown_units with GROWN_ROPE and GROWN_BASE
 // Out: A = 0 if there is none, GROWN_DATA, GROWN_LIMIT

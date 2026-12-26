@@ -52,7 +52,12 @@ Lresize_array:
   untag E
   ld(F,E,SPARSE_LENGTH)
   cmp F,B
-  ls 3f
+  hi 1f
+  // The dense part has outgrown the sparse one.
+  imm(F,0)
+  st(F,E,SPARSE_LENGTH)
+  jump 3f
+1:
   cmp D,F
   hs 4f
   keep(B,C)
@@ -139,7 +144,8 @@ Larray_extend:
 
 // Far-apart elements use ordinary descriptors instead of filling the gap.
 // The backing counts them and returns them to dense storage once they
-// fill a sixteenth of the indexes past the dense part.
+// fill a sixteenth of the indexes past the dense part, or the dense part
+// fills a sixteenth of all.
 Lsparse_index:
   keep(A,D)
   keep(C,C)
@@ -206,9 +212,9 @@ Larray_densify:
   ld(E,SP,24)
   st(R,E,SPARSE_COUNT)
   mov D,R
-  shlq(D,4)
   ld(B,C,ARR_LENGTH)
   plus(D,B)
+  shlq(D,4)
   ld(F,SP,0)
   cmp D,F
   lo 8f
@@ -242,7 +248,11 @@ Larray_densify:
   st(B,E,INDEX_OWNER)
   st(B,E,READ_OWNER)
   forget_members E,B,1
+  // Named properties can keep the backing. No index is left in it.
   ld(E,SP,24)
+  imm(B,0)
+  st(B,E,SPARSE_LENGTH)
+  st(B,E,SPARSE_COUNT)
   ld(B,E,OBJ_HEAD)
   cmp B,0
   ne 8f

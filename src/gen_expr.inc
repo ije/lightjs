@@ -497,6 +497,15 @@ Lgen_expr_update:
   eq Lgen_update
   cmp B,AST_SUPER_CALL
   ne Lgen_expr_super_get
+  invoke(Lgen_shares_this)
+  ne 1f
+  ld(A,S,PARSE_FN)
+  ld(A,A,FUNC_FLAGS)
+  mask(A,FUNC_FLAG_DERIVED)
+  jz(A,Lcompile_reject)
+  invoke(Lgen_super_call)
+  leave
+1:
   invoke(Lgen_constructor)
   invoke(Lgen_temp)
   keep(A,A)
@@ -519,12 +528,8 @@ Lgen_expr_update:
 Lgen_expr_super_get:
   cmp B,AST_SUPER_GET
   ne Lgen_expr_this
-  invoke(Lgen_super_name)
-  jnz(A,1f)
   mov A,R
-  invoke(Lgen_super_key)
-  gen_op OP_SuperRead
-1:
+  invoke(Lgen_super_get)
   leave
 Lgen_expr_this:
   cmp B,AST_THIS
@@ -556,6 +561,11 @@ Lgen_expr_this:
   ld(C,D,FUNC_FLAGS)
   mask(C,FUNC_FLAG_DERIVED)
   jz(C,23f)
+  invoke(Lgen_binds_once)
+  ne 24f
+  gen_op OP_CheckThis
+  leave
+24:
   gen_op OP_DerivedThis
   invoke(Lgen_check_this)
 23:
@@ -885,8 +895,6 @@ Lgen_name:
   imm(C,0)
   imm(B,IC_GET-4)
   cmp A,OP_GetNamed
-  eq 1f
-  cmp A,OP_GetSuper
   eq 1f
   imm(B,IC_SET-4)
   // Strict code must see failed writes.

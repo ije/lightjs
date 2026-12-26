@@ -1,3 +1,6 @@
+// The same from machine code in the baseline: PC = next instruction.
+Linterp_jit_tail:
+  ldr x12,[x11,FRAME_CALLEE]
 // A tail call can overwrite the current frame after evaluating all its
 // arguments. Keep the return link and copy from the highest address down.
 Linterp_tail_call:
@@ -12,6 +15,9 @@ Linterp_tail_call:
   adr x16,Linterp_enter
   cmp x15,x16
   b.EQ 1f
+  ldr x15,[x14,FLAGS]
+  tst x15,BOUND
+  b.EQ Linterp_call_wasm
   bl Linterp_bind_frame
   b Linterp_tail_call
 1:
@@ -38,18 +44,38 @@ Linterp_tail_call:
   b Linterp_call_body
 
 Linterp_call_bound:
+  ldr x15,[x14,FLAGS]
+  tst x15,BOUND
+  b.EQ Linterp_call_wasm
   bl Linterp_bind_frame
   b Linterp_call_target
 
+// In: x10 = argc, x11 = callee frame, x13 = closure, x14 = descriptor
+Linterp_call_wasm:
+  ldr x15,[x14,ENTRY_PC]
+  far_addr x16,Lwasm_call
+  cmp x15,x16
+  b.NE Linterp_call_generic
+  mov x16,sp
+  add x16,x16,CALL_BUDGET
+  cmp x16,BP
+  b.LO Linterp_call_generic
+  interp_save
+  stp x10,x11,[sp,-16]!
+  mov A,x10
+  mov D,x11
+  mov E,x14
+  ldr F,[x13,32]
+  bl Lwasm_fast_call
+  ldp x10,x11,[sp],16
+  cbz B,Linterp_call_generic
+  b Linterp_native_result
+
 // Change the outgoing frame of a bound function into a call of its target.
-// Any other function goes on to the generic call.
 // In: x10 = argc, x11 = callee frame, x14 = descriptor
 // Out: x10 = argc, x12 = target, both also in the frame
 // Clobbers: x0-x5, x15
 Linterp_bind_frame:
-  ldr x15,[x14,FLAGS]
-  tst x15,BOUND
-  b.EQ Linterp_call_generic
   ldr x15,[x14,80]
   add x0,x10,x15
   cmp x0,255
@@ -298,49 +324,6 @@ Linterp_jit_type:
   mov x17,B
   ldp x8,x30,[sp,16]
   b 1b
-// Test that array methods can run in place on a value. The second entry is
-// for methods that also create an array.
-// In: x16 = value
-// Out: x17 = 0 if they can
-// Clobbers: x30 and flags. Preserves: x16 and all others
-Linterp_jit_species:
-  stp x0,x1,[sp,-144]!
-  stp x13,x14,[sp,128]
-  stp x2,x3,[sp,16]
-  stp x4,x5,[sp,32]
-  stp x6,x7,[sp,48]
-  stp x8,x9,[sp,64]
-  stp x10,x11,[sp,80]
-  stp x12,x23,[sp,96]
-  stp x16,x30,[sp,112]
-  bl Larray_default_species
-  mov x17,D
-  ldp x16,x30,[sp,112]
-  ldp x12,x23,[sp,96]
-  ldp x10,x11,[sp,80]
-  ldp x8,x9,[sp,64]
-  ldp x6,x7,[sp,48]
-  ldp x4,x5,[sp,32]
-  ldp x2,x3,[sp,16]
-  ldp x13,x14,[sp,128]
-  ldp x0,x1,[sp],144
-  cbnz x17,Linterp_jit_array
-  mov x17,1
-  ret
-Linterp_jit_array:
-  stp x0,x1,[sp,-16]!
-  mov x0,ArrTag
-  eor x0,x16,x0
-  sub x1,x0,S
-  mov x17,SCRIPT_BYTES
-  cmp x1,x17
-  b.HS 1f
-  ldr x17,[x0,24]
-  ldr x1,[S,INDEXED_PROTO]
-  orr x17,x17,x1
-1:
-  ldp x0,x1,[sp],16
-  ret
 Linterp_tag_types:
   // Strings, arrays, errors, objects, boxes and functions.
   .byte TYPE_STRING,TYPE_OBJECT,TYPE_OBJECT,TYPE_OBJECT,TYPE_OBJECT,TYPE_FUNCTION

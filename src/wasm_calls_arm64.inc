@@ -55,6 +55,11 @@ Lcall_signature:
   ldrb w1, [x1]
   cmp w1, #0x60
   b.ne Lbad
+  // Function records have the first index of a type.
+  ldr x1, [x21, #AtTypeIds]
+  add x1, x1, x0, lsl #3
+  ldr w0, [x1, #TypeFirst]
+  bfi x27, x0, #0, #32
   add x28, x21, #VmTypes
   add x28, x28, x0, lsl #5
   tbnz x27, #63, 3f
@@ -170,38 +175,13 @@ Lcall_indirect:
   cbnz x0, Lhelper_result
   lsr x0, x27, #TypeBits
   cbz x0, 2f
-  // The tables follow the globals of the instance.
-  ldr w1, [x21, #Globals]
-  lsl w1, w1, #GlobalShift
-  add w1, w1, w0, lsl #6
-  add w1, w1, #VmGlobals+TableInit-64
-  lsr w2, w1, #12
-  lsr w0, w2, #12
-  cbnz w0, Lhelper_result
-  template add x0, x21, #0, lsl #12
-  orr w16, w16, w2, lsl #10
-  str w16, [x22], #4
-  and w1, w1, #4095
-  template ldr x0, [x0]
-  orr w16, w16, w1, lsl #7
-  str w16, [x22], #4
-  emit ldr x2, [x0, #TableSize]
-  template cmp x2, w0, uxtw
-  cmp w13, #126
-  b.ne 1f
-  template cmp x2, x0
-1:
-  orr w16, w16, w5, lsl #16
-  str w16, [x22], #4
+  sub w0, w0, #1
+  bl Ltable_bounds
+  cbnz w1, Lhelper_result
   template b.ls .
   bl Llink_slow
   emit ldr x0, [x0, #TableData]
-  template ldr x0, [x0, w0, uxtw #3]
-  cmp w13, #126
-  b.ne 1f
-  template ldr x0, [x0, x0, lsl #3]
-1:
-  orr w16, w16, w5, lsl #16
+  bl Ltable_load
   str w16, [x22], #4
   mov w5, #0
 2:
@@ -281,6 +261,47 @@ Lcall_indirect:
   mov x0, x10
   bl Lpatch
   b Lcall_results
+
+// Emit a load of the address of table w0 into x0 and a comparison of its size
+// with the index of type w13 in register w5.
+// Out: w1 = 0, or nothing emitted because the table is too far away
+// Clobbers: x0, x2, w16, flags
+Ltable_bounds:
+  // The tables follow the globals of the instance.
+  ldr w1, [x21, #Globals]
+  lsl w1, w1, #GlobalShift
+  add w1, w1, w0, lsl #6
+  add w0, w1, #VmGlobals+TableInit
+  lsr w2, w0, #12
+  lsr w1, w2, #12
+  cbnz w1, 2f
+  template add x0, x21, #0, lsl #12
+  orr w16, w16, w2, lsl #10
+  str w16, [x22], #4
+  and w0, w0, #4095
+  template ldr x0, [x0]
+  orr w16, w16, w0, lsl #7
+  str w16, [x22], #4
+  emit ldr x2, [x0, #TableSize]
+  template cmp x2, w0, uxtw
+  cmp w13, #126
+  b.ne 1f
+  template cmp x2, x0
+1:
+  orr w16, w16, w5, lsl #16
+  str w16, [x22], #4
+2:
+  ret
+
+// Set w16 to a load from the entries at x0 with the index in register w5.
+Ltable_load:
+  template ldr x0, [x0, w0, uxtw #3]
+  cmp w13, #126
+  b.ne 1f
+  template ldr x0, [x0, x0, lsl #3]
+1:
+  orr w16, w16, w5, lsl #16
+  ret
 
 // Emit w16, a branch to the slow path, linking it to the previous one at x9.
 Llink_slow:

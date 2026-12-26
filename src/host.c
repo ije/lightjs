@@ -162,6 +162,7 @@ uint64_t js_publish_regexp(ljs_script *s, const char *bytes, size_t size) {
 struct vm_user {
   struct vm_user *next;
   struct vm_block *code;
+  uint64_t keys;  // bits of the keys that matter to the code
 };
 
 struct vm_cell {
@@ -169,6 +170,7 @@ struct vm_cell {
   uintptr_t object;  // raw prototype, tagged function literal or Tag if it was freed
   struct vm_user *users;
   struct vm_cell *chain;  // next in the hash bucket
+  uint32_t changes;  // how often it cost its users their code
 };
 
 struct vm_table {
@@ -178,7 +180,10 @@ struct vm_table {
 
 struct vm_plan {
   size_t valid, count;
-  uintptr_t objects[JIT_MAX_DEPS];
+  struct {
+    uintptr_t object;
+    uint64_t keys;
+  } deps[JIT_MAX_DEPS];
 };
 
 // Use byte copies for the slot and counter. JmpLoop can leave both unaligned.
@@ -191,11 +196,13 @@ struct vm_block {
   unsigned valid, count;
   unsigned exits, resume;  // resume keeps FNDESC_RESUME while newer code is installed
   uint64_t stamp;
+  char *records;
   struct vm_user users[];
 };
 
 _Static_assert(offsetof(struct vm_cell, object) == 8 && offsetof(struct vm_cell, users) == 16 &&
-  offsetof(struct vm_cell, chain) == 24 && offsetof(struct vm_table, buckets) == 8 &&
+  offsetof(struct vm_cell, chain) == 24 && offsetof(struct vm_cell, changes) == PROTO_CELL_CHANGES &&
+  offsetof(struct vm_user, keys) == PROTO_USER_KEYS && offsetof(struct vm_table, buckets) == 8 &&
   offsetof(struct vm_user, code) == 8 && offsetof(struct vm_block, fallback) == 8 &&
   offsetof(struct vm_block, start) == JIT_BLOCK_START &&
   offsetof(struct vm_block, slot) == JIT_BLOCK_SLOT &&
@@ -203,6 +210,7 @@ _Static_assert(offsetof(struct vm_cell, object) == 8 && offsetof(struct vm_cell,
   offsetof(struct vm_block, counter) == JIT_BLOCK_COUNTER &&
   offsetof(struct vm_block, exits) == JIT_BLOCK_EXITS && offsetof(struct vm_block, resume) == JIT_BLOCK_RESUME &&
   offsetof(struct vm_block, stamp) == JIT_BLOCK_STAMP &&
+  offsetof(struct vm_block, records) == JIT_BLOCK_RECORDS &&
   offsetof(struct vm_block, valid) == JIT_BLOCK_VALID, "VM code layout");
 _Static_assert(sizeof(((struct vm_block *)0)->valid) == 4,
   "VM block validity uses a 32-bit word");
@@ -251,6 +259,43 @@ static struct vm_block *vm_find(struct vm_code *m, uintptr_t pc) {
   return NULL;
 }
 
+#ifdef __x86_64__
+static void vm_free_records(ljs_script *s, char *page) {
+  char **head = (void *)((char *)s + FREE_RECORDS);
+  while (page) {
+    char *next = *(char **)page;
+    *(char **)page = *head;
+    *head = page;
+    page = next;
+  }
+}
+#endif
+
+#ifdef __aarch64__
+struct function_record {
+  struct function_record *next;
+  uintptr_t owner;  // descriptor
+  char data[];
+};
+
+void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
+  struct function_record **head = (void *)((char *)s + FUNCTION_RECORDS), *r = calloc(1, sizeof *r + size);
+  if (!r) return NULL;
+  r->next = *head;
+  r->owner = owner;
+  *head = r;
+  return r->data;
+}
+
+void js_free_records(struct function_record *r) {
+  while (r) {
+    struct function_record *next = r->next;
+    free(r);
+    r = next;
+  }
+}
+#endif
+
 static void vm_mark(struct vm_block *b) {
   for (; b && !b->live; b = b->fallback) {
     b->live = 1;
@@ -298,9 +343,10 @@ static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
       if (b->live && (b->valid || literal)) u = &(*u)->next;
       else *u = (*u)->next;
     }
-    if (cell->users) cp = &cell->next;
+    if (!cell->users && !literal) *(uintptr_t *)(cell->object + NONEXT) &= ~(uintptr_t)PROTO_CELL;
+    // Remember a prototype that keeps changing.
+    if (cell->users || (sp && !literal && cell->changes)) cp = &cell->next;
     else {
-      if (!literal) *(uintptr_t *)(cell->object + NONEXT) &= ~(uintptr_t)PROTO_CELL;
       *cp = cell->next;
       free(cell);
     }
@@ -324,6 +370,9 @@ static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
       struct vm_block *b = *at;
       if (!b->live) {
         *at = b->next;
+#ifdef __x86_64__
+        vm_free_records(s, b->records);
+#endif
         free(b);
         continue;
       }
@@ -369,13 +418,13 @@ char *js_vm_publish(ljs_script *s, const char *bytes, size_t size, char *slot, c
     *tp = t;
   }
   for (size_t i = 0; i < plan->count; i++) {
-    uintptr_t object = plan->objects[i];
+    uintptr_t object = plan->deps[i].object;
     struct vm_cell **bucket = vm_bucket(t, object), *cell = *bucket;
     while (cell && cell->object != object) cell = cell->chain;
     if (!cell) {
       cell = malloc(sizeof *cell);
       if (!cell) return NULL;
-      *cell = (struct vm_cell){*head, object, NULL, *bucket};
+      *cell = (struct vm_cell){*head, object, NULL, *bucket, 0};
       *head = *bucket = cell;
       t->count++;
     }
@@ -423,13 +472,13 @@ publish:
     free(b);
     return NULL;
   }
-  *b = (struct vm_block){*at, fallback, start, slot, room, 0, counter, 1, plan->count, 1, 0, 0};
+  *b = (struct vm_block){*at, fallback, start, slot, room, 0, counter, 1, plan->count, 1, 0, 0, NULL};
 #ifdef __aarch64__
   if (fallback && slot - counter == FNDESC_JIT - FNDESC_COUNTER)
     memcpy(&fallback->resume, counter + FNDESC_RESUME - FNDESC_COUNTER, sizeof fallback->resume);
 #endif
   for (size_t i = 0; i < plan->count; i++) {
-    b->users[i] = (struct vm_user){cells[i]->users, b};
+    b->users[i] = (struct vm_user){cells[i]->users, b, plan->deps[i].keys};
     cells[i]->users = b->users + i;
     if (!(cells[i]->object >> 48)) *(uintptr_t *)(cells[i]->object + NONEXT) |= PROTO_CELL;
   }
@@ -483,9 +532,14 @@ void js_vm_opt_dump(const uint32_t *nodes, unsigned id, const uint32_t *interval
 }
 #endif
 
+static void module_forget(ljs_script *s);
+
 intptr_t js_import_code(ljs_script *s, const ljs_module *module) {
   if (strlen(module->source) > LJS_MAX_SOURCE) return LJS_LIMIT;
-  return js_compile_import(s, module);
+  int status = js_compile_import(s, module);
+  // The caller drops the new modules.
+  if (status) module_forget(s);
+  return status;
 }
 
 #define REALM_WORD(s, offset) (*(uintptr_t *)((char *)(s) + (offset)))
@@ -505,7 +559,7 @@ struct wasm_group {
   struct wasm_group *next;
   size_t id;
   struct wasm_group *more;
-  size_t bucket;
+  unsigned bucket, first;
   unsigned count, size;
 };
 
@@ -661,6 +715,8 @@ static size_t wasm_module_layout(unsigned char *m, const struct wasm_sections *s
   at = wasm_place(m, AtFuncs, at, 32 * (imports + s->count[3]));
   at = wasm_place(m, AtTypeInfo, at, 8 * types);
   at = wasm_place(m, AtTypeIds, at, 8 * types);
+  at = wasm_place(m, AtSupers, at, (size_t)types << SuperShift);
+  at = wasm_place(m, AtStubs, at, StubSize * types);
   at = wasm_place(m, AtImports, at, 48 * imports);
   at = wasm_place(m, AtTables, at, 64 * (imports + s->count[4]));
   at = wasm_place(m, AtGlobals, at, 16 * globals);
@@ -681,7 +737,7 @@ static size_t wasm_instance_layout(unsigned char *p, const unsigned char *m) {
   size_t globals = COUNT(m, ModuleGlobals), at = VmGlobals + 16 * globals;
   // Compiled code computes the address of a table from the number of globals.
   at = wasm_place(p, AtTables, at, 64 * COUNT(m, ModuleTables));
-  at = wasm_place(p, AtBindings, at, 8 * COUNT(m, ModuleImports));
+  at = wasm_place(p, AtBindings, at, ((size_t)COUNT(m, ModuleImports) << BindShift));
   at = wasm_place(p, AtMemories, at, 8 * COUNT(m, ModuleMemories));
   at = wasm_place(p, AtGlobalObjects, at, 8 * globals);
   at = wasm_place(p, AtTagObjects, at, 8 * COUNT(m, ModuleTags));
@@ -745,6 +801,22 @@ void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes) {
   return map ? wasm_own(w, map, kind, bytes + 0x10000) : NULL;
 }
 
+// Return the first word of the mapping that BUFFER owns, or NULL if its bytes
+// are in its cell, belong to the host or came from another realm.
+__attribute__((visibility("hidden")))
+void *js_buffer_map(ljs_script *s, char *buffer) {
+  struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
+  char *data = *(char **)(buffer + TB_DATA);
+  size_t low = 0, high = w ? w->count : 0;
+  while (low < high) {
+    size_t middle = (low + high) / 2;
+    if ((char *)w->maps[middle] < data) low = middle + 1;
+    else high = middle;
+  }
+  struct wasm_map *map = low ? w->maps[low - 1] : NULL;
+  return map && map->kind == MAP_BUFFER && *(char **)map->data == buffer ? map->data : NULL;
+}
+
 __attribute__((visibility("hidden")))
 void *js_wasm_instance(ljs_script *s, unsigned char *module) {
   size_t used = wasm_instance_layout(NULL, module);
@@ -753,6 +825,7 @@ void *js_wasm_instance(ljs_script *s, unsigned char *module) {
   wasm_instance_layout(p, module);
   AT(p, VmNext) = AT(p, AtStack);
   AT(p, VmModule) = module;
+  AT(p, VmSupers) = AT(module, AtSupers);
   *(ljs_script **)(p + WASM_POOL) = s;
   *(struct wasm_state **)(p + VmOwner) = wasm_state(s);
   return p;
@@ -973,6 +1046,11 @@ size_t js_wasm_bytes(ljs_script *s) {
 }
 
 static void free_code(ljs_script *s) {
+#ifdef __aarch64__
+  struct function_record **records = (void *)((char *)s + FUNCTION_RECORDS);
+  js_free_records(*records);
+  *records = NULL;
+#endif
   void **workspace = (void *)((char *)s + ARENA_CACHE);
   if (*workspace) {
     munmap(*workspace, ARENA_SIZE);
@@ -994,6 +1072,7 @@ static void free_code(ljs_script *s) {
 }
 
 #define REALM_SPAN SCRIPT_MAPPING
+#define REALM_GIBS 4  // a realm reaches into this many GiB at most
 
 // A major mark does not scan the shadow realms up front. It scans one when it
 // finds a word that points into it, and frees the ones that it never reached.
@@ -1005,7 +1084,7 @@ struct realm_trace {
   unsigned char seen[POOL_TAGS / 8];  // one bit for each block that was scanned
 };
 
-_Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)2 << 30, "realm map");
+_Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)(REALM_GIBS - 1) << 30, "realm map");
 _Static_assert(REALM_TRACER + 8 <= ARENA_CACHE, "realm state");
 
 static void realm_words(struct realm_trace *t, const char *p, const char *end, size_t step) {
@@ -1015,7 +1094,7 @@ static void realm_words(struct realm_trace *t, const char *p, const char *end, s
     memcpy(&word, p, sizeof word);
     word &= 0x7fffffffffff;
     if (word - low >= span) continue;
-    for (size_t i = word >> 30, n = 0; n < 3 && n <= i; n++) {
+    for (size_t i = word >> 30, n = 0; n < REALM_GIBS && n <= i; n++) {
       ljs_script *r = t->map[i - n];
       if (!r || word - (uintptr_t)r >= REALM_SPAN) continue;
       t->map[i - n] = NULL;
@@ -1042,6 +1121,8 @@ static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
   // The first two words of the string area are its own bounds.
   realm_words(t, p + STRINGS + 16, (char *)REALM_WORD(s, STRINGS), 1);
   if (REALM_WORD(s, MODULE_HOST)) realm_words(t, p + COMPILED_START, (char *)REALM_WORD(s, COMPILED_END), 1);
+  // A realm whose first script was stopped before it ran has no pool.
+  if (!start) return;
   realm_words(t, start + POOL_SPACE, (char *)REALM_WORD(s, HEAP), 1);
   if (!pool || REALM_WORD(s, POOL_FREE) == UINTPTR_MAX) return;
   // Skip free and dead cells. From the sweep position on, only marked cells are live.
@@ -1137,7 +1218,7 @@ REALM_CALL size_t js_realm_end(ljs_script *s) {
     js_shared_lock(s);
     while ((next = (intptr_t)*link < 0 ? ~*link : *link)) {
       ljs_script *r = NULL;
-      for (size_t i = next >> 30, n = 0; n < 3 && !r; n++)
+      for (size_t i = next >> 30, n = 0; n < REALM_GIBS && !r; n++)
         if (t->map[i - n] && next - (uintptr_t)t->map[i - n] < REALM_SPAN) r = t->map[i - n];
       if (r) *link = REALM_WORD(next, TB_LINK);
       else link = &REALM_WORD(next, TB_LINK);
@@ -1198,6 +1279,7 @@ static void free_script(ljs_script *s) {
     js_debug_free(s);
     js_host_free(s);
   }
+  module_forget(s);
   free(*(void **)((char *)s + MODULE_HOST));
   struct regexp_code *m = (void *)((char *)s + REGEXP_CODE);
   if (m->base) munmap(m->base, REGEXP_BYTES);
@@ -1212,11 +1294,12 @@ void ljs_free(ljs_script *s) {
   if (root == s) free_script(s);
   else if (realm_tracer(root)) {
     // From now on it is collected like a shadow realm.
-    js_host_cancel(s);
     REALM_WORD(s, HOST_HELD) = 0;
     free((void *)REALM_WORD(s, HOST_REFS));
     REALM_WORD(s, HOST_REFS) = 0;
     REALM_WORD(s, REALM_STATE) = REALM_LIVE;
+    // This can collect the realm.
+    js_host_cancel(s);
   }
 }
 
@@ -1230,6 +1313,9 @@ struct module_host {
   ljs_module input;
   const char *prelude;
   const char *jsx;
+  // Hash of the module records by name, up to LAST_FOUND in their list.
+  char **index, *last_found;
+  size_t index_size, index_count;
   char name[];
 };
 _Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE && offsetof(struct module_host, jsx) == HOST_JSX, "module host layout");
@@ -1322,6 +1408,69 @@ void js_jit_recycle(char *p, size_t head, char *values, char *values_end, char *
   memset(p, 0, head);
   memset(values, 0, values_end - values);
   memset(arena, 0, arena_end - arena);
+}
+
+#define MODULE_WORD(m, offset) (*(char **)((m) + (offset)))
+
+static const char *module_name(char *module) {
+  return ((const ljs_module *)MODULE_WORD(module, MODREC_HOST))->name;
+}
+
+static size_t name_hash(const char *name) {
+  uint64_t hash = 0xcbf29ce484222325;
+  while (*name) hash = (hash ^ (unsigned char)*name++) * 0x100000001b3;
+  return hash ^ hash >> 32;
+}
+
+static void module_forget(ljs_script *s) {
+  struct module_host *host = *(struct module_host **)((char *)s + MODULE_HOST);
+  if (!host) return;
+  free(host->index);
+  host->index = NULL;
+  host->last_found = NULL;
+  host->index_size = host->index_count = 0;
+}
+
+static void module_enter(struct module_host *host, char *module) {
+  size_t i = name_hash(module_name(module));
+  while (host->index[i & (host->index_size - 1)]) i++;
+  host->index[i & (host->index_size - 1)] = module;
+}
+
+// Add the records that joined the list since the last call.
+static int module_index(ljs_script *s, struct module_host *host) {
+  for (;;) {
+    char *next = host->last_found ? MODULE_WORD(host->last_found, 0) : MODULE_WORD((char *)s, MODULE_ROOT);
+    if (!next) return 1;
+    if (host->index_count * 2 >= host->index_size) {
+      size_t size = host->index_size ? host->index_size * 2 : 64;
+      char **index = calloc(size, sizeof *index);
+      if (!index) return 0;
+      free(host->index);
+      host->index = index;
+      host->index_size = size;
+      char *m = MODULE_WORD((char *)s, MODULE_ROOT);
+      for (size_t i = 0; i < host->index_count; i++, m = MODULE_WORD(m, 0)) module_enter(host, m);
+    }
+    module_enter(host, next);
+    host->index_count++;
+    host->last_found = next;
+  }
+}
+
+// Return the module record with this name and type, or NULL.
+void *js_module_find(ljs_script *s, const char *name, size_t type) {
+  struct module_host *host = *(struct module_host **)((char *)s + MODULE_HOST);
+  if (!module_index(s, host)) {
+    char *m = MODULE_WORD((char *)s, MODULE_ROOT);
+    while (m && (*(size_t *)(m + MODREC_TYPE) != type || strcmp(module_name(m), name))) m = MODULE_WORD(m, 0);
+    return m;
+  }
+  if (!host->index_size) return NULL;
+  for (size_t i = name_hash(name);; i++) {
+    char *m = host->index[i & (host->index_size - 1)];
+    if (!m || (*(size_t *)(m + MODREC_TYPE) == type && !strcmp(module_name(m), name))) return m;
+  }
 }
 
 const ljs_module *js_module_load(struct module_host *host, const ljs_module *from, const char *specifier) {
@@ -1498,6 +1647,7 @@ static int run(ljs_script *s, const char **result, size_t mode) {
     status = js_resume(s, result);
   } else {
     free_realms(s);
+    module_forget(s);
     *names = *(void **)((char *)s + NEXT_NAME);
     *slots = *(size_t *)((char *)s + SLOTS);
     status = js_run(s, result);

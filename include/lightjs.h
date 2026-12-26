@@ -184,6 +184,7 @@ enum {
   LJS_ERROR,    // From the host only: throw an Error with this message
   LJS_EXTERNAL, // From the host only: an ArrayBuffer over this memory without a copy. The memory must
                 // stay valid and in place until ljs_released returns it or ljs_free of the main script.
+                // An entry that throws takes it too. LJS_INVALID and LJS_LIMIT for too many arguments do not.
   LJS_REF,      // From the host only: the value that ljs_hold keeps. length: the ljs_ref
   LJS_SCRIPT,   // For ljs_resume only: a classic script. The host call runs it like
                 // ljs_eval, and gives its value or throws its error.
@@ -247,7 +248,8 @@ ljs_script *ljs_host_realm(ljs_script *script);
 //   LJS_INTERRUPTED  ljs_interrupt stopped it, see there
 // The realm stays usable after every error. If live data fills the heap (1.4 GiB),
 // drop some of it and call ljs_gc. OUT may be NULL. *out stays valid
-// until the next entry. It is undefined for all other statuses.
+// until the next entry, which can still take it or the arguments as its own values.
+// It is undefined for all other statuses.
 int ljs_resume(ljs_script *script, const ljs_value *result, ljs_value *out);
 
 // Run the main script or module graph and its microtasks once. LJS_PENDING
@@ -404,6 +406,7 @@ int ljs_frame_eval(ljs_script *script, size_t frame, const char *source, size_t 
 // Sample the functions of a started main script each INTERVAL microseconds, or each
 // millisecond for 0. Call this on the thread that runs the script. Running code
 // does not get slower. A function that the JIT inlined counts as its caller.
+// Linux uses SIGPROF. LJS_INVALID if this thread blocks it.
 int ljs_profile_start(ljs_script *script, uint32_t interval);
 // The text of a .cpuprofile file, or NULL without a profile.
 char *ljs_profile_stop(ljs_script *script, size_t *length);

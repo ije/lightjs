@@ -1,3 +1,33 @@
+// Load the cached setter of an OP_SuperSetter to R. Go to none if the cache
+// knows that there is none.
+// In: J = operands
+// Clobbers: A, B, C, D, H, T, flags. \miss has the raw key in B.
+.macro super_setter miss,none
+  movsx T,word ptr [J]
+  mov C,[K+T*8]
+  untag C
+  movzx edi,word ptr [J+2]
+  mov H,[K+FRAME_CONSTS]
+  mov B,[H+T*8]
+  untag B
+  mov D,[J+SETTER_EPOCH]
+  cmp D,[S+MEMBER_EPOCH]
+  jne \miss
+  cmp C,[J+SETTER_BASE]
+  jne \miss
+  mov D,[J+SETTER_SLOT]
+  test D,D
+  jz \none
+  test byte ptr [D+PROP_FLAGS],ACCESSOR
+  jz \miss
+  mov A,[D+PROP_SETTER]
+  mov T,A
+  sub T,[S+JIT_AT_FUNCTION]
+  cmp T,SCRIPT_SIZE
+  jae \miss
+  mov R,A
+.endm
+
 // Handlers for closures, classes, contexts and modules.
 
 Linterp_op_Closure:
@@ -41,9 +71,11 @@ Linterp_op_ClassMember:
   call Lclass_member
   jmp Linterp_dispatch
 Linterp_op_ClassFinish:
-  interp_reg B
-  untag B
-  mov B,[B+STATIC_LIST]
+  interp_reg E
+  mov C,[K+T*8-8]
+  untag E
+  mov B,[E+STATIC_LIST]
+  mov [E+CLASS_HOME],C
   test B,B
   jz Linterp_dispatch
   mov A,R
@@ -86,24 +118,92 @@ Linterp_op_StaIn:
   add J,2
   mov [C+A*8+8],R
   jmp Linterp_dispatch
-Linterp_op_SuperBase:
-  call Linterp_super_load
-  mov R,C
-  jmp Linterp_dispatch
-Linterp_op_GetSuper:
-  movzx eax,word ptr [J+2]
-  mov B,[K+FRAME_CONSTS]
-  mov A,[B+A*8]
-  movsx T,word ptr [J]
-  mov C,[K+T*8]
-  call Linterp_super_value
-  mov R,A
-  add J,IC_GET
-  jmp Linterp_dispatch
 Linterp_op_SuperPrepare:
   mov R,[R+SELF]
   untag R
   mov R,[R+PROTO]
+  jmp Linterp_dispatch
+Linterp_op_SuperBase:
+  movzx edx,word ptr [J]
+  add J,2
+  mov D,[K+FRAME_CALLEE]
+  mov H,D
+  untag H
+  cmp C,SUPER_CLASS
+  ja 1f
+  je 2f
+  mov H,[H+HOME_OBJECT]
+  test H,H
+  jz Linterp_super_homeless
+  untag H
+1:
+  mov R,[H+PROTO]
+  jmp Linterp_dispatch
+2:
+  mov C,ObjTag
+  xor C,[H+CLASS_HOME]
+  mov H,C
+  sub C,S
+  cmp C,SCRIPT_SIZE
+  jb 1b
+  mov C,D
+  jmp Linterp_class_home
+Linterp_op_BindThis:
+  movsx T,word ptr [J]
+  add J,2
+  mov E,[K+T*8+FRAME_THIS]
+  jmp Linterp_bind_this
+Linterp_op_SuperSetter:
+  super_setter Linterp_find_setter,Linterp_super_store
+  add J,IC_SETTER
+  jmp Linterp_dispatch
+// In: B = raw key, D = raw object where the lookup starts, J = operands
+Linterp_find_setter:
+  movsx T,word ptr [J]
+  push [K+T*8]
+  lea C,[SP-PROTO]
+  call Linterp_watch_absent
+  pop C
+  je 1f
+  test D,D
+  jz Linterp_super_store
+  test byte ptr [D+PROP_FLAGS],ACCESSOR
+  jz 1f
+  mov T,[D+PROP_SETTER]
+  sub T,[S+JIT_AT_FUNCTION]
+  cmp T,SCRIPT_SIZE
+  jb 2f
+1:
+  xor D,D
+2:
+  untag C
+  mov [J+SETTER_BASE],C
+  mov [J+SETTER_SLOT],D
+  mov A,[S+MEMBER_EPOCH]
+  mov [J+SETTER_EPOCH],A
+  test D,D
+  jz Linterp_super_store
+  mov R,[D+PROP_SETTER]
+  add J,IC_SETTER
+  jmp Linterp_dispatch
+// Write R and leave undefined.
+Linterp_super_store:
+  mov [S+INTERP_PC],J
+  movsx T,word ptr [J]
+  mov A,[K+T*8]
+  movzx edi,word ptr [J+2]
+  mov H,[K+FRAME_CONSTS]
+  mov B,[H+T*8]
+  mov G,[K+FRAME_THIS]
+  mov E,R
+  call Lsuper_set
+  mov A,[K+FRAME_CONSTS]
+  mov A,[A+CODE_HDR_DESC]
+  mov eax,[A+FNDESC_STRICT]
+  test D,A
+  jnz Lthrow_type_error
+  mov R,Tag
+  add J,IC_SETTER
   jmp Linterp_dispatch
 Linterp_op_Import:
   interp_reg A

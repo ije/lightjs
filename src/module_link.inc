@@ -233,19 +233,10 @@ Lmodule_settle_star:
   st(B,R,MODREC_LINK)
   leave
 
-// Link the modules added since the last call.
+// Link the modules added since the last call. R is the first one.
 Lmodule_link:
   entry
   keep(J,J)
-  ld(R,S,MODULE_ROOT)
-1:
-  jz(R,Lmodule_link_done)
-  ld(A,R,MODREC_LINK)
-  cmp A,LINK_DONE
-  ne 2f
-  ld(R,R,0)
-  jump 1b
-2:
   keep(R,R)
   // Cycles can need several passes. New names only ever add entries or make
   // them ambiguous, so this ends.
@@ -288,7 +279,6 @@ Lmodule_link:
   ld(R,R,0)
   jnz(R,6b)
   take(R,A)
-Lmodule_link_done:
   take(J,A)
   leave
 

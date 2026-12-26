@@ -93,8 +93,8 @@ Lset_flat:
   cmp E,0
   ne Larray_set_slow
   ld(E,S,INDEXED_PROTO)
-  cmp E,0
-  ne Larray_set_slow
+  jnz(E,Larray_set_inherited)
+Larray_set_plain:
   ld(E,C,ARR_LENGTH)
   cmp D,E
   hs Larray_set_dense
@@ -148,18 +148,65 @@ Lset_flat:
   plus(E,D)
   st(A,E,0)
   leave
+// The elements of map and filter are defined, whatever a prototype has.
+Larray_set_inherited:
+  ld(E,K,SELF)
+  imm(F,FnTag)
+  cmp E,F
+  lo Larray_set_slow
+  untag E
+  ld(E,E,8)
+  ld(E,E,FLAGS)
+  imm(F,HOSTED_METHOD)
+  mask(E,F)
+  jz(E,Larray_set_slow)
+  ld(E,K,-16)
+  untag E
+  cmp E,C
+  ne Larray_set_slow
+  jump Larray_set_plain
+
 Larray_set_dense:
-  cmp D,SPARSE_MIN
-  lo 1f
   ld(B,C,ARR_LENGTH)
   cmp D,B
+  lo 1f
+  eq Lgrow_dense
+  cmp D,SPARSE_MIN
+  hs Lsparse_index
+  plus(B,SPARSE_GAP)
+  cmp D,B
   hi Lsparse_index
+1:
   imm(B,DENSE_MAX)
   cmp D,B
   hs Lsparse_index
-1:
   mov B,D
   imm(R,0)
+  jump Lstore_index
+
+// The dense part of a sparse array grows. Once it fills a sixteenth of the
+// length, move the other elements next to it. Check whenever it doubles.
+Lgrow_dense:
+  ld(E,C,ARR_BACKING)
+  jz(E,1b)
+  untag E
+  ld(F,E,SPARSE_LENGTH)
+  shlq(B,4)
+  cmp B,F
+  lo 1b
+  mov B,D
+  minus(B,1)
+  mask(B,D)
+  jnz(B,1b)
+  cmp F,D
+  ls 1b
+  keep(A,D)
+  keep(C,C)
+  invoke(Larray_densify)
+  take(C,D)
+  take(A,D)
+  jump 1b
+
 // A = value, B = index, C = raw array. R selects the result on exit.
 Lstore_index:
 #ifndef __aarch64__

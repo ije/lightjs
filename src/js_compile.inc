@@ -50,6 +50,10 @@ ext(js_compile):
   str A,[S,RT_LEAVE]
   adr A,Linterp_stop
   str A,[S,RT_STOP]
+  adr A,Linterp_jit_tail
+  str A,[S,RT_TAIL]
+  adr A,Linterp_deep
+  str A,[S,RT_DEEP]
   adr A,Linterp_opt_tier
   str A,[S,RT_OPT]
   adr A,Linterp_blame

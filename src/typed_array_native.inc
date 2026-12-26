@@ -465,25 +465,17 @@ Lsort_store:
   jump Larray_receiver
 
 // Compare 16 bytes at a time from E to H. C is H - 16, and the last block
-// can end after H within its page.
+// can end after H within its page. With a negative step go down from E to G
+// and leave the first elements to the generic loop.
 .macro typed_scan op,lanes,x64
+  ld(A,R,ARRAY_METHOD_STEP)
+  cmp A,0
+  negv 974f
 971:
   cmp E,C
   hi 973f
 972:
-#ifdef __aarch64__
-  ldr q0,[E]
-  \op v0.\lanes,v0.\lanes,v1.\lanes
-  shrn v0.8b,v0.8h,4
-  fmov A,d0
-  cbnz A,Lsearch_hit
-#else
-  movdqu xmm0,[E]
-  \x64 xmm0,xmm1
-  pmovmskb eax,xmm0
-  test eax,eax
-  jnz Lsearch_hit
-#endif
+  typed_match \op,\lanes,\x64,Lsearch_hit
   plus(E,16)
   jump 971b
 973:
@@ -494,33 +486,79 @@ Lsort_store:
   cmp A,4080
   hi Lsearch_page
   jump 972b
+974:
+  cmp E,G
+  lo Lsearch_low
+  typed_match \op,\lanes,\x64,Lsearch_last
+  minus(E,16)
+  jump 974b
 .endm
 
-// Find the number at ARRAY_METHOD_X from index A on with 16-byte compares.
+// Branch if one of the 16 bytes at E is part of a match. A has the matches.
+.macro typed_match op,lanes,x64,where
+#ifdef __aarch64__
+  ldr q0,[E]
+  \op v0.\lanes,v0.\lanes,v1.\lanes
+  shrn v0.8b,v0.8h,4
+  fmov A,d0
+  cbnz A,\where
+#else
+  movdqu xmm0,[E]
+  \x64 xmm0,xmm1
+  pmovmskb eax,xmm0
+  test eax,eax
+  jnz \where
+#endif
+.endm
+
+// Match the elements that are NaN and ignore the last operand.
+#ifdef __aarch64__
+.macro typed_nan to,from,other
+  fcmeq \to,\from,\from
+  mvn v0.16b,v0.16b
+.endm
+#else
+.macro typed_nan_ps to,other
+  cmpunordps \to,\to
+.endm
+.macro typed_nan_pd to,other
+  cmpunordpd \to,\to
+.endm
+#endif
+
+// Kinds of search besides the element types from TypedMarker on.
+#define SEARCH_BIG 9
+#define SEARCH_NAN32 10
+
+// Find the value at ARRAY_METHOD_X from index A on with 16-byte compares.
 // In: A = first index, E = view, R = frame
 // Out: jumps to Larray_scan_found with the index in A, to
 // Larray_not_found, or to Larray_scan_generic to go on at A
 Ltyped_search:
-  ld(F,E,TYPED_KIND)
-  minus(F,TypedMarker)
-  cmp F,8
+  ld(H,R,ARRAY_METHOD_LEN)
+  ld(C,E,TYPED_COUNT)
+  // The conversion of the start index can shorten the view. The missing
+  // elements are undefined.
+  cmp H,C
   hi Larray_scan_generic
   ld(B,R,ARRAY_METHOD_X)
+  ld(F,E,TYPED_KIND)
+  cmp F,TypedMarker
+  hs 1f
+  cmp F,BigIntView
+  hs Lsearch_big
+  jump Larray_scan_generic
+1:
+  minus(F,TypedMarker)
+  imm(D,Tag)
+  cmp B,D
+  hs Larray_not_found
+  ld(E,E,TYPED_DATA)
   mov C,B
   shlq(C,1)
   imm(D,0xffe0000000000000)
   cmp C,D
-  hi Larray_scan_generic
-  imm(D,Tag)
-  cmp B,D
-  hs Larray_scan_generic
-  ld(H,R,ARRAY_METHOD_LEN)
-  ld(C,E,TYPED_COUNT)
-  cmp H,C
-  ls 1f
-  mov H,C
-1:
-  ld(E,E,TYPED_DATA)
+  hi Lsearch_nan
   argfp(B)
   cmp F,7
   hi 7f
@@ -593,6 +631,8 @@ Ltyped_search:
   plus(D,1)
   cmp F,8
   lo 51f
+  cmp F,SEARCH_NAN32
+  eq 51f
   plus(D,1)
 51:
   mov G,E
@@ -602,6 +642,15 @@ Ltyped_search:
   plus(H,G)
   mov C,H
   minus(C,16)
+  ld(A,R,ARRAY_METHOD_STEP)
+  cmp A,1
+  eq 51f
+  // The block that ends with the first element to compare.
+  imm(A,1)
+  shl_d A
+  plus(E,A)
+  minus(E,16)
+51:
   cmp F,3
   lo 52f
   cmp F,5
@@ -609,7 +658,18 @@ Ltyped_search:
   cmp F,7
   lo 54f
   eq 55f
+  cmp F,SEARCH_BIG
+  lo 56f
+  eq 57f
+  cmp F,SEARCH_NAN32
+  eq 58f
+  typed_scan typed_nan,2d,typed_nan_pd
+56:
   typed_scan fcmeq,2d,cmpeqpd
+57:
+  typed_scan cmeq,2d,pcmpeqq
+58:
+  typed_scan typed_nan,4s,typed_nan_ps
 52:
   typed_scan cmeq,16b,pcmpeqb
 53:
@@ -638,6 +698,60 @@ Ltyped_search:
 60:
   imm(D,0x0000000100000001)
   jump 5b
+Lsearch_nan:
+  ld(C,R,ARRAY_METHOD_ID)
+  cmp C,ARRAY_METHOD_includes
+  ne Larray_not_found
+  cmp F,7
+  lo Larray_not_found
+  plus(F,SEARCH_NAN32-7)
+  jump 50b
+// Compare the low 64 bits of a BigInt that fits the elements.
+Lsearch_big:
+  big_test B,D
+  ne Larray_not_found
+  keep(A,H)
+  keep(E,F)
+  mov A,B
+  invoke(Ltyped_big_raw)
+  mov C,A
+  cell_ptr H
+  ld(B,H,0)
+  ld(D,H,8)
+  mask(D,1)
+  take(E,F)
+  take(A,H)
+  cmp B,16
+  hi Larray_not_found
+  imm(B,0)
+  cmp F,BigIntView
+  ne 1f
+  mov B,C
+  shrq(B,63)
+1:
+  cmp B,D
+  ne Larray_not_found
+  ld(E,E,TYPED_DATA)
+  imm(F,SEARCH_BIG)
+  jump 50b
+Lsearch_low:
+  // Go on below the block that starts at E + 16.
+  plus(E,16)
+  minus(E,G)
+  mov A,E
+  shr_d A
+  minus(A,1)
+  jump Larray_scan_generic
+Lsearch_last:
+#ifdef __aarch64__
+  clz A,A
+  lsr A,A,2
+  neg A,A
+  add A,A,15
+#else
+  bsr eax,eax
+#endif
+  jump 1f
 Lsearch_page:
   // Do not read the page after the last element.
   minus(E,G)
@@ -652,6 +766,7 @@ Lsearch_hit:
 #else
   bsf eax,eax
 #endif
+1:
   plus(E,A)
   cmp E,H
   hs Larray_not_found

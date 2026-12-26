@@ -3,6 +3,7 @@ Lverify_types:
   plus(T,7)
   mask(T,-8)
   st(T,J,TypePool)
+  invoke(Lsuper_rows)
   ld32(r,J,Types)
 1:
   cmp R,0
@@ -31,6 +32,97 @@ Lverify_types:
   imm(G,0)
   invoke(Lverify_fields)
   jump 1b
+
+// Fill the rows of AtSupers. A supertype comes before its subtypes.
+// In: J = module
+// Clobbers: A, B, C, D, E, F, G
+Lsuper_rows:
+  ld(C,J,AtSupers)
+  ld(D,J,AtTypeInfo)
+  ld(E,J,AtTypeIds)
+  ld32(g,J,Types)
+1:
+  jz(G,4f)
+  ld32(b,D,4)
+  jz(B,2f)
+  minus(B,1)
+  shlq(B,SuperShift)
+  plus_at B,J,AtSupers
+  imm(F,SuperKind)
+3:
+  minus(F,4)
+  ld32(a,B,F)
+  mov T,C
+  plus(T,F)
+  st32(a,T,0)
+  jnz(F,3b)
+2:
+  byte(b,D,2)
+  cmp B,SuperDepth
+  hs 2f
+  shlq(B,2)
+  plus(B,C)
+  ld32(a,E,TypeId)
+  st32(a,B,0)
+2:
+  byte(a,D,0)
+  st32(a,C,SuperKind)
+  plus(C,1<<SuperShift)
+  plus(D,8)
+  plus(E,8)
+  minus(G,1)
+  jump 1b
+4:
+  ret
+
+// Select the code for a test of the type in RefImm.
+// Out: A and RefForm = CAST_*, RefField and RefObject
+// Clobbers: B, C
+Lcast_form:
+  ld(B,J,RefImm)
+  imm(A,CAST_I31)
+  cmp B,0x6c
+  eq 3f
+  imm(C,0x5f)
+  cmp B,0x6b
+  eq 1f
+  imm(C,0x5e)
+  cmp B,0x6a
+  ne 2f
+1:
+  imm(A,CAST_OBJECT)
+  imm(B,SuperKind)
+  jump 4f
+2:
+  imm(A,CAST_RUNTIME)
+  cmp B,256
+  lo 3f
+  shrq(B,8)
+  minus(B,1)
+  shlq(B,3)
+  mov C,B
+  plus_at B,J,AtTypeInfo
+  plus_at C,J,AtTypeIds
+  ld32(c,C,TypeId)
+  st32(c,J,RefObject)
+  byte(c,B,0)
+  byte(b,B,2)
+  cmp B,SuperDepth
+  hs 3f
+  shlq(B,2)
+  imm(A,CAST_OBJECT)
+  cmp C,0x60
+  ne 5f
+  imm(A,CAST_FUNC)
+  jump 5f
+4:
+  st32(c,J,RefObject)
+5:
+  st32(b,J,RefField)
+3:
+  st32(a,J,RefForm)
+  ret
+
 Lverify_fields:
   entry
   ld32(c,H,8)
@@ -203,7 +295,7 @@ Ltest_type:
   shrq(F,5)
   minus(F,8)
   plus_at F,J,AtTypeIds
-  ld(F,F,0)
+  ld32(f,F,TypeId)
   jump 2f
 1:
   imm(F,0)
@@ -215,7 +307,7 @@ Ltest_type:
   shrq(C,5)
   minus(C,8)
   plus_at C,D,AtTypeIds
-  ld(E,C,0)
+  ld32(e,C,TypeId)
   cmp E,F
   eq 8f
   ld(E,D,AtTypeIds)

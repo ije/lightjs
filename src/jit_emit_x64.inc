@@ -139,21 +139,31 @@ Ljit_baseline:
   je Ljit_generic
   cmp A,OP_JmpFused
   je Ljit_fused
-  cmp A,OP_SuperBase
-  je Ljit_generic
-  cmp A,OP_GetSuper
-  je Ljit_generic
   .irp op,OP_NewContext,OP_LdaIn,OP_StaIn,OP_ClosureIn
     cmp A,\op
     je Ljit_generic
   .endr
   cmp A,OP_SpreadCall
-  je Ljit_exit
+  je Ljit_emit_spread
   cmp A,OP_SpreadNew
-  je Ljit_exit
+  je Ljit_emit_spread
   cmp A,OP_CallEval
   je Ljit_exit
-  cmp A,OP_TailCall
+  cmp A,OP_SuperBase
+  je Ljit_emit_base
+  cmp A,OP_SuperForward
+  jbe 3f
+  cmp A,OP_CheckThis
+  jb Ljit_emit_bind
+  je Ljit_emit_check
+  cmp A,OP_ClassFields
+  je Ljit_generic
+  cmp A,OP_SuperSetter
+  je Ljit_emit_check
+3:
+  cmp A,OP_SuperNew
+  jae Ljit_emit_super
+  cmp A,OP_TailEval
   jae Ljit_exit
 Ljit_generic:
   jit_step
@@ -178,6 +188,26 @@ Ljit_exit:
 Ljit_return:
   jit_runtime Linterp_return,JIT_JUMP
   jmp Ljit_next
+Ljit_emit_base:
+  jit_pc K
+  jit_runtime Ljit_super_base
+  jmp Ljit_next
+Ljit_emit_bind:
+  jit_pc K
+  jit_runtime Ljit_bind_this
+  jmp Ljit_next
+Ljit_emit_check:
+  jit_pc K
+  jit_runtime Ljit_super_value
+  jmp Ljit_next
+Ljit_emit_super:
+  jit_pc K
+  jit_runtime Ljit_super
+  jmp Ljit_result
+Ljit_emit_spread:
+  jit_pc K
+  jit_runtime Ljit_spread
+  jmp Ljit_result
 Ljit_emit_call:
   jit_pc K
   call Ljit_call_code

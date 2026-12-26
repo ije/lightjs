@@ -39,6 +39,8 @@ Ljit_call_target:
   ldrsh x9,[BCP]
   neg x9,x9
   str x9,[sp,8]
+  bl Ljit_tail_site
+  cbnz w0,131f
   sub x9,x9,3
   add x8,STA,STATE_SLOTS
   add x8,x8,x9,lsl 5
@@ -73,6 +75,7 @@ Ljit_call_target:
 131:
   str w5,[sp,24]
   bl Ljit_new_frame
+  bl Ljit_tail_check
   ldr w5,[sp,24]
   tbnz w5,31,13f
   cbz w24,132f
@@ -120,6 +123,105 @@ Ljit_call_target:
   cbnz x2,12f
   bl Ljit_dynamic_frame
   b Ljit_call_enter_frame
+// Out: w0 = 1 if only a Return follows the call at BCP in a function whose
+// frame can be replaced
+// Clobbers: x1, x2, flags
+Ljit_tail_site:
+  ldurh w0,[BCP,-2]
+  cmp w0,OP_Call
+  b.NE 9f
+  ldr x0,[CTX,JIT_DESC]
+  add x1,BCP,CALL_OPERANDS
+// In: x0 = descriptor, x1 = instruction after a call
+Ljit_only_return:
+  ldr x0,[x0,FLAGS]
+  tst x0,RETURNS_CALL
+  b.EQ 9f
+1:
+  ldrh w2,[x1]
+  cmp w2,OP_Jmp
+  b.NE 2f
+  ldursw x2,[x1,2]
+  add x1,x1,x2,lsl 1
+  add x1,x1,6
+  b 1b
+2:
+  cmp w2,OP_Return
+  cset w0,EQ
+  ret
+9:
+  mov w0,0
+  ret
+// After Ljit_new_frame: replace the frame if the stack is deep.
+Ljit_tail_check:
+  stp x30,x0,[sp,-16]!
+  bl Ljit_tail_site
+  cbz w0,9f
+  jit_emit add x16,sp,TAIL_SPACE
+  jit_emit cmp x16,x29
+  bl Ljit_here
+  str x0,[sp,8]
+  jit_emit b.LO .
+  bl Ljit_cold_begin
+  bl Ljit_here
+  mov x1,x0
+  ldr x0,[sp,8]
+  bl Ljit_fix
+  add x2,BCP,CALL_OPERANDS
+  mov w1,21
+  bl Ljit_imm
+  jit_emit ldr x16,[x22,RT_TAIL]
+  jit_emit br x16
+  bl Ljit_cold_end
+9:
+  ldp x30,x0,[sp],16
+  ret
+// Optimized code has no replaceable frames. If the region has a tail call,
+// start in the baseline or the interpreter when the stack is deep.
+// Clobbers: x0-x5, x16, x17, flags
+Ljit_deep_start:
+  str x30,[sp,-16]!
+  ldp x3,x4,[CTX,JIT_CODE]
+  ldr x1,[CTX,JIT_ENTRY]
+  add x3,x3,x1
+1:
+  cmp x3,x4
+  b.HS 9f
+  ldrh w5,[x3]
+  cmp w5,OP_Call
+  b.NE 2f
+  ldr x0,[CTX,JIT_DESC]
+  add x1,x3,CALL_OPERANDS+2
+  bl Ljit_only_return
+  cbnz w0,3f
+2:
+  far_addr x1,Lop_length
+  ldrb w5,[x1,x5]
+  add x3,x3,x5
+  add x3,x3,2
+  b 1b
+3:
+  jit_emit add x16,sp,TAIL_SPACE
+  jit_emit cmp x16,x29
+  str J,[sp,8]
+  jit_emit b.HS .
+  ldr w1,[CTX,JIT_ENTRY]
+  jit_ins mov x21,0
+  ubfx w2,w1,0,16
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+  jit_ins movk x21,0,lsl 16
+  lsr w2,w1,16
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+  bl Ljit_word
+  jit_emit ldr x17,[x22,RT_DEEP]
+  jit_emit br x17
+  ldr x0,[sp,8]
+  bl Ljit_patch
+9:
+  ldr x30,[sp],16
+  ret
 // Any local bytecode closure of the right arity can run directly.
 Ljit_dynamic_frame:
   str x30,[sp,-16]!
@@ -321,6 +423,7 @@ Ljit_call_generic:
   ldr x9,[CTX,JIT_NEWFIX]
   cbnz x9,201f
   bl Ljit_new_frame
+  bl Ljit_tail_check
   ldur x9,[BCP,4]
   add x0,JS_TAG,ArrayMethods+25
   cmp x9,x0
@@ -362,7 +465,13 @@ Ljit_call_done:
   ldr x30,[sp],64
   b Ljit_return_acc
 3:
-  // The callee owns its frame: the registers there hold nothing now.
+  bl Ljit_forget_frame
+  ldr x30,[sp],64
+  b Ljit_resumed
+// The callee owns its frame: the registers there hold nothing now.
+// In: BCP = operands, the first is the frame
+// Clobbers: x9-x11 and flags
+Ljit_forget_frame:
   ldrsh x9,[BCP]
   mvn x9,x9
   subs x9,x9,FRAME_BCP/8
@@ -379,5 +488,4 @@ Ljit_call_done:
   add x9,x9,1
   b 1b
 2:
-  ldr x30,[sp],64
-  b Ljit_resumed
+  ret

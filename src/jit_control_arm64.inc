@@ -94,9 +94,7 @@ Ljit_op_JmpNullish:
 Ljit_op_JmpArrays:
   stp x30,x24,[sp,-32]!
   mov w24,OP_JmpArrays
-  jit_emit ldr x16,[x22,ARRAY_PROTO]
-  jit_emit ldr x17,[x22,ITER_ARRAY_PROTO]
-  jit_emit orr x16,x16,x17
+  jit_emit ldr x16,[x22,ITERATION_CHANGED]
   jit_emit cmp x16,0
   mov w9,0x54000000
   b Ljit_cond_jump
@@ -323,6 +321,17 @@ Ljit_op_JmpLoop:
   str x9,[CTX,JIT_DPOS]
   bl Ljit_nospec
   cbnz w0,3f
+  // Until here the interpreter counted for the baseline.
+  ldr x10,[CTX,JIT_DESC]
+  mov x12,BCP
+  bl Linterp_loop_count
+  ldr w9,[BCP,4]
+  cmp w10,OPT_LOOP_THRESHOLD
+  ccmp w9,1,8,HI
+  ccmp w9,w10,0,GE
+  b.GE 12f
+  str w10,[BCP,4]
+12:
   mov w1,16
   add x2,BCP,4
   bl Ljit_imm
@@ -411,13 +420,6 @@ Ljit_op_Undefs:
 2:
   ldr x30,[sp],16
   ret
-// The interpreter goes on in other code and does not come back.
-Ljit_op_Unfuse:
-  str x30,[sp,-16]!
-  bl Ljit_op_interp
-  str xzr,[CTX,JIT_LIVE]
-  ldr x30,[sp],16
-  ret
 // Let the interpreter run this one instruction: a copy of it in the code
 // ends with JitResume, which comes back here.
 Ljit_op_interp:
@@ -447,6 +449,13 @@ Ljit_op_interp:
   b.EQ 4f
   strh wzr,[J],2
 4:
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_SuperSpread
+  sub w9,w9,OP_SuperNew
+  ccmp w9,OP_SuperForward-OP_SuperNew,0,NE
+  b.HI 5f
+  bl Ljit_forget_frame
+5:
   ldr x30,[sp],16
 // The frame is current and x23 is the accumulator: start again with all
 // values in their homes.

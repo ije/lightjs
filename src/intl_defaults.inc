@@ -74,6 +74,8 @@ Lintl_unit_default:
   ne 5f
   imm(B,0)
 5:
+// A and B are the default limits of the fraction digits. E is undefined.
+Lintl_notation_defaults:
   ld(C,R,INTL_notation)
   untag C
   byte(d,C,0)

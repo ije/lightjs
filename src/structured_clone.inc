@@ -84,7 +84,25 @@ Lstructured_clone:
   hi Lthrow_clone_error
   invoke(Lclone_find)
   ne Lthrow_clone_error
+  mov B,R
+  untag B
+  invoke(Lbuffer_mapped)
+  jz(A,3f)
+  // The clone gets the mapping at the end and has no bytes until then.
+  mov D,R
+  untag D
+  ld(C,D,TB_FLAGS)
+  imm(A,0)
+  imm(B,8)
+  invoke(Lbuffer_create)
+  mov D,R
+  untag D
+  ld(D,D,TB_MAX)
+  st(D,C,TB_MAX)
+  jump 4f
+3:
   invoke(Lclone_buffer_new)
+4:
   // A getter can grow the source and return a view into the new bytes.
   // Allow the full capacity until Lbuffer_adjust sets the final bounds.
   ld(B,C,TB_MAX)
@@ -100,7 +118,7 @@ Lclone_root:
   cmp R,0
   eq 5f
   // Getters may have changed or detached a buffer. Check every source
-  // before committing any transfer and copy its final bytes.
+  // before committing any transfer and move its final bytes.
   ld(B,J,COLLECTION_HEAD)
   keep(A,B)
   mov D,R
@@ -122,11 +140,18 @@ Lclone_root:
   keep(A,C)
   ld(A,A,TB_SIZE)
   invoke(Lbuffer_adjust)
-  take(B,A)
+  ld(B,SP,0)
+  invoke(Lbuffer_mapped)
+  take(B,C)
+  jz(A,3f)
+  invoke(Lbuffer_adopt)
+  jump 4f
+3:
+  ld(A,C,TB_DATA)
   ld(C,B,TB_SIZE)
-  ld(A,A,TB_DATA)
   ld(B,B,TB_DATA)
   system(memcpy)
+4:
   ld(B,SP,8)
   ld(C,B,COLLECTION_KEY)
   untag C

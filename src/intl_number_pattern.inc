@@ -31,19 +31,31 @@ Lintl_pattern:
   cmp C,117
   ne 4f
   ld(A,H,INTL_unit)
+  imm(B,Tag)
+  cmp A,B
+  ne 1f
+  ld(A,H,464)
+  untag A
+  invoke(Lintl_currency_text)
+  addr(B,Lintl_currency)
+  jump 11f
+1:
   untag A
   ld(B,H,464)
   ld(C,H,INTL_unitDisplay)
   untag C
   byte(c,C,0)
   invoke(Lintl_unit_pattern)
+  addr(B,Lintl_unit)
+11:
   st(E,R,152)
+  keep(B,B)
   mov G,A
   cmp E,0
-  eq 3f
+  eq 31f
 2:
   cmp G,E
-  hs 3f
+  hs 31f
   byte(b,G,0)
   plus(G,1)
   cmp B,64
@@ -55,7 +67,7 @@ Lintl_pattern:
   ne 2f
   minus(E,1)
 2:
-  addr(B,Lintl_unit)
+  ld(B,SP,0)
   invoke(Lintl_fragment)
   byte(c,G,-2)
   cmp C,32
@@ -64,8 +76,9 @@ Lintl_pattern:
   invoke(Lintl_separator)
 2:
   mov A,G
-3:
+31:
   st(A,R,120)
+  take(B,C)
 4:
   ld(C,H,INTL_signDisplay)
   untag C
@@ -264,8 +277,18 @@ Lintl_style_suffix:
   ld(C,R,0)
   cmp C,117
   ne Lintl_finish
+  ld(D,R,64)
+  ld(D,D,INTL_unit)
+  imm(C,Tag)
+  addr(B,Lintl_unit)
+  cmp D,C
+  ne 1f
+  addr(B,Lintl_currency)
+1:
   ld(A,R,120)
   ld(E,R,152)
+  cmp A,E
+  eq Lintl_finish
   invoke(Lintl_unit_output)
   jump Lintl_finish
 

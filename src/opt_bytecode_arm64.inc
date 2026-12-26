@@ -47,6 +47,8 @@
   sub w0,w28,OP_GetNamedArray
   cmp w0,OP_GetNamedFn-OP_GetNamedArray
   b.LS Lopt_same
+  cmp w28,OP_GetNamedKind
+  b.EQ Lopt_same
   cmp w28,OP_GetNamedProto
   b.EQ Lopt_method
   cmp w28,OP_GetNamedOwn
@@ -61,6 +63,16 @@
   b.EQ Lopt_poly_store
   cmp w28,OP_LdaLate
   b.EQ Lopt_late
+  cmp w28,OP_IterOpen
+  b.EQ Lopt_iter_open
+  cmp w28,OP_RestArgs
+  b.EQ Lopt_rest
+  cmp w28,OP_IterClose
+  b.EQ Lopt_iter_close
+  cmp w28,OP_BindNext
+  mov w0,OP_BindSkip
+  ccmp w28,w0,4,NE
+  b.EQ Lopt_bind_next
   sub w9,w28,OP_LdaGlobal
   cmp w9,1
   b.LS Lopt_global
@@ -74,6 +86,16 @@
   b.LS Lopt_private
   cmp w28,OP_SuperBase
   b.EQ Lopt_super_base
+  cmp w28,OP_CheckThis
+  b.EQ Lopt_check_this
+  cmp w28,OP_SuperNew
+  mov w0,OP_SuperForward
+  ccmp w28,w0,4,NE
+  b.EQ Lopt_super_new
+  cmp w28,OP_ClassFields
+  b.EQ Lopt_class_fields
+  cmp w28,OP_SuperSetter
+  b.EQ Lopt_super_setter
   cmp w28,OP_GetNamed
   b.NE Lopt_fail
 Lopt_predict:
@@ -83,6 +105,9 @@ Lopt_predict:
   b.NE 91f
   ldr x0,[CTX,OPT_DEPTH]
   cbnz x0,91f
+  // The receiver of a getter of super is not the object read here.
+  opt_super_site w0,x1
+  b.EQ 91f
   ldur x4,[BCP,10]
   lsr x0,x4,48
   cmp x0,SHAPE_KIND
@@ -291,6 +316,8 @@ Lopt_predict:
   ldr w4,[x8,4]
   bl Lopt_unary
 Lopt_result:
+  ldr x9,[CTX,OPT_HAS]
+  cbnz x9,Lopt_has_element
   mov x24,x0
 Lopt_next:
   ldr x9,[CTX,OPT_ACCESS]
@@ -322,9 +349,7 @@ Lopt_advance_bytecode:
 Lopt_arrays:
   ldr x0,[CTX,OPT_DEPTH]
   cbnz x0,Lopt_fail
-  ldr x0,[S,ARRAY_PROTO]
-  ldr x1,[S,ITER_ARRAY_PROTO]
-  orr x0,x0,x1
+  ldr x0,[S,ITERATION_CHANGED]
   cbnz x0,Lopt_fail
   bl Lopt_checkpoint
   mov x4,0
@@ -348,25 +373,6 @@ Lopt_fused:
   ldr x4,[sp],16
   b Lopt_over_slow
 
-// Leave the region if an array method cannot run in place. The original
-// call after this test never runs here.
-Lopt_is_method:
-  ldr x0,[CTX,OPT_DEPTH]
-  cbnz x0,Lopt_fail
-  bl Lopt_checkpoint
-  bl Lopt_operand
-  mov w2,w0
-  ldrh w4,[BCP,4]
-  cbz x24,Lopt_fail
-  mov x1,x24
-  mov w0,w28
-  bl Lopt_binary
-  add BCP,BCP,6
-  ldrsw x0,[BCP,2]
-  add BCP,BCP,x0,lsl 1
-  add BCP,BCP,6
-  b Lopt_bytecode
-
 // Only a fused constructor knows that this is the callee.
 Lopt_new_target:
   ldr x0,[CTX,OPT_DESC]
@@ -375,29 +381,6 @@ Lopt_new_target:
   b.EQ Lopt_fail
   mov x0,FRAME_CALLEE/8
   bl Lopt_slot
-  b Lopt_result
-
-// The prototype of the home object of the callee, which is as invariant as
-// the callee where nothing can change it.
-Lopt_super_base:
-  ldr x0,[CTX,OPT_DESC]
-  ldr x0,[x0,FLAGS]
-  tst x0,LEXICAL
-  b.NE Lopt_fail
-  mov x0,FRAME_CALLEE/8
-  bl Lopt_slot
-  opt_node x5,x0
-  ldrb w8,[x5,NODE_FLAGS]
-  mov x1,x0
-  mov w0,w28
-  mov x4,0
-  bl Lopt_unary
-  ldr x1,[CTX,OPT_MUTABLE]
-  cbnz x1,Lopt_result
-  and w1,w8,NODE_PRE|NODE_PHI
-  cmp w1,NODE_PRE
-  b.NE Lopt_result
-  strb w1,[x5,NODE_FLAGS]
   b Lopt_result
 
 Lopt_ldar:
@@ -464,11 +447,31 @@ Lopt_is_number:
   mov w0,w28
   bl Lopt_unary
   b Lopt_result
+// An arm of an inlined function that throws leaves for the interpreter.
+Lopt_throw_arm:
+  ldr x10,[CTX,OPT_MUTABLE]
+  cbz x10,Lopt_mutate
+  ldr x10,[CTX,OPT_DIAMOND]
+  cbz x10,Lopt_fail
+  ldr x0,[x10,DIAMOND_DEPTH]
+  ldr x1,[CTX,OPT_DEPTH]
+  cbz x1,Lopt_fail
+  cmp x0,x1
+  b.NE Lopt_fail
+  mov w8,LEAVE_FORM
+  b Lopt_cold_arm
 Lopt_op_unary:
   cbz x24,Lopt_fail
   ldrh w0,[BCP,2]
+  cmp w0,Throw
+  b.EQ Lopt_throw_arm
+  bl Lopt_marked
+  cbnz w0,Lopt_invoke
+  ldrh w0,[BCP,2]
   cmp w0,43
   b.EQ Lopt_convert
+  cmp w0,Template
+  b.EQ Lopt_template
   cmp w0,126
   b.NE 1f
   // ~x is x ^ -1, including the numeric guard and low-word conversion.
@@ -484,7 +487,7 @@ Lopt_op_unary:
 1:
   // A numeric or indexed load guard establishes the type for typeof.
   cmp w0,Typeof
-  b.NE Lopt_fail
+  b.NE Lopt_invoke
   opt_node x0,x24
   ldrb w0,[x0,NODE_OP]
   far_addr x4,Lbool_type
@@ -504,7 +507,7 @@ Lopt_op_unary:
   cmp w0,OP_GetKeyed
   mov w1,SSAOP_AT
   ccmp w0,w1,4,NE
-  b.NE Lopt_fail
+  b.NE Lopt_invoke
   opt_mark x24,NODE_NUM
 2:
   mov x0,StrTag
@@ -538,8 +541,62 @@ Lopt_math_marked:
   b Ljit_marked_at
 1:
   ret
+// Joining a string and a primitive needs no conversion first. An object
+// does, so an exit of the join has to repeat this instruction.
+Lopt_template:
+  ldr x0,[CTX,JIT_TRY]
+  cbnz x0,Lopt_invoke
+  ldrh w0,[BCP,4]
+  cmp w0,OP_Add
+  mov w1,OP_AddAny
+  ccmp w0,w1,4,NE
+  b.NE Lopt_invoke
+  ldrsh x0,[BCP,6]
+  bl Lopt_slot
+  opt_node x1,x0
+  bl Lopt_is_text
+  b.NE Lopt_invoke
+  ldr x1,[CTX,OPT_DESC]
+  ldr x2,[x1,FNDESC_CODE]
+  sub x2,BCP,x2
+  add x2,x2,4
+  mov w3,0
+  bl Ljit_marked_at
+  cbnz w0,Lopt_invoke
+  bl Lopt_checkpoint
+  add BCP,BCP,4
+  mov w28,OP_AddAny
+  b Lopt_concat
+
+// In:  x1 = node
+// Out: EQ if its value is always a string
+// Clobbers: x1-x3
+Lopt_is_text:
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,OP_AddAny
+  b.EQ 1f
+  cmp w2,SSAOP_CONST
+  b.NE 1f
+  ldr x3,[x1,NODE_IMM]
+  lsr x3,x3,48
+  mov x2,StrTag>>48
+  cmp x3,x2
+1:
+  ret
+
 Lopt_math:
   cbz x24,Lopt_fail
+  cmp w28,OP_Add
+  b.NE 3f
+  // An addition that never ran has no feedback. A text operand decides it.
+  bl Lopt_operand
+  opt_node x1,x0
+  bl Lopt_is_text
+  b.EQ 5f
+  opt_node x1,x24
+  bl Lopt_is_text
+  b.EQ 5f
+3:
   cmp w28,OP_Shl
   b.NE 2f
   // Restart before a shifted add so the exit need not keep the
@@ -558,8 +615,12 @@ Lopt_math:
   bl Lopt_checkpoint
 1:
   bl Lopt_operand
-  mov x1,x0
-  mov x2,x24
+  bl Lopt_count_truth
+  str x0,[sp,-16]!
+  mov x0,x24
+  bl Lopt_count_truth
+  mov x2,x0
+  ldr x1,[sp],16
   ssa_math x1,x2,w28
   // Compute an invariant word index (offset >> shift) only once.
   cmp w28,OP_Sar
@@ -606,6 +667,9 @@ Lopt_math:
   mov w0,REP_FP
   strb w0,[x5,NODE_REP]
   b Lopt_next
+5:
+  mov w28,OP_AddAny
+  b Lopt_concat
 Lssa_key:
   // A boolean is already a primitive key, not a number.
   cbz x24,Lopt_fail
@@ -615,21 +679,94 @@ Lssa_key:
   b.EQ Lopt_next
 Lopt_convert:
   cbz x24,Lopt_fail
-  // A numeric comparison gives 0 or 1 without a boolean.
-  opt_node x1,x24
-  ldrb w0,[x1,NODE_OP]
+  mov x0,x24
+  bl Lopt_count_truth
+  opt_mark x0,NODE_NUM
+  b Lopt_result
+// Add a boolean to a number. Any other sum of this form joins strings
+// until a guard fails.
+Lopt_sum:
+  cbz x24,Lopt_fail
+  bl Lopt_marked
+  cbnz w0,Lopt_invoke
+  bl Lopt_operand
+  mov x9,x0
+  mov x10,x24
+  mov w11,2
+1:
+  opt_node x1,x9
+  bl Lopt_is_truth
+  b.NE 2f
+  opt_node x1,x10
+  bl Lopt_is_truth
+  b.EQ 3f
+  bl Lopt_guess_number
+  b.LO 3f
+2:
+  mov x0,x9
+  mov x9,x10
+  mov x10,x0
+  subs w11,w11,1
+  b.NE 1b
+  b Lopt_concat
+3:
+  mov w28,OP_Add
+  b Lopt_math
+
+// In:  x1 = node
+// Out: EQ if its value is always a boolean
+// Clobbers: x2, x3
+Lopt_is_truth:
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_BOOL
+  mov w3,OP_Not
+  ccmp w2,w3,4,NE
+  mov w3,SSAOP_EQUAL
+  ccmp w2,w3,4,NE
+  b.EQ 1f
+  cmp w2,SSAOP_CONST
+  b.NE 1f
+  ldr x3,[x1,NODE_IMM]
+  sub x3,x3,JS_TAG
+  sub x3,x3,2
+  cmp x3,1
+  cset w3,HI
+  cmp w3,0
+1:
+  ret
+
+// A comparison of numbers gives 0 or 1 without a boolean.
+// In: x0 = operand of an arithmetic operator
+// Out: x0 = node with its number if it is a boolean, or the same node
+// Clobbers: x1-x7 and flags
+Lopt_count_truth:
+  mov x6,x30
+  opt_node x1,x0
+  bl Lopt_is_truth
+  mov x30,x6
+  b.NE 1f
   ldr x4,[x1,NODE_IMM]
-  cmp w0,SSAOP_BOOL
-  mov w0,OP_TestSne-OP_TestLt
-  ccmp x4,x0,2,EQ
-  b.HI 1f
+  cmp w2,SSAOP_CONST
+  b.EQ 2f
+  cmp w2,SSAOP_BOOL
+  mov w3,OP_TestSne-OP_TestLt
+  ccmp x4,x3,2,EQ
+  b.HI 3f
   ldp w1,w2,[x1,NODE_A]
   mov w0,SSAOP_INT_BOOL
-  bl Lopt_binary
-  b Lopt_result
+  b Lopt_binary
 1:
-  opt_mark x24,NODE_NUM
-  b Lopt_next
+  ret
+2:
+  tst x4,1
+  mov x3,0x3ff0000000000000
+  csel x4,x3,xzr,NE
+  b Lopt_new_constant
+3:
+  mov x1,x0
+  mov w0,OP_ToNumeric
+  mov x4,0
+  b Lopt_unary
 Lssa_negate:
 Lopt_step:
   cbz x24,Lopt_fail
@@ -649,6 +786,14 @@ Lopt_step:
   opt_mark x24,NODE_NUM
   cmp w28,OP_Neg
   b.EQ 1f
+  // A field that is not in a register stays a double unless something else
+  // needs an integer.
+  opt_node x0,x24
+  ldrb w0,[x0,NODE_OP]
+  ldr x1,[CTX,OPT_MUTABLE]
+  cmp w0,OP_GetNamedOwn
+  ccmp x1,0,4,EQ
+  b.NE 1f
   opt_mark x24,NODE_INDEX
 1:
   mov w0,w28

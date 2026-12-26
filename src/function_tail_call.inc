@@ -22,6 +22,7 @@ Ltail_target:
   // Small strict calls with no captures need only a fresh stack frame.
   // Read the receiver before the new frame overlaps the old callee slot.
   ld(T,E,FLAGS)
+  mask(T,-1-RETURNS_CALL)
   imm(H,STRICT_FN+NEED_ENV)
   cmp T,H
   ne Ltail_copy

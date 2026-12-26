@@ -100,6 +100,10 @@ Literator_child:
   addr(B,Literation_next_key)
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
+  cmp R,ArrayNext
+  ne 2f
+  imm(E,WRITABLE+CONFIG+ITERATION_SLOT)
+2:
   st(E,D,24)
   addr(G,Literator_array_tag)
   cmp R,ArrayNext
@@ -262,7 +266,10 @@ Literator_from:
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
+  hs 1f
+  invoke(Lis_object)
   lo Lthrow_type_error
+1:
   minus(SP,32)
   mov B,SP
   invoke(Literator_flatten)

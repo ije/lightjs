@@ -1,10 +1,6 @@
 #include "class_super.inc"
 #include "decorator.inc"
 
-Lclass_default:
-  imm(A,Tag)
-  ret
-
 Lclass_member:
   entry
   cmp C,256
@@ -606,11 +602,6 @@ Lderived_result:
   eq Lthrow_reference_error
   jump Lthrow_type_error
 
-// In: A = argument count, B = last argument, [B+16A] = the parent and the
-//     constructor frame, K = register frame
-// Out: A = this
-// Clobbers: B, C, D, E, F, G, H, T
-// Preserves: P, K, J, S, R
 Lsuper_bind:
   entry
   keep(K,R)
@@ -618,38 +609,8 @@ Lsuper_bind:
   shlq(R,4)
   plus(R,B)
   ld(K,R,8)
-  ld(C,K,SELF)
-  untag C
-  ld(D,C,8)
-  ld(D,D,FRAME_SIZE)
-  plus(D,K)
-#ifdef __aarch64__
-  ldr E,[D,-16]
-  str E,[S,NEW_TARGET]
-#else
-  mov E,[D-16]
-  mov [S+NEW_TARGET],E
-#endif
-  ld(D,D,-8)
-  // A repeated call must not reset the object already bound to this.
-  ld(C,K,RECEIVER)
-  imm(E,Tag)
-  cmp C,E
-  eq 1f
-  keep(A,B)
-  keep(D,D)
-  invoke(Lnew_object)
-  take(D,E)
-  untag D
-  ld(E,S,NEW_TARGET)
-  ld(D,D,PROTO)
-  st(E,C,8)
-  st(D,C,PROTO)
-  mov D,A
-  take(A,B)
-1:
-  st(D,R,8)
-  invoke(Linvoke_ctor)
+  ld(E,K,RECEIVER)
+  invoke(Lsuper_construct)
   ld(C,K,RECEIVER)
   imm(D,Tag)
   cmp C,D
@@ -666,7 +627,108 @@ Lsuper_bind:
   take(K,R)
   leave
 
-// Default derived constructors forward the argument area unchanged.
+// Run the parent constructor for a super() of frame K.
+// In: A = argument count, B = last argument, followed by the constructor pair,
+//     K = frame of a constructor that a dispatch frame called
+// Out: A = new object
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lsuper_new:
+  entry
+  keep(K,R)
+  mov R,A
+  shlq(R,4)
+  plus(R,B)
+  ld(E,K,FRAME_THIS)
+#ifdef __aarch64__
+  sub C,E,S
+  cmp C,SCRIPT_SIZE
+  lo 1f
+#else
+  mov C,E
+  sub C,S
+  cmp C,SCRIPT_SIZE
+  jb 1f
+#endif
+  ld(K,K,FRAME_CALLER)
+  invoke(Lsuper_construct)
+#ifdef __aarch64__
+  b 2f
+1:
+  // Without a dispatch frame, this is still the raw new.target. Its flags
+  // select the capacity of the object.
+  keep(A,B)
+  ldr x15,[E,CLASS_HOME]
+  orr C,E,FUNCTION_TAG
+  str C,[S,NEW_TARGET]
+  ldr B,[R]
+  keep(B,B)
+  str C,[R]
+  bl Lfresh_instance
+  take(B,C)
+  str B,[R]
+  take(A,B)
+  bl Linvoke_ctor
+2:
+#else
+  jmp 2f
+1:
+  // Without a dispatch frame, this is still the raw new.target.
+  keep(A,B)
+  keep(E,E)
+  mov C,FnTag
+  or C,E
+  mov [S+NEW_TARGET],C
+  invoke(Lnew_object)
+  take(E,E)
+  mov D,[S+NEW_TARGET]
+  mov [C+OBJ_KIND],D
+  mov D,[E+CLASS_HOME]
+  mov [C+PROTO],D
+  mov D,A
+  take(A,B)
+  mov [R+8],D
+  invoke(Linvoke_ctor)
+2:
+#endif
+  take(K,R)
+  leave
+
+// In: A = argument count, B = last argument, R = constructor pair,
+//     K = dispatch frame of the derived constructor, E = its this so far
+// Out: A = new object
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lsuper_construct:
+  entry
+  ld(C,K,SELF)
+  untag C
+  ld(D,C,8)
+  ld(D,D,FRAME_SIZE)
+  plus(D,K)
+  ld(C,D,-16)
+  st(C,S,NEW_TARGET)
+  ld(D,D,-8)
+  // A repeated call must not reset the object already bound to this.
+  imm(C,Tag)
+  cmp E,C
+  eq 1f
+  keep(A,B)
+  keep(D,D)
+  invoke(Lnew_object)
+  take(D,E)
+  untag D
+  ld(E,S,NEW_TARGET)
+  ld(D,D,PROTO)
+  st(E,C,8)
+  st(D,C,PROTO)
+  mov D,A
+  take(A,B)
+1:
+  st(D,R,8)
+  invoke(Linvoke_ctor)
+  leave
+
 Linvoke_ctor:
   entry
   check_stack
@@ -826,43 +888,6 @@ Lderived_proto:
   mask(G,F)
   cmp G,0
   ne Lthrow_type_error
-  imm(G,IS_CLASS+DERIVED)
-  mask(F,G)
-  cmp F,0
-  eq 3f
-  cmp F,IS_CLASS
-  eq 2f
-  ld(E,E,ENTRY_PC)
-  addr(G,Lclass_default)
-  cmp E,G
-  ne 3f
-  keep(C,R)
-  ld(C,D,PROTO)
-  st(C,R,0)
-  invoke(Linvoke_ctor)
-  take(C,R)
-  st(C,R,0)
-  untag C
-  fused_fields B,C,D
-  invoke(Lclass_fields)
-  leave
-2:
-  // An initializer can construct other objects.
-  ld(C,S,NEW_TARGET)
-  keep(A,B)
-  keep(C,C)
-  ld(A,R,8)
-  ld(B,D,INSTANCE_LIST)
-  ld(F,D,8)
-  cmp E,F
-  eq 21f
-  fused_fields B,D,F
-21:
-  invoke(Lclass_fields)
-  take(C,E)
-  take(A,B)
-  st(C,S,NEW_TARGET)
-3:
   invoke(Ldispatch_new)
   invoke(Lis_object)
   hs 1f

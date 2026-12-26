@@ -277,6 +277,7 @@ Linterp_jit_private_get:
   bl Linterp_private_accessor
   b.NE 2f
   mov x0,x2
+  mov x12,x2
   bl Linterp_call_getter
   b.EQ 1f
   mov x2,x0

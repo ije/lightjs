@@ -76,6 +76,7 @@ Lcompare:
 1:
   mov w0, w7
   bl Lpop
+Lcompare_popped:
   load_slot w5, w23, 1
   cbnz w6, 2f
   template cmp w0, #0

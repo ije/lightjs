@@ -749,7 +749,8 @@ Lopt_dynamic:
   cmp w0,OP_Jmp
   b.NE 21f
   ldrsw x0,[x1,2]
-  tbnz x0,63,Lopt_fail
+  cmp x0,0
+  b.LT Lopt_fail
   add x1,x1,x0,lsl 1
   add x1,x1,6
   ldrh w0,[x1]

@@ -374,6 +374,45 @@
 .endif
 .endm
 
+// Clear the unwound stack below C after the RangeError of a full pool. Later
+// frames can leave words of it unset, which would keep the old values alive.
+// Clobbers: B, D, flags
+.macro clear_unwound
+  ld(B,S,POOL_STATE)
+  cmp B,POOL_TIGHT
+  ls 983f
+  imm(D,POOL_MARKED)
+  st(D,S,POOL_STATE)
+  minus(B,DEAD_STACK)
+  // The setup of a realm has its own stack.
+  mov D,B
+  plus(D,STACK_SPACE)
+  cmp D,C
+  lo 983f
+  imm(D,0)
+982:
+  cmp B,C
+  hs 983f
+  st(D,B,0)
+  plus(B,8)
+  jump 982b
+983:
+.endm
+
+// Bytes for an array header and COUNT elements. An empty array has room for
+// one, or its elements would start at the next cell and keep it alive.
+.macro array_bytes dst,count
+  mov \dst,\count
+  cmp \dst,1
+#ifdef __aarch64__
+  cinc \dst,\dst,LO
+#else
+  adc \dst,0
+#endif
+  shlq(\dst,3)
+  plus(\dst,ARR_HEADER)
+.endm
+
 // FLAGS stores the index of the first default plus one, when present.
 .macro formal_length dst,src
   ld(\dst,\src,FLAGS)
@@ -424,6 +463,42 @@
 #endif
 .endm
 
+#ifdef __aarch64__
+// Map the first two letters of a name to a bit of OBJECT_KEYS_MASK.
+.macro first_letters dst,key,tmp
+  ldrb \tmp,[\key]
+  cbz \tmp,971f
+  ldrb \tmp,[\key,1]
+  lsl \tmp,\tmp,2
+971:
+  ldrb \dst,[\key]
+  add \dst,\dst,\tmp
+.endm
+
+// One of 64 bits for a raw name or a tagged symbol. DST and TMP are the
+// numbers of registers.
+.macro key_bit dst,key,tmp
+  lsr x\dst,\key,4
+  cmp \key,JS_TAG
+  b.HS 972f
+  first_letters w\dst,\key,w\tmp
+972:
+  mov x\tmp,1
+  lsl x\dst,x\tmp,x\dst
+.endm
+#endif
+
+// Array patterns skip the iterator until a script changes one of its methods.
+// CLOBBERS tmp.
+.macro invalidate_iteration slot,tmp
+  ld(\tmp,\slot,PROP_FLAGS)
+  mask(\tmp,ITERATION_SLOT)
+  cmp \tmp,0
+  eq 987f
+  invoke(Literation_changed)
+987:
+.endm
+
 // Point dst at the count slots behind the header of an array cell. Without
 // slots it stays in the header: the address behind the cell belongs to the
 // next one, which the collector would keep.
@@ -452,16 +527,26 @@
   cmp x16,FnPrototype
   b.NE 985f
 984:
-  invalidate_prototype \object
+  invalidate_prototype \object,[\slot,PROP_KEY]
 985:
 #endif
 .endm
 
-.macro invalidate_prototype object
+// Give the key if nothing else changes, in a register or in memory.
+.macro invalidate_prototype object,key:vararg
 #ifdef __aarch64__
   ldr x16,[\object,NONEXT]
   tbz x16,2,986f
   stp x0,x30,[sp,-16]!
+  .ifb \key
+  mov x17,0
+  .else
+  .ifc \key,B
+  mov x17,B
+  .else
+  ldr x17,\key
+  .endif
+  .endif
   mov x0,\object
   bl Linterp_invalidate
   ldp x0,x30,[sp],16
@@ -475,6 +560,17 @@
   .irp offset,0,16,32,48,64,80,96,112,128,144,160
     stp xzr,xzr,[\tmp,VIEW_CACHE-0x2000+\offset]
   .endr
+.endm
+
+// Read a counter that runs at a constant rate. Clobbers on x64: A, C
+.macro mark_ticks dst
+#ifdef __aarch64__
+  mrs \dst,cntvct_el0
+#else
+  rdtsc
+  shl C,32
+  or A,C
+#endif
 .endm
 
 // End the life of every cached descriptor. CLOBBERS tmp.
@@ -573,9 +669,6 @@
   st(C,S,GROW_NODE)
   st(C,S,GROW_DATA)
   st(C,S,GROW_LAST)
-  .irp row,0,32,64,96
-    st(C,S,STRING_CURSORS+\row)
-  .endr
   .irp row,0,16,32,48
     st(C,S,SCAN_TIMES+\row)
   .endr
@@ -598,6 +691,18 @@
   lo 988f
   st(\reg,S,HEAP)
 988:
+.endm
+
+// The 32-byte row for KEY in the weak table of 1 << BITS rows at OFFSET.
+.macro weak_row dst,key,tmp,bits,offset
+  calendar_const \dst,0x9e3779b1
+  product \dst,\key
+  low32 \dst
+  shrq(\dst,32-\bits)
+  shlq(\dst,5)
+  ld(\tmp,S,MEMBER_TABLE)
+  minus(\tmp,\offset)
+  plus(\dst,\tmp)
 .endm
 
 // An engine descriptor inherits nothing from Object.prototype.
@@ -766,9 +871,6 @@
   ld(\tmp,\tmp,FNDESC_FUSED)
   cmp \tmp,4096
   negv 981f
-  // A function with fused callbacks has no record.
-  ld(\tmp,\closure,STATIC_LIST)
-  jz(\tmp,981f)
-  ld(\dst,\tmp,FUSE_LIST)
+  ld(\dst,\dst,FUSE_LIST)
 981:
 .endm

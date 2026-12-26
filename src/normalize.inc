@@ -108,6 +108,8 @@ Lnormalize_string:
   plus(A,SCRIPT_SIZE)
   minus(A,8)
   st(A,R,56)
+  imm(A,0)
+  st(A,R,32)
 1:
   read16(a,P)
   plus(P,2)
@@ -120,6 +122,10 @@ Lnormalize_string:
   ld(B,R,8)
   cmp P,B
   lo 1b
+  ld(A,R,32)
+  jz(A,4f)
+  invoke(Lnormalize_order)
+4:
   ld(A,R,0)
   mask(A,1)
   cmp A,0
@@ -233,7 +239,78 @@ Lnormalize_hangul:
 1:
   leave
 
-// Stable ordering by canonical combining class between starters.
+// Sort each run of combining marks by class with one pass for each class.
+// In: R = frame, K = end of the characters
+// Clobbers: A, B, C, D, E, F, G, H, P
+// Preserves: T, K, J, S, R
+Lnormalize_order:
+  ld(P,R,16)
+1:
+  cmp P,K
+  hs 8f
+  mov H,P
+2:
+  cmp H,K
+  hs 3f
+  ld(A,H,0)
+  shrq(A,24)
+  jz(A,3f)
+  plus(H,8)
+  jump 2b
+3:
+  // Collect the run behind the characters. E is the class to copy.
+  mov D,H
+  minus(D,P)
+  plus(D,K)
+  ld(B,R,56)
+  cmp D,B
+  hi Lthrow_limit
+  mov D,K
+  imm(E,0)
+4:
+  imm(F,256)
+  mov G,P
+5:
+  cmp G,H
+  hs 7f
+  ld(A,G,0)
+  mov B,A
+  shrq(B,24)
+  plus(G,8)
+  cmp B,E
+  lo 5b
+  ne 6f
+  st(A,D,0)
+  plus(D,8)
+  jump 5b
+6:
+  cmp B,F
+  hs 5b
+  mov F,B
+  jump 5b
+7:
+  mov E,F
+  cmp F,256
+  ne 4b
+  mov G,K
+71:
+  cmp P,H
+  hs 72f
+  ld(A,G,0)
+  st(A,P,0)
+  plus(G,8)
+  plus(P,8)
+  jump 71b
+72:
+  // Skip the character without a class.
+  plus(P,8)
+  jump 1b
+8:
+  ret
+
+// Stable ordering by canonical combining class between starters. A mark moves
+// at most NORMALIZE_STEPS places here.
+#define NORMALIZE_STEPS 32
 Lnormalize_insert:
   ld(B,R,56)
   cmp K,B
@@ -255,6 +332,8 @@ Lnormalize_insert:
   shlq(B,24)
   bits(A,B)
   ld(C,R,16)
+  mov G,K
+  minus(G,NORMALIZE_STEPS*8)
 1:
   cmp D,C
   ls 2f
@@ -265,7 +344,10 @@ Lnormalize_insert:
   ls 2f
   st(E,D,0)
   minus(D,8)
-  jump 1b
+  cmp D,G
+  hs 1b
+  // Leave the rest of a long run to Lnormalize_order.
+  st(D,R,32)
 2:
   st(A,D,0)
   plus(K,8)

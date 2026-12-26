@@ -23,6 +23,7 @@
 #define REGEXP_NOTBEHIND 23
 #define REGEXP_FIXED_CAPTURE 24
 #define REGEXP_REVERSE 256
+#define REGEXP_TAIL 128 // field of the pattern with its steps from the end
 #define REGEXP_TAIL_BYTES 2048 // decoded input that a replacement refers to
 // Only appear inside sets.
 #define REGEXP_EMOJI 20
@@ -59,7 +60,7 @@
 Lregexp_compile:
   entry
   keep(P,K)
-  regexp_alloc K,128,D,E
+  regexp_alloc K,REGEXP_TAIL+8,D,E
   st(A,K,32)
   st(C,K,64)
   imm(C,0)
@@ -71,6 +72,7 @@ Lregexp_compile:
   st(C,K,88)
   st(C,K,96)
   st(C,K,104)
+  st(C,K,REGEXP_TAIL)
   untag B
 1:
   byte(c,B,0)
@@ -392,6 +394,11 @@ Lregexp_edges:
   str A,[K,88]
 Lregexp_edges_done:
 #endif
+  ld(A,K,40)
+  cmp A,-1
+  eq 1f
+  invoke(Lregexp_tail)
+1:
   invoke(Lregexp_program)
   mov A,K
   take(P,K)

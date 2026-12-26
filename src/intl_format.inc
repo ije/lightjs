@@ -386,3 +386,4 @@ Lintl_bound:
 #include "intl_format_relative.inc"
 #include "intl_segmenter.inc"
 #include "intl_display_names.inc"
+#include "intl_currency.inc"

@@ -311,6 +311,7 @@ Lgen_stmt_return:
   cmp B,AST_RETURN
   ne Lgen_stmt_if
   ld(A,R,AST_A)
+  invoke(Lgen_return_frame)
   jz(A,2f)
   invoke(Lgen_mark_tail)
   invoke(Lgen_expr)

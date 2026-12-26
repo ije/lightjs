@@ -110,7 +110,7 @@ Lintl_unit_pattern:
   cmp B,0
   eq 6f
   cmp C,115
-  eq 3f
+  eq Lintl_unit_form
   imm(B,1)
   cmp C,110
   eq 2f
@@ -123,7 +123,12 @@ Lintl_unit_pattern:
   minus(B,1)
   cmp B,0
   ne 2b
-3:
+  jump Lintl_unit_form
+6:
+  imm(E,0)
+  leave
+
+Lintl_unit_form:
   mov E,A
 4:
   byte(c,E,0)
@@ -142,12 +147,37 @@ Lintl_unit_pattern:
   jump 4b
 5:
   leave
-6:
-  imm(E,0)
-  leave
 
+// Find the text for a plural category in those of a currency.
+// In: A = raw texts, D = PLURAL_* category
+// Out: A = start of the text, E = its end
+// Clobbers: C, D
+// Preserves: B, F, G, H, T, P, K, J, S, R
+Lintl_currency_text:
+  mov E,A
+1:
+  byte(c,E,0)
+  jz(C,3f)
+  cmp C,126
+  eq 2f
+  plus(E,1)
+  jump 1b
+2:
+  jz(D,3f)
+  minus(D,1)
+  plus(E,1)
+  mov A,E
+  jump 1b
+3:
+  ret
+
+// Emit a label after its number. A leading space becomes a literal.
+// In: A = label, B = part type, E = its end
+// Clobbers: A, B, C, D, E, F, T
+// Preserves: G, H, P, K, J, S, R
 Lintl_unit_output:
   entry
+  keep(B,B)
   byte(b,A,0)
   imm(C,1)
   cmp B,32
@@ -178,7 +208,7 @@ Lintl_unit_output:
   invoke(Lintl_fragment)
   take(A,E)
 2:
-  addr(B,Lintl_unit)
+  take(B,C)
   invoke(Lintl_fragment)
   leave
 
@@ -373,6 +403,7 @@ Lintl_number_locale:
   ne 2f
   invoke(Lintl_money)
   st(A,R,504)
+  invoke(Lintl_currency_names)
   jump 1f
 2:
   cmp A,117
@@ -583,6 +614,14 @@ Lintl_double:
   ld(C,H,INTL_style)
   untag C
   byte(c,C,0)
+  cmp C,99
+  ne 1f
+  ld(D,H,496)
+  cmp D,0
+  eq 1f
+  imm(C,117)
+1:
+  // The name of a currency follows the number like a unit.
   st(C,R,0)
   byte(c,G,0)
   cmp C,73

@@ -256,6 +256,9 @@ Lopt_emit_new:
   mov x10,x1
   str w10,[x0,NODE_C]
 3:
+  stp x2,x10,[sp,-16]!
+  bl Lopt_handler_state
+  ldp x2,x10,[sp],16
   bl Lopt_allocate
 4:
   opt_emit mov x17,ObjTag
@@ -392,7 +395,8 @@ Lopt_load_late:
   b.EQ 1f
   add x10,S,GLOBAL_THIS
   mov x11,0
-  bl Ljit_depend
+  ldr x0,[x3,PROP_KEY]
+  bl Ljit_depend_key
   cbz x0,1f
   str x3,[sp,-16]!
   output_begin
@@ -666,8 +670,14 @@ Lopt_array_call:
   b 102f
 101:
   opt_emit cmp x13,SPARSE_MIN
+  opt_guard HS
+  opt_emit sub x15,x13,x15
+  opt_emit cmp x15,SPARSE_GAP
+  opt_guard GT
+  b 103f
 102:
   opt_guard HS
+103:
   opt_emit ldr x15,[x22,INDEXED_PROTO]
   opt_emit ldr x17,[x22,REALM_NEXT]
   opt_emit orr x15,x15,x17
@@ -820,6 +830,7 @@ Lopt_emit_concat:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
+  bl Lopt_handler_state
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_box

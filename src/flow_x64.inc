@@ -11,6 +11,7 @@
 // xmm14 and xmm15 are scratch. Lflow_pool lists the registers for values.
 // Unless a contract says otherwise, Lflow_* routines preserve E, F, G, H, P,
 // K and R, advance J and clobber A, B, C, D, T, xmm0 and flags.
+#define FL_TRY      0xf8    // the first frame has try blocks
 #define FL_DEPTH    0x100
 #define FL_COUNT    0x108   // values
 #define FL_BUMP     0x110   // free arena space
@@ -32,15 +33,21 @@
 #define FL_TEMP     0x1a0   // of the current operation
 #define FL_COLD     0x1e0   // this exit says nothing about the guess
 #define FL_RECORDS  0x1e8   // number of RC_* records
+#define FL_PAGES    0x180   // pages of the records
+#define FL_RECORD   0x198   // free space in the last page
+#define FL_RECORD_END 0x7f8
 #define FL_ERA      0x1f0   // changes when descriptors can move
 #define FL_INFO     0x1f8   // number of FL_PLACES
 #define FL_REGS     0x200   // value in each general register, then in each XMM register
 #define FL_XMMS     0x240
 #define FL_ARGV     0x280   // values of the parameters of the next frame
 #define FL_FRAMES   0x300
+#define FL_KEEP     0x708   // more slots that the next frame leaves alone
+#define FL_WAYS     0x700   // WY_* record of the call that comes next, or 0
 #define FL_SLOTS    0x800   // values of the slots, by frame
 #define FL_HOMES    0xc00   // values in their homes
 #define FL_VALUES   0x1000
+#define FL_PLACED   0x3c800 // address of each record
 #define FL_ERAS     0x3d000 // era of the last check of each record
 #define FL_TYPES    0x3d800
 #define FL_PLACES   0x3e000 // displacements from the end of the area
@@ -55,7 +62,7 @@
 #define FLOW_BYTES  40000   // bytecode of one region
 #define FLOW_INLINE 1400    // bytecode of an inlined function
 #define FLOW_BUDGET 9000
-#define FLOW_AREA   16      // accumulator home and frame pointer below the inlined frames
+#define FLOW_AREA   32      // accumulator home, frame pointer and FLOW_PC below the inlined frames
 #define FLOW_STACK  4096
 #define FLOW_EXITS  24      // exits before a new compilation
 #define FLOW_TRIES  8
@@ -86,6 +93,7 @@
 #define FR_JOIN     64      // label after an inlined function, or 0
 #define FR_RETURNS  72
 #define FR_KIND     80
+#define FR_WAYS     88      // WY_* record of other callees, or 0
 #define FR_AREA     96      // stack offset below this frame
 #define FR_OBJECT   104     // value of a new object
 #define FR_ARGC     112
@@ -94,6 +102,7 @@
 #define FR_SHIFT    7
 #define FRAME_CALL  0
 #define FRAME_NEW   1       // a constructor in place
+#define FRAME_EACH  2       // a callback in place, FR_OBJECT is its EA_* record
 
 #define V_TYPE      0
 #define V_REG       1       // register + 1, or 0
@@ -152,6 +161,7 @@
 #define FX_ARITH    (0xf20000+FX_0F)
 #define FX_CVT      (0xf20000+FX_W+FX_0F+0x2a)
 #define FX_CVTT     (0xf20000+FX_W+FX_0F+0x2c)
+#define FX_TO_FLOAT (0xf20000+FX_0F+0x5a)
 
 // Machine register numbers
 #define RG_A 0
@@ -501,7 +511,7 @@ Lflow_tagged:
   ret
 .p2align 2
 Lflow_tags:
-  .long JIT_AT_TAG_OBJECT,JIT_AT_TAG_ARRAY,JIT_AT_TAG_FUNCTION
+  .long JIT_TAGS,JIT_TAGS+8,JIT_TAGS+16
 Lflow_bases:
   .long JIT_AT_OBJECT,JIT_AT_ARRAY,JIT_AT_FUNCTION
 

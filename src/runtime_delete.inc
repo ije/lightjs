@@ -73,6 +73,7 @@ Ldelete_property:
   cmp E,0
   eq Lreturn_false
   invalidate_prototype C
+  invalidate_iteration D,E
   ld(E,S,REALM_ROOT)
   imm(F,0)
   st(F,E,INDEX_OWNER)

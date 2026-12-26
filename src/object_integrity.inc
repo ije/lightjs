@@ -18,6 +18,18 @@ Lobject_unary:
   ne 3f
   mov C,A
   invoke(Lnative_object)
+  cmp R,Prevent
+  lo 2f
+  cmp R,Freeze
+  hi 2f
+  // Change the object behind a built-in function, but return the function.
+  keep(A,A)
+  mov A,C
+  mov C,R
+  invoke(Lunary)
+  take(A,B)
+  leave
+2:
   mov A,C
   jump 1f
 3:
@@ -380,7 +392,7 @@ Lbuiltin_proto:
   imm(E,0)
   cmp R,ArrayProto
   ne 1f
-  imm(E,WRITABLE)
+  imm(E,WRITABLE+ARRAY_LENGTH_FLAG)
 1:
   st(E,D,PROP_FLAGS)
   tagged A,IteratorSymbol
@@ -392,6 +404,10 @@ Lbuiltin_proto:
 2:
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
+  cmp R,ArrayProto
+  ne 2f
+  imm(E,WRITABLE+CONFIG+ITERATION_SLOT)
+2:
   st(E,D,PROP_FLAGS)
   cmp R,ArrayProto
   ne 2f

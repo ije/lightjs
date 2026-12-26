@@ -86,9 +86,14 @@ region checks, exits and representation choices.
   the numeric optimizer gives up. `Lflow_build` makes one forward pass. `V_*`
   records what is known about a value, `FR_*` an inlined function and `RC_*` a
   cached property. See `flow_join` for liveness and joins, `flow_fields` and
-  `flow_calls` for guards and inlining, and `Lflow_exit` for the way back to the
-  interpreter. `Lflow_count` retires code whose guesses fail too often.
+  `flow_calls` for guards and inlining, `flow_native` and `flow_each` for
+  built-ins and their callbacks, `flow_super` for classes, and `Lflow_exit`
+  for the way back to the interpreter. `Lflow_count` retires code whose
+  guesses fail too often.
 - On x64, `Lfield_other` and `Ladd_other` share learned layouts between sites.
+- `fuse.inc` copies the constructors of a class and its parents into one function
+  after `FUSE_COUNT` constructions. `gen_super` compiles `super()` and
+  the fields of classes that can't be fused. See `Lunfuse` for a new parent.
 
 ## Runtime
 
@@ -148,6 +153,7 @@ On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
 ```sh
 node scripts/calendar.mjs | cmp - src/calendar_data.inc
 node scripts/collation.mjs | cmp - src/intl_collation_data.inc
+node scripts/currencies.mjs --check
 node scripts/dates.mjs | cmp - src/intl_date_data.inc
 node scripts/decimal.mjs | cmp - src/decimal_data.inc
 node scripts/numbers.mjs | cmp - src/intl_number_data.inc
@@ -155,6 +161,9 @@ node scripts/segmenter.mjs | cmp - src/intl_segmenter_data.inc
 node scripts/words.mjs --check
 node scripts/zones.mjs | cmp - src/zones.inc
 ```
+
+`node scripts/currencies.mjs` writes `src/intl_currency_data.bin` and
+`src/intl_currency_data.inc` from the ICU data of Node.js.
 
 Both `Intl.Segmenter` scripts download their inputs by default. To run offline,
 pass a local data directory as the first argument.

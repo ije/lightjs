@@ -672,6 +672,11 @@ Lset_proto:
   invoke(Lunfuse_object)
   invalidate_prototype B
   st(E,B,PROTO)
+  keep(A,B)
+  mov C,B
+  imm(B,0)
+  invoke(Literation_inherit)
+  take(A,B)
   forget_descriptors C,D
   mov C,S
   plus(C,STRING_PROTO)

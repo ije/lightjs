@@ -22,8 +22,9 @@ Lopt_accessor_at:
   b.NE 1f
   ldur x1,[x0,10]
   ldur x0,[x0,26]
-  cmp x1,ACCESSOR_ONE
-  b.EQ 2f
+  sub x2,x1,ACCESSOR_ONE
+  cmp x2,ACCESSOR_HOME-ACCESSOR_ONE
+  b.LS 2f
   lsr x1,x1,48
   sub x1,x1,SHAPE_KIND
   cmp x1,OUTLINE_KIND-SHAPE_KIND
@@ -72,8 +73,8 @@ Lopt_find_getter:
 1:
   mov w28,OP_GetNamedOne
   ldur x0,[BCP,10]
-  cmp x0,ACCESSOR_ONE
-  b.EQ Lopt_same
+  cmp x0,ACCESSOR_HOME
+  b.LS Lopt_same
   mov w28,OP_GetNamedChain
   b Lopt_method
 // In: x9 = OPT_ACCESS, x24 = id of the getter
@@ -82,6 +83,12 @@ Lopt_getter_found:
   ldp x4,x16,[x9,ACCESS_DESC]
   ldr x17,[x9,ACCESS_JUMPS]
   bl Lopt_operand
+  opt_super_site w1,x2
+  b.NE 1f
+  ldr x0,[CTX,OPT_NREGS]
+  add x0,x0,FRAME_THIS/8
+  ldr w0,[STA,x0,lsl 2]
+1:
   stp w24,w0,[x9,ACCESS_CALLEE]
   // Lopt_inline finds the two ids below the arguments at this index.
   add x10,x9,ACCESS_CALLEE+12

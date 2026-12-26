@@ -12,19 +12,12 @@ Lopt_alive:
   ccmp x3,x4,4,NE
   b.EQ 3f
   // Machine code keeps the prototypes that it depends on.
-  add x3,S,CACHE_PAGE
-  ldr x3,[x3,JIT_PROTO_TABLE-CACHE_PAGE]
+  proto_cell x3,x2,x4,x5
   cbz x3,2f
-  proto_bucket x3,x2,x4,x5
-1:
-  cbz x3,2f
-  ldr x4,[x3,8]
-  cmp x4,x2
-  b.EQ 3f
-  ldr x3,[x3,24]
-  b 1b
+  ldr x4,[x3,16]
+  cbnz x4,3f
 2:
-  cmp x3,0
+  cmp x3,x3
   ret
 3:
   cmp x2,0

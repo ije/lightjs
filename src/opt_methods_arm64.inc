@@ -879,7 +879,8 @@ Lopt_private_method:
 
 Lopt_same:
   ldr x0,[CTX,OPT_DICTIONARY]
-  tbnz x0,63,Lopt_fail
+  cmp x0,0
+  b.LT Lopt_fail
   ldr x0,[CTX,OPT_MUTABLE]
   ldr x1,[CTX,OPT_DIAMOND]
   cmp w28,OP_GetNamedStr

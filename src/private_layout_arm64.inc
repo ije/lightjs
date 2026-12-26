@@ -19,7 +19,15 @@ Lprivate_permanent:
   ldr D,[S,REALM_ROOT]
   cmp D,S
   ne 1f
-  interp_pool C,PRIVATE_TEXT+8,E,F,1f
+  // Permanent memory from the pool of the layouts.
+  ldr C,[S,SHAPE_NEXT]
+  ldr E,[S,SHAPE_BASE]
+  sub E,C,E
+  mov F,0x1000000-4096
+  cmp E,F
+  hs 1f
+  add E,C,PRIVATE_TEXT+8
+  str E,[S,SHAPE_NEXT]
   ldr D,[S,PRIVATE_NAMES]
   add E,D,1
   str E,[S,PRIVATE_NAMES]

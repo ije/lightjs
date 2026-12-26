@@ -259,9 +259,27 @@ Larray_spliced:
   imm(B,0xffffffff)
   cmp A,B
   hi Lthrow_range_error
-  imm(A,0)
   invoke(Larray_new)
   st(A,R,ARRAY_METHOD_OUT)
+  // Copy the elements before and after the insertions of a plain array.
+  imm(A,0)
+  imm(B,1)
+  ld(D,R,ARRAY_METHOD_START)
+  imm(F,0)
+  invoke(Larray_copy_slots)
+  jz(A,1f)
+  ld(F,R,ARRAY_METHOD_START)
+  st(F,R,ARRAY_METHOD_I)
+  st(F,R,ARRAY_METHOD_FILLED)
+  ld(A,R,ARRAY_METHOD_COUNT)
+  plus(A,F)
+  ld(D,R,ARRAY_METHOD_LEN)
+  minus(D,A)
+  ld(B,R,ARRAY_METHOD_EXTRA)
+  plus(F,B)
+  st(F,R,ARRAY_METHOD_POS)
+  imm(B,1)
+  invoke(Larray_copy_slots)
 1:
   ld(A,R,ARRAY_METHOD_I)
   ld(B,R,ARRAY_METHOD_POS)

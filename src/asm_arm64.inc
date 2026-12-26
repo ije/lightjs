@@ -98,6 +98,7 @@
 #define minus(r,v) sub r,r,v
 #define shlq(r,v) lsl r,r,v
 #define shrq(r,v) lsr r,r,v
+#define sarq(r,v) asr r,r,v
 #define mask(r,v) and r,r,v
 #define bits(r,v) orr r,r,v
 #define xorq(r,v) eor r,r,v

@@ -52,6 +52,8 @@ Lwasm_get_exports:
 Lwasm_methods:
   builtin 999,WasmBuffer,"get buffer",0
   builtin 999,WasmGrow,"grow",1
+  builtin 999,WasmFixedBuffer,"toFixedLengthBuffer",0
+  builtin 999,WasmResizableBuffer,"toResizableBuffer",0
   builtin 999,WasmTableLength,"get length",0
   builtin 999,WasmTableGrow,"grow",1
   builtin 999,WasmTableGet,"get",1

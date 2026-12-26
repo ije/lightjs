@@ -212,8 +212,35 @@ Lgc_mark_children:
   jump Lgc_mark_children
 Lgc_marked:
   invoke(Lgc_sweep)
+  // Leave room for as much as is live, so that collections stay rare. The
+  // JS collector sets a new limit when too little is free below this one.
   imm(T,1)
-  jump Lgc_retry
+  ld(B,SP,0)
+  ld(D,S,GcLimit)
+  mov C,D
+  shrq(C,2)
+  minus(D,C)
+  mov C,J
+  cmp C,D
+  hi Lgc_ask
+  ld(D,S,GcLimit)
+  plus(C,C)
+  cmp C,D
+  ls 1f
+  mov C,D
+1:
+  ld(D,S,GcBase)
+  plus(C,D)
+  ld(D,S,GcMarks)
+  cmp C,D
+  ls 1f
+  mov C,D
+1:
+  ld(D,S,GcEnd)
+  cmp C,D
+  ls Lgc_find
+  st(C,S,GcEnd)
+  jump Lgc_find
 
 // Scan [C,D) for object starts. G is the heap base, H the mark map.
 // Prepend each newly marked object to T. Scratch A, B, C, E and flags.
@@ -248,7 +275,7 @@ Lgc_scan:
   ret
 
 // Free the unmarked objects of the state S. T is zero, G is the heap base
-// and H the mark map. Scratch A-F, T and flags.
+// and H the mark map. Return the live size in J. Scratch A-F, T and flags.
 Lgc_sweep:
   entry
   mov A,S
@@ -261,6 +288,7 @@ Lgc_sweep:
   minus(F,1)
   cmp F,0
   ne 1b
+  imm(J,0)
   // Merge dead neighbours into runs. A run that reaches the cursor frees it.
   mov A,G
   ld(D,S,GcCursor)
@@ -276,6 +304,8 @@ Lgc_sweep_chunk:
   ne Lgc_free_chunk
   imm(E,GcOccupied)
   put(e,B,0)
+  ld(C,A,-GcSize)
+  plus(J,C)
   cmp T,0
   eq Lgc_next_chunk
   mov F,T
@@ -376,6 +406,7 @@ Lgc_no_fit:
   ls Lgc_extend
   cmp T,2
   eq Lgc_extend
+Lgc_ask:
   // Objects seen by JS are pinned. Let the JS collector find the dead ones.
   // It sets a new limit unless it has to keep everything.
   plus(C,C)

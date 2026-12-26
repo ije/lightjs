@@ -109,6 +109,8 @@ Lopt_load_method:
   cmp w2,OP_GetNamedFn-OP_GetNamedArray
   mov w2,OP_GetNamedStr
   ccmp w28,w2,4,HI
+  mov w2,OP_GetNamedKind
+  ccmp w28,w2,4,NE
   b.NE 91f
   cbnz w1,Lopt_fail
   mov w2,w0
@@ -162,6 +164,15 @@ Lopt_load_method:
   bl Ljit_get_guards
   b 2f
 7:
+  cmp w28,OP_GetNamedKind
+  b.NE 73f
+  opt_emit eor x16,x16,x27
+  opt_emit sub x17,x16,x22
+  opt_emit cmp x17,x24
+  opt_guard HS
+  bl Ljit_get_kind
+  b 72b
+73:
   cmp w28,OP_GetNamedStr
   b.NE 8f
   opt_emit lsr x17,x16,48

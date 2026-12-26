@@ -28,7 +28,7 @@ Ljit_tier:
   \constant ARRAY,ArrTag
   \constant OBJECT,ObjTag
   \constant FUNCTION,FnTag
-  .irp name,step,operate,equal,truthy,type_index,text_length,get_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,enumerate,call
+  .irp name,step,operate,equal,truthy,type_index,text_length,get_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,enumerate,call,spread,super,super_base,bind_this,super_value
     \routine Ljit_\name
   .endr
   .irp name,Linterp_dispatch,Linterp_return,Lnew_shape,Lnew_object,Linterrupted
@@ -38,12 +38,9 @@ Ljit_tier:
   .irp name,continue,read_field,array_forward,invoke_this,forward,loop_exit
     \routine Ljit_\name
   .endr
-  .irp name,exit,refresh,construct,literal,run_equal,run_truthy,run_late,run_forward,step_equal
+  .irp name,exit,deep,refresh,construct,literal,run_equal,run_truthy,run_late,run_forward,step_equal,run_math,run_extreme,run_char,run_get,run_has,run_set,run_add,run_delete,run_in,run_text,run_typeof,run_template,run_length,run_element,run_result,run_mapped,run_filtered,run_rest,run_push,run_pop,run_store,run_target,empty
     \routine Lflow_\name
   .endr
-  \constant TAG_ARRAY,ArrTag
-  \constant TAG_OBJECT,ObjTag
-  \constant TAG_FUNCTION,FnTag
   .irp name,Larray_ints,Larray_doubles
     \routine \name
   .endr
@@ -73,6 +70,12 @@ Ljit_table_init:
   mov [S+JIT_AT_\name],A
 .endm
   jit_table jit_constant_store,jit_routine_store
+  mov A,ObjTag
+  mov [S+JIT_TAGS],A
+  mov A,ArrTag
+  mov [S+JIT_TAGS+8],A
+  mov A,FnTag
+  mov [S+JIT_TAGS+16],A
   // Object tags include S, so one subtraction checks tag and range.
   add [S+JIT_AT_ARRAY],S
   add [S+JIT_AT_OBJECT],S
@@ -171,6 +174,7 @@ Ljit_resume_found:
 #endif
 
 #include "jit_calls_x64.inc"
+#include "jit_super_x64.inc"
 #include "jit_stubs_x64.inc"
 
 // Compiler registers: P descriptor, K bytecode, J output, R arena.
@@ -208,6 +212,7 @@ Ljit_resume_found:
 #define JIT_MOV_H 0xbb49
 #define JIT_MOV_SIZE 10
 // lea with a 32-bit offset from S, which reaches all bytecode.
+#define JIT_LEA_A 0x878d49
 #define JIT_LEA_B 0xb78d49
 #define JIT_LEA_J 0xb78d4d
 #define JIT_LEA_SIZE 7
@@ -372,7 +377,7 @@ Ljit_compile:
   cmp qword ptr [A],0
   jne Lopt_build
   xor eax,eax
-  test qword ptr [P+FLAGS],ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+DERIVED+REST_PARAM
+  test qword ptr [P+FLAGS],ESCAPES+NEED_ARGS+BOUND+NEED_TARGET+REST_PARAM
   setz al
   mov [R+JIT_LOCAL],A
   // Record nested loop entries before the map holds machine addresses.
@@ -385,8 +390,15 @@ Ljit_scan_loop:
   sub C,K
   mov qword ptr [R+C*4+JIT_MAP],0
   movzx eax,word ptr [F]
-  // Tail calls, eval and lazy arguments need the dispatch frame.
+  // Tail evals, eval and lazy arguments need the dispatch frame.
   cmp A,OP_CallEval
+  je 3f
+  // Super in a function that shares this with an arrow function
+  cmp A,OP_SuperPrepare
+  je 3f
+  cmp A,OP_SuperCall
+  je 3f
+  cmp A,OP_DerivedThis
   je 3f
   cmp A,OP_NewTarget
   jb 4f
@@ -480,6 +492,14 @@ Ljit_publish:
   mov [SP],A
   call ext(js_vm_publish)
   add SP,16
+#ifndef LJS_VM_NOOPT
+  cmp qword ptr [R+JIT_FLOW],0
+  je 1f
+  test A,A
+  jz Lflow_give_up
+  call Lflow_own_records
+1:
+#endif
   test A,A
   jz Ljit_fail
   mov B,[R+JIT_SLOT]
@@ -557,7 +577,12 @@ Ljit_restore:
 #include "flow_join_x64.inc"
 #include "flow_ops_x64.inc"
 #include "flow_fields_x64.inc"
+#include "flow_native_x64.inc"
+#include "flow_each_x64.inc"
+#include "flow_text_x64.inc"
+#include "flow_ways_x64.inc"
 #include "flow_calls_x64.inc"
+#include "flow_super_x64.inc"
 #include "flow_build_x64.inc"
 #include "flow_exit_x64.inc"
 #endif

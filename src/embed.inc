@@ -245,6 +245,11 @@ wasm_entry js_op_stop
 Linterrupted_text: .asciz "The host stopped the script"
 .p2align 2
 
+// A = error. Throw it again, without a second stop of the debugger.
+wasm_entry js_op_throw
+  mov T,0
+  jump Lraise_status
+
 // A = any value. Return String(A).
 wasm_entry js_op_string
   entry
@@ -366,10 +371,12 @@ wasm_entry js_op_collect
   st(A,S,POOL_KEEP)
   jump Lcollect
 
-// A = first address of a released realm. Drop its timers.
+// A = first address of a released realm, D = its bytes. Drop its timers and
+// charge the memory, which only a collection frees.
 wasm_entry js_op_cancel
   entry
   keep(P,K)
+  keep(D,D)
   mov P,A
 1:
   imm(R,0)
@@ -397,7 +404,9 @@ wasm_entry js_op_cancel
   invoke(Ltimer_remove)
   jump 1b
 4:
+  take(B,C)
   take(P,K)
+  invoke(Lshadow_charge)
   leave
 
 wasm_entry js_op_install

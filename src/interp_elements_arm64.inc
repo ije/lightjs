@@ -119,6 +119,78 @@ Linterp_get_keyed:
   ldp x15,x23,[x16]
   cmp x17,x15
 .endm
+// In: x13 = left and x14 = right operand
+// Out: x23 = result and EQ, or NE unless both are numbers, booleans, null
+// or undefined
+// Clobbers: x15-x17, d30, d31
+.macro quick_number name,op,cc
+Lquick_\name:
+  cmp x13,x25
+  ccmp x14,x25,2,LO
+  fmov d30,x13
+  fmov d31,x14
+  b.LO 1f
+  mov x15,x30
+  bl Lquick_primitives
+  mov x30,x15
+  b.HI Linterp_dense_miss
+1:
+.ifb \cc
+  \op d30,d30,d31
+  fmov x23,d30
+.else
+  \op d30,d31
+  add x23,x25,2
+  cinc x23,x23,\cc
+.endif
+  cmp x0,x0
+  ret
+.endm
+// The numbers of x13 and x14 in d30 and d31, or HI
+Lquick_primitives:
+  adr x17,Lquick_values
+  subs x16,x13,x25
+  b.LO 1f
+  cmp x16,3
+  b.HI 2f
+  ldr d30,[x17,x16,lsl 3]
+1:
+  subs x16,x14,x25
+  b.LO 2f
+  cmp x16,3
+  b.HI 2f
+  ldr d31,[x17,x16,lsl 3]
+2:
+  ret
+.balign 8
+Lquick_values:  // undefined, null, false, true
+  .quad NaNValue,0,0,0x3ff0000000000000
+quick_number AddAny,fadd
+quick_number SubAny,fsub
+quick_number MulAny,fmul
+quick_number DivAny,fdiv
+quick_number TestLtAny,fcmp,MI
+quick_number TestGtAny,fcmp,GT
+quick_number TestLeAny,fcmp,LS
+quick_number TestGeAny,fcmp,GE
+// The same for the conversion of x14 to a number or a string.
+Lquick_to_number:
+  mov x23,x14
+  cmp x14,x25
+  b.LO 1f
+  adr x17,Lquick_values
+  sub x16,x14,x25
+  cmp x16,3
+  b.HI Linterp_dense_miss
+  ldr x23,[x17,x16,lsl 3]
+1:
+  cmp x0,x0
+  ret
+Lquick_to_string:
+  mov x23,x14
+  mov x16,StrTag>>48
+  cmp x16,x14,lsr 48
+  ret
 // In: x13 = receiver, x14 = key
 // Out: x23 = element and EQ, or NE
 // Clobbers: x15-x17, d30, d31. x23 on a miss.
@@ -249,7 +321,8 @@ Linterp_dense_set:
 Linterp_set_number:
   cmp ACC,JS_TAG
   b.HS Linterp_set_keyed
-  tbz x11,30,Linterp_set_value
+  tst x11,1<<30
+  b.EQ Linterp_set_value
   fmov d0,ACC
   fcvtzs w13,d0
   scvtf d0,w13
@@ -298,6 +371,55 @@ Linterp_set_keyed:
   cbnz x9,Linterp_write_failed
 1:
   interp_next
+// Memory for feedback of a function. The machine code of the function holds
+// addresses of it, so it lives as long as the descriptor. Compiled functions
+// of the script take it from the shape area, others from the host.
+// In: [sp] = size, a multiple of 8, [sp,8] = descriptor
+// Out: [sp] = zeroed memory, or 0
+// Clobbers: d0-d7, v16-v31, flags
+// Preserves: all general registers but x30
+Lfunction_record:
+  stp x0,x1,[sp,-160]!
+  stp x2,x3,[sp,16]
+  stp x4,x5,[sp,32]
+  stp x6,x7,[sp,48]
+  stp x8,x9,[sp,64]
+  stp x10,x11,[sp,80]
+  stp x12,x13,[sp,96]
+  stp x14,x15,[sp,112]
+  stp x16,x17,[sp,128]
+  str x30,[sp,144]
+  ldp x1,x2,[sp,160]
+  ldr x3,[S,POOL_START]
+  cmp x2,x3
+  b.LO 1f
+  mov x0,S
+  system(js_function_record)
+  b 2f
+1:
+  ldr x0,[S,SHAPE_NEXT]
+  add x3,x0,x1
+  ldr x4,[S,SHAPE_BASE]
+  sub x4,x3,x4
+  mov x5,0x1000000-4096
+  cmp x4,x5
+  csel x0,xzr,x0,HS
+  b.HS 2f
+  str x3,[S,SHAPE_NEXT]
+2:
+  str x0,[sp,160]
+  ldr x30,[sp,144]
+  ldp x2,x3,[sp,16]
+  ldp x4,x5,[sp,32]
+  ldp x6,x7,[sp,48]
+  ldp x8,x9,[sp,64]
+  ldp x10,x11,[sp,80]
+  ldp x12,x13,[sp,96]
+  ldp x14,x15,[sp,112]
+  ldp x16,x17,[sp,128]
+  ldp x0,x1,[sp],160
+  ret
+
 // x15 = an instruction of the function in the frame: machine code makes
 // no guess there. Uses x9-x14, returns bit 31 of w14 on a new mark.
 Linterp_nospec_mark:

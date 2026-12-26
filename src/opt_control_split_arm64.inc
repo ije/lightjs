@@ -64,8 +64,6 @@ Lopt_split:
   bl Lopt_thread_branch
   ldr x0,[CTX,OPT_DEPTH]
   cbz x0,2f
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Lopt_fail
   ldr x0,[CTX,OPT_DESC]
   ldr x1,[CTX,OPT_LIVE_DESC]
   cmp x0,x1
@@ -73,18 +71,8 @@ Lopt_split:
   // Reuse the bytecode liveness pass for the inlinee. Snapshots still
   // use the outer frame's live set at the call.
   str x0,[CTX,OPT_LIVE_DESC]
-  ldp x1,x2,[CTX,JIT_LWORDS]
-  stp x1,x2,[sp,-32]!
-  str x10,[sp,16]
-  ldr x10,[x0,FNDESC_CODE]
-  ldr x11,[x0,FNDESC_CODE_END]
-  ldr x16,[CTX,OPT_NREGS]
-  bl Ljit_scan_live
-  ldr x1,[CTX,JIT_LIVESETS]
-  str x1,[CTX,OPT_LIVESETS]
-  ldr x10,[sp,16]
-  ldp x1,x2,[sp],32
-  stp x1,x2,[CTX,JIT_LWORDS]
+  bl Ljit_callee_live
+  str x2,[CTX,OPT_LIVESETS]
 2:
   mov x0,1
   str x0,[CTX,OPT_MUTABLE]
@@ -264,6 +252,30 @@ Lopt_final:
   ret
 3:
   cmp x0,0
+  ret
+
+// In:  BCP = Jmp
+// Out: x0 = target, flags LO if a forward jump stays in this frame's region
+// Clobbers: x1, x2
+Lopt_jump_target:
+  ldrsw x1,[BCP,2]
+  add x0,BCP,x1,lsl 1
+  add x0,x0,6
+  tbnz x1,63,1f
+  ldr x1,[CTX,OPT_DEPTH]
+  cbnz x1,2f
+  ldr x1,[CTX,OPT_LOOP]
+  cbz x1,2f
+  ldr x1,[CTX,JIT_OPT]
+  cmp x0,x1
+  ret
+1:
+  cmp x0,0
+  ret
+2:
+  ldr x1,[CTX,OPT_DESC]
+  ldr x1,[x1,FNDESC_CODE_END]
+  cmp x0,x1
   ret
 
 // A returning arm has no edge to the join. Continue with the map
@@ -450,7 +462,8 @@ Lopt_then:
   b.EQ 1f
   // A break can leave an unreachable jump before the else arm.
   ldrsw x0,[BCP,2]
-  tbnz x0,63,Lopt_fail
+  cmp x0,0
+  b.LT Lopt_fail
   add x12,BCP,x0,lsl 1
   add x12,x12,6
   cmp x12,x11
@@ -660,7 +673,7 @@ Lopt_fselect:
   eor w0,w0,1
 1:
   ldr w3,[x14,NODE_IMM]
-  adr x6,Ljit_fp_cc
+  far_addr x6,Ljit_fp_cc
   ldrb w0,[x6,x0]
   cmp w3,OP_JmpIfTrue
   cset w3,EQ

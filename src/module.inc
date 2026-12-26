@@ -1,7 +1,6 @@
 // Module records own dependency requests and a hash table of export entries.
 // During linking each binding resolves to a global slot shared by every
 // importer, star exports get entries of their own and the entries are sorted.
-#define MODREC_HOST 8
 #define MODREC_DEPS 24
 #define MODREC_LAST 32
 #define MODREC_EXPORTS 40
@@ -12,7 +11,6 @@
 #define MODREC_ERROR 88
 #define MODREC_LENGTH 112
 #define MODREC_DEFER_NS 128
-#define MODREC_TYPE 144
 #define MODREC_VALUE 152
 #define MODREC_WAIT 160
 // Before evaluation, this slot records an active export var declaration.
@@ -149,6 +147,7 @@ Lmodule_compile:
   imm(B,0)
   invoke(Lmodule_new)
   mov R,A
+  keep(R,R)
   ld(A,S,NEXT_NAME)
   st(A,S,MODULE_BASE)
   ld(A,S,SOURCE)
@@ -218,27 +217,13 @@ Lmodule_load_next:
   eq Lresolution
 7:
   keep(A,A)
-  ld(C,S,MODULE_ROOT)
-1:
-  cmp C,0
-  eq 2f
-  ld(A,C,MODREC_TYPE)
-  ld(B,R,MODULE_DEP_TYPE)
-  cmp A,B
-  ne 4f
-  ld(A,SP,0)
-  ld(A,A,0)
-  ld(B,C,MODREC_HOST)
-  ld(B,B,0)
-  keep(C,C)
-  system(strcmp)
-  take(C,D)
+  ld(B,A,0)
+  ld(C,R,MODULE_DEP_TYPE)
+  mov A,S
+  system(js_module_find)
+  mov C,A
   cmp A,0
-  eq 3f
-4:
-  ld(C,C,0)
-  jump 1b
-2:
+  ne 3f
   ld(A,SP,0)
   ld(B,R,MODULE_DEP_TYPE)
   invoke(Lmodule_new)
@@ -257,10 +242,12 @@ Lmodule_loaded:
   st(A,S,NEXT_NAME)
   imm(A,0)
   st(A,S,MODULE_CURRENT)
+  ld(R,SP,16)
   invoke(Lmodule_link)
   take(A,B)
   st(A,S,SOURCE)
   st(B,S,SOURCE_COPY)
+  plus(SP,16)
   take(P,K)
   leave
 
