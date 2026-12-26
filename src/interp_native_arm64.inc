@@ -155,7 +155,11 @@ Linterp_call_generic:
 Linterp_string_value:
   mov x16,StrTag>>48
   cmp x16,A,lsr 48
-  b.NE Linterp_call_slow
+  b.EQ Linterp_native_result
+  cmp A,JS_TAG
+  b.HS Linterp_call_slow
+  interp_save
+  bl Lpool_text
   b Linterp_native_result
 Linterp_is_integer:
   fmov d0,A
@@ -217,7 +221,45 @@ Linterp_string_method:
   b.NE Linterp_call_slow
   cmp x13,26 // replace
   b.EQ Linterp_string_replace
-  b Linterp_call_slow
+  sub x16,x13,4 // slice, substring
+  cmp x16,1
+  b.HI Linterp_call_slow
+  // Copy less than 32 characters of flat ASCII text to a new cell.
+  ldr T,[x11,FRAME_THIS]
+  rope_test T,x16
+  b.NE Linterp_call_slow
+  and T,T,0x7fffffffffff
+  ldp F,E,[T,16]
+  cbz E,Linterp_call_slow
+  ldp d1,d0,[x11,-16]
+  fcvtzu wa,d0
+  fcvtzu wh,d1
+  ucvtf d2,wa
+  ucvtf d3,wh
+  fcmp d0,d2
+  fccmp d1,d3,0,EQ
+  b.NE Linterp_call_slow
+  // One byte per character
+  lsl G,F,3
+  lsr G,G,35
+  cmp G,wf,uxtw
+  ccmp A,H,2,EQ
+  ccmp H,G,2,LS
+  b.HI Linterp_call_slow
+  sub H,H,A
+  add E,E,A
+  and x16,E,4095
+  cmp x16,4096-32
+  ccmp H,31,2,LS
+  b.HI Linterp_call_slow
+  mov B,32
+  reserve_cell Linterp_call_slow
+  ldp q0,q1,[E]
+  stp q0,q1,[C]
+  strb wzr,[C,H]
+  mov x16,StrTag
+  orr A,C,x16
+  b Linterp_native_result
 1:
   ldr T,[x11,FRAME_THIS]
   mov x16,StrTag>>48
