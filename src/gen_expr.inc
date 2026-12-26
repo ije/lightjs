@@ -77,6 +77,16 @@ Lgen_effect_assign:
   shrq(C,29)
   cmp C,3
   ne Lgen_expr
+  ld32(c,B,VAR_KIND)
+  cmp C,TOK_VAR
+  eq 11f
+  // Iterations copy a captured let. The read must need no check.
+  ld32(c,B,VAR_WHERE)
+  jnz(C,Lgen_expr)
+  ld32(c,B,VAR_HOME)
+  shrq(C,30)
+  jz(C,Lgen_expr)
+11:
   ld32(c,B,VAR_WHERE)
   cmp C,WHERE_CONTEXT
   hi Lgen_expr

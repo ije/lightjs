@@ -400,8 +400,9 @@ Lgen_store_binding:
   // Only the binding's own declaration may initialize the slot.
   ld32(c,A,VAR_INIT)
   ld32(d,R,AST_POS)
-  cmp C,D
-  ne 140f
+  xorq(D,C)
+  mask(D,VAR_ESCAPES-1)
+  jnz(D,140f)
   // A case label can skip a declaration.
   ld(C,S,GEN_LOOP)
 142:

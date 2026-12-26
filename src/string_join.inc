@@ -270,12 +270,16 @@ Ljoin_text:
   jump 1b
 Ljoin_double:
   // An error here would leave an open string without its end.
+  ld(B,SP,JOIN_MODE)
+  cmp B,JOIN_OPEN
+  ne 1f
   ld(B,S,HEAP)
   plus(B,48)
   mov C,S
   plus(C,SCRIPT_SIZE)
   cmp B,C
   hi Ljoin_slow
+1:
   invoke(Lformat_number)
   st(A,S,HEAP)
   jump Ljoin_text

@@ -394,8 +394,13 @@ Lbox_text:
   imm(B,Tag)
   cmp A,B
   hs 1f
-  invoke(Lformat_number)
-  jump Lreturn_pooled_string
+  keep(A,A)
+  mov A,SP
+  imm(B,1)
+  imm(C,JOIN_NEW)
+  invoke(Ljoin_values)
+  plus(SP,16)
+  leave
 // B is where the scratch used to build the string starts.
 Lreturn_pooled_scratch:
   ld(C,S,HEAP)

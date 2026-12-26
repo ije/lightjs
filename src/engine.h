@@ -1506,7 +1506,7 @@ _\name:
 #define VAR_FN         32
 #define VAR_HOME       40   // register given at the declaration, 32 bits
 #define VAR_READY      0x40000000 // VAR_HOME now holds the initialization offset
-#define VAR_INIT       44   // lexical initializer position, or string flags on var
+#define VAR_INIT       44   // lexical initializer position, string flags on var and let
 #define VAR_ESCAPES    0x10000000 // var read outside a direct call
 #define VAR_STRING     0x40000000
 #define VAR_APPEND     0x20000000

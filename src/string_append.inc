@@ -533,7 +533,6 @@ Lappend_start:
 #endif
   jump 2b
 Lappend_other:
-  // Format a number appended to a string and take the string path.
   mov C,B
   shrq(C,48)
   imm(D,0xfffa)
@@ -543,15 +542,8 @@ Lappend_other:
   cmp A,C
   hs 1f
   entry
-  keep(B,B)
-  invoke(Lpool_text)
-  take(B,C)
-#ifdef __aarch64__
-  take(R,x30)
-#else
-  pop R
-#endif
-  jump Lappend_string
+  imm(C,JOIN_APPEND)
+  jump Ljoin_pair
 1:
 Lappend_rope:
   imm(C,43)

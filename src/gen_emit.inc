@@ -454,6 +454,11 @@ Lgen_load_var:
   shrq(C,29)
   cmp C,3
   ne Lgen_load_slot
+  ld32(c,A,VAR_KIND)
+  cmp C,TOK_VAR
+  eq 11f
+  jnz(B,Lgen_load_slot)
+11:
   entry
   invoke(Lgen_load_slot)
   imm(A,OP_Unary)

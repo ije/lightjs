@@ -11,16 +11,37 @@ Lbinary:
   eq Lget_keyed
   cmp R,37
   eq Lremainder
-#ifdef __aarch64__
   cmp R,43
   ne Lcoerce_remainder
+  imm(C,StrTag)
+  mov D,A
+  xorq(D,C)
+  mov E,B
+  xorq(E,C)
+  imm(C,Tag)
+  mov F,E
+  cmp A,C
+  lo 3f
+  mov F,D
+  cmp B,C
+  hs 4f
+3:
+  // A number and a string
+  shrq(F,48)
+  imm(C,JOIN_NEW)
+  jnz(F,Lcoerce_remainder)
+Ljoin_pair:
+  keep(A,B)
+  mov A,SP
+  plus(A,8)
+  imm(B,2)
+  invoke(Ljoin_values)
+  plus(SP,16)
+  leave
+4:
+#ifdef __aarch64__
   // A read seals the operand before it can reach ordinary addition.
   // Invalidate cached concatenations with the pool.
-  mov C,StrTag
-  eor E,B,C
-  cmp A,JS_TAG
-  lo Lconcat_int
-  eor D,A,C
   bic F,D,0x800000000000
   bic G,E,0x800000000000
   sub F,F,S
@@ -71,88 +92,6 @@ Lbinary:
   ldr E,[S,HEAP]
   bl Lconcat_pair
   leave
-// A short flat prefix and a signed int32 fit in one cell.
-Lconcat_int:
-  tst E,0xffff800000000000
-  ne Lcoerce_remainder
-  fmov d0,A
-  fcvtzs wg,d0
-  scvtf d1,wg
-  fcmp d0,d1
-  ne Lcoerce_remainder
-  bl Lload_prefix
-  cmeq v1.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  fmov F,d1
-  cbz F,Lcoerce_remainder
-  rbit F,F
-  clz F,F
-  lsr F,F,2
-  // Bytes after the page are not known to be zero.
-  add T,F,H
-  cmp T,16
-  hs Lcoerce_remainder
-  mov B,32
-  reserve_cell 2f
-3:
-  // One decimal pair plus its terminator fits in a single store.
-  cmp wg,100
-  hs 4f
-  addr(D,Ldecimal_pairs)
-  ldrh wd,[D,G,lsl 1]
-  cmp wg,10
-  lsr wg,wd,8
-  csel wd,wg,wd,LO
-  str q0,[C]
-  str wd,[C,F]
-  mov A,C
-  b Lreturn_string
-4:
-  // Build longer suffixes backward, then move them after the prefix.
-  mov R,C
-  mov H,G
-  cmp wg,0
-  cneg wa,wg,LT
-  add B,R,15
-  strb wzr,[B]
-  bl Lwrite_pairs
-  tbz H,31,1f
-  mov A,45
-  strb wa,[B,-1]!
-1:
-  ldr q1,[B]
-  str q0,[R]
-  str q1,[R,F]
-  mov A,R
-  b Lreturn_string
-2:
-  bl Lreserve
-  bl Lload_prefix
-  b 3b
-// In:  E = text
-// Out: q0 = its first bytes, padded with zeros after the page end
-//      H = number of padding bytes
-// Clobbers: v1, v2 and flags. Preserves the other registers.
-Lload_prefix:
-  and H,E,4095
-  cmp H,4080
-  hi 1f
-  mov H,0
-  ldr q0,[E]
-  ret
-1:
-  and H,H,15
-  sub E,E,H
-  ldr q0,[E]
-  add E,E,H
-  ldr q1,Lbyte_index
-  dup v2.16b,wh
-  add v1.16b,v1.16b,v2.16b
-  tbl v0.16b,{v0.16b},v1.16b
-  ret
-  .balign 16
-Lbyte_index:
-  .byte 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
 #endif
 Lcoerce_remainder:
   // Two strings need no primitive conversion for equality or ordering.
