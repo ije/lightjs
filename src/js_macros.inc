@@ -61,6 +61,18 @@
   shrq(\reg,16)
 #endif
 .endm
+// Turn a constant key into the key of a property. A symbol keeps its tag.
+.macro untag_key reg
+#ifdef __aarch64__
+  tbz \reg,49,.+8
+  and \reg,\reg,0xffffffffffff
+#else
+  bt \reg,49
+  jnc 981f
+  untag \reg
+981:
+#endif
+.endm
 // Bit 47 selects a string node. Its first word distinguishes a rope
 // (tagged left string), view (parent bytes) or flat string (zero).
 // The second word holds the right string, view range or UTF-16 data.

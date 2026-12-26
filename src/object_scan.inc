@@ -395,11 +395,15 @@ Lscan_lazy:
   leave
 
 // Find the name of a first property of functions.
-// In: B = raw string key
+// In: B = raw key
 // Out: D = its own address of the key, or 0
 // Clobbers: E, F, G, H
 // Preserves: A, B, C, T, P, K, J, S, R
 Lfirst_key:
+  // A symbol has no text to compare.
+  imm(E,Tag)
+  cmp B,E
+  hs 2f
 .irp key,Llength_name,Lname_key,Lproto_key
   addr(E,\key)
   mov F,B
@@ -408,6 +412,7 @@ Lfirst_key:
   ret
 1:
 .endr
+2:
   imm(D,0)
   ret
 Lscan_indexed:

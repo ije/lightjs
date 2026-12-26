@@ -194,16 +194,140 @@ Lgen_try_catch:
   invoke(Lgen_label)
   leave
 
-// The declaration points to the register shared by all resources in its scope.
+// Register the resource in the accumulator, which keeps its value.
+// In: A = using declaration
+// Out: J advanced
+// Clobbers: A, B, C, D, E, F
+// Preserves: G, H, T, P, K, S, R
 Lgen_resource_use:
   entry
   ld(C,A,AST_C)
   ld(B,A,AST_D)
+  ld(D,B,AST_D)
+  cmp D,RESOURCES_INLINE
+  hi 1f
+  ld(R,B,AST_RESOURCES_NEXT)
+  mov C,R
+  plus(C,2)
+  st(C,B,AST_RESOURCES_NEXT)
+  mov B,R
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  imm(A,OP_JmpIfNullish)
+  invoke(Lgen_jump)
+  keep(A,A)
+  imm(A,OP_Require)
+  imm(B,0)
+  invoke(Lgen_op_u16)
+  mov B,R
+  imm(A,OP_GetNamed)
+  invoke(Lgen_op_reg)
+  literal Tag+IteratorSymbol+12
+  invoke(Lgen_name)
+  imm(A,OP_Require)
+  imm(B,1)
+  invoke(Lgen_op_u16)
+  mov B,R
+  plus(B,1)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  take(A,B)
+  invoke(Lgen_label)
+  mov B,R
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  leave
+1:
+  // One stack register is shared by all resources of the scope.
   ld(B,B,AST_B)
   imm(A,OP_ResourceUse)
   invoke(Lgen_op_reg)
   st16(c,J,0)
   plus(J,2)
+  leave
+
+// Dispose the resources that stayed in registers, the last one first.
+// In: A = register of the completion value, before that of its token,
+//   R = AST_RESOURCES
+// Out: J advanced
+// Clobbers: A, B, C, D, E
+// Preserves: F, G, H, T, P, K, S, R
+Lgen_resource_close:
+  entry
+  keep(P,K)
+  mov P,A
+  ld(K,R,AST_RESOURCES_NEXT)
+  ld(R,R,AST_B)
+1:
+  cmp K,R
+  eq 2f
+  minus(K,2)
+  mov B,K
+  plus(B,1)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  imm(A,OP_JmpIfNullish)
+  invoke(Lgen_jump)
+  ld(E,S,GEN_TEMP)
+  keep(A,E)
+  keep(J,J)
+#ifdef __aarch64__
+  plus(E,1) // FRAME_BCP above the regular header
+#endif
+  bits(E,1)
+  mov A,E
+  plus(A,FRAME_HEADER-1)
+  st(A,S,GEN_TEMP)
+  invoke(Lgen_temp)
+  mov B,E
+  plus(B,6)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  mov B,K
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  mov B,E
+  plus(B,7)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  plus(B,1)
+  imm(A,OP_Call)
+  invoke(Lgen_op_reg)
+  imm(A,0)
+  st16(a,J,0)
+  st(A,J,2)
+  plus(J,10)
+  take(A,B)
+  imm(B,6)
+  invoke(Lgen_range)
+  imm(A,OP_Jmp)
+  invoke(Lgen_jump)
+  mov E,A
+  // The error replaces the completion, or suppresses the error before it.
+  mov B,P
+  imm(A,OP_Suppress)
+  invoke(Lgen_op_reg)
+  imm(A,-2)
+  minus(A,P)
+  st16(a,J,0)
+  plus(J,2)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  imm(A,OP_LdaSmi)
+  imm(B,CONTROL_TOKEN_THROW)
+  invoke(Lgen_op_u16)
+  mov B,P
+  plus(B,1)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  mov A,E
+  invoke(Lgen_label)
+  take(A,E)
+  st(E,S,GEN_TEMP)
+  invoke(Lgen_label)
+  jump 1b
+2:
+  take(P,K)
   leave
 
 // For-of opens the iterator before the protected assignment and body.
@@ -322,6 +446,13 @@ Lgen_unwind_handler:
   ld32(a,R,AST_KIND)
   cmp A,AST_RESOURCES
   ne Lgen_unwind_iterator
+  ld(A,SP,CONTROL_VALUE)
+  ld(C,R,AST_D)
+  cmp C,RESOURCES_INLINE
+  hi 1f
+  invoke(Lgen_resource_close)
+  jump Lgen_unwind_dispatch
+1:
   ld(B,R,AST_B)
   imm(A,OP_ResourceClose)
   invoke(Lgen_op_reg)

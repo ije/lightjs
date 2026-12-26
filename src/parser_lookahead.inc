@@ -90,13 +90,19 @@ Lparse_using_head:
   ld(B,S,PARSE_SCOPE)
   ld(A,B,SCOPE_USING)
   jnz(A,5f)
-  parse_node AST_RESOURCES,40
+  parse_node AST_RESOURCES,AST_RESOURCES_SIZE
   ld(B,S,PARSE_SCOPE)
   st(A,B,SCOPE_USING)
 5:
   st(A,R,AST_D)
+  ld(B,R,AST_C)
+  shlq(B,RESOURCES_AWAIT_SHIFT)
+  ld(C,A,AST_D)
+  bits(B,C)
   ld(C,R,AST_A)
   jnz(C,6f)
+  plus(B,1)
+  st(B,A,AST_D)
   ld(D,R,AST_B)
   jz(D,Lcompile_reject)
   ld32(e,D,AST_KIND)
@@ -113,8 +119,10 @@ Lparse_using_head:
   imm(E,AST_USING_BIND)
   st32(e,C,AST_KIND)
   st(R,C,AST_A)
+  plus(B,1)
   ld(C,C,AST_NEXT)
   jnz(C,6b)
+  st(B,A,AST_D)
   mov A,R
   leave
 Lparse_using_drop_head:

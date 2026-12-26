@@ -1265,7 +1265,11 @@ _\name:
 #define AST_WITH       50   // A object, B body, C slot + 1 (bit 32 for loops), D owner
 #define AST_ANNEX      51   // A block binding, B outer variable or 0, C enclosing scope
 #define AST_FOROF      52   // A target, B iterable, C body, D iterator register
-#define AST_RESOURCES  53   // A protected statement, B stack register, C for-of declaration
+#define AST_RESOURCES  53   // A protected statement, B stack or first pair, C for-of declaration, D count
+#define AST_RESOURCES_NEXT 48       // register pair for the next resource
+#define AST_RESOURCES_SIZE 56
+#define RESOURCES_AWAIT_SHIFT 16    // the count has a bit above it for await using
+#define RESOURCES_INLINE  8         // up to this count, each value and its method stay in registers
 
 #define AST_CHAIN      54   // A expression, B jumps to its end
 #define AST_OPTIONAL   55   // A reference or value, B enclosing chain
@@ -1554,7 +1558,7 @@ _\name:
 #define OP_LdaContext    48  // i depth, i slot
 #define OP_StaContext    49  // i depth, i slot
 #define OP_PushContext   50  // i slots
-#define OP_GetNamed      51  // r object, k key
+#define OP_GetNamed      51  // r object, k key: a name or a well-known symbol
 #define OP_SetNamed      52  // r object, k key
 #define OP_GetKeyed      53  // r object, key in acc
 #define OP_SetKeyed      54  // r object, r key
@@ -1686,14 +1690,16 @@ _\name:
 #define OP_SetPrivate 188     // r object, r name, u16 offset
 #define OP_HasPrivate 189     // r name, object in acc
 #define OP_Debug 190          // u32 site: start of a statement in debug code
+#define OP_Require 191        // i: throw a TypeError unless acc is an object (0) or callable (1)
+#define OP_Suppress 192       // r value, r completion token: error in acc, wrapped if the token is a throw
 #ifdef __aarch64__
-#define OP_ApplyArgs 191      // r receiver, resolved method in acc
-#define OP_LocalClosure 192   // function descriptor
-#define OP_SuperEnter 193     // r callee frame, argument count, r constructor frame
-#define OP_SuperBind 194      // r constructor frame, result of its parent in acc
-#define OP_COUNT 195
+#define OP_ApplyArgs 193      // r receiver, resolved method in acc
+#define OP_LocalClosure 194   // function descriptor
+#define OP_SuperEnter 195     // r callee frame, argument count, r constructor frame
+#define OP_SuperBind 196      // r constructor frame, result of its parent in acc
+#define OP_COUNT 197
 #else
-#define OP_COUNT 191
+#define OP_COUNT 193
 #endif
 
 #ifdef __ASSEMBLER__

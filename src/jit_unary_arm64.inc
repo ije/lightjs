@@ -347,6 +347,27 @@ Ljit_op_TDZ:
 1:
   ldr x30,[sp],16
   ret
+Ljit_op_Require:
+  str x30,[sp,-16]!
+  bl Ljit_nospec
+  cbnz w0,Ljit_step_interp
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w2,w0
+  mov w1,0
+  mov w3,0
+  ldrh w9,[BCP]
+  cbnz w9,1f
+  jit_rrr cmp x0,x26
+  b 2f
+1:
+  jit_rrr cmp x0,x28
+2:
+  // Native functions and proxies leave here once, then use the interpreter.
+  mov w0,3
+  bl Ljit_guard
+  ldr x30,[sp],16
+  ret
 Ljit_op_Not:
   str x30,[sp,-48]!
   ldr x0,[CTX,JIT_NREGS]

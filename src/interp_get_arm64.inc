@@ -190,7 +190,8 @@ Linterp_get_mega:
   compare_shape x9
   b.NE 3f
   mov R,x1
-  and x1,x0,0xffffffffffff
+  mov x1,x0
+  untag_key x1
   bl Lshape_find
   mov x1,R
   cbz x3,3f

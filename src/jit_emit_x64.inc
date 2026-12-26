@@ -111,6 +111,8 @@ Ljit_baseline:
   je Ljit_iteration
   cmp A,OP_TDZ
   je Ljit_tdz
+  cmp A,OP_Require
+  je Ljit_require
   cmp A,OP_SaveArgs
   je Ljit_save_args
   cmp A,OP_InstanceOf
@@ -257,6 +259,24 @@ Ljit_tdz:
     cmp R,[S+JIT_AT_HOLE]
     jne 1f
 1:
+  jit_template_end
+  jmp Ljit_fast
+Ljit_require:
+  cmp word ptr [K+2],0
+  jne 1f
+  jit_template_begin
+    mov A,ArrTag
+    cmp R,A
+    jae 2f
+2:
+  jit_template_end
+  jmp Ljit_fast
+1:
+  jit_template_begin
+    mov A,FnTag
+    cmp R,A
+    jae 2f
+2:
   jit_template_end
   jmp Ljit_fast
 Ljit_instance_of:

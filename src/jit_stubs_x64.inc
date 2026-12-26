@@ -428,7 +428,7 @@ Lfield_other:
   jz 9f
   movzx eax,word ptr [B+2]
   mov F,[F+A*8]
-  untag F
+  untag_key F
   mov H,[S+MEMBER_EPOCH]
   mov A,[C+OBJ_KIND]
   field_entry E,A

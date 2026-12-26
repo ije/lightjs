@@ -545,6 +545,39 @@ Lresource_open:
   st(A,C,DISPOSE_AWAIT)
   leave
 
+Linterp_require:
+  ld16(b,J,0)
+  plus(J,2)
+  mov A,R
+  jnz(B,1f)
+  invoke(Lis_object)
+  lo Lthrow_type_error
+  jump Linterp_gen_next
+1:
+  invoke(Lcallable)
+  ne Lthrow_type_error
+  jump Linterp_gen_next
+
+Linterp_suppress:
+  interp_frame_slot
+  ld(C,B,0)
+  plus(J,2)
+  interp_frame_slot
+  ld(D,B,0)
+  plus(J,2)
+  imm(A,0x3ff0000000000000)
+  cmp D,A
+  ne Linterp_gen_next
+  mov D,SP
+  keep(R,R)
+  keep(C,C)
+  imm(C,SuppressedCtor)
+  imm(F,2)
+  invoke(Lresource_new)
+  plus(SP,32)
+  mov R,A
+  jump Linterp_gen_next
+
 Linterp_resource_open:
   invoke(Lresource_open)
   interp_frame_slot

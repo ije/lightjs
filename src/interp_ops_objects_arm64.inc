@@ -518,6 +518,12 @@ interp_op HasPrivate,OP_HasPrivate
   interp_next
 interp_op Debug,OP_Debug
   b Linterp_debug
+interp_op Require,OP_Require
+  interp_save
+  b Linterp_require
+interp_op Suppress,OP_Suppress
+  interp_save
+  b Linterp_suppress
 interp_op ApplyArgs,OP_ApplyArgs
   interp_reg x12
 Linterp_apply_values:

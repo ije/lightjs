@@ -361,11 +361,30 @@ Lgen_stmt_block:
 Lgen_stmt_resources:
   cmp B,AST_RESOURCES
   ne Lgen_stmt_for
+  ld(C,R,AST_D)
+  cmp C,RESOURCES_INLINE
+  hi 1f
+  // A declaration runs at most once in its block, so each has its registers.
+  ld(B,S,GEN_TEMP)
+  st(B,R,AST_B)
+  st(B,R,AST_RESOURCES_NEXT)
+  imm(A,OP_Undefs)
+  invoke(Lgen_op_reg)
+  plus(C,C)
+  st16(c,J,0)
+  plus(J,2)
+  plus(C,B)
+  minus(C,1)
+  st(C,S,GEN_TEMP)
+  invoke(Lgen_temp)
+  jump 2f
+1:
   invoke(Lgen_temp)
   st(A,R,AST_B)
   mov B,A
   imm(A,OP_ResourceOpen)
   invoke(Lgen_op_reg)
+2:
   ld(A,R,AST_B)
   keep(A,J)
   jump Lgen_unwind

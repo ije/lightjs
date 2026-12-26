@@ -47,7 +47,7 @@ Lopt_renew:
   ldr x0,[x0,FNDESC_CONSTS]
   ldrh w1,[BCP,4]
   ldr x1,[x0,x1,lsl 3]
-  and x1,x1,0xffffffffffff
+  untag_key x1
   ldur x2,[BCP,18]
   ldur x11,[BCP,26]
   mov x10,0

@@ -29,7 +29,7 @@ Lflow_fresh:
   mov C,[C+FNDESC_CONSTS]
   movzx eax,word ptr [K+4]
   mov B,[C+A*8]
-  untag B
+  untag_key B
   mov G,[S+SHAPE_NEXT]
   xor D,D
 1:

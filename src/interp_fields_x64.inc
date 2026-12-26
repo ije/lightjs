@@ -462,7 +462,7 @@ Linterp_text_length:
   movzx eax,word ptr [J+2]
   mov B,[K+FRAME_CONSTS]
   mov B,[B+A*8]
-  untag B
+  untag_key B
 .endm
 
 Linterp_learn_field:
@@ -473,10 +473,7 @@ Linterp_learn_field:
   sub T,S
   cmp T,SCRIPT_SIZE
   jae Linterp_learn_nonobject
-  movzx eax,word ptr [J+2]
-  mov B,[K+FRAME_CONSTS]
-  mov B,[B+A*8]
-  untag B
+  interp_key
   mov D,[C+8]
   test D,D
   jz Linterp_dictionary
@@ -578,10 +575,7 @@ Linterp_learn_nonobject:
   lea T,[rip+Lproxy_marker]
   cmp T,[C+8]
   je Linterp_get_named
-  movzx eax,word ptr [J+2]
-  mov B,[K+FRAME_CONSTS]
-  mov B,[B+A*8]
-  untag B
+  interp_key
   // A scan would not see the length, name and prototype of a new closure.
   call Lclosure_expand
   call Lscan_prototype
@@ -617,6 +611,9 @@ Linterp_learn_nonobject:
   mov B,[K+FRAME_CONSTS]
   mov B,[B+A*8]
   mov A,B
+  // A symbol has no text to compare.
+  bt B,49
+  jnc Linterp_get_named
   untag B
   cmp dword ptr [B],0x676e656c
   jne 2f
@@ -1062,10 +1059,9 @@ Linterp_field_slow:
   mov B,[K+T*8]
   call Linterp_arguments_at
   jne Linterp_get_named
-  movzx eax,word ptr [J+2]
-  mov B,[K+FRAME_CONSTS]
-  mov B,[B+A*8]
-  untag B
+  interp_key
+  test B,B
+  js Linterp_get_named
   cmp dword ptr [B],0x676e656c
   jne Linterp_get_named
   mov eax,[B+3]

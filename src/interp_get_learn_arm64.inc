@@ -26,7 +26,11 @@ Linterp_get_accessor:
   b.HS 1f
   ldr x13,[x10,OBJ_KIND]
   cmp x13,Arguments
-  b.EQ Linterp_arguments_length
+  b.NE 1f
+  ldrh w9,[PC,2]
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x9,[x11,x9,lsl 3]
+  tbnz x9,49,Linterp_arguments_length
 1:
   ldurh w9,[PC,-2]
   cmp w9,OP_GetNamed
@@ -282,7 +286,7 @@ Linterp_get_learn:
   str x0,[sp,16]
   ldr x0,[sp]
   ldr x1,[sp,24]
-  and x1,x1,0xffffffffffff
+  untag_key x1
   eor x2,x0,OBJECT_TAG
   sub x9,x2,S
   cmp x9,x24
@@ -696,7 +700,8 @@ Linterp_get_learn_function:
   mov x9,3
   b Linterp_get_learn_dictionary
 3100:
-  // The length of an array.
+  // The length of an array. A symbol has no text to compare.
+  tbnz x1,63,Linterp_get_learn_done
   eor x2,x0,ARRAY_TAG
   sub x9,x2,S
   cmp x9,x24
