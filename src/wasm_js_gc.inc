@@ -315,7 +315,7 @@ Lwasm_mapping:
   plus(B,8)
   invoke(Lwasm_words)
   wasm_table_span AtMemories,HasMemory,3
-  wasm_table_span AtBindings,Imports,3
+  wasm_table_span AtBindings,Imports,BindShift
   wasm_span VmGlobals,Globals,GlobalShift
   wasm_table_span AtGlobalObjects,Globals,3
   wasm_table_span AtTagObjects,TagCount,3

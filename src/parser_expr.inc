@@ -133,13 +133,12 @@ Lparse_assign_body:
   // The head of an outer arrow is parsed twice. Go straight to the arrows
   // that the first pass found in it, or nested heads take exponential time.
   ld(B,S,PARSE_ARROWS)
-102:
   jz(B,103f)
-  ld(C,B,8)
-  ld(B,B,0)
-  cmp R,C
-  lo 102b
-  eq 107f
+  ld(C,S,SOURCE)
+  minus(B,C)
+  plus(B,R)
+  byte(b,B,0)
+  jnz(B,107f)
 103:
   ld(B,S,PARSE_SCOPE)
   ld(B,B,SCOPE_REFS)
@@ -157,21 +156,7 @@ Lparse_assign_body:
   st(C,S,PARSE_FN_TAIL)
   imm(A,0)
   st(A,C,FUNC_NEXT)
-  imm(D,PARSE_ARROWS)
-  plus(D,S)
-105:
-  ld(B,D,0)
-  jz(B,106f)
-  ld(C,B,8)
-  cmp C,R
-  lo 106f
-  mov D,B
-  jump 105b
-106:
-  parse_alloc 16
-  st(B,A,0)
-  st(R,A,8)
-  st(A,D,0)
+  invoke(Lparse_arrow_found)
   mov P,R
   invoke(Llex_next)
   invoke(Lparse_async_ahead)
@@ -255,6 +240,42 @@ Lparse_assign_tail:
 9:
   cmp K,TOK_ARROW
   eq Lcompile_reject
+  leave
+
+// Record that an arrow starts at R. The first one reserves the map.
+// In: R = start of the arrow in the source
+// Clobbers: A, B, C, D, E, F, G, H, T, J
+// Preserves: P, K, S, R
+Lparse_arrow_found:
+  entry
+  ld(A,S,PARSE_ARROWS)
+  jnz(A,1f)
+  // The text behind a lazy function is not part of it.
+  ld(B,S,EVAL_SITE)
+  jz(B,11f)
+  ld(C,B,-16)
+  ld(A,B,-24)
+  cmp C,-5
+  eq 12f
+11:
+  ld(A,S,SOURCE)
+  system(strlen)
+12:
+  mov B,J
+  plus(J,A)
+  plus(J,8)
+  mask(J,-8)
+  ld(A,S,ARENA_END)
+  cmp J,A
+  hs Lcompile_limit
+  mov A,B
+  st(A,S,PARSE_ARROWS)
+1:
+  ld(B,S,SOURCE)
+  minus(A,B)
+  plus(A,R)
+  imm(B,1)
+  put(b,A,0)
   leave
 
 // Parse with the in operator allowed again.

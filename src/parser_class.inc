@@ -47,6 +47,7 @@ Lparse_decorators:
 // methods close over a separate immutable name.
 Lparse_class_body:
   entry
+  check_stack 0,Lcompile_limit
   keep(A,A)
   parse_node AST_CLASS,AST_CLASS_SIZE
   mov R,A
@@ -637,6 +638,33 @@ Lparse_class_finish:
 82:
   bits(C,FUNC_FLAG_CLASS)
   bits(C,FUNC_FLAG_STRICT)
+  // Methods go straight to the prototype. Decorators can add initializers.
+  ld(D,R,AST_CLASS_DECORATORS)
+  jnz(D,821f)
+  ld(D,R,AST_B)
+820:
+  jz(D,822f)
+  ld(E,D,AST_D)
+  jnz(E,821f)
+  ld(E,D,AST_C)
+  cmp E,8
+  hs 823f
+  ld32(f,D,AST_KIND)
+  mask(E,7)
+  cmp E,3
+  hs 821f
+  cmp F,AST_COMPUTED
+  ne 823f
+  ld(E,D,AST_A)
+  ld32(f,E,AST_KIND)
+  cmp F,AST_PRIVATE
+  eq 821f
+823:
+  ld(D,D,AST_NEXT)
+  jump 820b
+821:
+  bits(C,FUNC_FLAG_FIELDS)
+822:
   st(C,B,FUNC_FLAGS)
   ld(C,R,AST_D)
   st(C,B,FUNC_NAME)

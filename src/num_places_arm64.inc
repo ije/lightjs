@@ -69,6 +69,7 @@ Lnum_ranges_join:
   b.HS 4f
   sub x4,x3,x24
   str w4,[x2]
+  cbz w1,6f
   mov x2,x3
   mov w7,w5
   b 1b
@@ -81,6 +82,8 @@ Lnum_ranges_join:
   b 1b
 5:
   str wzr,[x2]
+6:
+  // The rest of the only list left is apart already.
   ldr w0,[sp],16
   ret
 // In: w0, w1 = lists. Out: w0 = 1 if they have a common point.

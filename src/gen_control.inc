@@ -106,7 +106,7 @@ Lgen_goto_target:
   ld(A,SP,0)
   cmp A,CONTROL_RETURN
   ne Lgen_goto_loop
-  gen_op OP_Return
+  invoke(Lgen_return)
   jump Lgen_goto_done
 Lgen_goto_loop:
   mov B,R
@@ -156,7 +156,7 @@ Lgen_try_catch:
   imm(B,6)
   invoke(Lgen_range)
   take(A,B)
-  st(B,A,FUNC_FLAGS)
+  invoke(Lgen_restore_flags)
   imm(A,OP_Jmp)
   invoke(Lgen_jump)
   keep(A,A)
@@ -417,7 +417,7 @@ Lgen_unwind_body:
   invoke(Lgen_statement)
 Lgen_unwind_handler:
   take(A,B)
-  st(B,A,FUNC_FLAGS)
+  invoke(Lgen_restore_flags)
   ld(A,SP,CONTROL_SIZE+8)
   imm(B,10)
   invoke(Lgen_range)
@@ -531,10 +531,6 @@ Lgen_unwind_finally:
   take(B,D)
   invoke(Lgen_move)
 Lgen_unwind_dispatch:
-  ld(B,SP,CONTROL_VALUE)
-  plus(B,1)
-  imm(A,OP_Ldar)
-  invoke(Lgen_op_reg)
   // Dispatch the throw first, then the targets in their assigned order.
   // Point at the list head first so CONTROL_EXIT_NEXT also works for throw.
   mov B,SP
@@ -542,13 +538,15 @@ Lgen_unwind_dispatch:
   imm(A,CONTROL_TOKEN_THROW)
   keep(A,B)
 Lgen_unwind_next_token:
-  imm(A,OP_JmpIfNotSmi)
-  st16(a,J,0)
-  ld(A,SP,0)
-  st16(a,J,2)
-  mov A,J
-  plus(A,4)
-  plus(J,8)
+  ld(B,SP,0)
+  imm(A,OP_LdaSmi)
+  invoke(Lgen_op_u16)
+  ld(B,SP,16+CONTROL_VALUE)
+  plus(B,1)
+  imm(A,OP_TestSeq)
+  invoke(Lgen_op_reg)
+  imm(A,OP_JmpIfFalse)
+  invoke(Lgen_jump)
   keep(A,A)
   ld(B,SP,32+CONTROL_VALUE)
   imm(A,OP_Ldar)

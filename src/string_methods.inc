@@ -358,14 +358,16 @@ Lstring_methods:
   entry
   mov R,C
   minus(R,StringMethods)
-  // Indexing, slicing, concat and trim read nodes. Others read flat text.
+  // Indexing, searching, slicing, concat and trim read nodes. Others read
+  // flat text.
   cmp R,STRING_METHOD_substr
   ls 1f
-  cmp R,STRING_METHOD_concat
-  eq 1f
   mov G,R
-  minus(G,STRING_METHOD_trim)
-  cmp G,STRING_METHOD_trimEnd-STRING_METHOD_trim
+  minus(G,STRING_METHOD_indexOf)
+  cmp G,STRING_METHOD_concat-STRING_METHOD_indexOf
+  ls 1f
+  minus(G,STRING_METHOD_match-STRING_METHOD_indexOf)
+  cmp G,STRING_METHOD_search-STRING_METHOD_match
   ls 1f
   invoke(Lflatten)
 1:

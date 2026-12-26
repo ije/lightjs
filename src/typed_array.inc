@@ -348,6 +348,24 @@ Ltyped_create_target:
   st(A,R,8)
   jump Ltyped_init
 
+// In: R = frame with the buffer at 8 and the byte offset at 40
+// Out: B = bytes of the buffer from the offset on
+// Clobbers: A, C
+// Preserves: D, E, F, G, H, T, P, K, J, S, R
+Ltyped_space:
+  ld(B,R,8)
+  untag B
+  ld(C,B,TB_FLAGS)
+  mask(C,2)
+  cmp C,0
+  ne Lthrow_type_error
+  ld(B,B,TB_SIZE)
+  ld(A,R,40)
+  cmp A,B
+  hi Lthrow_range_error
+  minus(B,A)
+  ret
+
 Ltyped_view:
   st(A,R,8)
   imm(A,0)
@@ -375,20 +393,23 @@ Ltyped_view:
   imm(C,Tag)
   cmp A,C
   eq 1f
+  // A DataView has to fit the buffer from before this conversion too.
+  imm(B,-1)
+  ld(C,R,16)
+  cmp C,ViewMarker
+  ne 2f
+  keep(A,A)
+  invoke(Ltyped_space)
+  take(A,C)
+2:
+  keep(B,B)
   invoke(Lbuffer_index)
-  st(A,R,0)
-1:
-  ld(B,R,8)
-  untag B
-  ld(C,B,TB_FLAGS)
-  mask(C,2)
-  cmp C,0
-  ne Lthrow_type_error
-  ld(B,B,TB_SIZE)
-  ld(A,R,40)
+  take(B,C)
   cmp A,B
   hi Lthrow_range_error
-  minus(B,A)
+  st(A,R,0)
+1:
+  invoke(Ltyped_space)
   ld(C,R,24)
   minus(C,1)
   mask(C,B)
@@ -411,6 +432,7 @@ Ltyped_view:
   ld(C,R,8)
   untag C
   ld(D,C,TB_FLAGS)
+  mask(D,TB_WASM-1)
   cmp D,1
   ne 4f
   imm(A,-1)
@@ -533,31 +555,16 @@ Ltyped_init:
   system(memcpy)
   jump Ltyped_init_done
 1:
-  cmp F,TypedMarker
-  lo Ltyped_copy_generic
-  cmp F,TypedMarker+2
-  eq Ltyped_copy_generic
-  ld(E,C,TYPED_DATA)
-  imm(C,ObjTag)
-  cmp B,C
+  mov A,B
+  imm(H,ObjTag)
+  cmp A,H
   hs 3f
-  imm(C,ArrTag)
-  cmp B,C
-  lo Ltyped_copy_generic
-  imm(C,ErrorTag)
-  cmp B,C
-  hs Ltyped_copy_generic
-  untag B
-  ld(C,B,24)
-  cmp C,0
-  ne Ltyped_copy_generic
-  ld(H,B,0)
-  cmp H,G
-  lo Ltyped_copy_generic
-  ld(H,B,16)
-  jump 4f
+  ld(E,C,TYPED_DATA)
+  invoke(Ltyped_store_array)
+  jump Ltyped_copy_generic
 3:
   untag B
+  ld(E,C,TYPED_DATA)
   ld(C,S,INDEX_OWNER)
   cmp B,C
   ne Ltyped_copy_generic
@@ -569,8 +576,76 @@ Ltyped_init:
   cmp B,H
   ne Ltyped_copy_generic
   ld(H,S,INDEX_BASE)
-  // Copy a numeric prefix. Resume at the first getter, hole or value
-  // requiring coercion, since it can change the rest of the source.
+  invoke(Ltyped_store_numbers)
+  jump Ltyped_copy_generic
+Ltyped_copy_convert:
+  ld(A,H,TYPED_COUNT)
+  cmp A,G
+  lo Ltyped_copy_generic
+  mov E,H
+  mov D,C
+  imm(B,0)
+  mov A,G
+  invoke(Ltyped_convert_view)
+  ld(D,R,0)
+  minus(D,A)
+Ltyped_copy_generic:
+1:
+  ld(E,R,0)
+  cmp D,E
+  hs Ltyped_init_done
+  st(D,R,40)
+  mov A,D
+  array_method_number A
+  ld(B,R,32)
+  imm(C,At)
+  invoke(Lbinary)
+  ld(C,R,8)
+  untag C
+  ld(D,R,40)
+  invoke(Ltyped_write)
+  ld(D,R,40)
+  plus(D,1)
+  jump 1b
+Ltyped_init_done:
+  ld(A,R,8)
+Ltyped_created:
+  plus(SP,64)
+  leave
+
+// Store the leading numbers of a plain array in a view.
+// In: A = value below ObjTag, D = 0, E = first byte to write, F = kind,
+//     G = count, not zero
+// Out: D = number of elements stored
+// Clobbers: A, B, C, E, H, T
+// Preserves: F, G, P, K, J, S, R
+Ltyped_store_array:
+  imm(H,ArrTag)
+  cmp A,H
+  lo 3f
+  imm(H,ErrorTag)
+  cmp A,H
+  hs 3f
+  untag A
+  ld(C,A,24)
+  cmp C,0
+  ne 3f
+  ld(H,A,0)
+  cmp H,G
+  lo 3f
+  ld(H,A,16)
+// Convert a numeric prefix. Stop at the first getter, hole or value
+// requiring coercion, since it can change the rest of the source.
+// In: C = 0 if H points to values, else H points to property records,
+//     D = 0, E = first byte to write, F = kind, G = count
+// Out: D = number of elements stored
+// Clobbers: A, B, E, H, T
+// Preserves: C, F, G, P, K, J, S, R
+Ltyped_store_numbers:
+  cmp F,TypedMarker
+  lo 3f
+  cmp F,TypedMarker+2
+  eq 3f
 4:
   ld(A,H,0)
   plus(H,8)
@@ -581,14 +656,14 @@ Ltyped_init:
 1:
   ld(B,A,24)
   cmp B,WRITABLE+ENUMERABLE+CONFIG
-  ne Ltyped_copy_generic
+  ne 3f
   ld(A,A,16)
 5:
   mov B,A
   shlq(B,1)
   imm(T,0x87c0000000000000)
   cmp B,T
-  hs Ltyped_copy_generic
+  hs 3f
   argfp(A)
   cmp F,TypedMarker+7
   hs 8f
@@ -636,41 +711,8 @@ Ltyped_init:
   plus(D,1)
   cmp D,G
   lo 4b
-  jump Ltyped_init_done
-Ltyped_copy_convert:
-  ld(A,H,TYPED_COUNT)
-  cmp A,G
-  lo Ltyped_copy_generic
-  mov E,H
-  mov D,C
-  imm(B,0)
-  mov A,G
-  invoke(Ltyped_convert_view)
-  ld(D,R,0)
-  minus(D,A)
-Ltyped_copy_generic:
-1:
-  ld(E,R,0)
-  cmp D,E
-  hs Ltyped_init_done
-  st(D,R,40)
-  mov A,D
-  array_method_number A
-  ld(B,R,32)
-  imm(C,At)
-  invoke(Lbinary)
-  ld(C,R,8)
-  untag C
-  ld(D,R,40)
-  invoke(Ltyped_write)
-  ld(D,R,40)
-  plus(D,1)
-  jump 1b
-Ltyped_init_done:
-  ld(A,R,8)
-Ltyped_created:
-  plus(SP,64)
-  leave
+3:
+  ret
 
 #include "typed_array_elements.inc"
 #include "typed_array_methods.inc"

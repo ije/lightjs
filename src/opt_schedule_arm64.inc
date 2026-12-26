@@ -392,6 +392,8 @@
   cmp w1,SSAOP_BOOL
   b.EQ 1b
   cmp w1,SSAOP_INT_BOOL
+  mov w2,OP_ToNumeric
+  ccmp w1,w2,4,NE
   b.EQ 1b
   cmp w1,SSAOP_SELECT
   b.EQ 1b

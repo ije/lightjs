@@ -66,6 +66,10 @@ wasm_entry js_wasm_parse
 1:
   st(A,J,TypeRoot)
   st(D,J,Options)
+  ld(A,J,Pool)
+  imm(E,WASM_CODE_SIZE-256)
+  plus(A,E)
+  st(A,J,WritableEnd)
   mov P,B
   plus(C,P)
   st(C,J,FileEnd)
@@ -193,11 +197,6 @@ Lcode:
   eq Lsection_end
   ld(A,J,TypePool)
   st(A,J,CatchCursor)
-  ld(S,J,Pool)
-  imm(A,WASM_CODE_SIZE)
-  plus(A,S)
-  minus(A,256)
-  st(A,J,WritableEnd)
   ld(S,J,CodeEnd)
   shlq(G,FuncShift)
   plus_at G,J,AtFuncs
@@ -248,6 +247,7 @@ Lready:
   ld32(b,J,Bodies)
   cmp A,B
   ne Lbad
+  invoke(Lstubs)
 Lsuccess:
   imm(A,0)
   jump Lreturn
@@ -263,6 +263,14 @@ Llimit:
 Lreturn:
   leave_vm
 
+#ifdef __aarch64__
+#include "wasm_stubs_arm64.inc"
+#include "wasm_casts_arm64.inc"
+#else
+#include "wasm_stubs_x64.inc"
+#include "wasm_casts_x64.inc"
+#endif
+#include "wasm_stubs.inc"
 #include "wasm_exceptions.inc"
 #include "wasm_tables.inc"
 #include "wasm_ref.inc"

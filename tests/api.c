@@ -2,6 +2,7 @@
 #include "lightjs.h"
 #include <math.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -310,6 +311,112 @@ static void external(void) {
   ljs_gc(s);
   for (void *p; (p = ljs_released(s)); live--) free(p);
   CHECK(live <= 1);
+  ljs_free(s);
+}
+
+// The host can pass what an entry gave it to the next one, also in place.
+// Arrays iterate with the prototypes of their own realm.
+static void iteration(void) {
+  ljs_value out;
+  ljs_script *s;
+  CHECK(!ljs_compile(&s, "var page = createRealm(), a = page.eval('var closed = 0; [1, 2]');"
+    "function use(a) { let s = [...a].join(); for (const x of a) { s += ':' + x; break } const [y] = a; return s + ':' + y }", NULL));
+  ljs_set_realm_host(s, "globalThis");
+  CHECK(!ljs_start(s, NULL) && !eval(s, "use(a)", &out) && is_text(out, "1,2:1:1"));
+  CHECK(!eval(s, "page.eval('Object.getPrototypeOf([][Symbol.iterator]()).return = () => { closed++; return {} }'); use(a)", &out));
+  CHECK(is_text(out, "1,2:1:1") && !eval(s, "page.closed", &out) && is_number(out, 2));
+  CHECK(!eval(s, "page.eval('Array.prototype[Symbol.iterator] = function* () { yield 7 }'); use(a)", &out));
+  CHECK(is_text(out, "7:7:7") && !eval(s, "use([3, 4])", &out) && is_text(out, "3,4:3:3"));
+  ljs_free(s);
+}
+
+static void arrays(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "[[30], [1, 2, 3], [1.5], [1,, 2], ['a'], [], [NaN], [1, NaN]].map(a => +a.includes(NaN)).join('')", &out));
+  CHECK(is_text(out, "00000011"));
+  // The length of an array that was sparse before.
+  CHECK(!eval(s, "var a = [], b = []; a[5000] = 1; a.length = 2; a[1] = 7; a.length = 1;"
+    "b[9000] = 1; b.length = 3; b[2] = 5; b.pop(); a.length + '/' + b.length", &out) && is_text(out, "1/2"));
+  ljs_free(s);
+}
+
+// The descriptor of revoke functions once lay over the state of the module loader.
+static void revokers(void) {
+  ljs_value out;
+  ljs_script *s = start("var r = Proxy.revocable({a: 1}, {}), log = [r.proxy.a, typeof r.revoke, r.revoke.name + r.revoke.length];");
+  CHECK(!eval(s, "try { JSON.parse('x') } catch (e) { log.push(e.name) } r.revoke(); try { r.proxy.a } catch (e) { log.push(e.name) } log.join()", &out));
+  CHECK(is_text(out, "1,function,0,SyntaxError,TypeError"));
+  ljs_free(s);
+}
+
+// Objects that convert to ropes.
+static void ropes(void) {
+  ljs_value out;
+  ljs_script *s = start("var x = '1'.repeat(3000), long = {toString() { return x + x }}, bad = {toString() { return x + ',' + x }};");
+  CHECK(!eval(s, "BigInt(long) === BigInt(x + x) && 1n < long && BigInt.asUintN(8, long) === BigInt.asUintN(8, x + x)", &out));
+  CHECK(out.type == LJS_BOOLEAN && out.number == 1);
+  CHECK(!eval(s, "try { BigInt(bad) } catch (e) { e.name }", &out) && is_text(out, "SyntaxError"));
+  ljs_free(s);
+}
+
+// Built-in functions as ordinary objects.
+static void natives(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "[Object.freeze(Math.max) === Math.max, Object.seal(parseInt) === parseInt, Object.isFrozen(Math.max),"
+    "typeof Iterator.from(isNaN) === 'object', [].sort.call(Math.min) === Math.min, [].indexOf.call(Math.min, undefined) === -1,"
+    "!(0 in [].slice.call(Math.min))].every(Boolean)", &out) && out.type == LJS_BOOLEAN && out.number == 1);
+  CHECK(!eval(s, "Math.min.toString = () => 'key', ({key: 5})[Math.min] + Object.keys({[Math.min]: 1})[0]", &out) && is_text(out, "5key"));
+  ljs_free(s);
+}
+
+// Array methods with a callback that no path returns from in optimized code.
+static void callbacks(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "function map(a) { return a.map(k => { var e = k.q.w; return String(k) + (e ? 'v' in e ? 1 : 2 : 3) }) }\n"
+    "function each(a) { var n = 0; a.forEach(k => { if (typeof k == 'number') throw new RangeError(k); n++ }); return n }\n"
+    "function filter(a) { return a.filter(k => { throw k }) }\n"
+    "function reduce(a) { return a.reduce((p, k) => { return p + k.z.y }, 0) }");
+  CHECK(!eval(s, "var n = 0, lists = [[{q: {w: null}}, {q: {w: {v: 1}}}], [1, 2], [], ['a']];"
+    "for (var i = 0; i < 20000; i++) for (var f of [map, each, filter, reduce]) for (var a of lists)"
+    "  try { n += String(f(a)).length } catch (e) { n += e.name ? e.name.length : 1 } n", &out));
+  CHECK(is_number(out, 1900000));
+  ljs_free(s);
+}
+
+static void echoes(void) {
+  ljs_value out, *more;
+  const ljs_value *args;
+  ljs_script *s = start(
+    "function many() { return host('a' + total(), 2, 3, 4, 5, 6, 7, 8, 9, 10) }\n"
+    "function list() { return host(['a' + total(), ['b'], 3]).join('|') }\n"
+    "function total() { return [1, 2, 3].reduce((a, b) => a + b) } function make() { return ['x' + total(), [1, 2]] }\n"
+    "function join(a) { return a.join('|') } function rope(n) { return 'r'.repeat(n) + total() } function size(t) { return t.length }");
+  CHECK(ljs_call(s, "many", NULL, 0, &out) == LJS_HOST && ljs_host_args(s, &args) == 10);
+  CHECK(!ljs_resume(s, args, &out) && is_text(out, "a6"));
+  CHECK(ljs_call(s, "list", NULL, 0, &out) == LJS_HOST && ljs_host_args(s, &args) == 1);
+  CHECK(!ljs_resume(s, args, &out) && is_text(out, "a6|b|3"));
+  CHECK(!ljs_call(s, "make", NULL, 0, &out) && !ljs_call(s, "join", &out, 1, &out) && is_text(out, "x6|1,2"));
+  for (int i = 0; i < 200; i++) {
+    CHECK(!ljs_call(s, "rope", &NUMBER(300000), 1, &out) && !ljs_call(s, "size", &out, 1, &out) && is_number(out, 300001));
+  }
+  // The later external values come back if one before them fails.
+  static char memory[3][64];
+  ljs_value inner[] = {{.type = LJS_EXTERNAL, .data = memory[1], .length = 64}, {.type = LJS_JSON, .data = "{", .length = 1}};
+  ljs_value values[] = {
+    {.type = LJS_EXTERNAL, .data = memory[0], .length = 64}, {.type = LJS_ARRAY, .data = (char *)inner, .length = 2},
+    {.type = LJS_EXTERNAL, .data = memory[2], .length = 64}};
+  CHECK(ljs_call(s, "size", values, 3, &out) == LJS_THROWN);
+  CHECK(ljs_released(s) == memory[2] && !ljs_released(s));
+  ljs_gc(s);
+  int seen = 0;
+  for (char *m; (m = ljs_released(s)); ) seen |= 1 << (m - memory[0]) / 64;
+  CHECK(seen == 3);
+  CHECK(ljs_call(s, "many", NULL, 0, &out) == LJS_HOST);
+  more = &(ljs_value){.type = LJS_ARRAY, .data = (char *)values, .length = 3};
+  CHECK(ljs_resume(s, more, &out) == LJS_THROWN && ljs_released(s) == memory[2]);
   ljs_free(s);
 }
 
@@ -895,6 +1002,22 @@ static void shared_wasm(void) {
   CHECK(!eval(t, "memory.grow(1) + ' ' + keep.byteLength + ' ' + (keep instanceof SharedArrayBuffer) + ' ' + new Int32Array(keep)[2]", &out) && is_text(out, "3 65536 true 200000"));
   CHECK(!eval(s, "first.byteLength + ' ' + memory.buffer.byteLength + ' ' + (memory.buffer === memory.buffer)", &out) && is_text(out, "65536 262144 true"));
   CHECK(!eval(t, "try { memory.grow(1) } catch (e) { e.name }", &out) && is_text(out, "RangeError"));
+  // A growable buffer follows the memory, and growing it grows the memory for both.
+  ljs_script *g[] = {start("var memory = new WebAssembly.Memory({initial: 1, maximum: 5, shared: true})"), start("var memory")};
+  ljs_shared *common = share(g[0], "memory");
+  CHECK(common);
+  receive(g[1], "memory", common);
+  ljs_unshare(common);
+  for (int i = 0; i < 2; i++) CHECK(!eval(g[i], "var buffer = memory.toResizableBuffer(), bytes = new Uint8Array(buffer), old; buffer.growable + ' ' + buffer.byteLength + ' ' + buffer.maxByteLength", &out) && is_text(out, "true 65536 327680"));
+  CHECK(!eval(g[0], "memory.grow(1); buffer.byteLength + ' ' + bytes.length", &out) && is_text(out, "131072 131072"));
+  CHECK(!eval(g[1], "(memory.buffer === buffer) + ' ' + buffer.byteLength + ' ' + bytes.length", &out) && is_text(out, "true 131072 131072"));
+  CHECK(!eval(g[1], "buffer.grow(196608); bytes[196607] = 7; memory.grow(0)", &out) && is_number(out, 3));
+  CHECK(!eval(g[0], "buffer.byteLength + ' ' + bytes[196607] + ' ' + memory.grow(0)", &out) && is_text(out, "196608 7 3"));
+  CHECK(!eval(g[0], "[131072, 196609, 393216].map(n => { try { buffer.grow(n) } catch (e) { return e.name } }) + ' ' + buffer.byteLength", &out) && is_text(out, "RangeError,RangeError,RangeError 196608"));
+  CHECK(!eval(g[0], "old = memory.toFixedLengthBuffer(); old.growable + ' ' + old.byteLength + ' ' + (memory.buffer === old)", &out) && is_text(out, "false 196608 true"));
+  CHECK(!eval(g[1], "memory.grow(1); memory.toFixedLengthBuffer().byteLength + ' ' + buffer.byteLength", &out) && is_text(out, "262144 262144"));
+  CHECK(!eval(g[0], "old.byteLength + ' ' + memory.buffer.byteLength + ' ' + memory.toResizableBuffer().byteLength", &out) && is_text(out, "196608 262144 262144"));
+  for (int i = 0; i < 2; i++) ljs_free(g[i]);
   // A view can go on to a third script.
   ljs_shared *again = share(t, "keep");
   CHECK(again);
@@ -1362,6 +1485,7 @@ static void interrupts(void) {
   CHECK(eval(page, "for (;;);", &out) == LJS_INTERRUPTED);
   pthread_join(t, NULL);
   CHECK(ljs_call(page, "sum", &NUMBER(3), 1, &out) == LJS_INTERRUPTED && !ljs_new_realm(s, "1"));
+  ljs_gc(s);
   CHECK(ljs_resume(s, &NUMBER(1), &out) == LJS_INTERRUPTED && ljs_resume(s, NULL, &out) == LJS_INVALID);
   CHECK(!eval(s, "ran", &out) && is_number(out, 0));
   // A script that waits for its host.
@@ -1615,6 +1739,14 @@ static void profiler(void) {
   ljs_value out;
   ljs_script *s = start("");
   CHECK(!ljs_profile_stop(s, &length) && !ljs_eval(s, "a \"b\".js", code, strlen(code), &out));
+#ifndef __APPLE__
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, SIGPROF);
+  pthread_sigmask(SIG_BLOCK, &set, NULL);
+  CHECK(ljs_profile_start(s, 0) == LJS_INVALID);
+  pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+#endif
   CHECK(!ljs_profile_start(s, 0) && ljs_profile_start(s, 0) == LJS_INVALID);
   CHECK(!ljs_call(s, "outer", NULL, 0, &out));
   usleep(20000);
@@ -1684,7 +1816,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},

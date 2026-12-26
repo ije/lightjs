@@ -543,6 +543,8 @@ Lbigint_magnitude:
   imm(H,0)
   jump Lbigint_tmp_converted
 Lbigint_string:
+  // An object can convert to a rope.
+  invoke(Lflatten)
   shlq(A,16)
   shrq(A,16)
   mov B,A

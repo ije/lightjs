@@ -111,8 +111,10 @@ Lopt_at:
   opt_rrr mov x0,x0
   b Lopt_done
 3:
-  ldr w0,[STA,NODE_IMM]
+  ldr x0,[STA,NODE_IMM]
   cbz w0,31f
+  lsr x1,x0,32
+  cbnz x1,Lopt_data_view
   cmp w0,OPT_MIXED
   b.HS 31f
   ldr w4,[STA,NODE_BASE]
@@ -675,6 +677,7 @@ Lopt_typed_element:
   mov w3,0
   opt_rrr fcvt d0,s0
 4:
+Lopt_canonical_nan:
   // A NaN payload from an ArrayBuffer may encode a tag.
   mov w2,w24
   mov w3,w24
@@ -781,6 +784,7 @@ Lopt_set_checked:
   adr x0,Lopt_typed_stores-4
   ldr w0,[x0,x12,lsl 2]
 4:
+Lopt_put_element:
   orr w0,w0,w11,lsl 5
   orr w0,w0,w10,lsl 16
   orr w0,w0,w14

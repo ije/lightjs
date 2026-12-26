@@ -348,6 +348,9 @@ Lregexp_save_result:
 #include "regexp_replace_ascii.inc"
 
 Lregexp_replace_hit:
+  ld(A,R,0)
+  invoke(Lcallable)
+  eq Lregexp_replace_call
   ld(H,R,40)
   bits(H,1)
   st(H,R,40)
@@ -356,8 +359,6 @@ Lregexp_replace_hit:
   invoke(Lregexp_join_slice)
   st(P,K,56)
   ld(A,R,0)
-  invoke(Lcallable)
-  eq Lregexp_replacer
   untag A
   mov E,A
   mov F,E
@@ -365,7 +366,126 @@ Lregexp_replace_hit:
 // Fall through to Lregexp_repl_scan.
 #include "regexp_replace_template.inc"
 
+// A callback can read lastIndex and the legacy properties, which then belong
+// to the last match. Save the spans of a global search before the first call.
+// R + 32 holds the first block and R + 40 the last one.
+#define SPANS_NEXT 0
+#define SPANS_END 8
+#define SPANS_LIMIT 16
+#define SPANS_DATA 24
+#define SPANS_MIN 256
+#define SPANS_MAX 0x8000
+Lregexp_replace_call:
+  ld(A,R,24)
+  imm(B,REGEXP_G+REGEXP_QUOTED)
+  mask(A,B)
+  cmp A,REGEXP_G
+  ne Lregexp_replacer
+  ld(D,K,32)
+  plus(D,1)
+  shlq(D,3)
+  ld(B,R,40)
+  imm(C,SPANS_MIN)
+  jz(B,1f)
+  ld(E,B,SPANS_END)
+  ld(F,B,SPANS_LIMIT)
+  mov G,E
+  plus(G,D)
+  cmp G,F
+  ls 3f
+  mov C,F
+  minus(C,B)
+  cmp C,SPANS_MAX
+  hs 1f
+  shlq(C,1)
+1:
+  mov F,C
+  plus(F,D)
+  regexp_alloc H,F,E,G
+  imm(E,0)
+  st(E,H,SPANS_NEXT)
+  plus(F,H)
+  st(F,H,SPANS_LIMIT)
+  mov E,H
+  plus(E,SPANS_DATA)
+  st(H,R,40)
+  jz(B,2f)
+  st(H,B,SPANS_NEXT)
+  jump 4f
+2:
+  st(H,R,32)
+4:
+  mov B,H
+3:
+  plus(D,E)
+  st(D,B,SPANS_END)
+  mov C,K
+  // Zero marks a capture without a match.
+  ld(H,K,0)
+  minus(H,2)
+5:
+  ld(A,C,80)
+  ld(F,C,88)
+  jz(A,6f)
+  minus(A,H)
+  minus(F,H)
+6:
+  st32(a,E,0)
+  st32(f,E,4)
+  plus(C,16)
+  plus(E,8)
+  cmp E,D
+  lo 5b
+  jump Lregexp_replaced
+
+// All matches are known. R + 32 now holds the block to read and R + 40 the
+// next spans in it.
+Lregexp_replace_saved:
+  ld(E,R,32)
+  plus(E,SPANS_DATA)
+  st(E,R,40)
+Lregexp_replace_next:
+  ld(B,R,32)
+  ld(E,R,40)
+  ld(D,B,SPANS_END)
+  cmp E,D
+  ne 1f
+  ld(B,B,SPANS_NEXT)
+  st(B,R,40)
+  jz(B,Lregexp_replace_end)
+  st(B,R,32)
+  mov E,B
+  plus(E,SPANS_DATA)
+1:
+  ld(D,K,32)
+  plus(D,1)
+  shlq(D,3)
+  plus(D,E)
+  st(D,R,40)
+  mov C,K
+  ld(H,K,0)
+  minus(H,2)
+2:
+  ld32(a,E,0)
+  ld32(f,E,4)
+  jz(A,3f)
+  plus(A,H)
+  plus(F,H)
+3:
+  st(A,C,80)
+  st(F,C,88)
+  plus(C,16)
+  plus(E,8)
+  cmp E,D
+  lo 2b
+  ld(P,K,88)
+
 Lregexp_replacer:
+  ld(A,K,56)
+  ld(B,K,80)
+  invoke(Lregexp_join_slice)
+  st(P,K,56)
+  ld(A,R,0)
   imm(B,Tag)
   keep(A,B)
   imm(E,0)
@@ -435,6 +555,10 @@ Lregexp_replacer:
   plus(A,1)
 5:
   mov B,SP
+  // A large frame is in the linear heap. Keep its input and program alive.
+  ld(C,K,0)
+  ld(D,K,40)
+  keep(C,D)
   keep(P,K)
   ld(P,R,48)
   ld(K,R,56)
@@ -451,6 +575,8 @@ Lregexp_replacer:
   mov SP,R
 2:
   invoke(Lregexp_join_piece)
+  ld(A,R,40)
+  jnz(A,Lregexp_replace_next)
 Lregexp_replaced:
   ld(A,R,24)
   mask(A,REGEXP_G)
@@ -459,7 +585,7 @@ Lregexp_replaced:
   ld(A,K,80)
   cmp A,P
   eq Lregexp_step_input
-  jump Lregexp_attempt
+  jump Lregexp_seek
 Lregexp_replace_end:
   ld(A,K,56)
 #ifdef __aarch64__

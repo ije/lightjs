@@ -27,6 +27,8 @@ Lgen_function_metadata:
   ld(C,SP,0)
   ld(A,C,FUNC_NPARAMS)
   st(A,R,FNDESC_NPARAMS)
+  ld(D,C,FUNC_HOME)
+  st(D,R,FNDESC_HOME)
   mov B,A
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_REST)
@@ -64,8 +66,7 @@ Lgen_function_metadata:
   mask(B,D)
   jz(B,5f)
   plus(A,16)
-  // Linterp_enter_derived keeps the header of a bytecode frame below these,
-  // and a fused default constructor the parameters of its parent.
+  // A fused default constructor has the parameters of its parent.
   imm(B,FRAME_BYTES+16)
   cmp A,B
   hs 5f
@@ -141,12 +142,17 @@ Lgen_function_metadata:
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_HAS_ARROW)
   jz(D,52f)
+  keep(C,C)
+  mov D,C
+  invoke(Lgen_binds_once)
+  take(C,D)
+  eq 52f
   bits(A,ESCAPES)
 52:
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_DEFAULT)
   jz(D,51f)
-  addr(B,Lclass_default)
+  bits(A,DEFAULT_CTOR)
 51:
   st(B,R,ENTRY_PC)
 5:
@@ -155,22 +161,21 @@ Lgen_function_metadata:
   jz(B,5f)
   bits(A,NAMED_FIELD)
 5:
-#ifdef __aarch64__
   ld(B,C,FUNC_FLAGS)
   mask(B,FUNC_FLAG_TAIL)
   jz(B,5f)
   bits(A,RETURNS_CALL)
 5:
-#endif
   st(A,R,FLAGS)
 #ifdef __aarch64__
   // Count this.x assignments. Each capacity has its own transition tree, so
   // later additions always check the right limit. One below the default
   // needs a body with nothing else. T marks other statements.
   ld(D,C,FUNC_FLAGS)
-  bic D,D,FUNC_FLAG_CLASS
-  cmp D,FUNC_FLAG_STRICT
-  hi 7f
+  .irp flag,FUNC_FLAG_STRICT,FUNC_FLAG_CLASS,FUNC_FLAG_METHOD,FUNC_FLAG_CLASS_CONTEXT
+  bic D,D,\flag
+  .endr
+  jnz(D,7f)
   ld(D,C,FUNC_BODY)
   cmp D,-1
   eq 7f

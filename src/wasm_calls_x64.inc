@@ -164,7 +164,9 @@ Lcall:
   mov rcx,[r14+AtTypeInfo]
   cmp byte ptr [rcx+rax*8],0x60
   jne Lbad
-  mov edi,eax
+  // Function records have the first index of a type.
+  mov rcx,[r14+AtTypeIds]
+  mov edi,[rcx+rax*8+TypeFirst]
   cmp ebx,OpCallRef
   jb 2f
   lea ebx,[rbx*2-23]
@@ -225,13 +227,10 @@ Lindirect:
   xor edx,edx
   call Lrm
   emit LTtable,LTtable_end
-  // The tables follow the globals of the instance.
   mov rdi,[rbp+MemImm]
   shr rdi,TypeBits
-  shl edi,6
-  mov eax,[r14+Globals]
-  shl eax,GlobalShift
-  lea eax,[rax+rdi+VmGlobals+TableInit-64]
+  dec edi
+  call Ltable_offset
   mov [r15-21],eax
   lea rcx,[r15-8]
   call Lslow_link
@@ -288,6 +287,14 @@ Lindirect:
   patch_here
   call Lcall_results
   jmp Lop
+// Set eax to the offset of the address of table edi. The tables follow the
+// globals of the instance. Clobbers edi and flags.
+Ltable_offset:
+  shl edi,6
+  mov eax,[r14+Globals]
+  shl eax,GlobalShift
+  lea eax,[rax+rdi+VmGlobals+TableInit]
+  ret
 // Link the slow path jump ending at rcx to the chain at [rsp + 8].
 Lslow_link:
   xor eax,eax

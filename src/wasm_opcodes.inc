@@ -35,6 +35,8 @@
 #define OpI32Const 0x41
 #define OpI64Const 0x42
 #define OpF64Const 0x44
+#define OpI32Eqz 0x45
+#define OpI64Eqz 0x50
 #define OpI64GeU 0x5a
 #define OpI32Clz 0x67
 #define OpI64Rotr 0x8a
@@ -100,5 +102,3 @@
 #define RtTableSize 0x336
 #define RtTableFill 0x337
 #define RtThrow 0x340
-#define RtGlobalGet 0x341
-#define RtGlobalGetV128 0x343

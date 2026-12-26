@@ -51,6 +51,15 @@ Lwasm_load_value:
   fpout(A)
   ret
 3:
+  cmp A,0x7e
+  ne 3f
+  entry
+  ld(E,B,0)
+  imm(F,BigIntView)
+  invoke(Lbig_value)
+  mov A,E
+  leave
+3:
   entry
   mov B,A
   mask(B,127)
@@ -207,11 +216,15 @@ Lwasm_external:
 Lwasm_external_box:
   entry
   keep(A,D)
-  imm(B,32)
-  invoke(Lzero_cell)
-  take(B,D)
+  imm(C,32)
+  invoke(Lallocate_cell)
+  mov A,C
   imm(C,0x6e)
   st(C,A,0)
+  imm(C,0)
+  st(C,A,16)
+  st(C,A,24)
+  take(B,D)
   st(B,A,8)
   leave
 

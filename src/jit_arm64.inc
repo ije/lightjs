@@ -88,9 +88,9 @@
 #define JIT_OPT      0x1000  // entry word to replace on success
 #define JIT_OPLEN    0x1008
 #define JIT_ENTER    0x10f8
-#define JIT_VALID    0x3100  // literal reserved for the valid word's address
-#define JIT_NDEPS    0x3108
-#define JIT_DEPS     0x3110  // JIT_MAX_DEPS prototype objects
+#define JIT_VALID    0x3a00  // literal reserved for the valid word's address
+#define JIT_NDEPS    0x3a08
+#define JIT_DEPS     0x3a10  // JIT_MAX_DEPS pairs of prototype object and key bits, see key_bit
 #define JIT_TRY      0x3310  // innermost handler offset per bytecode unit, or zero
 #ifdef YOUNG_BYTES
 #define JIT_YOUNG    0x3318  // newest allocation in a nursery-eligible loop
@@ -98,6 +98,7 @@
 #define JIT_WATCH    0x3328  // epoch of the last dominating validity check
 #define JIT_RESUMES  0x3330  // loop exits and suspensions in descending bytecode order
 #define JIT_LEAF     0x3338  // tagged direct entry offset, see FNDESC_RESUME
+#define CALL_OPERANDS 12     // bytes behind the opcode of Call
 #define JIT_TDZ      0x5000  // value numbers checked in the current epoch
 #define JIT_BINDINGS 0x6000  // global and context reads in the current epoch
 #define JIT_VIEWS    0x7000  // typed array checks by value number
@@ -331,33 +332,10 @@ Lnum_compile:
   add x10,x0,x11
   stp x9,x10,[CTX,JIT_ARENA_PTR]
   stp x10,x10,[CTX,JIT_LIT]
-  ldr x9,[x1,FNDESC_CONSTS]
-  ldr x9,[x9,CODE_HDR_HANDLERS]
-  cbz x9,4f
-  ldp x0,x1,[CTX,JIT_CODE]
-  sub x0,x1,x0
-  lsl x0,x0,1
-  bl Ljit_alloc
+  mov x0,x1
+  bl Ljit_handler_table
   str x0,[CTX,JIT_TRY]
-  // The table is innermost first. A throw in a catch or a finally
-  // continues at the next outer handler.
-1:
-  ldr w1,[x9]
-  cmn w1,1
-  b.EQ 4f
-  ldp w2,w3,[x9,4]
-  add x9,x9,12
-2:
-  cmp x1,x2
-  b.HS 1b
-  add x5,x0,x1,lsl 1
-  ldr w4,[x5]
-  cbnz w4,3f
-  str w3,[x5]
-3:
-  add x1,x1,2
-  b 2b
-4:
+  ldr x7,[CTX,JIT_NSLOTS]
   lsl x0,x7,2
   bl Ljit_alloc
   str x0,[CTX,JIT_FIRST]
@@ -450,12 +428,6 @@ Lnum_compile:
 #ifndef LJS_VM_NOOPT
   ldr x9,[CTX,JIT_ENTRY]
   cbnz x9,4f
-  ldr x9,[CTX,JIT_LOOPS]
-  cbz x9,5f
-54:
-  ldr x10,[CTX,JIT_TRY]
-  cbnz x10,4f
-5:
   ldr x0,[CTX,JIT_CODE]
   ldr x1,[CTX,JIT_END]
   bl Ljit_candidate
@@ -641,7 +613,7 @@ Ljit_finish:
   ldr x2,[CTX,JIT_NDEPS]
 64:
   cbz x2,65f
-  ldr x0,[x1],8
+  ldr x0,[x1],16
   sub x2,x2,1
   lsr x0,x0,48
   cbnz x0,64b

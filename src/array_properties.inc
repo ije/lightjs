@@ -159,6 +159,23 @@ Ltrim_array:
   cmp G,0
   eq 8f
   untag G
+  invoke(Ltrim_indexes)
+8:
+  take(A,C)
+  st(D,C,ARR_LENGTH)
+  cmp R,D
+  eq 9f
+  imm(D,-1)
+9:
+  leave
+
+// Unlink the index descriptors of an object from a new length on.
+// In: G = untagged object, D = new length
+// Out: D = length that keeps the last index that is not configurable
+// Clobbers: A, B, C, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltrim_indexes:
+  entry
   keep(G,D)
   imm(F,0)
 3:
@@ -211,14 +228,85 @@ Ltrim_array:
   jump 3b
 7:
   take(G,D)
-8:
-  take(A,C)
-  st(D,C,ARR_LENGTH)
-  cmp R,D
-  eq 9f
-  imm(D,-1)
-9:
   leave
+
+// Array.prototype is an ordinary object whose length property has
+// ARRAY_LENGTH_FLAG. Assign that length.
+// In: A = value, C = untagged object
+// Out: D = 0, or -1 if the length or an element cannot change
+// Clobbers: A, B, C, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lset_prototype_length:
+  entry
+  mov R,C
+  invoke(Larray_length_value)
+  mov A,D
+  keep(D,D)
+  invoke(Llength_number_value)
+  mov C,R
+  addr(B,Llength_name)
+  invoke(Lscan_own)
+  take(B,E)
+  mov C,D
+  imm(D,0)
+  ld(E,C,PROP_VALUE)
+  cmp A,E
+  eq 3f
+  ld(F,C,PROP_FLAGS)
+  mask(F,WRITABLE)
+  jz(F,2f)
+  cmp A,E
+  hi 1f
+  keep(B,C)
+  mov D,B
+  mov G,R
+  invalidate_prototype G
+  invoke(Ltrim_indexes)
+  mov A,D
+  keep(D,D)
+  invoke(Llength_number_value)
+  take(E,D)
+  take(B,C)
+  cmp D,B
+  imm(D,0)
+  eq 1f
+  imm(D,-1)
+1:
+  st(A,C,PROP_VALUE)
+3:
+  leave
+2:
+  imm(D,-1)
+  leave
+
+// Define a value and maybe attributes for the length of Array.prototype.
+// In: R = descriptor, C = untagged object, D = length property
+// Frame: branch here with an entry frame open. A returns the result.
+Ldefine_prototype_length:
+  ld(F,R,DESC_FLAGS)
+  ld(G,R,DESC_PRESENT)
+  mask(F,G)
+  mov E,F
+  mask(E,CONFIG+ENUMERABLE)
+  jnz(E,Lreturn_false)
+  ld(E,D,PROP_FLAGS)
+  mask(F,WRITABLE)
+  mask(E,WRITABLE)
+  cmp F,E
+  hi Lreturn_false
+  xorq(F,WRITABLE)
+  mask(F,G)
+  keep(D,F)
+  ld(A,R,DESC_VALUE)
+  invoke(Lset_prototype_length)
+  take(C,F)
+  jz(F,1f)
+  ld(E,C,PROP_FLAGS)
+  mask(E,-WRITABLE-1)
+  st(E,C,PROP_FLAGS)
+1:
+  jnz(D,Lreturn_false)
+  jump Lreturn_true
 
 // Dense writes continue straight to Lstore_index. A hole can instead name a
 // descriptor on the receiver or a setter inherited from the prototype.

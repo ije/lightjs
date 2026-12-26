@@ -58,16 +58,20 @@ Linterp_op_\name:
   cmp x4,\name
   b.NE \miss
 .endm
-// Permanent memory from the pool of the shapes.
+// Zeroed memory for what the function in frame K learns.
 .macro interp_pool dst,size,t1,t2,fail
-  ldr \dst,[S,SHAPE_NEXT]
-  ldr \t1,[S,SHAPE_BASE]
-  mov \t2,0x1000000-4096
-  sub \t1,\dst,\t1
-  cmp \t1,\t2
-  b.HS \fail
-  add \t1,\dst,\size
-  str \t1,[S,SHAPE_NEXT]
+  ldr \t2,[K,FRAME_CONSTS]
+  ldr \t2,[\t2,CODE_HDR_DESC]
+  function_record \dst,\size,\t1,\t2,\fail
+.endm
+.macro function_record dst,size,t1,owner,fail
+  mov \t1,\size
+  stp \t1,\owner,[sp,-32]!
+  str x30,[sp,16]
+  bl Lfunction_record
+  ldr x30,[sp,16]
+  ldr \dst,[sp],32
+  cbz \dst,\fail
 .endm
 // Before a call that can throw.
 .macro interp_save
@@ -215,6 +219,7 @@ Linterp_caught:
   str x9,[S,HANDLER]
   ldr x11,[S,INTERP_TOP]
   ldr x12,[S,INTERP_PC]
+  mov C,0
 Linterp_caught_frame:
   ldr x13,[x11,FRAME_CONSTS]
   // The dispatch frame of a derived constructor has no code.
@@ -256,6 +261,11 @@ Linterp_caught_range:
   str x9,[K,FRAME_SP]
   mov sp,x9
   str K,[S,INTERP_TOP]
+  // The frames of callees overlap the register window of this frame.
+  add x10,C,FRAME_BYTES
+  cmp C,0
+  csel C,x9,x10,EQ
+  clear_unwound
   mov ACC,A
   interp_next
 Linterp_caught_next:
@@ -264,6 +274,7 @@ Linterp_caught_next:
 Linterp_caught_caller:
   ldr x12,[x11,FRAME_RETURN]
   cbz x12,Linterp_caught_rethrow
+  mov C,x11
   ldr x11,[x11,FRAME_CALLER]
   b Linterp_caught_frame
 Linterp_caught_rethrow:
@@ -286,6 +297,7 @@ Linterp_caught_rethrow:
 #include "interp_call_arm64.inc"
 #include "interp_native_arm64.inc"
 #include "interp_new_arm64.inc"
+#include "interp_super_arm64.inc"
 #include "interp_elements_arm64.inc"
 #include "interp_get_arm64.inc"
 #include "interp_exit_arm64.inc"

@@ -324,7 +324,15 @@ Lreflect_receiver:
   mask(F,ACCESSOR+WRITABLE)
   cmp F,WRITABLE
   ne Lreturn_false
+  ld(F,D,24)
+  mask(F,ARRAY_LENGTH_FLAG)
+  jz(F,3f)
+  invoke(Lset_prototype_length)
+  jnz(D,Lreturn_false)
+  jump Lreturn_true
+3:
   invalidate_method_write C,D
+  invalidate_iteration D,F
   st(A,D,16)
   jump Lreturn_true
 4:

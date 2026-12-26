@@ -241,12 +241,12 @@ Lopt_scope:
   b Lopt_next
 Lopt_closure:
   ldr x0,[CTX,OPT_DEPTH]
-  ldr x1,[CTX,JIT_TRY]
-  orr x0,x0,x1
   cbnz x0,Lopt_fail
+  bl Lopt_throws
   ldur x4,[BCP,2]
   mov w0,w28
   bl Lopt_input
+  str xzr,[CTX,OPT_SNAPSHOT]
   b Lopt_result
 
 // The context of an inlined function is a node like any other. Only closures
@@ -328,7 +328,7 @@ Lopt_defer_parent:
   cmp w0,OP_ClosureIn
   b.NE 1f
   ldr x0,[x5,NODE_IMM]
-  ldr x0,[x0,FNDESC_SKIP]
+  ldr w0,[x0,FNDESC_SKIP]
   cbnz x0,1f
   ldr w2,[x5,NODE_A]
   opt_node x5,x2
@@ -401,7 +401,7 @@ Lopt_context_slot:
 // In: x1 = node of the closure, x5 = its address, x4 = depth and slot
 Lopt_closure_slot:
   ldr x6,[x5,NODE_IMM]
-  ldr x6,[x6,FNDESC_SKIP]
+  ldr w6,[x6,FNDESC_SKIP]
   ldr w0,[x5,NODE_A]
   uxth w7,w4
   add x7,x7,x6
@@ -460,7 +460,7 @@ Lopt_context_walk:
 Lopt_closure_store:
   cbz x24,Lopt_fail
   ldr x6,[x5,NODE_IMM]
-  ldr x6,[x6,FNDESC_SKIP]
+  ldr w6,[x6,FNDESC_SKIP]
   ldr w0,[x5,NODE_A]
   uxth w7,w4
   add x7,x7,x6

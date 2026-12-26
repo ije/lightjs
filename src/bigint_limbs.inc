@@ -1,6 +1,8 @@
 // Products, quotients and radix conversion pack two scratch words into one
 // 64-bit limb. Sizes are in bytes, and low limbs come first.
 #define LIMBS_SPLIT 40*8
+// Decimal numbers up to this size are converted digit by digit.
+#define LIMBS_FOLD 128*8
 // Quotients from this size on are divided recursively.
 #define DIVIDE_SPLIT 40*8
 
@@ -242,6 +244,8 @@ Llimbs_school:
   lo 2b
   leave
 
+#include "bigint_transform.inc"
+
 // Multiply operands of the same size with Karatsuba's algorithm.
 // In: P = target, K, J = operands, R = size, T = scratch of twice the size
 // Clobbers: A-H, T
@@ -249,6 +253,8 @@ Llimbs_karatsuba:
   mov E,R
   cmp R,LIMBS_SPLIT
   lo Llimbs_school
+  cmp R,LIMBS_TRANSFORM
+  hs Llimbs_transform
   entry
   keep(P,K)
   keep(J,T)
@@ -468,6 +474,168 @@ Llimbs_multiply:
   lo 5b
 9:
   take(J,T)
+  take(P,K)
+  leave
+
+// Convert limbs of 19 decimal digits with Horner's rule.
+// In: B = limbs, D = their end, F = 10 ** 19
+// Clobbers: A, C, E, G, H, T
+Llimbs_fold:
+  mov T,D
+  minus(T,8)
+  mov E,T
+1:
+  cmp E,B
+  ls 3f
+  minus(E,8)
+  mov H,E
+  ld(G,E,0)
+2:
+  ld(A,H,8)
+  wide_mul F
+  wide_add C,A,G
+  st(A,H,0)
+  mov G,C
+  plus(H,8)
+  cmp H,T
+  lo 2b
+  st(G,H,0)
+  jump 1b
+3:
+  ret
+
+// Convert blocks of the limbs, then join neighbors at each level. Most of the
+// time goes to products of operands of the same size.
+// In: R = limbs of 19 decimal digits, E = their end, not R
+// Clobbers: A-H, T
+Llimbs_join:
+  entry
+  keep(P,K)
+  keep(J,J)
+  // The power of ten between two neighbors and the products follow the limbs.
+  mov K,E
+  mov P,E
+  minus(P,R)
+  mov J,P
+  mov A,P
+  shlq(A,1)
+  plus(P,K)
+  plus(A,P)
+  mov B,S
+  plus(B,SCRIPT_SIZE)
+  cmp A,B
+  hi Lthrow_limit
+  literal 10000000000000000000
+  mov F,A
+  mov B,R
+  // Halve the size until the blocks are small.
+  mov R,J
+  jump 12f
+11:
+  plus(R,15)
+  shrq(R,4)
+  shlq(R,3)
+12:
+  cmp R,LIMBS_FOLD
+  hi 11b
+13:
+  mov D,B
+  plus(D,R)
+  cmp D,K
+  ls 14f
+  mov D,K
+14:
+  invoke(Llimbs_fold)
+  mov B,D
+  cmp B,K
+  lo 13b
+  cmp R,J
+  hs 7f
+  // Fold a one above zeros for the first power.
+  mov D,K
+  imm(A,0)
+15:
+  st(A,D,0)
+  plus(D,8)
+  mov C,D
+  minus(C,K)
+  cmp C,R
+  lo 15b
+  plus(A,1)
+  st(A,D,0)
+  plus(D,8)
+  mov B,K
+  invoke(Llimbs_fold)
+1:
+  ld(J,SP,32)
+  plus(J,R)
+2:
+  cmp J,K
+  hs 5f
+  mov E,K
+  minus(E,J)
+  cmp E,R
+  ls 3f
+  mov E,R
+3:
+  mov T,P
+  plus(T,R)
+  plus(T,R)
+  mov H,J
+  plus(H,E)
+  keep(H,H)
+  invoke(Llimbs_multiply)
+  mov A,P
+  mov F,J
+  minus(F,R)
+  mov B,F
+  mov E,R
+  invoke(Llimbs_add)
+  take(H,C)
+4:
+  ld(C,A,0)
+  plus(C,G)
+  st(C,B,0)
+  cmp C,G
+  imm(G,0)
+  hs 41f
+  plus(G,1)
+41:
+  plus(A,8)
+  plus(B,8)
+  cmp B,H
+  lo 4b
+  plus(J,R)
+  plus(J,R)
+  jump 2b
+5:
+  mov A,K
+  ld(B,SP,32)
+  minus(A,B)
+  mov E,R
+  shlq(R,1)
+  cmp R,A
+  hs 7f
+  mov T,P
+  plus(T,R)
+  mov R,E
+  mov J,K
+  invoke(Llimbs_multiply)
+  shlq(R,1)
+  imm(B,0)
+6:
+  mov A,P
+  plus(A,B)
+  ld(A,A,0)
+  mov C,K
+  plus(C,B)
+  st(A,C,0)
+  plus(B,8)
+  cmp B,R
+  lo 6b
+  jump 1b
+7:
+  take(J,A)
   take(P,K)
   leave
 

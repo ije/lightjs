@@ -28,6 +28,12 @@ Lopt_call:
   sub x0,x0,3
   ldr w0,[STA,x0,lsl 2]
   cbz w0,Lopt_unknown_callee
+  mov x2,x0
+  mov x3,x4
+  bl Lopt_known_closure
+  cbnz x4,7f
+  mov x0,x2
+  mov x4,x3
   opt_node x0,x0
   ldrb w1,[x0,NODE_OP]
   cmp w1,SSAOP_CHAIN
@@ -199,6 +205,8 @@ Lopt_inline_scan:
   add x10,x10,4
   b Lopt_inline_scan
 101:
+  cmp w0,OP_Unary
+  b.EQ 2f
   sub w1,w0,OP_GetNamedArray
   cmp w1,OP_GetNamedFn-OP_GetNamedArray
   b.LS 2f
@@ -232,6 +240,8 @@ Lopt_inline_scan:
   cmp w0,OP_GetNamedSame
   b.EQ 2f
   cmp w0,OP_GetNamedStr
+  b.EQ 2f
+  cmp w0,OP_GetNamedKind
   b.EQ 2f
   cmp w0,OP_GetNamedMega
   b.EQ 2f
@@ -267,6 +277,45 @@ Lopt_inline_scan:
     b.EQ 2f
   .endr
 123:
+  cmp w0,OP_SuperBase
+  mov w1,OP_CheckThis
+  ccmp w0,w1,4,NE
+  mov w1,OP_SuperNew
+  ccmp w0,w1,4,NE
+  mov w1,OP_SuperForward
+  ccmp w0,w1,4,NE
+  mov w1,OP_BindThis
+  ccmp w0,w1,4,NE
+  b.EQ 2f
+  cmp w0,OP_ClassFields
+  mov w1,OP_SuperSetter
+  ccmp w0,w1,4,NE
+  b.NE 123f
+  // The builder decides the branch around the call.
+  add x10,x10,6
+  b 2f
+123:
+  cmp w0,OP_LdaContext
+  b.EQ 2f
+  cmp w0,OP_StaContext
+  b.EQ 12f
+  cmp w0,OP_IterOpen
+  mov w1,OP_BindNext
+  ccmp w0,w1,4,NE
+  mov w1,OP_BindSkip
+  ccmp w0,w1,4,NE
+  mov w1,OP_IterClose
+  ccmp w0,w1,4,NE
+  mov w1,OP_RestArgs
+  ccmp w0,w1,4,NE
+  b.EQ 2f
+  // A sum of other values needs a graph without hoisted fields.
+  sub w1,w0,OP_AddAny
+  cmp w1,OP_TestGeAny-OP_AddAny
+  b.LS 141f
+  sub w1,w0,OP_BitOrAny
+  cmp w1,OP_ShrAny-OP_BitOrAny
+  b.LS 141f
   cmp w0,OP_JmpIfFalse
   b.HI Lopt_invoke
 12:
@@ -315,12 +364,21 @@ Lopt_inline_scan:
   b.EQ 2f
   cmp w0,OP_LdaContext
   b.EQ 2f
+  cmp w0,OP_StaContext
+  b.NE 142f
+  // A binding that changes cannot stay in a register.
+141:
+  cbz x14,Lopt_mutate
+  b 2f
+142:
   cmp w0,OP_LdaLate
   b.EQ 2f
   sub w1,w0,OP_Jmp
   cmp w1,OP_JmpIfFalse-OP_Jmp
   b.LS 2f
   cmp w0,OP_SetKeyed
+  b.EQ 2f
+  cmp w0,OP_Unary
   b.EQ 2f
   cmp w0,OP_GetNamedPoly
   b.EQ 2f
@@ -346,6 +404,10 @@ Lopt_inline_receiver:
   ldrh w0,[BCP]
   cmp w0,OP_New
   b.EQ Lopt_new_receiver
+  cmp w0,OP_SuperNew
+  mov w1,OP_SuperForward
+  ccmp w0,w1,4,NE
+  b.EQ Lopt_super_receiver
   cmp w0,OP_GetNamed
   b.EQ Lopt_find_getter
   opt_forwarded BCP,0
@@ -379,6 +441,8 @@ Lopt_inline_receiver:
   cbz x14,5f
   // A method load in the body already proved that this is an object.
   ldrb w2,[x5,NODE_OP]
+  cmp w2,SSAOP_CONST
+  b.EQ 193f
   cmp w2,SSAOP_CHAIN
   b.EQ 19f
   cmp w2,OP_GetNamedSame
@@ -404,6 +468,17 @@ Lopt_inline_receiver:
   cmp x2,JS_TAG
   b.NE Lopt_invoke
   b 20f
+193:
+  // A constant callee needs no guard in strict code.
+  cbnz x16,Lopt_invoke
+  ldr x3,[x4,FLAGS]
+  tbz x3,14,Lopt_invoke
+  ldr x3,[x5,NODE_IMM]
+  and x3,x3,0xffffffffffff
+  ldr x3,[x3,8]
+  cmp x3,x4
+  b.NE Lopt_invoke
+  b Lopt_inline
 19:
   ldr w3,[x5,NODE_A]
   cmp w2,OP_GetNamedSame
@@ -414,7 +489,18 @@ Lopt_inline_receiver:
   add x11,x11,1
   ldr w2,[STA,x11,lsl 2]
   cmp w2,w3
+  b.EQ 20f
+  // A method of super gets another receiver. In strict code it can be a
+  // primitive.
+  opt_node x3,x3
+  ldrb w3,[x3,NODE_OP]
+  cmp w3,OP_SuperBase
+  b.EQ 192f
+  cmp w3,SSAOP_CONST
   b.NE Lopt_invoke
+192:
+  ldr x3,[x4,FLAGS]
+  tbz x3,14,Lopt_invoke
 20:
 Lopt_inline_target:
   cbz x16,17f
@@ -442,9 +528,6 @@ Lopt_inline_hoisted:
 // slot count on the compiler stack. OPT_FRAME links snapshots to these maps.
 // Re-enter Lopt_bytecode with a fresh STA and w24 = 0. Keep x26 and x27.
 Lopt_inline:
-  ldr x11,[x4,FNDESC_CONSTS]
-  ldr x11,[x11,CODE_HDR_HANDLERS]
-  cbnz x11,Lopt_fail
   ldr x11,[x4,FNDESC_CODE]
   ldr x12,[x4,FNDESC_CODE_END]
   sub x11,x12,x11
@@ -497,7 +580,22 @@ Lopt_inline:
   ldr x2,[sp,8]
   ldrh w2,[x2]
   cmp w2,OP_New
+  mov w0,OP_SuperNew
+  ccmp w2,w0,4,NE
+  b.EQ 32f
+  cmp w2,OP_SuperForward
   b.NE 3f
+  // Lopt_forwarded leaves the count below the arguments.
+  ldur w13,[x1,-4]
+32:
+  // An exit before OP_SuperForward needs all arguments in the frame.
+  ldr x2,[x4,FLAGS]
+  tst x2,DEFAULT_CTOR
+  b.EQ 33f
+  cmp w13,w11
+  b.HI Lopt_fail
+  mov w12,w13
+33:
   ldr w2,[CTX,OPT_FRESH]
   cbnz w2,2f
   add BCP,BCP,8
@@ -643,12 +741,32 @@ Lopt_forward_receiver:
   mov x4,x17
   b Lopt_inline
 
+// Set EQ for the native lookups that need no call frame.
+.macro opt_lookup id,tmp
+  mov \tmp,NativeRef+ArrayIs
+  cmp \id,\tmp
+  mov \tmp,CollectionMethods+1    // Set.prototype.has
+  ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+17   // Map.prototype.has
+  ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+24   // Map.prototype.get
+  ccmp \id,\tmp,4,NE
+.endm
+
 Lopt_native:
   sub x4,x4,JS_TAG
   ldrh w8,[BCP,4]
   cmp x4,NativeCall
   ccmp w8,0,4,EQ
   b.NE Lopt_forward
+  sub w9,w4,NativeRef+ViewMethods+6
+  cmp w9,20
+  b.LO Lopt_view_method
+  cmp w8,1
+  b.NE 1f
+  opt_lookup w4,w9
+  b.EQ Lopt_lookup
+1:
   jit_native w4,w8,w9,Lopt_native_target,Lopt_invoke
 Lopt_native_target:
   ldrsh x9,[BCP,2]
@@ -811,13 +929,21 @@ Lopt_invoke:
   cbnz x0,Lopt_undefer
   // Scans of a callee use w28.
   ldrh w28,[BCP]
+  cmp w28,OP_SuperNew
+  mov w0,OP_SuperForward
+  ccmp w28,w0,4,NE
+  b.EQ Lopt_fail
+  // The runtime would use the object read as the receiver of a getter.
+  cmp w28,OP_GetNamed
+  b.NE 72f
+  opt_super_site w0,x1
+  b.EQ Lopt_fail
+72:
   ldr x0,[CTX,OPT_BINDINGS]
   cbnz x0,Lopt_mutate
   ldr x0,[CTX,OPT_DEPTH]
   cbz x0,7f
   ldr x1,[CTX,OPT_RECORD]
-  cbnz x1,Lopt_fail
-  ldr x1,[CTX,JIT_TRY]
   cbnz x1,Lopt_fail
   ldr x1,[CTX,OPT_MUTABLE]
   cbz x1,Lopt_mutate
@@ -825,7 +951,18 @@ Lopt_invoke:
 7:
   // Only calls and method reads count as such in the first graph.
   cmp w28,OP_GetNamed
-  b.NE 70f
+  mov w1,OP_Binary
+  ccmp w28,w1,4,NE
+  mov w1,OP_Unary
+  ccmp w28,w1,4,NE
+  b.EQ 72f
+  sub w1,w28,OP_AddAny
+  cmp w1,OP_TestGeAny-OP_AddAny
+  b.LS 72f
+  sub w1,w28,OP_BitOrAny
+  cmp w1,OP_ShrAny-OP_BitOrAny
+  b.HI 70f
+72:
   ldr x1,[CTX,OPT_MUTABLE]
   cbz x1,Lopt_mutate
 70:
@@ -949,16 +1086,7 @@ Lopt_invoke:
 30:
   // A guard can restart pure instructions. A call that throws needs
   // the exact state at the call, including handler-only inputs.
-  ldr x1,[CTX,JIT_TRY]
-  cbz x1,3f
-  ldr x0,[CTX,JIT_POS]
-  add x1,x1,x0,lsl 1
-  ldr w0,[x1]
-  str xzr,[CTX,OPT_SNAPSHOT]
-  cbz w0,3f
-  bl Lopt_handler_snapshot
-  mov x12,0
-3:
+  bl Lopt_throws
   mov x9,x24
   mov w0,OP_Call
   mov x4,BCP
@@ -968,7 +1096,11 @@ Lopt_invoke:
   mov w1,OP_New
   ccmp w28,w1,4,NE
   b.EQ 39f
+  mov w0,0
+  cmp w28,OP_Unary
+  b.EQ 38f
   bl Lopt_operand
+38:
   opt_node x5,x24
   str w0,[x5,NODE_B]
   // Names are constants of this function, not of the frame's.
@@ -988,8 +1120,10 @@ Lopt_invoke:
   cbz x9,Lopt_fail
   str x10,[x8]
   str w9,[x5,NODE_C]
-  cmp w28,OP_GetKeyed
-  b.EQ 6f
+  cmp w11,IC_SET
+  mov w0,OP_SetKeyed
+  ccmp w28,w0,4,NE
+  b.NE 6f
   mov x24,x9
   cmp w28,OP_SetKeyed
   b.EQ 32f
@@ -1061,7 +1195,7 @@ Lopt_invoke:
   cmp x1,JS_TAG
   b.NE 4f
   // Keep the target and undefined receiver live until direct call setup.
-  ldr x1,[CTX,JIT_TRY]
+  ldr x1,[CTX,OPT_HANDLED]
   cbnz x1,4f
   ldur x1,[BCP,6]
   cbz x1,4f
@@ -1126,6 +1260,7 @@ Lopt_invoke:
   str x0,[CTX,OPT_RESTART]
   b 63f
 61:
+Lopt_guarded_result:
   // Rebuild every inlined frame at its own continuation. The returned
   // value belongs to the innermost accumulator, even if its guard fails.
   str BCP,[sp,-16]!

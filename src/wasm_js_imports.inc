@@ -180,10 +180,45 @@ Lwasm_import_function:
   mov A,C
 Lwasm_bind_function:
   ld(B,R,16)
-  shlq(H,3)
-  ld(B,B,AtBindings)
-  plus(B,H)
-  st(A,B,0)
+  mov C,H
+  shlq(C,BindShift)
+  plus_at C,B,AtBindings
+  st(A,C,BindTarget)
+  ld(D,R,24)
+  shlq(H,FuncShift)
+  plus_at H,D,AtFuncs
+  ld(A,H,FuncType)
+  st(A,C,BindType)
+  ld32(e,A,12)
+  ld32(f,A,28)
+  cmp E,F
+  hs 1f
+  mov E,F
+1:
+  shlq(E,3)
+  st(E,C,BindBytes)
+#ifdef __aarch64__
+  // The checks of Ldispatch_target that cannot change.
+  ldr x9,[C,BindTarget]
+  eor x9,x9,FUNCTION_TAG
+  sub x10,x9,S
+  cmp x10,x24
+  b.HS 1f
+  ldr x9,[x9,8]
+  sub x9,x9,S
+  cmp x9,STRINGS
+  b.LO 1f
+  cmp x9,SCRIPT_SIZE
+  b.HS 1f
+  mov w9,1
+  str w9,[C,BindLocal]
+1:
+#endif
+  minus(A,D)
+  minus(A,VmTypes)
+  plus_at A,D,AtStubs
+  ld(A,A,StubOut)
+  st(A,C,BindOut)
   jump Lwasm_import_next
 
 Lwasm_import_table:

@@ -8,6 +8,8 @@ interp_op NewResult,OP_NewResult
   b.NE Linterp_new_primitive
   add x9,K,x9,lsl 3
   ldr ACC,[x9,FRAME_THIS]
+  cmp ACC,ARRAY_TAG
+  b.LO Linterp_new_unbound
 1:
   interp_next
 interp_op InstanceOf,OP_InstanceOf
@@ -196,12 +198,6 @@ interp_op NewTarget,OP_NewTarget
   ldur ACC,[x9,-16]
 1:
   interp_next
-interp_op TailCall,OP_TailCall
-  ldrsh x9,[PC],2
-  ldrh w10,[PC],10
-  add x11,K,x9,lsl 3
-  ldr x12,[x11,FRAME_CALLEE]
-  b Linterp_tail_call
 interp_op TailEval,OP_TailEval
   ldrsh x9,[PC],2
   ldrh w10,[PC],12
@@ -334,9 +330,12 @@ interp_op ClassMember,OP_ClassMember
   bl Lclass_member
   interp_next
 interp_op ClassFinish,OP_ClassFinish
-  interp_reg B
-  and B,B,0xffffffffffff
-  ldr B,[B,STATIC_LIST]
+  interp_reg E
+  sub x9,x9,1
+  ldr C,[K,x9,lsl 3]
+  and E,E,0xffffffffffff
+  ldr B,[E,STATIC_LIST]
+  str C,[E,CLASS_HOME]
   cbz B,1f
   mov A,ACC
   interp_save
@@ -483,9 +482,7 @@ interp_op IsNumber,OP_IsNumber
   interp_bool LO
   interp_next
 interp_op JmpArrays,OP_JmpArrays
-  ldr x9,[S,ARRAY_PROTO]
-  ldr x10,[S,ITER_ARRAY_PROTO]
-  orr x9,x9,x10
+  ldr x9,[S,ITERATION_CHANGED]
   cbz x9,Linterp_op_Jmp
   add PC,PC,4
   interp_next
@@ -521,25 +518,63 @@ interp_op HasPrivate,OP_HasPrivate
   interp_next
 interp_op Debug,OP_Debug
   b Linterp_debug
+interp_op SuperBase,OP_SuperBase
+  ldrh w9,[PC],2
+  ldr x2,[K,FRAME_CALLEE]
+  and x10,x2,0xffffffffffff
+  cmp w9,SUPER_CLASS
+  b.HI 1f
+  b.EQ 2f
+  ldr x10,[x10,HOME_OBJECT]
+  cbz x10,Linterp_super_homeless
+  and x10,x10,0xffffffffffff
+1:
+  ldr ACC,[x10,PROTO]
+  interp_next
+2:
+  ldr x10,[x10,CLASS_HOME]
+  eor x10,x10,OBJECT_TAG
+  sub x11,x10,S
+  cmp x11,x24
+  b.LO 1b
+  b Linterp_class_home
+interp_op SuperNew,OP_SuperNew
+  ldrsh x9,[PC],2
+  ldrh w10,[PC],10
+  add x11,K,x9,lsl 3
+  b Linterp_super_new
+interp_op SuperForward,OP_SuperForward
+  ldrsh x9,[PC],IC_SUPER
+  add x11,K,x9,lsl 3
+  b Linterp_super_forward
+interp_op BindThis,OP_BindThis
+  ldrsh x9,[PC],2
+  add x9,K,x9,lsl 3
+  ldr E,[x9,FRAME_THIS]
+  cmp ACC,JS_TAG
+  csel x9,E,ACC,EQ
+  cmp x9,ARRAY_TAG
+  b.LO Linterp_bind_this
+  ldr x10,[K,FRAME_THIS]
+  lsr x11,x10,48
+  cmp x10,JS_TAG
+  ccmp x11,0,4,NE
+  b.NE Linterp_bind_this
+  mov ACC,x9
+  str ACC,[K,FRAME_THIS]
+  interp_next
+interp_op CheckThis,OP_CheckThis
+  cmp ACC,ARRAY_TAG
+  b.LO Linterp_check_this
+  interp_next
+interp_op ClassFields,OP_ClassFields
+  b Linterp_class_fields
 interp_op IsType,OP_IsType
   ldrh w9,[PC],2
   mov x16,ACC
   bl Linterp_jit_type
   cmp x17,x9
   interp_bool EQ
-  interp_next
-interp_op DefinePrivate,OP_DefinePrivate
-  interp_const x5
-  ldrh w10,[PC],2
-  ldrh w11,[PC],2
-  bl Linterp_define_private
-  interp_next
-interp_op SpreadGuard,OP_SpreadGuard
-  interp_save
-  ldr A,[K,FRAME_CALLEE]
-  untag A
-  bl Lspread_guard
-  mov ACC,A
   interp_next
 interp_op JmpFused,OP_JmpFused
   ldr x9,[K,FRAME_CONSTS]
@@ -548,13 +583,6 @@ interp_op JmpFused,OP_JmpFused
   cbz x9,Linterp_op_Jmp
   add PC,PC,4
   interp_next
-interp_op SuperBase,OP_SuperBase
-  interp_save
-  bl Linterp_super_load
-  mov ACC,C
-  interp_next
-interp_op GetSuper,OP_GetSuper
-  b Linterp_get_super
 interp_op NewContext,OP_NewContext
   ldrh w9,[PC],2
   ldrh w0,[PC],2
@@ -609,24 +637,6 @@ Linterp_apply_values:
   b Linterp_apply_materialize
 interp_op LocalClosure,OP_LocalClosure
   b Linterp_op_Closure
-interp_op IsMethod,OP_IsMethod
-  ldrsh x9,[PC],2
-  ldrh w10,[PC],2
-  ldr x16,[K,x9,lsl 3]
-  sub x11,ACC,JS_TAG
-  cmp x11,x10
-  b.NE 1f
-  adr x17,Linterp_jit_array
-  adr x11,Linterp_jit_species
-  cmp x10,ARRAY_METHOD_filter
-  csel x17,x11,x17,LS
-  blr x17
-  cmp x17,0
-1:
-  interp_bool EQ
-  interp_next
-interp_op Unfuse,OP_Unfuse
-  b Linterp_unfuse
 interp_op LdaOuter,OP_LdaOuter
   ldrh w0,[PC],2
   bl Linterp_outer_context
@@ -635,9 +645,54 @@ interp_op StaOuter,OP_StaOuter
   ldrh w0,[PC],2
   bl Linterp_outer_context
   b Linterp_store_from
+interp_op SuperSetter,OP_SuperSetter
+  ldr x12,[PC,4]
+  ldrsh x9,[PC]
+  ldr C,[K,x9,lsl 3]
+  cbz x12,Linterp_find_setter
+  ldp x13,x14,[x12]
+  ldr x16,[S,MEMBER_EPOCH]
+  cmp C,x13
+  ccmp x14,x16,0,EQ
+  b.NE Linterp_find_setter
+  ldr D,[x12,SETTER_SLOT]
+  cbz D,Linterp_super_store
+  ldr x9,[D,PROP_FLAGS]
+  tbz x9,0,Linterp_find_setter
+  ldr x9,[D,PROP_SETTER]
+  cmp x9,FUNCTION_TAG
+  b.LO Linterp_find_setter
+  mov ACC,x9
+  add PC,PC,IC_SETTER
+  interp_next
+interp_op SuperSpread,OP_SuperSpread
+  ldrsh x9,[PC],IC_SUPER
+  add x11,K,x9,lsl 3
+  ldr x12,[x11,FRAME_CALLEE]
+  mov x13,JS_TAG
+  adr x15,Lsuper_new
+  interp_save
+  bl Linterp_spread_call
+  interp_next
+interp_op DefinePrivate,OP_DefinePrivate
+  interp_const x5
+  ldrh w10,[PC],2
+  ldrh w11,[PC],2
+  bl Linterp_define_private
+  interp_next
+interp_op SpreadGuard,OP_SpreadGuard
+  interp_save
+  ldr A,[K,FRAME_CALLEE]
+  untag A
+  bl Lspread_guard
+  mov ACC,A
+  interp_next
 interp_op Require,OP_Require
   interp_save
   b Linterp_require
+// In reach of the test in SetKeyed.
+Linterp_set_keyed_far:
+  b Linterp_set_keyed
 interp_op Suppress,OP_Suppress
   interp_save
   b Linterp_suppress

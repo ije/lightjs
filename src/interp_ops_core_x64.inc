@@ -322,9 +322,8 @@ Linterp_op_JmpIfNullish:
   add J,4
   jmp Linterp_dispatch
 Linterp_op_JmpArrays:
-  mov A,[S+ARRAY_PROTO]
-  or A,[S+ITER_ARRAY_PROTO]
-  jz Linterp_op_Jmp
+  cmp qword ptr [S+ITERATION_CHANGED],0
+  je Linterp_op_Jmp
   add J,4
   jmp Linterp_dispatch
 Linterp_op_JmpFused:

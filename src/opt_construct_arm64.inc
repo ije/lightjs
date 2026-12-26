@@ -61,11 +61,23 @@ Lopt_receiver:
   ldr x30,[sp],16
   ret
 
+// The space for an object can run out.
+// In:  x0 = plan
+// Out: x0 = node, OPT_SNAPSHOT = 0
+// Clobbers: x1-x7 and flags
+Lopt_new_object:
+  stp x30,x0,[sp,-16]!
+  bl Lopt_throws
+  ldr x4,[sp,8]
+  mov w0,OP_New
+  bl Lopt_input
+  str xzr,[CTX,OPT_SNAPSHOT]
+  ldr x30,[sp],16
+  ret
+
 // A literal has a fixed shape and no constructor or prototype guard.
 // Reuse the constructor plan's shape and size slots for materialization.
 Lopt_new_literal:
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Lopt_fail
   ldr x0,[CTX,OPT_DESC]
   ldr x0,[x0,FNDESC_CONSTS]
   ldrh w1,[BCP,2]
@@ -147,9 +159,7 @@ Lopt_private_layout:
   str xzr,[x0]
   str x11,[x0,24]
   stp x10,x9,[x0,56]
-  mov x4,x0
-  mov w0,OP_New
-  bl Lopt_input
+  bl Lopt_new_object
   str x0,[CTX,OPT_ALLOCS]
   opt_mark x0,NODE_CHECKED
   cbz x11,Lopt_result
@@ -297,9 +307,6 @@ Lopt_inline_new:
 // The baseline learns the final layout and the argument or constant for
 // each field. Guard the plan once before using it throughout this region.
 Lopt_new:
-  // The allocator slow path has no exception snapshot.
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Lopt_fail
   ldrh w0,[BCP,IC_NEW+2]
   cmp w0,OP_NewResult
   b.NE Lopt_fail
@@ -345,7 +352,7 @@ Lopt_new:
   ldur x4,[BCP,IC_NEW_PLAN+2]
   ldr x9,[x4,72]
   ldr x0,[x9,FLAGS]
-  mov x1,DERIVED+HAS_FIELDS+NEED_TARGET+BOUND+GENERATOR+LEXICAL
+  mov x1,DERIVED+NEED_TARGET+BOUND+GENERATOR+LEXICAL+RETURNS_CALL
   movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x0,x1
   b.NE Lopt_new_body
@@ -576,9 +583,8 @@ Lopt_new:
   add x15,x15,8
   cmp x15,x11
   b.LO 1b
-  mov x4,x10
-  mov w0,OP_New
-  bl Lopt_input
+  mov x0,x10
+  bl Lopt_new_object
   mov x24,x0
   str x0,[CTX,OPT_ALLOCS]
   sub x14,x14,x11,lsr 1
@@ -611,14 +617,19 @@ Lopt_new_body:
   sub x0,x4,1
   tbnz x0,63,Lopt_invoke
   ldr x0,[x4,FLAGS]
-  mov x1,DERIVED+HAS_FIELDS+NEED_TARGET+BOUND+GENERATOR+LEXICAL
+  mov x1,BOUND+GENERATOR+LEXICAL+RETURNS_CALL+NEED_TARGET
   movk x1,(ASYNC_BODY+ASYNC_GEN)>>16,lsl 16
   tst x0,x1
   b.NE Lopt_invoke
   ldr x0,[x4,FNDESC_NPARAMS]
   ldrh w1,[BCP,4]
   cmp x1,x0
-  b.HI Lopt_invoke
+  b.LS 1f
+  // OP_SuperForward finds all arguments in the caller.
+  ldr x0,[x4,FLAGS]
+  tst x0,DEFAULT_CTOR
+  b.EQ Lopt_invoke
+1:
   ldr x0,[x4,FNDESC_CONSTS]
   ldr x0,[x0,CODE_HDR_HANDLERS]
   cbnz x0,Lopt_invoke
@@ -638,16 +649,14 @@ Lopt_new_body:
 // x4 = descriptor, x8 and x16 = early return and loop, x10 = position after
 // the first return, x11 = end of the code
 Lopt_new_receiver:
-  orr x0,x8,x16
-  cbnz x0,Lopt_invoke
-  cmp x10,x11
-  b.NE Lopt_invoke
-  ldurh w0,[x10,-4]
-  cmp w0,OP_LdaUndefined
+  bl Lopt_one_return
   b.NE Lopt_invoke
   mov x11,x4
   bl Lopt_uses_frame
   cbz x0,1f
+  // Only an object that waits can do without the frame.
+  ldr x0,[x11,FLAGS]
+  tbnz x0,8,Lopt_invoke
   ldr x0,[CTX,OPT_NODEFER]
   cbnz x0,Lopt_invoke
   bl Lopt_can_defer
@@ -655,16 +664,112 @@ Lopt_new_receiver:
 1:
   bl Lopt_constructor
   cbz x0,Lopt_invoke
-  stp x0,x1,[sp,-48]!
-  stp x2,x3,[sp,16]
-  str x11,[sp,32]
-  // A private plan without a constructor: closure, prototype record,
-  // prototype, first shape and size.
+  stp x1,x11,[sp,-32]!
+  bl Lopt_instance_plan
+  str x4,[sp,16]
+  ldrsh x0,[BCP,2]
+  neg x0,x0
+  sub x0,x0,3
+  add x9,STA,x0,lsl 2
+  ldr w1,[x9]
+  cbz w1,Lopt_fail
+  mov w0,SSAOP_CTOR
+  bl Lopt_unary
+  // The guard makes the callee a constant.
+  ldr x4,[sp]
+  bl Lopt_new_constant
+  str w0,[x9]
+  bl Lopt_no_argument
+  ldp x4,x0,[sp]
+  ldr x0,[x0,FLAGS]
+  tbz x0,8,1f
+  // A derived constructor gets its object in super().
+  and x4,x4,0xffffffffffff
+  bl Lopt_new_constant
+  b 2f
+1:
+  ldp x11,x4,[sp,8]
+  bl Lopt_defer
+  cbnz x0,2f
+  ldr x4,[sp,8]
+  bl Lopt_uses_frame
+  cbz x0,11f
+  add sp,sp,32
+  b Lopt_invoke
+11:
+  ldr x4,[sp,16]
+  bl Lopt_fresh_object
+2:
+  str w0,[CTX,OPT_FRESH]
+  ldr x4,[sp,8]
+  add sp,sp,32
+Lopt_inline_constructor:
+  ldrsh x10,[BCP,2]
+  neg x10,x10
+  b Lopt_inline
+
+// The value of a parameter without an argument.
+// Out: OPT_FRESH+4
+// Clobbers: as Lopt_node
+Lopt_no_argument:
+  str x30,[sp,-16]!
+  mov x4,JS_TAG
+  bl Lopt_new_constant
+  str w0,[CTX,OPT_FRESH+4]
+  ldr x30,[sp],16
+  ret
+
+// In: x4 = plan
+// Out: x0 = id of an empty object that exists from here on, OPT_SNAPSHOT = 0
+// Clobbers: as Lopt_node
+Lopt_fresh_object:
+  str x30,[sp,-16]!
+  mov x0,x4
+  bl Lopt_new_object
+  opt_mark x0,NODE_WRITTEN
+  ldr x30,[sp],16
+  ret
+
+// Test if a constructor has only the return at its end. A derived one
+// returns its this there.
+// In:  x4 = descriptor, x8 and x16 = early return and loop, x10 = position
+//      after the first return, x11 = end of the code
+// Out: EQ if so
+// Clobbers: x0, x1 and flags
+Lopt_one_return:
+  orr x0,x8,x16
+  cmp x0,0
+  ccmp x10,x11,0,EQ
+  b.NE 2f
+  ldr x0,[x4,FLAGS]
+  tbz x0,8,1f
+  ldur w0,[x10,-6]
+  mov w1,OP_Ldar
+  movk w1,FRAME_THIS/8,lsl 16
+  cmp w0,w1
+  ret
+1:
+  ldurh w0,[x10,-4]
+  cmp w0,OP_LdaUndefined
+2:
+  ret
+
+// Describe an allocation without a constructor that fills it: closure,
+// prototype record, prototype, first shape and size.
+// In:  x0 = prototype record, x1 = closure, x2 = prototype, x3 = root or 0
+// Out: x4 = plan
+// Clobbers: x0-x3 and as Ljit_alloc
+Lopt_instance_plan:
+  stp x30,x0,[sp,-48]!
+  stp x1,x2,[sp,16]
+  str x3,[sp,32]
   mov x0,72
   bl Ljit_alloc
   mov x4,x0
-  ldp x0,x1,[sp]
-  ldp x2,x3,[sp,16]
+  ldp x30,x0,[sp]
+  ldp x1,x2,[sp,16]
+  ldr x3,[sp,32]
+  add sp,sp,48
   stp xzr,x1,[x4]
   stp x0,x2,[x4,16]
   str xzr,[x4,IC_FIELDS_KIND]
@@ -676,42 +781,7 @@ Lopt_new_receiver:
   mov x0,EMPTY_KIND
   orr x3,x3,x0
   stp x3,x1,[x4,56]
-  str x4,[sp]
-  ldrsh x0,[BCP,2]
-  neg x0,x0
-  sub x0,x0,3
-  ldr w1,[STA,x0,lsl 2]
-  cbz w1,Lopt_fail
-  mov w0,SSAOP_CTOR
-  bl Lopt_unary
-  mov w0,SSAOP_CONST
-  mov x4,JS_TAG
-  bl Lopt_input
-  mov w1,NODE_PRE
-  strb w1,[x5,NODE_FLAGS]
-  str w0,[CTX,OPT_FRESH+4]
-  ldr x4,[sp]
-  ldr x11,[sp,32]
-  bl Lopt_defer
-  cbnz x0,2f
-  mov x9,x4
-  ldr x4,[sp,32]
-  bl Lopt_uses_frame
-  cbz x0,11f
-  add sp,sp,48
-  b Lopt_invoke
-11:
-  mov x4,x9
-  mov w0,OP_New
-  bl Lopt_input
-  opt_mark x0,NODE_WRITTEN
-2:
-  str w0,[CTX,OPT_FRESH]
-  ldr x4,[sp,32]
-  add sp,sp,48
-  ldrsh x10,[BCP,2]
-  neg x10,x10
-  b Lopt_inline
+  ret
 
 // A site that reads several layouts reads only one from an object of this
 // region. Return the node of its last initializer.

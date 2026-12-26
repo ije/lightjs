@@ -143,7 +143,7 @@ Ltyped_set:
   ld(A,SP,32)
   imm(B,ObjTag)
   cmp A,B
-  lo 2f
+  lo 5f
   mov B,A
   untag B
   ld(C,B,8)
@@ -196,6 +196,24 @@ Ltyped_set:
   ld(B,SP,0)
   minus(B,A)
   st(B,SP,8)
+  jump 2f
+5:
+  ld(G,SP,0)
+  jz(G,3f)
+  ld(C,SP,40)
+  ld(F,C,TYPED_KIND)
+  ld(E,SP,16)
+  keep(A,F)
+  mov A,F
+  invoke(Ltyped_size)
+  product E,A
+  take(A,F)
+  ld(C,SP,40)
+  ld(C,C,TYPED_DATA)
+  plus(E,C)
+  imm(D,0)
+  invoke(Ltyped_store_array)
+  st(D,SP,8)
 2:
   ld(A,SP,8)
   ld(B,SP,0)
@@ -329,6 +347,12 @@ Ltyped_big_raw:
   jump Lraise_error
 2:
   mov H,A
+  invoke(Lbig_low)
+  leave
+// In: A = BigInt
+// Out: A = its low 64 bits
+// Clobbers: B, C, D
+Lbig_low:
   cell_ptr A
   ld(B,A,0)
   ld(C,A,8)
@@ -343,12 +367,15 @@ Ltyped_big_raw:
   mov A,C
   shlq(A,32)
   bits(A,D)
-  leave
+  ret
 
 Ltyped_big_load:
   shlq(D,3)
   plus(E,D)
   ld(E,E,0)
+// In: E = 64 bits, F = BigIntView or BigUintView
+// Out: E = BigInt
+Lbig_value:
   // Repeated atomic reads of small counters must not consume the heap.
   cmp E,15
   hi 4f

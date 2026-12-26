@@ -22,7 +22,7 @@ Lopt_compare:
   mov w2,w0
   mov w3,0
   opt_rrr subs w0,w0,1
-  adr x1,Ljit_int_cc
+  far_addr x1,Ljit_int_cc
   b Lopt_compare_condition
 0:
   cmp w28,SSAOP_EQUAL
@@ -208,7 +208,8 @@ Lopt_emit_nullish:
   mov w1,12
   bl Lopt_src
   cbz w1,17f
-  // No unboxed number is identical to a primitive tag.
+20:
+  // No unboxed number equals a primitive tag.
   cmp w1,REP_RAW
   b.EQ Lopt_fail
   opt_emit cmp x25,0
@@ -240,7 +241,7 @@ Lopt_emit_nullish:
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_src
-  cbnz w1,Lopt_fail
+  cbnz w1,20b
   mov w2,w0
   bl Ljit_null_tags
   ldr w0,[STA,NODE_IMM]
@@ -281,7 +282,7 @@ Lopt_emit_nullish:
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_src
-  cbnz w1,Lopt_fail
+  cbnz w1,20b
   mov w2,w0
   mov w3,27
   ldr x1,[CTX,OPT_SAVED]
@@ -353,9 +354,9 @@ Lopt_emit_nullish:
   mov w1,0
   opt_rrr cmp w0,w0
 17:
-  adr x1,Ljit_int_cc
+  far_addr x1,Ljit_int_cc
   tbz w11,7,Lopt_compare_condition
-  adr x1,Ljit_uint_cc
+  far_addr x1,Ljit_uint_cc
   b Lopt_compare_condition
 1:
   bl Lopt_double
@@ -420,7 +421,7 @@ Lopt_emit_nullish:
   bl Ljit_put
   b Lopt_done
 18:
-  adr x1,Ljit_fp_cc
+  far_addr x1,Ljit_fp_cc
 Lopt_compare_condition:
   cmp w28,SSAOP_SELECT
   b.NE 22f

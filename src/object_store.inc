@@ -221,7 +221,11 @@ Lset_property_receiver:
   lo Lset_denied
   cmp E,C
   ne 2f
+  ld(F,D,PROP_FLAGS)
+  mask(F,ARRAY_LENGTH_FLAG)
+  jnz(F,Lset_array_length)
   invalidate_method_write C,D
+  invalidate_iteration D,F
   st(A,D,PROP_VALUE)
 #ifdef __aarch64__
   // Publish the same own slot for later reads and writes. Only a local
@@ -257,6 +261,9 @@ Lset_property_receiver:
   stp D,xzr,[T,32]
 #endif
   jump Lstored_property
+Lset_array_length:
+  invoke(Lset_prototype_length)
+  leave
 2:
   imm(F,ArrTag)
   cmp R,F
@@ -497,27 +504,40 @@ Lshape_widen:
   cmp x9,H
   eq Lshape_lookup
   stp B,E,[sp,-32]!
-  str x9,[sp,16]
+  stp x9,D,[sp,16]
   mov x9,H
-  mov E,H
-  mov F,0
-1:
-  ldr T,[sp,8]
-  add T,T,8
-  ldr B,[T,F]
-  bl Lshape_child
-  cbz G,2f
-  mov E,G
-  add F,F,8
-  cmp F,MAX_SHAPE_FIELDS*8
-  lo 1b
-  ldr B,[sp],32
-  b Lshape_lookup
-2:
-  ldr x9,[sp,16]
+  mov D,E
+  bl Lshape_rebase
+  ldp x10,D,[sp,16]
   ldp B,E,[sp],32
+  cmp G,0
+  csel E,G,E,NE
+  csel x9,x9,x10,NE
   mov F,MAX_SHAPE_FIELDS*8
   b Lshape_lookup
+
+// Find or create the layout with the same keys in another tree.
+// In: D = layout with up to MAX_SHAPE_FIELDS keys, x9 = root of the tree
+// Out: G = its layout, or zero if there is no room
+// Clobbers: B, E, F, H, T, x10-x15
+// Preserves: A, C, D, x9
+Lshape_rebase:
+  str x30,[sp,-16]!
+  mov G,x9
+  mov F,0
+1:
+  ldr T,[D]
+  cmp F,T
+  hs 2f
+  mov E,G
+  add T,D,8
+  ldr B,[T,F]
+  bl Lshape_child
+  add F,F,8
+  cbnz G,1b
+2:
+  ldr x30,[sp],16
+  ret
 
 // Once the inline space fills, keep the object and its transition tree.
 // Double the value vector at each capacity boundary. The first inline

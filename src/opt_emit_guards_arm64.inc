@@ -727,23 +727,6 @@ Lopt_emit_type:
   bl Ljit_type_test
   mov w4,0
   b Lopt_boolean
-Lopt_emit_method:
-  ldr w0,[STA,NODE_SNAP]
-  mov w1,0
-  bl Lopt_exit
-  ldr w0,[STA,NODE_A]
-  mov w1,12
-  bl Lopt_box
-  str x0,[sp,-16]!
-  ldr w0,[STA,NODE_B]
-  mov w1,13
-  bl Lopt_box
-  mov w5,w0
-  ldr x0,[sp],16
-  ldr w9,[STA,NODE_IMM]
-  bl Ljit_method_test
-  opt_guard NE
-  b Lopt_advance
 Lopt_emit_instance:
   ldr x0,[CTX,OPT_SAVED]
   cmp x0,12

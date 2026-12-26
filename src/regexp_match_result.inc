@@ -84,7 +84,7 @@ Lregexp_collect:
   ld(A,K,80)
   cmp P,A
   eq Lregexp_step_input
-  jump Lregexp_attempt
+  jump Lregexp_seek
 
 Lregexp_captures:
   imm(A,0)
@@ -559,7 +559,7 @@ Lregexp_split_part:
   plus(E,1)
   ld(D,K,32)
   cmp E,D
-  hi Lregexp_attempt
+  hi Lregexp_seek
   keep(E,R)
   shlq(E,4)
   plus(E,K)

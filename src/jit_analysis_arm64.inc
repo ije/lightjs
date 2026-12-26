@@ -352,6 +352,66 @@ Ljit_loop_pass:
   b.NE Ljit_loop_pass
   ldr x30,[sp],16
   ret
+// In:  x0 = descriptor
+// Out: x0 = innermost handler offset per code unit of the function, or 0
+// Clobbers: x1-x6 and flags
+Ljit_handler_table:
+  ldp x2,x1,[x0,FNDESC_CODE_END]
+  ldr x4,[x0,FNDESC_CONSTS]
+  ldr x4,[x4,CODE_HDR_HANDLERS]
+  cbnz x4,1f
+  mov x0,0
+  ret
+1:
+  stp x30,x4,[sp,-16]!
+  sub x0,x2,x1
+  lsl x0,x0,1
+  bl Ljit_alloc
+  ldp x30,x4,[sp],16
+  // The list is innermost first. A throw in a catch or a finally
+  // continues at the next outer handler.
+2:
+  ldp w1,w2,[x4]
+  cmn w1,1
+  b.EQ 5f
+  ldr w3,[x4,8]
+  add x4,x4,12
+3:
+  cmp x1,x2
+  b.HS 2b
+  add x5,x0,x1,lsl 1
+  ldr w6,[x5]
+  cbnz w6,4f
+  str w3,[x5]
+4:
+  add x1,x1,2
+  b 3b
+5:
+  ret
+// Scan an inlined function while the results of its caller stay in place.
+// In:  x0 = descriptor
+// Out: x1 = words per set, x2 = sets
+// Clobbers: x0, x3-x9, x11-x17 and flags
+Ljit_callee_live:
+  stp x30,x10,[sp,-48]!
+  ldp x1,x2,[CTX,JIT_LWORDS]
+  stp x1,x2,[sp,16]
+  ldr x1,[CTX,JIT_TRY]
+  stp x1,x0,[sp,32]
+  bl Ljit_handler_table
+  str x0,[CTX,JIT_TRY]
+  ldr x0,[sp,40]
+  ldp x11,x10,[x0,FNDESC_CODE_END]
+  ldr x16,[x0,FNDESC_FRAME]
+  lsr x16,x16,3
+  bl Ljit_scan_live
+  ldp x1,x2,[CTX,JIT_LWORDS]
+  ldp x3,x4,[sp,16]
+  stp x3,x4,[CTX,JIT_LWORDS]
+  ldr x3,[sp,32]
+  str x3,[CTX,JIT_TRY]
+  ldp x30,x10,[sp],48
+  ret
 // The registers and the accumulator that are read later, as a bit set
 // before every instruction. Jumps are followed until nothing changes.
 Ljit_liveness:
@@ -462,8 +522,6 @@ Ljit_live_backwards:
 15:
   cmp w12,OP_Return
   ccmp w12,OP_Halt,4,NE
-  mov w0,OP_Unfuse
-  ccmp w12,w0,4,NE
   b.NE 16f
   mov x0,0
 151:
@@ -541,7 +599,12 @@ Ljit_live_backwards:
   sub x0,x6,2
   bl Ljit_bit_set
   // A New makes its own this.
-  cmp w12,OP_New
+  ldrh w0,[x11]
+  cmp w0,OP_New
+  mov w1,OP_SuperNew
+  ccmp w0,w1,4,NE
+  mov w1,OP_SuperSpread
+  ccmp w0,w1,4,NE
   b.EQ 213f
   sub x0,x6,1
   bl Ljit_bit_set

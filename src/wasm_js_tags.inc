@@ -18,14 +18,14 @@ Lwasm_tag_new:
   mov R,SP
   mov B,A
   shlq(B,2)
-  plus(B,31)
+  plus(B,TAG_TYPES+7)
   mask(B,-8)
   invoke(Lzero_cell)
   st(A,R,8)
   ld(B,R,0)
   st(B,A,8)
   mov C,A
-  plus(C,24)
+  plus(C,TAG_TYPES)
   st(C,A,0)
   imm(A,0)
 1:
@@ -44,9 +44,9 @@ Lwasm_tag_new:
   shlq(D,2)
   plus(C,D)
 #ifdef __aarch64__
-  str w0,[C,24]
+  str w0,[C,TAG_TYPES]
 #else
-  mov [C+24],eax
+  mov [C+TAG_TYPES],eax
 #endif
   mov A,B
   plus(A,1)
@@ -101,7 +101,7 @@ Lwasm_import_tag:
   minus(C,VmTypes)
   shrq(C,2)
   plus_at C,E,AtTypeIds
-  ld(C,C,0)
+  ld32(c,C,TypeId)
   cmp C,D
   ne Lwasm_link_error
   jump 2f
@@ -134,6 +134,7 @@ Lwasm_import_tag:
 Lwasm_tag_object:
   entry
   mov R,A
+  mov D,A
   shlq(F,3)
   ld(R,R,AtTagObjects)
   plus(R,F)
@@ -141,28 +142,31 @@ Lwasm_tag_object:
   ld(A,R,0)
   cmp A,0
   ne Lreturn_value
+  keep(D,D)
   mov E,B
   ld(B,B,AtTags)
   plus(B,F)
   ld(B,B,0)
   keep(B,E)
-  imm(B,32)
+  imm(B,TAG_TYPES)
   invoke(Lzero_cell)
   take(B,E)
   ld(C,B,0)
   st(C,A,0)
   ld(C,B,8)
   st(C,A,8)
+  take(D,F)
+  st(D,A,TAG_INSTANCE)
   minus(B,E)
   minus(B,VmTypes)
   shrq(B,2)
   plus_at B,E,AtTypeIds
-  ld(B,B,0)
+  ld32(b,B,TypeId)
   st(B,A,16)
   imm(B,WasmTag)
   invoke(Lwasm_wrap)
-  // The parameter types belong to the module.
-  imm(B,8)
+  // The parameter types belong to the module of the instance.
+  imm(B,TAG_TYPES)
   st(B,C,WASM_BYTES)
   st(A,R,0)
   leave
@@ -210,6 +214,9 @@ Lwasm_exception_new:
   st(A,R,0)
   ld(B,R,96)
   st(B,A,0)
+  ld(D,R,80)
+  ld(D,D,TAG_INSTANCE)
+  st(D,A,16)
   mov B,A
   plus(B,24)
   st(B,A,8)
@@ -235,11 +242,11 @@ Lwasm_exception_new:
   ld(B,SP,16)
   shlq(B,2)
   ld(A,R,80)
+  ld(D,A,TAG_INSTANCE)
   ld(A,A,0)
   plus(A,B)
   ld(A,A,0)
   low32 A
-  imm(D,0)
   mov F,SP
   invoke(Lwasm_store)
   take(B,C)
@@ -269,7 +276,11 @@ Lwasm_thrown:
   imm(C,0)
   st(C,A,Thrown)
   cmp B,1
-  eq Lthrow_range_error
+  eq Lthrow_limit
+  imm(A,Tag)
+  cmp B,A
+  mov A,B
+  hs Lraise
   // An exception that came from JS or was seen by JS keeps its object.
   ld(A,B,-GcWrapper)
   cmp A,0

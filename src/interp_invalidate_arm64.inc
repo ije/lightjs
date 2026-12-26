@@ -13,50 +13,84 @@
   ldr \table,[\table,\t1,lsl 3]
 .endm
 
-// Detach dependent code before a structural change. Active frames see
-// the cleared word even if another tier already replaced their entry.
+// Out: dst = vm_cell of the raw prototype object, or 0
+.macro proto_cell dst,object,t1,t2
+  ldr \dst,[S,REALM_ROOT]
+  add \dst,\dst,CACHE_PAGE
+  ldr \dst,[\dst,JIT_PROTO_TABLE-CACHE_PAGE]
+  cbz \dst,978f
+  proto_bucket \dst,\object,\t1,\t2
+977:
+  cbz \dst,978f
+  ldr \t1,[\dst,8]
+  cmp \t1,\object
+  b.EQ 978f
+  ldr \dst,[\dst,24]
+  b 977b
+978:
+.endm
+
+// Detach dependent code before a structural change or a new method. Active
+// frames see the cleared word even if another tier already replaced their entry.
+// In: x0 = raw object, x17 = the only key that changes, or 0
+// Clobbers: x0, x16, x17 and flags
 Linterp_invalidate:
-  stp x9,x10,[sp,-48]!
+  stp x9,x10,[sp,-80]!
   stp x11,x12,[sp,16]
-  stp x15,x30,[sp,32]
-  ldr x9,[S,REALM_ROOT]
-  add x9,x9,CACHE_PAGE
-  ldr x9,[x9,JIT_PROTO_TABLE-CACHE_PAGE]
-  cbz x9,5f
-  proto_bucket x9,x0,x10,x11
+  stp x13,x14,[sp,32]
+  stp x15,x30,[sp,48]
+  str x1,[sp,64]
+  mov x1,-1
+  cbz x17,1f
+  key_bit 1,x17,16
 1:
-  cbz x9,5f
-  ldr x10,[x9,8]
-  cmp x10,x0
-  b.EQ 2f
-  ldr x9,[x9,24]
-  b 1b
-2:
-  ldr x10,[x0,NONEXT]
-  bic x10,x10,PROTO_CELL
-  str x10,[x0,NONEXT]
+  proto_cell x14,x0,x10,x11
+  cbz x14,5f
   // A foreign realm can change a prototype in the root realm.
   ldr x11,[S,REALM_ROOT]
   cmp x11,S
   b.EQ 21f
   forget_members x11,x10
 21:
-  ldr x9,[x9,16]
+  add x13,x14,16
+  mov x0,0
+  // x13 = link to the next user, x0 = 1 after a match
 3:
-  cbz x9,5f
-  ldp x9,x16,[x9]
+  ldr x9,[x13]
+  cbz x9,4f
+  ldp x10,x16,[x9]
+  ldr x11,[x9,PROTO_USER_KEYS]
+  tst x11,x1
+  b.NE 31f
+  mov x13,x9
+  b 3b
+31:
+  str x10,[x13]
+  mov x0,1
   str wzr,[x16,JIT_BLOCK_VALID]
   mov w17,OPT_CALL_THRESHOLD
   bl Linterp_retire_block
   b 3b
+4:
+  ldr w10,[x14,PROTO_CELL_CHANGES]
+  add w10,w10,w0
+  str w10,[x14,PROTO_CELL_CHANGES]
+  ldp x0,x10,[x14,8]
+  cbnz x10,5f
+  ldr x10,[x0,NONEXT]
+  bic x10,x10,PROTO_CELL
+  str x10,[x0,NONEXT]
 5:
-  ldp x15,x30,[sp,32]
+  ldr x1,[sp,64]
+  ldp x15,x30,[sp,48]
+  ldp x13,x14,[sp,32]
   ldp x11,x12,[sp,16]
-  ldp x9,x10,[sp],48
+  ldp x9,x10,[sp],80
   ret
-// x16 = valid word, w17 = counter for a restored baseline. A callee
-// may have already replaced this entry or invalidated its fallback.
-// Return the entry word in x15 for a range exit.
+// x16 = valid word, w17 = counter for a restored baseline, or to wait twice
+// as long after each rebuild, 0 for a guard before the loop and 1 for one that
+// names the instruction to blame. A callee may have already replaced this entry or
+// invalidated its fallback. Return the entry word in x15 for a range exit.
 Linterp_retire:
 #ifdef LJS_VM_OPT_DEBUG
   stp x16,x17,[sp,-32]!
@@ -73,6 +107,36 @@ Linterp_retire:
   ldp x16,x17,[sp],32
 #endif
   sub x16,x16,JIT_BLOCK_VALID
+  cmp w17,1
+  b.HI Linterp_retire_block
+  // The interpreter learns from the failed guard, so new code can succeed.
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x11,[x11,CODE_HDR_DESC]
+  ldr w12,[x11,FNDESC_RECOMPILES]
+  cmp w12,JIT_RECOMPILES
+  b.HS 2f
+  cmp w12,LOOP_HOISTS
+  ccmp w17,0,0,HS
+  b.NE 1f
+  // The same guard keeps failing. The next graph has it inside the loop.
+  str x30,[sp,-16]!
+  mov x15,PC
+  bl Linterp_nospec_mark
+  ldr x30,[sp],16
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x11,[x11,CODE_HDR_DESC]
+  ldr w12,[x11,FNDESC_RECOMPILES]
+1:
+  add w17,w12,1
+  str w17,[x11,FNDESC_RECOMPILES]
+  mov w17,JIT_BACKOFF
+  cmp w12,w17
+  csel w12,w12,w17,LO
+  mov w17,OPT_LOOP_THRESHOLD
+  lsl w17,w17,w12
+  b Linterp_retire_block
+2:
+  mov w17,0x7fffffff
 Linterp_retire_block:
   ldp x11,x15,[x16,JIT_BLOCK_START]
   cbz x15,3f

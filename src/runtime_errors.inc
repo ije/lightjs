@@ -27,7 +27,8 @@ Ltrap:
   jump Lexit
 Lcall_overflow:
 Lthrow_limit:
-  // Running code can catch a limit. Stop if there is no room for the error.
+  // Running code can catch a limit. Without room for a new error it gets the
+  // one that the first limit left.
   ld(A,S,LIMIT_RAISED)
   cmp A,0
   ne 1f
@@ -36,13 +37,29 @@ Lthrow_limit:
   entry_frame A,B,1f
 2:
   st(S,S,LIMIT_RAISED)
+  ld(A,S,LIMIT_ERROR)
+  jnz(A,3f)
+  // Keep an error for a pool without room for another one.
   addr(A,Lempty)
   imm(B,RangeErr)
   invoke(Lmake_error)
+  st(S,C,ERROR_TRAP)
+  st(A,S,LIMIT_ERROR)
+3:
+  imm(B,RangeErr)
+// Throw an error with the constructor id in B that Wasm code cannot catch.
+Lraise_trap:
+  addr(A,Lempty)
+  invoke(Lmake_error)
+  st(S,C,ERROR_TRAP)
   imm(B,0)
   st(B,S,LIMIT_RAISED)
   jump Lraise
 1:
+  ld(A,S,LIMIT_ERROR)
+  imm(B,0)
+  st(B,S,LIMIT_RAISED)
+  jnz(A,Lraise)
   imm(A,-3)
   jump Lexit
 Lthrow_reference_error:

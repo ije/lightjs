@@ -4,13 +4,12 @@
 // every tier runs it without a dispatch frame, an argument array or a hidden
 // receiver.
 //
-// A fused closure has the new descriptor and an empty INSTANCE_LIST. Its
-// STATIC_LIST has a record with the original list and the fused subclasses.
+// A fused closure has the new descriptor. Its INSTANCE_LIST has a record with
+// the original list and the fused subclasses.
 // Lunfuse undoes this when the class gets another parent.
 //
 // FNDESC_FUSED counts constructions in the original descriptor (-1 after an
 // attempt) and has the original in a fused one.
-#define FUSE_COUNT       3        // constructions before an attempt
 
 // The end of the area below HEAP_START is scratch memory. The state of one
 // function comes first.
@@ -36,41 +35,18 @@
 #define FU_ARGC          144      // arguments of super, -1 if they stay in place
 #define FU_SP            152
 #define FU_ARGS          160      // their registers
-#define FU_SITE_CALL     416      // see fuse_sites_arm64.inc
-#define FU_SITE_ARGC     424
-#define FU_SITE_ID       432      // native method
-#define FU_SITE_DESC     440      // callback, and the end of the code to copy
-#define FU_SITE_END      448
-#define FU_SITE_THIS     456      // registers of the loop
-#define FU_SITE_INDEX    460
-#define FU_SITE_LENGTH   464
-#define FU_SITE_ITEM     468
-#define FU_SITE_VALUE    472
-#define FU_SITE_COUNT    476
-#define FU_SITE_HEAD     480
-#define FU_SITE_NEXT     488      // jumps to the next element
-#define FU_SITE_SKIP     496
-#define FU_SITE_LOOP_END 504
-#define FU_SITE_PC       408
-#define FU_TARGET        FU_SITE_PC // a constructor reads new.target
-#define FU_STATE         FU_SITE_CALL
-#define FU_SPREAD        FU_SITE_VALUE  // the code spreads arrays into super(...)
-#define FU_REST          FU_SITE_THIS   // rest parameter that is only spread, from 1, or 0
-#define FU_REST_SHIFT    FU_SITE_LENGTH // registers between the parameters and the others
-#define FU_REST_COUNT    FU_SITE_NEXT   // parameters of the fused code
-#define FU_REST_ARRAY    FU_SITE_HEAD   // register of the array of arguments
-#define FU_PRIVATE       FU_SITE_DESC // output position of the first DefinePrivate, or 0
-#define FU_PRIVATE_END   FU_SITE_END  // size of the private record
-#define FU_LEVELS        512      // contexts of the function that stay in registers
-#define FU_SLOTS         516      // slots of all of them
-#define FU_CELLS         520      // which slots have a new cell for each iteration
-#define FU_SLOT_BASE     524
-#define FU_REFUSED       528      // no context can stay in registers
-#define FU_LEVEL_LIST    532      // first slot and size of each context
-#define FU_SHIFT         564      // registers between the parameters and the others
+#define FU_TARGET        408      // a constructor reads new.target
+#define FU_STATE         416
+#define FU_SPREAD        424      // the code spreads arrays into super(...)
+#define FU_REST          432      // rest parameter that is only spread, from 1, or 0
+#define FU_REST_SHIFT    440      // registers between the parameters and the others
+#define FU_REST_COUNT    448      // parameters of the fused code
+#define FU_REST_ARRAY    456      // register of the array of arguments
+#define FU_PRIVATE       464      // output position of the first DefinePrivate, or 0
+#define FU_PRIVATE_END   472      // size of the private record
+#define FU_RECHECK       480      // the jump behind the body of the parent if it did, or 0
 #define FU_CONSTS        576
 #define FU_CHANGES       568      // code before super(...) could change the parent
-#define FU_RECHECK       FU_SITE_SKIP // the jump behind the body of the parent if it did, or 0
 #define FU_MAPS          0x2000
 #define FU_JUMPS         0x6000
 #define FUSE_SCRATCH     0x8000
@@ -88,9 +64,7 @@
 #define FUSE_OWN         0
 #define FUSE_BODY        1
 #define FUSE_FIELDS      2
-#define FUSE_SITES       3        // a function whose array callbacks run in place
-#define FUSE_CALLBACK    4
-#define FUSE_VALUE       5        // the initializer of a private field returns its value
+#define FUSE_VALUE       3        // the initializer of a private field returns its value
 #define FUSE_BEFORE      0        // before super, in its arguments and after it
 #define FUSE_INSIDE      1
 #define FUSE_AFTER       2
@@ -122,7 +96,6 @@
 #define FT_W2     2048
 #define FT_RANGE  4096   // the first operand names several registers
 #define FT_OWN    8192   // only in the constructor itself
-#define FT_SITE   16384  // only in the function itself
 #define FT_GET    (FT_OK+FT_R1+FT_K2+FT_USER+FT_CLEAR)
 #define FT_PUT    (FT_OK+FT_R1+FT_K2+FT_USER+FT_SET)
 #define FT_MATH   (FT_OK+FT_R1+FT_USER)
@@ -136,16 +109,6 @@
 .macro native_value dst,id
   imm(\dst,Tag)
   plus(\dst,NativeRef+\id)
-.endm
-
-// Continue at \other unless the function of kind \reg runs in place of a call
-// by the constructor.
-.macro if_inlined reg,other
-  jz(\reg,\other)
-  cmp \reg,FUSE_SITES
-  eq \other
-  cmp \reg,FUSE_CALLBACK
-  eq \other
 .endm
 
 .macro fuse_row id,len,fmt,acc,token,handler,inline
@@ -236,8 +199,16 @@
     .set Lfuse_flags,FT_MATH+FT_CLEAR
   .elseif (\id) == OP_LdaCell || (\id) == OP_StaCell
     .set Lfuse_flags,FT_OK+FT_ENV
-  .elseif (\id) == OP_PushContext || (\id) == OP_ResetIteration || (\id) == OP_CopyRest || (\id) == OP_SpreadAppend || (\id) == OP_SpreadCall
-    .set Lfuse_flags,FT_SITE
+  .elseif (\id) == OP_PushContext || (\id) == OP_ResetIteration
+    .set Lfuse_flags,FT_OWN
+  .elseif (\id) == OP_CopyRest
+    .set Lfuse_flags,FT_OWN+FT_R1+FT_RANGE+FT_USER
+  .elseif (\id) == OP_SpreadAppend
+    .set Lfuse_flags,FT_OWN+FT_R1+FT_USER
+  .elseif (\id) == OP_SpreadCall
+    .set Lfuse_flags,FT_OWN+FT_R1+FT_R2+FT_USER
+  .elseif (\id) == OP_SuperBase || (\id) == OP_SuperNew || (\id) == OP_SuperSpread || (\id) == OP_CheckThis
+    .set Lfuse_flags,FT_OWN
   .elseif (\id) == OP_NewContext
     .set Lfuse_flags,FT_OK+FT_K1
 #ifdef __aarch64__
@@ -294,6 +265,8 @@ Lfuse_warm:
   ld(F,D,FNDESC_FUSED)
   cmp F,-1
   eq 1f
+  cmp F,FUSE_COUNT
+  hi 1f
   imm(F,DERIVED+NEED_TARGET)
   mask(E,F)
   jnz(E,3f)
@@ -327,13 +300,9 @@ Lfuse:
   mask(A,E)
   jnz(A,Lfuse_no)
   ld(A,D,ENTRY_PC)
-  addr(B,Lclass_default)
-  cmp A,B
-  eq 1f
   addr(B,Linterp_class_enter)
   cmp A,B
   ne Lfuse_no
-1:
   imm(R,0)
   ld(A,D,FLAGS)
   mask(A,DERIVED)
@@ -400,13 +369,15 @@ Lfuse:
   st(A,R,FU_NEXT_BASE)
   invoke(Lfuse_spread)
   ld(D,P,8)
-  ld(E,D,ENTRY_PC)
-  addr(B,Lclass_default)
-  cmp E,B
-  ne 3f
+  ld(E,D,FLAGS)
+  mask(E,DEFAULT_CTOR)
+  jz(E,3f)
   // A default constructor passes its arguments on where they are.
   imm(A,-1)
   st(A,R,FU_ARGC)
+  // It has no code behind super(...).
+  imm(A,0)
+  st(A,R,FU_CODE)
   invoke(Lfuse_super)
   imm(A,OP_LdaUndefined)
   st16(a,J,0)
@@ -662,6 +633,9 @@ Lfuse_super:
   shrq(A,1)
   st32(a,B,2)
 4:
+  take(P,K)
+  invoke(Lfuse_bound)
+  keep(P,K)
   ld(A,R,FU_SELF)
   ld(B,R,FU_NEXT_BASE)
   invoke(Lfuse_fields)
@@ -673,6 +647,27 @@ Lfuse_super:
 5:
   take(P,K)
   leave
+
+// Arrow functions can read this from the context of the constructor. Store it
+// before the initializers run.
+// In: P = instruction behind super(...), J = output, R = state
+// Out: P and J behind the store
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: K, S, R
+Lfuse_bound:
+  ld(A,R,FU_CODE)
+  jz(A,9f)
+  ld16(a,P,0)
+  cmp A,OP_StaContext
+  ne 9f
+  entry
+  invoke(Lfuse_load_this)
+  imm(A,OP_StaContext)
+  imm(G,FT_OK+FT_ENV)
+  invoke(Lfuse_copy)
+  leave
+9:
+  ret
 
 // Write one instruction with an operand of 16 bits.
 // In: A = opcode, B = operand, J = output
@@ -964,6 +959,11 @@ Lfuse_fields:
   entry
   keep(P,K)
   mov K,B
+  // A fused parent has its initializers in its code.
+  ld(D,A,8)
+  ld(D,D,FNDESC_FUSED)
+  cmp D,4096
+  gev 9f
   ld(P,A,INSTANCE_LIST)
 1:
   jz(P,9f)
@@ -1127,8 +1127,6 @@ Lfuse_function:
   imm(D,0)
   st(D,R,FU_CLOSURE)
   mov P,A
-  cmp C,FUSE_CALLBACK
-  eq 11f
   // Only the closure's own context is at hand.
   ld(D,R,FU_SELF)
   ld(D,D,32)
@@ -1173,18 +1171,12 @@ Lfuse_function:
   plus(D,FU_MAPS)
   plus(E,FU_JUMPS)
   jz(C,4f)
-  cmp C,FUSE_SITES
-  eq 4f
   plus(D,FUSE_CODE_BYTES)
   plus(E,FUSE_MAX_FIXES*8)
 4:
   st(D,R,FU_MAP)
   st(E,R,FU_FIXES)
   ld(K,P,FNDESC_CODE_END)
-  cmp C,FUSE_CALLBACK
-  ne 41f
-  ld(K,R,FU_SITE_END)
-41:
   ld(P,P,FNDESC_CODE)
   jz(P,Lfuse_fail)
   st(P,R,FU_CODE)
@@ -1224,6 +1216,8 @@ Lfuse_next:
   shlq(C,1)
   plus(B,C)
   ld16(g,B,0)
+  cmp A,OP_ClassFields
+  eq Lfuse_skip_fields
   jz(G,Lfuse_fail)
   ld32(b,R,FU_KIND)
   jnz(B,2f)
@@ -1231,25 +1225,11 @@ Lfuse_next:
   jz(A,Lfuse_next)
   jump 3f
 2:
-#ifdef __aarch64__
-  cmp B,FUSE_SITES
-  ne 21f
-  cmp A,OP_Closure
-  ne 3f
-  invoke(Lfuse_site)
-  jnz(A,Lfuse_next)
-  imm(A,OP_Closure)
-  imm(G,FT_OK+FT_ENV)
-  jump 3f
-21:
-#endif
   mov C,G
-  mask(C,FT_OWN+FT_SITE)
+  mask(C,FT_OWN)
   jz(C,22f)
   cmp A,OP_PushContext
   ne Lfuse_fail
-  cmp B,FUSE_CALLBACK
-  eq Lfuse_fail
 22:
   cmp A,OP_Return
   eq Lfuse_leave
@@ -1262,11 +1242,17 @@ Lfuse_next:
   invoke(Lfuse_copy)
   jump Lfuse_next
 
+// Lfuse_fields has copied the initializers that this code calls:
+//   ClassFields; JmpIfNullish 1f; ... 1:
+Lfuse_skip_fields:
+  ld32(a,P,4)
+  shlq(A,1)
+  plus(P,A)
+  plus(P,8)
+  jump Lfuse_next
+
 // A return continues behind the copied function.
 Lfuse_leave:
-  // The result of a callback stays in the accumulator.
-  cmp B,FUSE_CALLBACK
-  eq 1f
   cmp B,FUSE_VALUE
   eq 2f
   // Only a plain return: a constructor can also replace its object.
@@ -1421,14 +1407,16 @@ Lfuse_own_plain:
   eq Lfuse_own_load
   cmp A,OP_Return
   eq 4f
+  cmp A,OP_CheckThis
+  eq Lfuse_own_check
+  cmp A,OP_SuperBase
+  eq Lfuse_own_parent
+  cmp A,OP_SuperNew
+  eq Lfuse_own_super
+  cmp A,OP_SuperSpread
+  eq Lfuse_fail
   cmp D,FUSE_AFTER
   eq 9f
-  cmp A,OP_Array
-  ne 1f
-  ld16(b,P,6)
-  cmp B,OP_SuperCall
-  eq Lfuse_own_super
-1:
   // Other code could change the parent of a class before super reads it.
   mov B,G
   mask(B,FT_USER)
@@ -1480,26 +1468,28 @@ Lfuse_own_plain:
 9:
   ret
 
+// This is an object behind super(...).
+Lfuse_own_check:
+  cmp D,FUSE_AFTER
+  ne Lfuse_fail
+  plus(P,2)
+  imm(A,0)
+  ret
+
 Lfuse_early_super:
   entry
   invoke(Lfuse_read_parent)
   invoke(Lfuse_inside)
   leave
 
-Lfuse_own_load:
+// SuperBase SUPER_PARENT; Star r. Others work in the copy.
+Lfuse_own_parent:
   ld16(b,P,2)
-  cmp B,FRAME_CALLER/8
-  ne 9b
-  // The dispatch frame of super(...).
-  ld16(b,P,4)
-  cmp B,OP_Star
-  ne 1f
+  cmp B,SUPER_PARENT
+  ne 9f
   cmp D,FUSE_BEFORE
   ne Lfuse_fail
-  ld16(b,P,8)
-  cmp B,OP_SuperPrepare
-  ne Lfuse_fail
-  ld16(b,P,10)
+  ld16(b,P,4)
   cmp B,OP_Star
   ne Lfuse_fail
   ld(A,R,FU_CHANGES)
@@ -1512,28 +1502,32 @@ Lfuse_inside:
   st(J,R,FU_ARGS_OUT)
   ld(A,R,FU_NFIX)
   st(A,R,FU_ARGS_FIX)
-  plus(P,14)
+  plus(P,8)
   imm(A,0)
+9:
   ret
-1:
-  // A checked read of this.
-  cmp B,OP_DerivedThis
-  ne Lfuse_fail
+
+// A derived constructor returns this. The fused one does so by itself.
+Lfuse_own_load:
+  ld(B,R,FU_PARENT)
+  jz(B,1f)
+  ld16(b,P,2)
+  cmp B,FRAME_THIS/8
+  ne 1f
+  ld16(b,P,4)
+  cmp B,OP_Return
+  ne 1f
   cmp D,FUSE_AFTER
   ne Lfuse_fail
-  ld16(b,P,6)
-  cmp B,OP_JmpIfPresent
-  ne Lfuse_fail
-  ld32(b,P,8)
-  cmp B,2
-  ne Lfuse_fail
-  ld16(b,P,12)
-  cmp B,OP_Unary
-  ne Lfuse_fail
-  ld16(b,P,14)
-  cmp B,Name
-  ne Lfuse_fail
-  plus(P,16)
+  imm(B,OP_LdaUndefined)
+  st(B,R,FU_LAST)
+  st16(b,J,0)
+  plus(J,2)
+  plus(P,4)
+  imm(A,0)
+1:
+  ret
+
 Lfuse_load_this:
   imm(A,OP_Ldar)
   st(A,R,FU_LAST)
@@ -1642,9 +1636,12 @@ Lfuse_own_spread:
   cmp B,OP_Ldar
   ne Lfuse_fail
   ld16(b,P,4)
-  cmp B,OP_SuperCall
+  cmp B,OP_SuperSpread
   ne Lfuse_fail
-  plus(P,8)
+  ld16(b,P,6+IC_SUPER)
+  cmp B,OP_BindThis
+  ne Lfuse_fail
+  plus(P,10+IC_SUPER)
   // The parent gets as many parameters as it declares.
   ld(D,R,FU_ARGC)
   ld(E,R,FU_PARENT)
@@ -1682,7 +1679,12 @@ Lfuse_own_super:
   cmp C,FUSE_MAX_ARGS
   hi Lfuse_fail
   st(C,R,FU_ARGC)
+  ld16(b,P,2+IC_SUPER)
+  cmp B,OP_BindThis
+  ne Lfuse_fail
+  // The arguments follow the frame, as for a call.
   ld16(b,P,2)
+  minus(B,1)
   imm(D,0)
 1:
   cmp D,C
@@ -1729,7 +1731,7 @@ Lfuse_own_super:
   minus(C,1)
   jump 3b
 5:
-  plus(P,10)
+  plus(P,6+IC_SUPER)
 Lfuse_own_called:
   imm(A,FUSE_AFTER)
   st(A,R,FU_STATE)
@@ -1762,10 +1764,6 @@ Lfuse_own_called:
 // Preserves: K, S, R
 Lfuse_copy:
   entry
-#ifdef __aarch64__
-  invoke(Lsite_context)
-  jz(A,99f)
-#endif
   invoke(Lfuse_context)
   jz(A,99f)
 #ifdef __aarch64__
@@ -1791,19 +1789,8 @@ Lfuse_copy:
   mask(B,FT_ENV)
   jz(B,2f)
   ld(B,R,FU_KIND)
-  mov C,B
   shrq(B,32)
   jnz(B,Lfuse_fail)
-  cmp C,FUSE_CALLBACK
-  ne 2f
-  cmp A,OP_Closure
-  eq 2f
-  // The closure would skip contexts that the function does not.
-  ld(C,R,FU_DESC)
-  ld(C,C,FNDESC_SKIP)
-  ld16(b,P,2)
-  plus(C,B)
-  st16(c,J,2)
 2:
   mov B,G
   mask(B,FT_R1)
@@ -1828,9 +1815,6 @@ Lfuse_copy:
   ld16(b,P,0)
   cmp B,OP_DefinePrivate
   ne 5f
-  ld32(b,R,FU_KIND)
-  cmp B,FUSE_SITES
-  eq 5f
   // The fields of the parent come first.
   ld16(b,P,4)
   invoke(Lfuse_private_entry)
@@ -1910,7 +1894,7 @@ Lfuse_copy:
 // Preserves: F, G, H, T, K, S, R
 Lfuse_context:
   ld32(b,R,FU_KIND)
-  if_inlined B,9f
+  jz(B,9f)
   ld32(b,R,FU_KIND+4)
   cmp A,OP_PushContext
   eq 2f
@@ -2080,10 +2064,6 @@ Lfuse_outer_access:
 // Preserves: F, G, H, T, P, K, J, S, R
 Lfuse_register:
   ld32(d,R,FU_KIND)
-#ifdef __aarch64__
-  cmp D,FUSE_SITES
-  eq Lsite_register
-#endif
   cmp A,32768
   hs 1f
   // Only this and, in the constructor itself, the callee keep their meaning.
@@ -2108,11 +2088,8 @@ Lfuse_register:
   minus(A,B)
   ret
 10:
-  cmp D,FUSE_CALLBACK
-  eq 11f
   cmp D,FUSE_BODY
   ne 2f
-11:
   imm(B,65536)
   minus(B,A)
   ld(C,R,FU_ARGC)
@@ -2135,7 +2112,7 @@ Lfuse_register:
   ret
 2:
   ld(B,R,FU_BASE)
-  if_inlined D,3f
+  jz(D,3f)
   // The context is behind the parameters.
   ld(C,R,FU_DESC)
   ld(C,C,FNDESC_NPARAMS)
@@ -2220,7 +2197,15 @@ Lfuse_build:
   st(A,H,FNDESC_JIT)
   st(A,H,FNDESC_DEOPTS)
   st(A,H,FNDESC_NOSPEC)
+  // Only the constructor itself can read super here.
+  ld(B,H,FNDESC_HOME)
+  jz(B,11f)
+  ld(C,R,FU_REST_SHIFT)
+  minus(B,C)
+  st(B,H,FNDESC_HOME)
+11:
 #ifdef __aarch64__
+  str wzr,[H,FNDESC_WORK]
   st(A,H,FNDESC_ENTRIES)
 #else
   st(A,H,FNDESC_DIRECT)
@@ -2229,12 +2214,9 @@ Lfuse_build:
 #endif
   imm(A,JIT_CALL_THRESHOLD)
   st(A,H,FNDESC_COUNTER)
-  ld(A,H,ENTRY_PC)
-  addr(B,Lclass_default)
-  cmp A,B
-  ne 2f
-  addr(B,Linterp_class_enter)
-  st(B,H,ENTRY_PC)
+  ld(A,H,FLAGS)
+  mask(A,DEFAULT_CTOR)
+  jz(A,2f)
   // A default constructor takes the parameters of its parent.
   ld(C,R,FU_PARENT)
   ld(C,C,8)
@@ -2297,7 +2279,7 @@ Lfuse_install:
   imm(A,0)
   st(A,H,FNDESC_SUPER)
   ld(A,H,FLAGS)
-  imm32 B,DERIVED+HAS_FIELDS+TARGET_FLAGS
+  imm32 B,DERIVED+DEFAULT_CTOR+TARGET_FLAGS
   bits(A,B)
   xorq(A,B)
   ld(B,R,FU_TARGET)
@@ -2314,8 +2296,7 @@ Lfuse_install:
   st(A,B,FUSE_LIST)
   imm(A,0)
   st(A,B,FUSE_CHILDREN)
-  st(B,P,STATIC_LIST)
-  st(A,P,INSTANCE_LIST)
+  st(B,P,INSTANCE_LIST)
   st(H,P,8)
   // A parent that is fused too has to know this class.
   ld(C,R,FU_PARENT)
@@ -2325,7 +2306,7 @@ Lfuse_install:
   cmp D,4096
   negv 5f
   record_cell B,FUSE_RECORD
-  ld(C,C,STATIC_LIST)
+  ld(C,C,INSTANCE_LIST)
   ld(A,C,FUSE_CHILDREN)
   st(A,B,0)
   st(P,B,8)
@@ -2389,11 +2370,9 @@ Lunfuse:
   st(A,C,FNDESC_FUSED)
   st(A,D,FNDESC_UNFUSED)
   st(C,R,8)
-  ld(B,R,STATIC_LIST)
+  ld(B,R,INSTANCE_LIST)
   ld(A,B,FUSE_LIST)
   st(A,R,INSTANCE_LIST)
-  imm(A,0)
-  st(A,R,STATIC_LIST)
   ld(B,B,FUSE_CHILDREN)
   // Machine code depends on the prototype of the instances.
   addr(C,Lproto_key)
@@ -2428,7 +2407,3 @@ Lunfuse:
   // The constructor cache only has classes that make their objects directly.
   forget_descriptors C,D
   leave
-
-#ifdef __aarch64__
-#include "fuse_sites_arm64.inc"
-#endif

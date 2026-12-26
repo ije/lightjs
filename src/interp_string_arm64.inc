@@ -5,8 +5,8 @@
   mov x23,ObjTag
   eor x16,\receiver,x23
   sub x23,x16,S
-  lsr x23,x23,28
-  cmp x23,SCRIPT_BYTES>>28
+  lsr x23,x23,24
+  cmp x23,SCRIPT_BYTES>>24
   b.HS \miss
 .endm
 // Read an element of a typed array without a call of the runtime.

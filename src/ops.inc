@@ -76,13 +76,13 @@
   \row OP_JmpIfNotSmi,6,5,1,0,Ljit_op_JmpIfNotSmi,0
   \row OP_JitResume,0,0,1,0,0,0
   \row OP_AddAny,2,1,1,43,Ljit_generic_binary,3
-  \row OP_SubAny,2,1,1,45,Ljit_generic_binary,0
-  \row OP_MulAny,2,1,1,42,Ljit_generic_binary,0
-  \row OP_DivAny,2,1,1,47,Ljit_generic_binary,0
-  \row OP_TestLtAny,2,1,1,60,Ljit_generic_binary,0
-  \row OP_TestGtAny,2,1,1,62,Ljit_generic_binary,0
-  \row OP_TestLeAny,2,1,1,165,Ljit_generic_binary,0
-  \row OP_TestGeAny,2,1,1,166,Ljit_generic_binary,0
+  \row OP_SubAny,2,1,1,45,Ljit_generic_binary,3
+  \row OP_MulAny,2,1,1,42,Ljit_generic_binary,3
+  \row OP_DivAny,2,1,1,47,Ljit_generic_binary,3
+  \row OP_TestLtAny,2,1,1,60,Ljit_generic_binary,3
+  \row OP_TestGtAny,2,1,1,62,Ljit_generic_binary,3
+  \row OP_TestLeAny,2,1,1,165,Ljit_generic_binary,3
+  \row OP_TestGeAny,2,1,1,166,Ljit_generic_binary,3
   \row OP_TestEqAny,2,1,1,161,Ljit_equal_any,2
   \row OP_TestNeAny,2,1,1,162,Ljit_equal_any,2
   \row OP_TestSeqAny,2,1,1,163,Ljit_equal_any,2
@@ -106,12 +106,12 @@
   \row OP_CallEval,14,0,2,0,0,0
   \row OP_EvalVar,8,0,1,0,0,0
   \row OP_SetNamedOutline,IC_SET,1,1,0,Ljit_op_SetNamedOutline,19
-  \row OP_BitOrAny,2,1,1,124,Ljit_bitop,0
-  \row OP_BitAndAny,2,1,1,38,Ljit_bitop,2
-  \row OP_BitXorAny,2,1,1,94,Ljit_bitop,0
-  \row OP_ShlAny,2,1,1,168,Ljit_bitop,0
-  \row OP_SarAny,2,1,1,169,Ljit_bitop,0
-  \row OP_ShrAny,2,1,1,170,Ljit_bitop,0
+  \row OP_BitOrAny,2,1,1,124,Ljit_bitop,3
+  \row OP_BitAndAny,2,1,1,38,Ljit_bitop,3
+  \row OP_BitXorAny,2,1,1,94,Ljit_bitop,3
+  \row OP_ShlAny,2,1,1,168,Ljit_bitop,3
+  \row OP_SarAny,2,1,1,169,Ljit_bitop,3
+  \row OP_ShrAny,2,1,1,170,Ljit_bitop,3
   \row OP_GetTyped,2,1,1,0,Ljit_op_GetTyped,3
   \row OP_GetTyped+1,2,1,1,0,Ljit_op_GetTyped,3
   \row OP_GetTyped+2,2,1,1,0,Ljit_op_GetTyped,3
@@ -134,7 +134,7 @@
   \row OP_InstanceOf,IC_INSTANCE,1,1,0,Ljit_op_InstanceOf,2
   \row OP_GetTypedField,IC_GET,1,2,0,Ljit_op_GetTypedField,3
   \row OP_GetNamedStr,IC_GET,1,2,0,Ljit_op_GetNamedStr,3
-  \row OP_GetNamedKind,IC_GET,1,2,0,Ljit_op_GetNamedKind,1
+  \row OP_GetNamedKind,IC_GET,1,2,0,Ljit_op_GetNamedKind,3
   \row OP_SetNamedPoly,IC_SET,1,1,0,Ljit_op_SetNamedPoly,19
   \row OP_Forward,0,0,1,0,Ljit_op_Forward,0
   \row OP_Argument,2,0,2,0,Ljit_op_Argument,0
@@ -145,20 +145,19 @@
   \row OP_SpreadCall,4,2,1,0,Ljit_op_SpreadCall,0
   \row OP_SpreadNew,2,1,1,0,Ljit_op_interp,0
   \row OP_NewTarget,0,0,2,0,Ljit_op_NewTarget,2
-  \row OP_TailCall,12,3,2,0,Ljit_op_TailCall,0
   \row OP_TailEval,14,3,2,0,Ljit_op_interp,0
   \row OP_SpreadTail,4,2,1,0,Ljit_op_interp,0
   \row OP_With,0,0,1,0,Ljit_op_interp,0
-  \row OP_IterOpen,2,7,1,0,Ljit_op_IterOpen,0
+  \row OP_IterOpen,2,7,1,0,Ljit_op_IterOpen,3
   \row OP_IterNext,6,8,2,0,Ljit_op_IterNext,0
-  \row OP_IterClose,2,7,1,0,Ljit_op_IterClose,0
+  \row OP_IterClose,2,7,1,0,Ljit_op_IterClose,3
   \row OP_RequireObject,0,0,1,0,Ljit_op_interp,0
-  \row OP_BindNext,2,7,2,0,Ljit_op_BindNext,0
-  \row OP_BindSkip,2,7,2,0,Ljit_op_BindSkip,0
+  \row OP_BindNext,2,7,2,0,Ljit_op_BindNext,3
+  \row OP_BindSkip,2,7,2,0,Ljit_op_BindSkip,3
   \row OP_BindRest,2,7,2,0,Ljit_op_BindRest,0
   \row OP_CopyRest,2,1,2,0,Ljit_op_interp,0
   \row OP_TDZ,0,0,1,0,Ljit_op_TDZ,3
-  \row OP_RestArgs,2,1,2,0,Ljit_op_RestArgs,0
+  \row OP_RestArgs,2,1,2,0,Ljit_op_RestArgs,3
   \row OP_ClassStart,0,0,1,0,Ljit_op_interp,0
   \row OP_ClassMember,6,2,1,0,Ljit_op_interp,0
   \row OP_ClassFinish,2,1,1,0,Ljit_op_interp,0
@@ -204,12 +203,14 @@
   \row OP_SetPrivate,6,2,1,0,Ljit_op_SetPrivate,0
   \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
   \row OP_Debug,4,0,0,0,0,0
+  \row OP_SuperBase,2,0,2,0,Ljit_op_interp,3
+  \row OP_SuperNew,IC_SUPER,3,2,0,Ljit_op_interp,1
+  \row OP_SuperForward,IC_SUPER,0,1,0,Ljit_op_interp,1
+  \row OP_BindThis,2,0,1,0,Ljit_op_interp,1
+  \row OP_CheckThis,0,0,1,0,Ljit_op_interp,3
+  \row OP_ClassFields,0,0,2,0,Ljit_op_interp,1
   \row OP_IsType,2,0,1,0,Ljit_op_IsType,3
-  \row OP_DefinePrivate,6,0,1,0,Ljit_op_interp,0
-  \row OP_SpreadGuard,0,0,2,0,Ljit_op_interp,0
   \row OP_JmpFused,4,5,0,0,Ljit_op_JmpFused,2
-  \row OP_SuperBase,0,0,2,0,Ljit_op_SuperBase,3
-  \row OP_GetSuper,IC_GET,1,2,0,Ljit_op_GetNamedSame,0
   \row OP_NewContext,4,0,2,0,Ljit_op_NewContext,3
   \row OP_LdaIn,4,1,2,0,Ljit_op_LdaIn,3
   \row OP_StaIn,4,1,1,0,Ljit_op_StaIn,3
@@ -217,11 +218,13 @@
 #ifdef __aarch64__
   \row OP_ApplyArgs,2,1,1,0,Ljit_op_ApplyArgs,0
   \row OP_LocalClosure,8,0,2,0,Ljit_op_LocalClosure,2
-  \row OP_IsMethod,4,1,1,0,Ljit_op_IsMethod,2
-  \row OP_Unfuse,10,4,0,0,Ljit_op_Unfuse,0
   \row OP_LdaOuter,6,0,2,0,Ljit_op_LdaOuter,2
   \row OP_StaOuter,6,0,1,0,Ljit_op_StaOuter,2
 #endif
+  \row OP_SuperSetter,IC_SETTER,1,1,0,Ljit_op_interp,1
+  \row OP_SuperSpread,IC_SUPER,3,1,0,Ljit_op_interp,0
+  \row OP_DefinePrivate,6,0,1,0,Ljit_op_interp,0
+  \row OP_SpreadGuard,0,0,2,0,Ljit_op_interp,0
   \row OP_Require,2,0,1,0,Ljit_op_Require,0
   \row OP_Suppress,4,2,1,0,Ljit_op_interp,0
 #ifdef __aarch64__

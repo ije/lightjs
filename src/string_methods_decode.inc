@@ -19,6 +19,17 @@ Lstring_decode:
   ld(A,S,HEAP)
   keep(A,A)
   cmp R,STRING_METHOD_indexOf
+  lo Lstring_decode_units
+  cmp R,STRING_METHOD_includes
+  hi Lstring_decode_units
+  ld(A,SP,32)
+  invoke(Lsearch_units)
+  jnz(A,Lstring_grown)
+  st(B,SP,32)
+  // The text of a flattened rope stays.
+  ld(C,S,HEAP)
+  st(C,SP,0)
+  cmp R,STRING_METHOD_indexOf
   eq Lstring_bytes_find
   cmp R,STRING_METHOD_lastIndexOf
   eq Lstring_bytes_find
@@ -479,17 +490,16 @@ Lshared_units:
   cmp H,0
   eq 6f
   // Count the units before the text from the last position used in it.
-  mov B,E
-  shrq(B,4)
-  mask(B,3)
-  shlq(B,5)
-  plus(B,S)
-  imm(G,STRING_CURSORS)
-  plus(B,G)
+  weak_row B,E,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
   imm(H,0)
   ld(F,B,0)
   mov G,E
   cmp F,E
+  ne 5f
+  ld(F,B,24)
+  ld(H,S,REGEXP_EPOCH)
+  cmp F,H
+  imm(H,0)
   ne 5f
   ld(F,B,16)
   cmp F,T

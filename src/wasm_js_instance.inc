@@ -131,7 +131,7 @@ Lwasm_function:
   invoke(Llength_number_value)
   invoke(Lto_text)
   keep(A,A)
-  imm(B,96)
+  imm(B,104)
   invoke(Lzero_cell)
   take(B,D)
   st(B,A,FN_NAME)
@@ -150,6 +150,16 @@ Lwasm_function:
   plus(B,F)
   ld(B,B,0)
   st(B,A,WASM_SIGNATURE)
+  ld(D,R,Module)
+  mov C,B
+  minus(C,D)
+  minus(C,VmTypes)
+  plus_at C,D,AtStubs
+  ld(D,C,StubIn)
+  cmp D,0
+  eq 1f
+  st(C,A,WASM_STUBS)
+1:
   // JS cannot pass or receive v128, exnref and noexn.
   mov D,B
   imm(E,2)

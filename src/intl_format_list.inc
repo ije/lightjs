@@ -527,6 +527,9 @@ Lintl_list_literals:
   .asciz ", ne-"
 .p2align 2
 Lintl_element: .asciz "element"
+Lintl_list_e: .asciz " e "
+Lintl_list_u: .asciz " u "
+Lintl_list_vav: .asciz " ו"
 .p2align 2
 
 Lintl_format_list:
@@ -589,11 +592,92 @@ Lintl_list_ready:
   ld(B,R,48)
   mov C,H
   invoke(Lintl_list_separator)
+  invoke(Lintl_list_euphony)
   byte(b,A,0)
   cmp B,0
   eq 1b
   invoke(Lintl_separator)
   jump 1b
+
+// Spanish writes "e" for "y" and "u" for "o" before the same vowel. Hebrew
+// has no hyphen before its own letters.
+// In: A = raw separator, G = next element, R = formatting frame
+// Out: A = separator to use
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+Lintl_list_euphony:
+  ld(B,R,64)
+  ld(B,B,40)
+  ld(B,B,LOCALE_LANG)
+  untag B
+  ld32(b,B,0)
+  mask(B,0xffffff)
+  ld(C,G,0)
+  untag C
+  byte(d,C,0)
+  imm(E,0x6568)
+  cmp B,E
+  eq 5f
+  imm(E,0x7365)
+  cmp B,E
+  ne 9f
+  byte(b,A,1)
+  bits(D,32)
+  mov E,D
+  cmp D,104
+  ne 1f
+  byte(d,C,1)
+  bits(D,32)
+1:
+  cmp B,121
+  ne 3f
+  cmp D,105
+  ne 9f
+  cmp E,104
+  ne 2f
+  // The words "hielo" and "hiato" start with a consonant.
+  byte(d,C,2)
+  bits(D,32)
+  cmp D,97
+  eq 9f
+  cmp D,101
+  eq 9f
+2:
+  addr(A,Lintl_list_e)
+  ret
+3:
+  cmp B,111
+  ne 9f
+  cmp D,111
+  eq 4f
+  // The numbers "ocho" and "once" start with the vowel too.
+  cmp D,56
+  eq 4f
+  cmp D,49
+  ne 9f
+  byte(d,C,1)
+  cmp D,49
+  ne 9f
+  byte(d,C,2)
+  cmp D,0
+  eq 4f
+  cmp D,32
+  ne 9f
+4:
+  addr(A,Lintl_list_u)
+9:
+  ret
+5:
+  byte(b,A,3)
+  cmp B,45
+  ne 9b
+  cmp D,0
+  eq 6f
+  cmp D,0xd7
+  ne 9b
+6:
+  addr(A,Lintl_list_vav)
+  ret
 
 Lintl_list_pattern:
   entry

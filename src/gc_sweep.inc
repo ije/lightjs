@@ -174,6 +174,16 @@ Lpool_chunk:
   cmp x16,0
   csel F,x16,F,NE
 #endif
+  // Take the reserve of a full pool back once it is free.
+  ld(A,S,POOL_MARK)
+  cmp F,A
+  ne 7f
+  minus(A,GC_RECLAIM)
+  cmp R,A
+  hi 7f
+  mov F,A
+  st(F,S,POOL_FRESH)
+7:
   mov K,F
   minus(K,R)
   cmp K,D

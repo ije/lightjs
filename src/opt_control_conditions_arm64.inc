@@ -323,6 +323,78 @@ Lopt_jump:
   add BCP,BCP,x0,lsl 1
   add BCP,BCP,6
   b Lopt_bytecode
+
+#define JOIN_DEPTH 4  // nested joins to search for a constant
+// The result of an inlined body in x24. When a path to it carries a constant
+// like undefined, a numeric use needs a guard at the continuation.
+Lopt_returned:
+  ldrh w28,[BCP]
+  cmp w28,OP_Call
+  b.NE Lopt_next
+  // The builder folds a constant that every path returns.
+  opt_node x0,x24
+  ldrb w0,[x0,NODE_OP]
+  cmp w0,SSAOP_CONST
+  b.EQ Lopt_next
+  // Nothing uses the result if the next instruction replaces it.
+  ldr x0,[CTX,JIT_OPLEN]
+  ldrb w0,[x0,x28]
+  add x0,BCP,x0
+  ldrh w0,[x0,2]
+  sub w1,w0,OP_LdaUndefined
+  cmp w1,OP_Ldar-OP_LdaUndefined
+  ccmp w0,OP_LdaGlobal,4,HI
+  b.EQ Lopt_next
+  mov w0,w24
+  mov w4,JOIN_DEPTH
+  bl Lopt_joins_tag
+  cbz w0,Lopt_next
+  b Lopt_guarded_result
+
+// In:  w0 = node, w4 = levels of joins to follow
+// Out: w0 = 1 if it can be a constant that is no number
+// Clobbers: x1-x3, x5, x6 and flags
+Lopt_joins_tag:
+  stp x30,x7,[sp,-32]!
+  str x8,[sp,16]
+  opt_node x1,x0
+  ldrb w2,[x1,NODE_OP]
+  ldr x3,[x1,NODE_IMM]
+  cmp w2,SSAOP_CONST
+  b.NE 1f
+  cmp x3,JS_TAG
+  cset w0,HS
+  b 9f
+1:
+  mov w7,w0
+  mov w0,0
+  cmp w2,SSAOP_SELECT
+  b.NE 9f
+  cbz w4,9f
+  ldr x8,[CTX,OPT_COUNT]
+2:
+  cmp x8,x7
+  b.LS 9f
+  opt_node x1,x8
+  sub x8,x8,1
+  ldrb w2,[x1,NODE_OP]
+  ldp w3,w0,[x1,NODE_A]
+  cmp w2,SSAOP_EDGE
+  ccmp w3,w7,0,EQ
+  mov w3,w0
+  mov w0,0
+  b.NE 2b
+  cbz w3,2b
+  mov w0,w3
+  sub w4,w4,1
+  bl Lopt_joins_tag
+  add w4,w4,1
+  cbz w0,2b
+9:
+  ldr x8,[sp,16]
+  ldp x30,x7,[sp],32
+  ret
+
 Lopt_return:
   cbz x24,Lopt_fail
   ldr x9,[CTX,OPT_BRANCH]
@@ -503,6 +575,10 @@ Lopt_return_join:
   mov x3,STA
   ldp STA,BCP,[sp],16
   ldrh w0,[BCP]
+  cmp w0,OP_SuperNew
+  mov w1,OP_SuperForward
+  ccmp w0,w1,4,NE
+  csel w24,w2,w24,EQ
   cmp w0,OP_New
   b.NE 33f
   bl Lopt_finish_new
@@ -517,8 +593,13 @@ Lopt_return_join:
   str x2,[CTX,OPT_FRAME]
   str x0,[CTX,OPT_DESC]
   str x1,[CTX,OPT_NREGS]
+  ldrh w0,[BCP]
+  cmp w0,OP_SuperNew
+  mov w1,OP_SuperForward
+  ccmp w0,w1,4,NE
+  b.EQ Lopt_super_bound
   ldr x4,[CTX,OPT_RECORD]
-  cbz x4,Lopt_next
+  cbz x4,Lopt_returned
   ldr x0,[CTX,OPT_DEPTH]
   cbz x0,Lopt_edge
   b Lopt_next

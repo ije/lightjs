@@ -160,7 +160,7 @@ Lreuse_plain:
   sub w0,w10,OP_TestEqAny
   cmp w0,OP_TestSneAny-OP_TestEqAny
   b.LS Lreuse_next
-  .irp op,OP_AddAny,OP_BitAndAny,OP_Return,OP_Not,OP_GetKeyed,OP_SetKeyed,OP_GetArrayLength,OP_LdaContext,OP_GetNamedArray,OP_GetNamedOne,OP_GetNamedFn,OP_GetNamedStr,OP_GetNamedChain,OP_GetNamedProto,OP_IsNumber,OP_IsType,OP_GetPrivate
+  .irp op,OP_AddAny,OP_IterOpen,OP_JmpArrays,OP_ToNumeric,SSAOP_LOOKUP,OP_BitAndAny,OP_Return,OP_Not,OP_GetKeyed,OP_SetKeyed,OP_GetArrayLength,OP_LdaContext,OP_GetNamedArray,OP_GetNamedOne,OP_GetNamedFn,OP_GetNamedStr,OP_GetNamedKind,OP_GetNamedChain,OP_GetNamedProto,OP_IsNumber,OP_IsType,OP_GetPrivate
     cmp w10,\op
     b.EQ Lreuse_next
   .endr

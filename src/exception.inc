@@ -141,8 +141,10 @@ Lerror_new:
   string_key Lproto_key
   invoke(Llookup)
   keep(A,R)
-  imm(B,40)
+  imm(B,ERROR_SIZE)
   invoke(Lallocate_object)
+  imm(B,0)
+  st(B,C,ERROR_TRAP)
   take(B,R)
   st(B,C,PROTO)
   st(R,C,8)
@@ -219,7 +221,7 @@ Lerror_frame:
   eq 3f
   mov E,D
 3:
-  st(E,C,32)
+  st(E,C,ERROR_FRAME)
   ret
 
 Lerror_method:
@@ -270,7 +272,7 @@ Lerror_method:
 4:
   cmp C,ErrorIs
   eq Lreturn_true
-  ld(R,A,32)
+  ld(R,A,ERROR_FRAME)
   invoke(Lerror_name)
   mov B,A
   imm(C,StrTag)

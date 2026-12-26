@@ -154,7 +154,7 @@ Lcollect_idle:
   st(A,S,POOL_KEEP)
   // These are caches of the last string read and of eval code.
   imm(A,0)
-  .irp cache,LENGTH_SOURCE,LENGTH_DATA,UNITS_SOURCE,UNITS_DATA,ASCII_BASE,INDIRECT_SOURCE,INDIRECT_CODE,LAZY_CACHE
+  .irp cache,LENGTH_SOURCE,LENGTH_DATA,UNITS_SOURCE,UNITS_DATA,ASCII_BASE,INDIRECT_SOURCE,INDIRECT_CODE,LAZY_CACHE,HOSTED_METHODS
     st(A,S,\cache)
   .endr
   invoke(Lcollect)

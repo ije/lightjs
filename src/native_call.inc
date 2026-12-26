@@ -43,6 +43,13 @@ Lflat_call:
 #endif
   cmp C,E
   eq 2f
+  // RegExp.prototype.exec and test can read the units of a rope.
+  tagged E,NativeRef+RegExpExec
+  cmp C,E
+  eq 2f
+  plus(E,RegExpTest-RegExpExec)
+  cmp C,E
+  eq 2f
   mov R,A
   // String methods flatten their receiver when they need to.
 #ifdef __aarch64__

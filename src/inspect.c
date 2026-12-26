@@ -254,7 +254,15 @@ static void sample(struct profile *p) {
     ready = !sigaction(SIGPROF, &action, NULL);
   }
   __atomic_store_n(&sampled, p, __ATOMIC_RELEASE);
-  if (ready && !pthread_kill(p->target, SIGPROF)) while (sem_wait(&done)) {}
+  if (ready && !pthread_kill(p->target, SIGPROF)) {
+    // The host can block the signal. Take the request back if nobody did.
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec++;
+    int error;
+    while ((error = sem_timedwait(&done, &limit)) && errno == EINTR) {}
+    if (error && !__atomic_exchange_n(&sampled, NULL, __ATOMIC_ACQ_REL)) while (sem_wait(&done)) {}
+  }
   pthread_mutex_unlock(&sampling);
 }
 #endif
@@ -326,6 +334,8 @@ static void *run_profile(void *data) {
 int ljs_profile_start(ljs_script *s, uint32_t interval) {
   if (!s || s != ROOT(s) || !js_host_started(s) || debug_of(s)->profile) return LJS_INVALID;
 #ifndef __APPLE__
+  sigset_t blocked;
+  if (pthread_sigmask(SIG_SETMASK, NULL, &blocked) || sigismember(&blocked, SIGPROF)) return LJS_INVALID;
   if (!signal_stack()) return LJS_LIMIT;
 #endif
   struct profile *p = calloc(1, sizeof *p);

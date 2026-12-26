@@ -7,23 +7,7 @@ Lintl_plural_defaults:
   imm(B,StrTag)
   bits(A,B)
   st(A,R,INTL_style)
-  ld(A,R,INTL_notation)
-  untag A
-  byte(a,A,0)
-  cmp A,99
-  eq 1f
-  imm(A,Tag)
-  st(A,R,INTL_compactDisplay)
-1:
-  ld(A,R,40)
-  ld(A,A,LOCALE_LANG)
-  untag A
-  addr(B,Lintl_plural_languages)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 1f
-  addr(A,Lintl_plural_default)
-1:
+  invoke(Lintl_plural_rule)
   byte(c,A,2)
   ld(B,R,INTL_type)
   untag B
@@ -42,7 +26,24 @@ Lintl_plural_defaults:
   st(A,R,464)
   imm(A,0)
   imm(B,3)
-  jump Lintl_fraction_defaults
+  imm(E,Tag)
+  jump Lintl_notation_defaults
+
+// Find the plural rules of the formatter's language.
+// In: R = formatter
+// Out: A = numbers of the cardinal and ordinal rule, then 1 if ranges are
+//      always other and 2 if they take the category of their end
+// Clobbers: B, C, D, E, F, H
+// Preserves: G, T, P, K, J, S, R
+Lintl_plural_rule:
+  entry
+  mov A,R
+  addr(B,Lintl_plural_languages)
+  invoke(Lintl_local_entry)
+  jnz(B,1f)
+  addr(A,Lintl_plural_default)
+1:
+  leave
 
 Lintl_plural_values:
   entry

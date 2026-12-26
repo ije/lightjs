@@ -99,6 +99,8 @@
 #define NODE_REG_INT  254      // integer literal
 #define NODE_REG_SPILL 255     // stack offset in INTERVAL_SPILL
 #define REP_CURSOR   6        // integer index in a post-indexed address register
+#define OPT_SUM_LEVELS 20      // sums of sums that stay exact below 2^53
+#define JS_WORD_BIAS (1<<31)   // x + bias < 2^33 for signed and unsigned words
 #define NODE_UNSIGNED 128      // compare low words as unsigned
 #define OPT_VIEW     10       // typed length before the first element access
 #define OPT_MIXED    16       // checked view also accepts dense array elements
@@ -107,6 +109,7 @@
 #define OPT_FORK_BIT(op) (1<<(op-SSAOP_SLOT))
 #define OPT_FORKS    (OPT_FORK_BIT(SSAOP_SELECT)|OPT_FORK_BIT(SSAOP_CASE)|OPT_FORK_BIT(SSAOP_COND)|OPT_FORK_BIT(SSAOP_FILTER)|OPT_FORK_BIT(SSAOP_DISPATCH)|OPT_FORK_BIT(SSAOP_INNER))
 #define OPT_CASES    0x3600  // four method records, coldest first
+#define OPT_HAS      0x35f8  // receiver of `key in receiver` while its element is read
 #define OPT_FIELDS   0x3400  // one value per inline field while building New
 #define OPT_ALLOCS   0x30d0  // most recent allocation
 #define OPT_COPY     0x30d8  // load in a forward typed array copy
@@ -139,6 +142,7 @@
 #define OPT_SCOPED   0x3508  // what the callee to inline does with contexts
 #define SCOPED_FACTORY 1     // it makes some and has no other effect
 #define SCOPED_KNOWN   2     // it is a closure of this region
+#define OPT_HANDLED  0x3510  // a node can throw to a handler of this function
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 // The record of such a constructor, see opt_defer_arm64.inc.
 #define CONTEXT_SLOTS_SHIFT 48  // slots of a NewContext node, above the address of its parent
@@ -239,6 +243,14 @@
   ldrh w\tmp,[\pc]
   sub w\tmp,w\tmp,OP_Call
   ccmp w\tmp,0,0,EQ
+.endm
+
+// EQ if the GetNamed at BCP reads a property of super.
+.macro opt_super_site t1,t2
+  ldr \t2,[CTX,OPT_DESC]
+  ldrsh \t1,[BCP,2]
+  ldr \t2,[\t2,FNDESC_HOME]
+  cmp \t2,\t1,sxtw
 .endm
 
 // Follow the path where an object passed to ! is truthy. Its kind
@@ -383,16 +395,14 @@ Ljit_candidate_scan:
   tbz w4,0,3f
   cmp x0,x6
   b.EQ Ljit_candidate_reject
-  // A failed guard before a loop does not concern the rest of the function.
+  // The guards of a loop failed before it. The builder does not hoist them.
   opt_no_guess w3,w4
-  b.NE 7f
-  cbnz w10,3f
-  ldr x4,[CTX,JIT_END]
-  cmp x1,x4
   b.EQ 3f
-7:
-  sub w4,w3,OP_TestEqAny
-  cmp w4,1
+  sub w4,w3,OP_AddAny
+  cmp w4,OP_TestNeAny-OP_AddAny
+  b.LS 3f
+  sub w4,w3,OP_BitOrAny
+  cmp w4,OP_ShrAny-OP_BitOrAny
   b.LS 3f
   sub w4,w3,OP_GetTyped
   cmp w4,5
@@ -403,6 +413,8 @@ Ljit_candidate_scan:
   // A call whose inlined body left stays out of line.
   cmp w3,OP_Call
   mov w7,OP_GetNamed
+  ccmp w3,w7,4,NE
+  mov w7,OP_Unary
   ccmp w3,w7,4,NE
   b.EQ 3f
   // These have no better code in the baseline.
@@ -449,14 +461,6 @@ Ljit_candidate_scan:
   add x0,x0,6
   b Ljit_candidate_scan
 33:
-  cmp w3,OP_IsMethod
-  b.NE 34f
-  add x0,x0,6
-  ldrsw x4,[x0,2]
-  add x0,x0,x4,lsl 1
-  add x0,x0,6
-  b Ljit_candidate_scan
-34:
   bl Lopt_supported
   cbnz w4,4f
   // An arm can leave the region at an unknown instruction.
@@ -478,10 +482,16 @@ Ljit_candidate_scan:
   tbnz x4,63,Ljit_candidate_reject
   add x4,x0,x4,lsl 1
   add x4,x4,4
-  // Only a jump at the end of an arm skips conditional code.
+  // Only a jump at the end of an arm skips conditional code. Any other
+  // one skips a handler.
   cmp w3,OP_Jmp
   ccmp x0,x8,0,EQ
+  b.LS 41f
+  cmp x4,x1
   b.HI Ljit_candidate_next
+  mov x0,x4
+  b Ljit_candidate_scan
+41:
   cmp x4,x1
   b.HI Ljit_candidate_next
   cmp x4,x8
@@ -534,6 +544,9 @@ Lopt_supported:
   b.NE 1f
   ldrh w7,[x0,4]
   cmp w7,TOK_APPEND
+  mov w3,InOp
+  ccmp w7,w3,4,NE
+  mov w3,OP_Binary
   csel w4,w4,wzr,EQ
 1:
   cmp w3,OP_Unary
@@ -545,6 +558,9 @@ Lopt_supported:
   mov w3,OP_Unary
   b.EQ 2f
   cmp w7,Typeof
+  mov w3,Template
+  ccmp w7,w3,4,NE
+  mov w3,OP_Unary
   csel w4,w4,wzr,EQ
 2:
   ret

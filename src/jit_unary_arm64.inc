@@ -68,53 +68,6 @@ Ljit_type_test:
 9:
   ldp x30,x9,[sp],32
   ret
-Ljit_op_IsMethod:
-  str x30,[sp,-48]!
-  ldrsh x0,[BCP]
-  jit_idx x0
-  bl Ljit_greg
-  str x0,[sp,8]
-  ldr x0,[CTX,JIT_NREGS]
-  bl Ljit_greg
-  ldr x5,[sp,8]
-  ldrh w9,[BCP,2]
-  bl Ljit_method_test
-  str xzr,[sp,8]
-  add x9,BCP,4
-  b Ljit_branch_result
-// Test that an array method can run in place. Both tiers use this.
-// In: w0 = callee register, w5 = receiver register, w9 = native id
-// Out: EQ in the code if it can. The code clobbers x16, x17 and x30.
-// Clobbers: x0-x4. Preserves: x5-x29 except J
-Ljit_method_test:
-  str x30,[sp,-16]!
-  mov w2,w0
-  mov w1,0
-  mov w3,0
-  jit_rrr sub x17,x0,x25
-  jit_ins cmp x17,0
-  orr w0,w0,w9,lsl 10
-  str w0,[J],4
-  str J,[sp,8]
-  jit_emit b.NE .
-  mov w1,16
-  mov w2,0
-  mov w3,w5
-  jit_rrr mov x0,x0
-  far_addr x2,Linterp_jit_array
-  far_addr x3,Linterp_jit_species
-  cmp w9,ARRAY_METHOD_filter
-  csel x2,x3,x2,LS
-  mov w1,17
-  bl Ljit_imm
-  jit_emit blr x17
-  jit_emit cmp x17,0
-  ldp x30,x1,[sp],16
-  sub x0,J,x1
-  ldr w2,[x1]
-  orr w2,w2,w0,lsl 3
-  str w2,[x1]
-  ret
 Ljit_op_InstanceOf:
   str x30,[sp,-48]!
   ldrsh x0,[BCP]

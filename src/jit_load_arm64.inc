@@ -437,7 +437,9 @@ Ljit_watch_same:
   b.NE 9f
   mov x11,0
   stp x30,x9,[sp,-16]!
-  bl Ljit_depend
+  ldr x0,[x9,24]
+  ldur x0,[x0,PROP_KEY-PROP_VALUE]
+  bl Ljit_depend_key
   cbz x0,8f
   bl Ljit_watch_guard
   ldr x9,[sp,8]
@@ -680,6 +682,15 @@ Ljit_op_GetNamedKind:
   mov w0,0x54000000
   add w0,w0,2
   bl Ljit_bcold
+  bl Ljit_get_kind
+  bl Ljit_get_guards
+  bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// Guard the class, the prototype and the lack of own properties of the object
+// at run-time x16. In: BCP = operands of GetNamedKind
+Ljit_get_kind:
+  str x30,[sp,-16]!
   jit_emit ldr x17,[x16]
   ldr x2,[BCP,8]
   cbz x2,1f
@@ -692,8 +703,6 @@ Ljit_op_GetNamedKind:
   jit_emit ldr x17,[x16,8]
   ldr x2,[BCP,24]
   bl Ljit_chain_cmp
-  bl Ljit_get_guards
-  bl Ljit_get_end
   ldr x30,[sp],16
   ret
 // A property that functions with only their first own properties inherit.

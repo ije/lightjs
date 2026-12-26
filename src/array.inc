@@ -158,9 +158,7 @@ Lis_array:
   mask(C,-8)
   st(C,S,HEAP)
   keep(D,F)
-  mov B,D
-  shlq(B,3)
-  plus(B,ARR_HEADER)
+  array_bytes B,D
   .ifnb \extra
     plus(B,\extra)
   .endif
@@ -225,9 +223,7 @@ Larray_clone_tree:
   check_stack
   mov R,A
   ld(D,R,8)
-  mov C,D
-  plus(C,4)
-  shlq(C,3)
+  array_bytes C,D
   invoke(Lallocate_cell)
   st(D,C,ARR_LENGTH)
   st(D,C,ARR_CAPACITY)

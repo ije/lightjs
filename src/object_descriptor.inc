@@ -261,7 +261,7 @@ Ldefine_object:
 Lapply_descriptor:
   entry
   mov R,A
-  invalidate_prototype C
+  invalidate_prototype C,B
   mov D,S
   plus(D,REGEXP_PROTO)
   cmp C,D
@@ -383,6 +383,13 @@ Lapply_descriptor:
   leave
 8:
   mov H,E
+  mask(H,ARRAY_LENGTH_FLAG)
+  jz(H,8f)
+  mov H,G
+  mask(H,HAS_VALUE)
+  jnz(H,Ldefine_prototype_length)
+8:
+  mov H,E
   mask(H,CONFIG)
   cmp H,0
   ne 3f
@@ -483,6 +490,7 @@ Ldescriptor_commit:
   eq 6f
   forget_descriptors T,H
 6:
+  invalidate_iteration D,T
   st(A,D,PROP_VALUE)
   st(B,D,PROP_SETTER)
   st(E,D,PROP_FLAGS)

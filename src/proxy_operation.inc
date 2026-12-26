@@ -304,6 +304,18 @@ Lproxy_desc:
 1:
   keep(D,D)
   invoke(Lread_descriptor)
+  // The checks see the completed descriptor. Absent fields read as defaults.
+  bits(D,CONFIG+ENUMERABLE)
+  mov E,C
+  mask(E,ACCESSOR)
+  cmp E,0
+  eq 3f
+  bits(D,HAS_GET+HAS_SET)
+  jump 1f
+3:
+  bits(D,HAS_VALUE)
+  bits(D,WRITABLE)
+1:
   take(E,F)
 2:
   cmp F,0

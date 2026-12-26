@@ -41,7 +41,7 @@ $(OUT)/%.o: src/%.c | $(OUT)
 $(OUT)/engine_test262.o: src/engine.S | $(OUT)
 	$(COMPILE) -DLJS_TEST262
 
-$(OUT)/engine.o $(OUT)/engine_test262.o: src/intl_words_data.bin
+$(OUT)/engine.o $(OUT)/engine_test262.o: src/intl_words_data.bin src/intl_currency_data.bin
 
 # Resolve private Wasm symbols before indexing the static archive.
 $(LIB): $(OUT)/engine.o $(HOST)

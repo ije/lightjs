@@ -125,6 +125,8 @@
   sub w1,w0,OP_GetNamedArray
   cmp w1,OP_GetNamedFn-OP_GetNamedArray
   b.LS 12f
+  cmp w0,OP_GetNamedKind
+  b.EQ 12f
   cmp w0,OP_LdaLate
   b.EQ 12f
   cmp w0,SSAOP_OBJECT
@@ -203,6 +205,14 @@ Lopt_pass_node:
   tbz x1,0,101f
   str x8,[CTX,OPT_FORK]
 101:
+  // An index comes from an integer one below or above it.
+  sub w0,w10,OP_Inc
+  cmp w0,OP_Dec-OP_Inc
+  b.HI 102f
+  ldrb w0,[x9,NODE_FLAGS]
+  tbz w0,3,102f
+  opt_mark x11,NODE_INDEX
+102:
   ssa_uses x9,5f
   ldrb w13,[x9,NODE_FLAGS]
   cmp w10,OP_Mul

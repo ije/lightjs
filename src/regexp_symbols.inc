@@ -359,13 +359,7 @@ Lregexp_clone:
   literal Tag+NativeRef+RegExpExec
   cmp A,B
   ne 2f
-  ld(A,R,32)
   ld(C,R,24)
-  cmp C,RegExpReplace
-  ne 1f
-  invoke(Lcallable)
-  eq Lregexp_custom_replace
-1:
   ld(A,R,8)
   ld(B,R,0)
   ld(E,R,32)

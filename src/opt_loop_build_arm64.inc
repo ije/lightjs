@@ -128,21 +128,7 @@ Lopt_child_start:
   b 4f
 5:
   ldr x0,[CTX,OPT_DESC]
-  ldp x1,x2,[CTX,JIT_LWORDS]
-  stp x1,x2,[sp,-32]!
-  // The handler table covers the outer bytecode. An inlinee has none.
-  ldr x1,[CTX,JIT_TRY]
-  str x1,[sp,16]
-  str xzr,[CTX,JIT_TRY]
-  ldr x10,[x0,FNDESC_CODE]
-  ldr x11,[x0,FNDESC_CODE_END]
-  ldr x16,[CTX,OPT_NREGS]
-  bl Ljit_scan_live
-  ldr x1,[sp,16]
-  str x1,[CTX,JIT_TRY]
-  ldp x1,x2,[CTX,JIT_LWORDS]
-  ldp x3,x4,[sp],32
-  stp x3,x4,[CTX,JIT_LWORDS]
+  bl Ljit_callee_live
   mov x14,0
 4:
   ldr x9,[CTX,OPT_CHILD]

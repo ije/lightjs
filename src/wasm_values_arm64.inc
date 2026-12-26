@@ -267,37 +267,23 @@ Lfload:
   b Lslot_mem
 Lglobal:
   index Globals
-  ldr w1,[x21,#ImportGlobals]
-  cmp w0,w1
-  b.hs 1f
-  mov w27,w0
-  mov w28,w23
-  ldr w1,[x25,#FrameHeight]
-  ldr w2,[x25,#FrameUnreachable]
-  stp w1,w2,[x21,#RefBase]
-  mov w0,w27
-  mov w1,w26
-  b Limported_global
-1:
   mov w27, w0
   ldr x1, [x21, #AtGlobalTypes]
   add x1, x1, x27, lsl #3
   ldr w28, [x1]
+  cmp w26, #OpGlobalGet
+  b.eq 1f
+  ldrb w0, [x1, #4]
+  cbz w0, Lbad
+1:
   cmp w28, #V128
   b.eq Lvector_global
-  mov w6, #25
-  cmp w27, #2048
-  b.lo 1f
-  emit_offset 0
-  emit add x0, x25, x0, lsl #4
-  mov w6, #0
-  mov w27, #0
-1:
   sub w7, w28, #V128
   cmp w7, #2
   cset w7, ls
   cmp w26, #OpGlobalGet
   b.ne 2f
+  bl Lglobal_slot
   template ldr x0, [x0]
   orr w16, w16, w6, lsl #5
   orr w16, w16, w27, lsl #11
@@ -305,10 +291,9 @@ Lglobal:
   orr w16, w16, #0x4000000
   b Lfp_result
 2:
-  ldrb w0, [x1, #4]
-  cbz w0, Lbad
   mov w0, w28
   bl Lpop
+  bl Lglobal_slot
   cbnz w7, 3f
   load_slot w5, w23, 1
   b 4f
@@ -325,6 +310,31 @@ Lglobal:
   orr w16, w16, w7, lsl #26
   str w16, [x22], #4
   b Lop
+
+// Emit the address of global w27. An imported one is behind a pointer.
+// Out: w6 = base register, w27 = offset in units of 16 bytes
+// Clobbers: x0, x1, x8, w16, flags
+Lglobal_slot:
+  mov w6, #25
+  ldr w1, [x21, #ImportGlobals]
+  cmp w27, w1
+  cset w1, lo
+  cmp w27, #2048
+  b.lo 1f
+  emit_offset 0
+  emit add x0, x25, x0, lsl #4
+  mov w6, #0
+  mov w27, #0
+1:
+  cbz w1, 2f
+  template ldr x0, [x0]
+  orr w16, w16, w6, lsl #5
+  orr w16, w16, w27, lsl #11
+  str w16, [x22], #4
+  mov w6, #0
+  mov w27, #0
+2:
+  ret
 Lconst:
   mov w0, w26
   bl Lconstant

@@ -49,7 +49,7 @@ interp_op Closure,OP_Closure
   ldr x10,[K,FRAME_CONTEXT]
 Linterp_closure_context:
   ldr x11,[x9,8]
-  ldr x11,[x11,FNDESC_SKIP]
+  ldr w11,[x11,FNDESC_SKIP]
   cbz x11,2f
 1:
   ldr x10,[x10]
@@ -151,7 +151,7 @@ interp_op SetKeyed,OP_SetKeyed
   ldp x10,x11,[x1]
   cmp x9,x10
   b.HS Linterp_set_keyed
-  tbnz x11,32,Linterp_set_keyed
+  tbnz x11,32,Linterp_set_keyed_far
   tst x11,FROZEN_FLAG
   b.NE Linterp_set_keyed
   ldr x12,[x1,16]

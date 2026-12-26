@@ -45,6 +45,12 @@ Ltable_runtime:
   jump Lref_i32
 2:
   st(D,G,TableSize)
+  ld(D,S,GcOwner)
+  ld(E,D,MapCharge)
+  shlq(C,3)
+  plus(E,C)
+  shrq(C,3)
+  st(E,D,MapCharge)
   ld(E,R,0)
   st(A,R,0)
   shlq(A,3)

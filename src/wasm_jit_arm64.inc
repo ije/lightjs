@@ -283,6 +283,40 @@ Lref_emit:
   ldr w28, [x21, #RefResult]
   b Lhelper_result
 
+// Emit a call of the runtime for the instruction in RefOpcode.
+// Clobbers: x0, x1, x8, x16, w26, x27
+Lref_call:
+  frame_addr x0
+  ldr w26, [x21, #RefOpcode]
+  ldr x27, [x21, #RefImm]
+  template movz w1, #0
+  orr w16, w16, w26, lsl #5
+  str w16, [x22], #4
+  emit_offset 2
+  emit blr x20
+  ret
+
+// The type check has popped the operand into slot w23.
+Lemit_is_null:
+  mov w6, #0                 // i64.eqz
+  mov w7, #126
+  b Lcompare_popped
+
+// The index of type w0 is in slot w23.
+Lemit_table_get:
+  mov w13, w0
+  load_slot w5, w23, 1
+  ldr w0, [x21, #RefImm]
+  bl Ltable_bounds
+  cbnz w1, Lref_emit
+  emit b.hi .+12
+  trap
+  emit ldr x0, [x0, #TableData]
+  bl Ltable_load
+  str w16, [x22], #4
+  ldr w28, [x21, #RefResult]
+  b Lsave_x0
+
 // Access a struct field or array element that is not a vector, or read an array
 // length. The object is in slot w23, then an index, then a value to store.
 Lemit_access:
@@ -369,15 +403,10 @@ Lemit_access:
   b Lop
 
 Lemit_ref_branch:
+  ldr w0, [x21, #RefForm]
+  cbnz w0, Lemit_test_branch
   bl Lref_spill
-  frame_addr x0
-  ldr w26, [x21, #RefOpcode]
-  ldr x27, [x21, #RefImm]
-  template movz w1, #0
-  orr w16, w16, w26, lsl #5
-  str w16, [x22], #4
-  emit_offset 2
-  emit blr x20
+  bl Lref_call
   ldr w0, [x21, #RefTaken]
   cbnz w0, 1f
   ldr w0, [x21, #RefResult]
@@ -387,6 +416,7 @@ Lemit_ref_branch:
   template ldr x0, [x19]
   mov w17, w23
   bl Lslot_mem
+Lemit_flag_branch:
   mov x12, x22
   emit cbz x0, .
   ldr w0, [x21, #RefDepth]

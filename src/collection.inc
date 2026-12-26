@@ -364,8 +364,95 @@ Lcollection_method:
   mov G,E
 1:
 Lcollection_key:
+  invoke(Lcollection_find)
+  ld(A,B,8)
+  cmp A,SetCtor
+  ne 1f
+  mov G,E
+1:
+  cmp H,0
+  eq Lcollection_miss
+Lcollection_hit:
+  cmp C,0
+  ne 1f
+  ld(A,B,8)
+  cmp A,SetCtor
+  eq Lcollection_self
+  st(G,H,COLLECTION_VALUE)
+  jump Lcollection_self
+1:
+  cmp C,8
+  lo 1f
+  ld(A,H,COLLECTION_VALUE)
+  jump Ldispatch_done
+1:
+  cmp C,2
+  ne Lcollection_true
+  ld(A,H,COLLECTION_CHAIN)
+  st(A,F,0)
+  literal Tag+ArrayHole
+  st(A,H,COLLECTION_KEY)
+  ld(D,B,8)
+  cmp D,SetCtor
+  eq 2f
+  st(A,H,COLLECTION_VALUE)
+2:
+  ld(D,H,COLLECTION_PREV)
+  ld(E,H,COLLECTION_NEXT)
+  // An iterator may keep this entry. Drop its links to later entries.
+  imm(A,0)
+  st(A,H,COLLECTION_NEXT)
+  st(A,H,COLLECTION_CHAIN)
+  st(E,D,COLLECTION_NEXT)
+  cmp E,0
+  ne 1f
+  st(D,B,COLLECTION_TAIL)
+  jump 2f
+1:
+  st(D,E,COLLECTION_PREV)
+2:
+  ld(A,B,COLLECTION_SIZE)
+  minus(A,1)
+  st(A,B,COLLECTION_SIZE)
+Lcollection_true:
+  literal Tag+3
+  jump Ldispatch_done
+
+Lcollection_miss:
+  cmp C,0
+  eq Lcollection_insert
+  cmp C,10
+  lo 1f
+  eq 2f
+  keep(B,E)
+  imm(A,Tag)
+  keep(G,A)
+  keep(E,E)
+  mov B,SP
+  imm(A,1)
+  invoke(Ldispatch)
+  plus(SP,32)
+  mov G,A
+  take(B,E)
+2:
+  invoke(Lcollection_put)
+  jump Ldispatch_done
+1:
+  imm(A,Tag)
+  cmp C,8
+  eq Ldispatch_done
+  plus(A,2)
+  jump Ldispatch_done
+
+// Find a key. Its hash and the chain slot help to insert or unlink it.
+// In:  B = map or set, E = key
+// Out: H = entry or 0, E = canonical key, D = hash, F = link to the entry
+// Clobbers: A, T, d0, d1 and flags
+// Preserves: B, C, G
+Lcollection_find:
+  entry
   mov A,E
-  flat_leaf
+  invoke(Lflatten)
   mov E,A
   // Canonicalize both signs of zero and all NaN payloads before hashing.
   mov D,E
@@ -383,10 +470,6 @@ Lcollection_key:
 2:
   imm(E,0)
 3:
-  ld(H,B,8)
-  cmp H,SetCtor
-  ne 1f
-  mov G,E
 1:
   mov D,E
   imm(H,Tag)
@@ -462,14 +545,25 @@ Lcollection_key:
 3:
   big_test E,F
   ne 4f
-  cell_ptr D
-  ld(A,D,0)
-  cmp A,0
-  eq 3f
-  ld(D,D,16)
-  jump 4f
+  // Mix the sign and all limbs. Small consecutive values stay in order.
+  mov H,D
+  cell_ptr H
+  ld(T,H,0)
+  ld(D,H,8)
+  plus(H,16)
+  plus(T,H)
+  literal 0xff51afd7ed558ccd
 3:
-  ld(D,D,8)
+  cmp H,T
+  eq 4f
+  product D,A
+  mov F,D
+  shrq(F,32)
+  xorq(D,F)
+  ld(F,H,0)
+  xorq(D,F)
+  plus(H,8)
+  jump 3b
 4:
   mov F,D
   shrq(F,32)
@@ -486,7 +580,7 @@ Lcollection_key:
 2:
   ld(H,B,COLLECTION_MASK)
   cmp H,0
-  eq Lcollection_miss
+  eq 9f
   mask(H,D)
   shlq(H,3)
   ld(F,B,COLLECTION_TABLE)
@@ -494,10 +588,10 @@ Lcollection_key:
 1:
   ld(H,F,0)
   cmp H,0
-  eq Lcollection_miss
+  eq 9f
   ld(A,H,COLLECTION_KEY)
   cmp A,E
-  eq Lcollection_hit
+  eq 8f
   ld(A,H,COLLECTION_HASH)
   cmp A,D
   ne 2f
@@ -515,83 +609,15 @@ Lcollection_key:
   take(F,G)
   take(D,E)
   take(B,C)
-  eq Lcollection_hit
+  eq 8f
 2:
   mov F,H
   plus(F,COLLECTION_CHAIN)
   jump 1b
-
-Lcollection_hit:
-  cmp C,0
-  ne 1f
-  ld(A,B,8)
-  cmp A,SetCtor
-  eq Lcollection_self
-  st(G,H,COLLECTION_VALUE)
-  jump Lcollection_self
-1:
-  cmp C,8
-  lo 1f
-  ld(A,H,COLLECTION_VALUE)
-  jump Ldispatch_done
-1:
-  cmp C,2
-  ne Lcollection_true
-  ld(A,H,COLLECTION_CHAIN)
-  st(A,F,0)
-  literal Tag+ArrayHole
-  st(A,H,COLLECTION_KEY)
-  ld(D,B,8)
-  cmp D,SetCtor
-  eq 2f
-  st(A,H,COLLECTION_VALUE)
-2:
-  ld(D,H,COLLECTION_PREV)
-  ld(E,H,COLLECTION_NEXT)
-  // An iterator may keep this entry. Drop its links to later entries.
-  imm(A,0)
-  st(A,H,COLLECTION_NEXT)
-  st(A,H,COLLECTION_CHAIN)
-  st(E,D,COLLECTION_NEXT)
-  cmp E,0
-  ne 1f
-  st(D,B,COLLECTION_TAIL)
-  jump 2f
-1:
-  st(D,E,COLLECTION_PREV)
-2:
-  ld(A,B,COLLECTION_SIZE)
-  minus(A,1)
-  st(A,B,COLLECTION_SIZE)
-Lcollection_true:
-  literal Tag+3
-  jump Ldispatch_done
-
-Lcollection_miss:
-  cmp C,0
-  eq Lcollection_insert
-  cmp C,10
-  lo 1f
-  eq 2f
-  keep(B,E)
-  imm(A,Tag)
-  keep(G,A)
-  keep(E,E)
-  mov B,SP
-  imm(A,1)
-  invoke(Ldispatch)
-  plus(SP,32)
-  mov G,A
-  take(B,E)
-2:
-  invoke(Lcollection_put)
-  jump Ldispatch_done
-1:
-  imm(A,Tag)
-  cmp C,8
-  eq Ldispatch_done
-  plus(A,2)
-  jump Ldispatch_done
+9:
+  imm(H,0)
+8:
+  leave
 
 // Recheck the key after user code, which may have changed the map.
 Lcollection_put:

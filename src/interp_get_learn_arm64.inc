@@ -11,6 +11,16 @@
 99:
 .endm
 
+// Test if the GetNamed with the operands PC reads a property of super, whose
+// getter gets this of the frame.
+.macro super_site t1,t2
+  ldr \t2,[K,FRAME_CONSTS]
+  ldr \t2,[\t2,CODE_HDR_DESC]
+  ldrsh \t1,[PC]
+  ldr \t2,[\t2,FNDESC_HOME]
+  cmp \t1,\t2
+.endm
+
 // Call the getter that a GetNamed has cached. Its operands hold the epoch,
 // the kind and prototype of receivers without own properties, the
 // accessor and a chain record whose slot is the getter. After the kind
@@ -42,8 +52,8 @@ Linterp_get_accessor:
   ccmp x11,0,4,EQ
   b.EQ 8f
   ldp x9,x12,[PC,8]
-  cmp x9,ACCESSOR_ONE
-  b.EQ 1f
+  cmp x9,ACCESSOR_HOME
+  b.LS 1f
   eor x10,x0,OBJECT_TAG
   sub x13,x10,S
   cmp x13,x24
@@ -79,7 +89,11 @@ Linterp_get_accessor:
   subs x13,x13,1
   b.NE 3b
 4:
-// In: x0 = receiver, x11 = descriptor
+  mov x12,x0
+  super_site x13,x14
+  b.NE Linterp_call_getter
+  ldr x12,[K,FRAME_THIS]
+// In: x0 = object of the lookup, x11 = descriptor, x12 = receiver
 // Out: as above
 Linterp_call_getter:
   // The descriptor can hold data or another getter by now.
@@ -90,6 +104,7 @@ Linterp_call_getter:
   cmp x11,JS_TAG
   ccmp x11,x13,4,NE
   b.EQ 8f
+  mov x0,x12
   add x13,JS_TAG,NativeRef
   sub C,x11,x13
   sub x14,C,RegExpSource
@@ -137,7 +152,7 @@ Linterp_call_getter:
   member_slot 7f
   mov x11,D
   mov x0,B
-  b Linterp_call_getter
+  b 4b
 7:
   mov x0,B
 8:
@@ -167,6 +182,7 @@ Linterp_arguments_length:
   b.NE 1f
   mov w9,OP_GetArrayLength
   sturh w9,[PC,-2]
+  interp_retire_chain PC
   str xzr,[PC,32]
 Linterp_arguments_learned:
   mov x9,Arguments
@@ -211,6 +227,18 @@ Linterp_enter_getter:
 1:
   orr PC,x30,1
   b Linterp_call
+
+// Read a property of super in the frame K without a cache.
+// In: x0 = key, x1 = object of the lookup
+// Out: x0 = value; runs user code
+Linterp_super_value:
+  add x9,JS_TAG,1
+  cmp x1,x9
+  b.EQ Lthrow_type_error
+  mov C,x1
+  mov B,x0
+  ldr A,[K,FRAME_THIS]
+  b Llookup_receiver
 
 // Objects made later can get wide layouts of another transition chain for
 // good. Let each site drop its older cases once, and make a guess there
@@ -281,8 +309,14 @@ Linterp_get_learn:
   ldr x1,[sp,32]
   ldr x0,[sp,24]
 #endif
+  super_site x9,x10
+  b.EQ 1f
   mov x2,At
   bl Lbinary
+  b 2f
+1:
+  bl Linterp_super_value
+2:
   str x0,[sp,16]
   ldr x0,[sp]
   ldr x1,[sp,24]
@@ -359,6 +393,9 @@ Linterp_get_learn:
   str xzr,[x14,IC_POLY_TRIED]
   str x14,[PC,40]
 22:
+  // The site can be polymorphic for the second time.
+  add x15,x14,8
+  interp_retire_chain x15
   mov x15,1
   str x15,[x14]
   ldr x15,[PC]
@@ -408,13 +445,17 @@ Linterp_get_learn:
   ldr x15,[x14]
   cmp x15,4
   b.LO 26f
+  // The shared lookup has no other receiver for a getter of super.
+  super_site x15,x16
+  b.EQ Linterp_get_learn_done
   mov w12,OP_GetNamedMega
   strh w12,[x10]
   b Linterp_get_learn_done
 26:
-  // A failed lookup must not leave an uninitialized case for the JIT.
+  // A failed lookup must not leave an uninitialized case for the JIT. Keep
+  // the chain record of a dropped case, which machine code can still check.
   str wzr,[x11]
-  str xzr,[x11,32]
+  interp_retire_chain x11
 25:
   mov x10,x11
 Linterp_get_learn_shape:
@@ -843,15 +884,20 @@ Linterp_absent_slot:
 206:
   mov x16,x3
   ldp x12,x13,[x2,8]
+  super_site x14,x15
   ldr x14,[sp,80]
+  b.EQ 2061f
   cbz x14,Linterp_get_learn_accessor
   cmp x14,5
   b.EQ Linterp_get_learn_accessor
+2061:
   cmp x14,2
   b.NE Linterp_get_learn_done
 207:
   mov x12,ACCESSOR_ONE
   ldr x13,[sp]
+  super_site x14,x15
+  cinc x12,x12,EQ
 // x16 = accessor of object x9, x11 = guards on the stack, x12 and x13 = the
 // kind and prototype words for Linterp_get_accessor.
 Linterp_get_learn_accessor:

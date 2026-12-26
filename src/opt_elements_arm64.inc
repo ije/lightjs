@@ -1,9 +1,97 @@
+// `index in array` reads the element, whose guard rejects holes. The caller
+// mostly reads it next and shares this read. Other operators run out of line.
+Lopt_operator:
+  ldrh w0,[BCP,4]
+  cmp w0,TOK_APPEND
+  b.EQ Lopt_append_char
+  cbz x24,Lopt_fail
+  cmp w0,InOp
+  b.NE Lopt_invoke
+  bl Lopt_marked
+  cbnz w0,Lopt_invoke
+  // Guess from the current value of a variable that this is an array.
+  opt_node x1,x24
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_SLOT
+  b.NE 2f
+  bl Lopt_guess_number
+  b.LO Lopt_invoke
+  ldr x2,[x1,NODE_IMM]
+  ldr x4,[CTX,JIT_NREGS]
+  cmp x2,x4
+  b.HS 2f
+  lsr x3,x3,48
+  mov x2,ArrTag>>48
+  cmp x3,x2
+  b.NE Lopt_invoke
+2:
+  bl Lopt_operand
+  opt_node x1,x0
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_CONST
+  b.NE 1f
+  ldr x2,[x1,NODE_IMM]
+  cmp x2,JS_TAG
+  b.HS Lopt_invoke
+1:
+  str x0,[sp,-16]!
+  bl Lopt_checkpoint
+  str x24,[CTX,OPT_HAS]
+  ldr x24,[sp],16
+  mov w28,OP_GetKeyed
+  b Lopt_array
+
+// Out: w0 = 1 if a guard of this instruction failed before
+// Clobbers: x1-x3
+Lopt_marked:
+  ldr x1,[CTX,OPT_DESC]
+  ldr x2,[x1,FNDESC_CODE]
+  sub x2,BCP,x2
+  mov w3,0
+  b Ljit_marked_at
+
+// An operator that saw other values than numbers. Guess numbers until a
+// guard fails, then leave the operation to the runtime.
+Lopt_loose:
+  cbz x24,Lopt_fail
+  bl Lopt_marked
+  cbnz w0,Lopt_invoke
+  bl Lopt_checkpoint
+  sub w0,w28,OP_SubAny
+  adr x1,Lopt_strict_ops
+  cmp w0,OP_TestGeAny-OP_SubAny
+  b.LS 1f
+  sub w0,w28,OP_BitOrAny-(OP_TestGeAny-OP_SubAny+1)
+1:
+  ldrb w28,[x1,x0]
+  sub w0,w28,OP_TestLt
+  cmp w0,OP_TestGe-OP_TestLt
+  b.LS Lopt_test
+  b Lopt_math
+Lopt_strict_ops:
+  .byte OP_Sub,OP_Mul,OP_Div,OP_TestLt,OP_TestGt,OP_TestLe,OP_TestGe
+  .byte OP_BitOr,OP_BitAnd,OP_BitXor,OP_Shl,OP_Sar,OP_Shr
+  .balign 4
+
+Lopt_has_element:
+  str xzr,[CTX,OPT_HAS]
+  add x4,JS_TAG,3
+  bl Lopt_new_constant
+  b Lopt_result
+
+// Receiver of an element access. Uses the registers of Lopt_operand.
+Lopt_element_receiver:
+  ldr x0,[CTX,OPT_HAS]
+  cbz x0,Lopt_operand
+  ret
+Lopt_element_checkpoint:
+  ldr x0,[CTX,OPT_HAS]
+  cbz x0,Lopt_checkpoint
+  ret
+
 // A discarded append of one guarded Latin-1 character. Re-enter the
 // interpreter at the append for the first character and buffer growth.
 Lopt_append_char:
-  ldrh w0,[BCP,4]
-  cmp w0,TOK_APPEND
-  b.NE Lopt_fail
   ldr x0,[CTX,OPT_LOOP]
   cbz x0,Lopt_fail
   ldr x0,[CTX,OPT_DEPTH]
@@ -30,14 +118,24 @@ Lopt_append_char:
   b Lopt_result
 
 // Join a string and another primitive. Other operands can run user code.
-// They leave before the operation. As in a constructor call, the
-// allocator has no exception snapshot.
+// They leave before the operation. A result that is too long throws, so
+// the exit also has the state for a handler.
 Lopt_concat:
   cbz x24,Lopt_fail
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Lopt_fail
   ldr x0,[CTX,OPT_MUTABLE]
   cbz x0,Lopt_mutate
+  bl Lopt_throws
+  ldr x0,[CTX,JIT_TRY]
+  cbz x0,1f
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,Lopt_fail
+  mov w0,1
+  str x0,[CTX,OPT_HANDLED]
+  ldr x0,[CTX,JIT_CODE]
+  sub x0,BCP,x0
+  stp x0,x0,[CTX,JIT_POS]
+  str xzr,[CTX,OPT_RESTART]
+1:
   bl Lopt_checkpoint
   bl Lopt_operand
   mov x1,x0
@@ -115,7 +213,7 @@ Lopt_text_length:
 Lssa_typed:
 Lssa_element:
 Lopt_array:
-  bl Lopt_operand
+  bl Lopt_element_receiver
   mov x1,x0
   opt_node x5,x1
   ldrb w0,[x5,NODE_OP]
@@ -173,8 +271,8 @@ Lopt_array_any:
   cbz x0,9f
 8:
   // An array read from a field may be different on every iteration.
-  bl Lopt_checkpoint
-  bl Lopt_operand
+  bl Lopt_element_checkpoint
+  bl Lopt_element_receiver
   mov x1,x0
   mov x4,0
   cmp w28,OP_GetArrayLength
@@ -215,8 +313,8 @@ Lopt_array_any:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 Lopt_read_element:
-  bl Lopt_checkpoint
-  bl Lopt_operand
+  bl Lopt_element_checkpoint
+  bl Lopt_element_receiver
   mov x1,x0
   cbz x24,Lopt_fail
   sub w4,w28,OP_GetTyped-1-OPT_MIXED
@@ -323,7 +421,7 @@ Lopt_view_access:
   cbnz x0,21f
   str xzr,[CTX,OPT_RESTART]
 21:
-  bl Lopt_checkpoint
+  bl Lopt_element_checkpoint
   add x1,x9,2
   // Count uses of the data pointer until register allocation.
   ssa_interval x5,x27,x1
