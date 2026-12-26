@@ -160,6 +160,8 @@ Ljit_baseline:
   je Ljit_generic
   cmp A,OP_SpreadGuard
   je Ljit_generic
+  cmp A,OP_Concat
+  jae Ljit_generic
   cmp A,OP_JmpFused
   je Ljit_fused
   .irp op,OP_NewContext,OP_LdaIn,OP_StaIn,OP_ClosureIn

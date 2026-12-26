@@ -1440,6 +1440,7 @@ Lflow_op_set_typed:
   \row OP_JmpFused,Lflow_op_fused
   \row OP_SuperSetter,Lflow_op_super_setter
   \row OP_SuperSpread,Lflow_op_generic
+  \row OP_Concat,Lflow_op_generic,FC_PLAIN,2
 .endm
 .macro flow_handler_row op,name,class=FC_PLAIN,count=1
   .rept \op-Lflow_seq

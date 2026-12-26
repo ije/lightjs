@@ -1,11 +1,34 @@
 // A template literal in generated code keeps a string as it is.
 Lunary_code:
+  cmp C,TOK_ADDEND
+  hi Lunary
+  cmp C,TOK_TEXT
+  lo 1f
+  tagged D,3
+  cmp A,D
+  ls 9f
+  imm(D,StrTag)
+  xorq(D,A)
+  shrq(D,48)
+  jz(D,9f)
+  entry
+  imm(B,0)
+  cmp C,TOK_TEXT
+  ne 2f
+  imm(B,2)
+2:
+  invoke(Lto_primitive)
+  invoke(Lis_symbol)
+  eq Lthrow_symbol_string
+  leave
+1:
   cmp C,Template
   ne Lunary
   imm(D,StrTag)
   xorq(D,A)
   shrq(D,48)
   jnz(D,Lunary)
+9:
   ret
 // In: A = value, C = operator (engine.h)
 // Out: A = result

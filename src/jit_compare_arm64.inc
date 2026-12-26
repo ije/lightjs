@@ -168,6 +168,28 @@ Ljit_branch_result:
   b Ljit_generic_binary
 
 // The generic operator: x1 = left, x0 = right, x2 = token.
+// The operands of a join are in consecutive homes.
+Ljit_op_Concat:
+  stp x30,xzr,[sp,-32]!
+  mov w0,1
+  bl Ljit_sync
+  bl Ljit_save
+  ldrsh x1,[BCP]
+  jit_ins sub x0,x20,0
+  sub w0,w0,w1,lsl 13
+  str w0,[J],4
+  mov w1,1
+  ldrh w2,[BCP,2]
+  bl Ljit_imm
+  ldurh w2,[BCP,-2]
+  sub w2,w2,OP_Concat
+  mov w1,2
+  bl Ljit_imm
+  mov w1,16
+  far_addr x2,Ljoin_values
+  bl Ljit_imm
+  jit_emit blr x16
+  b Ljit_text_end
 Ljit_generic_binary:
   str x30,[sp,-32]!
   str xzr,[sp,8]
@@ -425,6 +447,7 @@ Ljit_binary_slow:
   jit_emit ldr x16,[x22,APPEND_CALL]
   jit_emit blr x16
 4:
+Ljit_text_end:
   bl Ljit_restore
   ldr x0,[sp,8]
   cbz x0,3f

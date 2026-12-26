@@ -470,8 +470,9 @@ Lopt_op_unary:
   ldrh w0,[BCP,2]
   cmp w0,43
   b.EQ Lopt_convert
-  cmp w0,Template
-  b.EQ Lopt_template
+  sub w1,w0,TOK_TEXT
+  cmp w1,TOK_ADDEND-TOK_TEXT
+  b.LS Lopt_text
   cmp w0,126
   b.NE 1f
   // ~x is x ^ -1, including the numeric guard and low-word conversion.
@@ -541,36 +542,18 @@ Lopt_math_marked:
   b Ljit_marked_at
 1:
   ret
-// Joining a string and a primitive needs no conversion first. An object
-// does, so an exit of the join has to repeat this instruction.
-Lopt_template:
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Lopt_invoke
-  ldrh w0,[BCP,4]
-  cmp w0,OP_Add
-  mov w1,OP_AddAny
-  ccmp w0,w1,4,NE
-  b.NE Lopt_invoke
-  ldrsh x0,[BCP,6]
-  bl Lopt_slot
-  opt_node x1,x0
+// A string or a number can be a part of a text as it is.
+Lopt_text:
+  opt_node x1,x24
   bl Lopt_is_text
-  b.NE Lopt_invoke
-  ldr x1,[CTX,OPT_DESC]
-  ldr x2,[x1,FNDESC_CODE]
-  sub x2,BCP,x2
-  add x2,x2,4
-  mov w3,0
-  bl Ljit_marked_at
-  cbnz w0,Lopt_invoke
-  bl Lopt_checkpoint
-  add BCP,BCP,4
-  mov w28,OP_AddAny
-  b Lopt_concat
+  b.EQ Lopt_next
+  bl Lopt_guess_number
+  b.LO Lopt_convert
+  b Lopt_invoke
 
 // In:  x1 = node
 // Out: EQ if its value is always a string
-// Clobbers: x1-x3
+// Clobbers: x2, x3
 Lopt_is_text:
   ldrb w2,[x1,NODE_OP]
   cmp w2,OP_AddAny

@@ -693,6 +693,19 @@ Linterp_set_keyed_far:
 interp_op Suppress,OP_Suppress
   interp_save
   b Linterp_suppress
+interp_op Concat,OP_Concat
+  mov C,JOIN_NEW
+  b Linterp_join
+interp_op Append,OP_Append
+  mov C,JOIN_APPEND
+Linterp_join:
+  ldrsh x9,[PC],2
+  ldrh wb,[PC],2
+  interp_save
+  add A,K,x9,lsl 3
+  bl Ljoin_values
+  mov ACC,A
+  interp_next
 interp_op CopyFields,OP_CopyFields
   interp_save
   mov A,ACC

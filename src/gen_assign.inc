@@ -156,6 +156,22 @@ Lgen_assign:
   keep(A,A)
 12:
   ld(A,R,AST_C)
+  ld(B,R,AST_A)
+  cmp B,TOK_APPEND
+  ne 121f
+  ld32(b,A,AST_KIND)
+  cmp B,AST_BINARY
+  ne 121f
+  invoke(Lgen_is_text)
+  ne 121f
+  imm(B,TEXT_LEVELS)
+  invoke(Lgen_parts)
+  gen_at R
+  take(B,C)
+  imm(A,OP_Append)
+  invoke(Lgen_join)
+  jump 2f
+121:
   invoke(Lgen_expr)
   gen_at R
   take(B,C)

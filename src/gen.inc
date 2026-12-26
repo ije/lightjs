@@ -128,3 +128,4 @@
 #include "gen_assign.inc"
 #include "gen_call.inc"
 #include "gen_literals.inc"
+#include "gen_text.inc"
