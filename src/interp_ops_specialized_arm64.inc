@@ -47,7 +47,7 @@ interp_op SetNamedStrict,OP_SetNamedStrict
   str xzr,[S,NAMED_STORE]
   add PC,PC,IC_SET-4
   cmn x3,1
-  b.EQ Linterp_write_failed
+  b.EQ Linterp_named_failed
   interp_next
 interp_op SetKeyedStrict,OP_SetKeyedStrict
   interp_reg C
@@ -56,7 +56,7 @@ interp_op SetKeyedStrict,OP_SetKeyedStrict
   mov A,ACC
   bl Lset_index_value
   cmn D,1
-  b.EQ Linterp_write_failed
+  b.EQ Linterp_keyed_failed
   interp_next
 interp_op GetNamedChain,OP_GetNamedChain
   b Linterp_get_chain

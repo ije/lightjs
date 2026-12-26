@@ -36,34 +36,34 @@ Lbytes_method:
   lo 1f
   imm(E,ObjTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_this_bytes
   mov B,A
   untag B
   ld(E,B,8)
   cmp E,TypedMarker
-  ne Lthrow_type_error
+  ne Lthrow_this_bytes
   ld(E,B,TYPED_KIND)
   cmp E,Uint8View
-  ne Lthrow_type_error
+  ne Lthrow_this_bytes
   cmp C,BytesToHex
   hs 1f
   typed_immutable B,E
-  ne Lthrow_type_error
+  ne Lthrow_immutable
 1:
   imm(A,0)
   cmp C,BytesToHex
   hs 1f
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_string_argument
   minus(D,16)
   minus(F,1)
   ld(A,D,0)
   imm(E,StrTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_string_argument
   imm(E,ArrTag)
   cmp A,E
-  hs Lthrow_type_error
+  hs Lthrow_string_argument
   untag A
 1:
   imm(E,Tag)
@@ -87,7 +87,7 @@ Lbytes_method:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_options
 1:
   string_key Lbytes_alphabet
   mov A,B
@@ -108,7 +108,7 @@ Lbytes_method:
   addr(B,Lbytes_url)
   system(strcmp)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_option_value
   imm(A,1)
   st(A,R,8)
 2:
@@ -151,7 +151,7 @@ Lbytes_method:
   addr(B,Lbytes_stop)
   system(strcmp)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_option_value
   imm(A,2)
 4:
   st(A,R,0)
@@ -161,7 +161,7 @@ Lbytes_ready:
   eq 1f
   byte(a,E,TYPED_BAD)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(C,R,32)
   cmp C,BytesToHex
   hs Lbytes_encode
@@ -246,10 +246,10 @@ Lbytes_ready:
 Lbytes_option:
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_option_value
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_option_value
   flat_leaf
   untag A
   ret
@@ -410,8 +410,7 @@ Lbytes_return:
   plus(SP,48)
   leave
 Lbytes_bad:
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  jump Lthrow_bytes_invalid
 
 .macro bytes_digit shift,offset
   mov A,G

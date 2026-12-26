@@ -25,7 +25,7 @@
 
 Ltemporal_add:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   keep(D,F)
   keep(B,R)
   ld(A,D,-16)
@@ -81,7 +81,7 @@ Ltemporal_add_fields:
 2:
   ld(F,B,0)
   cmp F,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   plus(B,8)
   minus(D,1)
   cmp D,0
@@ -105,7 +105,7 @@ Ltemporal_add_fields:
   ld(C,H,56)
   bits(A,C)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   jump Ltemporal_add_elapsed
 4:
   ld(H,SP,0)
@@ -227,7 +227,7 @@ Ltemporal_add_calendar:
   cmp B,0
   eq 1f
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 1:
   plus(A,F)
   calendar_const D,100000001
@@ -235,7 +235,7 @@ Ltemporal_add_calendar:
   plus(B,D)
   shlq(D,1)
   cmp B,D
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   invoke(Lcivil_from_days)
   st(A,R,TEMPORAL_Y)
   st(B,R,TEMPORAL_M)

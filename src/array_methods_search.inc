@@ -5,7 +5,7 @@
 Larray_callback:
   ld(A,R,ARRAY_METHOD_X)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_array_callback
   ld(A,R,ARRAY_METHOD_LEN)
   cmp C,ARRAY_METHOD_reduceRight
   eq 2f
@@ -169,7 +169,7 @@ Larray_callback_end:
   ld(A,R,ARRAY_METHOD_OUT)
   tagged B,ArrayHole
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_reduce
   jump Larray_done
 Larray_found:
   ld(A,R,ARRAY_METHOD_I)
@@ -206,7 +206,7 @@ Larray_at:
   ld(B,E,TYPED_COUNT)
 1:
   cmp A,B
-  hs Lthrow_range_error
+  hs Lthrow_array_index
   st(A,R,ARRAY_METHOD_POS)
   ld(E,R,ARRAY_METHOD_VIEW)
   jz(E,Larray_copy_array)

@@ -234,7 +234,7 @@ Linterp_enter_getter:
 Linterp_super_value:
   add x9,JS_TAG,1
   cmp x1,x9
-  b.EQ Lthrow_type_error
+  b.EQ Lthrow_super_value
   mov C,x1
   mov B,x0
   ldr A,[K,FRAME_THIS]

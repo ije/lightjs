@@ -87,7 +87,7 @@ Llate_resolved:
   cmp E,MODULE_IMPORT
   ne 2f
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_constant
   ld(D,D,0)
   jump 2f
 3:
@@ -103,7 +103,7 @@ Llate_resolved:
   eq 1f
   ld(F,F,PARENT)
   cmp F,0
-  eq Lthrow_reference_error
+  eq Lthrow_undefined_name
   minus(E,1)
   jump 1b
 1:
@@ -133,7 +133,7 @@ Llate_slot:
   ld(E,D,0)
   literal Tag+ArrayHole
   cmp E,A
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized_name
   ld(T,S,APPEND_OPEN)
   cmp T,E
   ne 4f
@@ -144,7 +144,7 @@ Llate_slot:
   cmp C,0
   eq 3f
   cmp G,Const
-  eq Lthrow_type_error
+  eq Lthrow_constant
   mov A,B
   cmp G,SELF_NAME
   eq 3f
@@ -278,11 +278,11 @@ Llate_object:
   invoke(Lglobal_has)
   cmp A,0
   take(A,B)
-  eq Lthrow_reference_error
+  eq Lthrow_undefined_name
   ld(C,S,ROOT_ENV+RECEIVER)
   invoke(Lset_index_value)
   cmp D,-1
-  eq Lthrow_type_error
+  eq Lthrow_denied_name
   leave
 1:
   ld(D,R,32)
@@ -339,6 +339,6 @@ Llate_object:
   ld(D,R,32)
   mask(D,-32769)
   cmp D,Typeof
-  ne Lthrow_reference_error
+  ne Lthrow_undefined_name
 2:
   leave

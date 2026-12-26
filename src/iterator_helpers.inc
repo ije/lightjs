@@ -131,7 +131,7 @@ Literator_end:
   ne 1f
   tagged B,ArrayHole
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_reduce_iterator
   jump Literator_done
 1:
   cmp C,IterSome
@@ -151,15 +151,15 @@ Literator_resume:
   check_stack
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_helper_next
   mov R,A
   untag R
   ld(A,R,8)
   cmp A,IterNext
-  ne Lthrow_type_error
+  ne Lthrow_helper_receiver
   ld(D,R,ITER_HELPER_STATE)
   cmp D,ITER_HELPER_EXECUTING
-  eq Lthrow_type_error
+  eq Lthrow_generator_running
   hi Literator_already_done
   imm(A,ITER_HELPER_EXECUTING)
   st(A,R,ITER_HELPER_STATE)
@@ -234,7 +234,7 @@ Literator_flat:
   protect
   mov A,E
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   mov A,E
   mov B,R
   plus(B,ITER_HELPER_INNER)
@@ -339,14 +339,14 @@ Literator_concat:
   ld(B,D,0)
   mov A,B
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_not_object
   keep(D,F)
   keep(G,B)
   tagged A,IteratorSymbol
   imm(C,At)
   invoke(Lbinary)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   take(G,B)
   take(D,F)
   st(A,G,0)

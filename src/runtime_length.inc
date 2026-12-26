@@ -59,10 +59,10 @@ Lstring_length:
 3:
   imm(B,ErrorTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_read_length
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_read_length
   imm(B,ArrTag)
   cmp A,B
   hs Llength_array
@@ -187,7 +187,7 @@ Llength_array:
   mov B,ArrTag
   eor B,A,B
   tst B,0xffff000000000000
-  ne Lthrow_type_error
+  ne Lthrow_read_length
 #endif
   untag A
   array_length A,A,C

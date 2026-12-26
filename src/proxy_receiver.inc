@@ -89,7 +89,7 @@ Lproxy_reflect_chain:
 Lproxy_function:
   ld(C,B,56)
   cmp C,0
-  eq Lthrow_type_error
+  eq Lthrow_proxy_call_revoked
   ld(E,B,48)
   keep(A,H)
   keep(E,C)
@@ -137,7 +137,7 @@ Lproxy_function:
   jump Ldispatch_done
 1:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_proxy_call_trap
   take(E,C)
   take(F,H)
   keep(H,H)
@@ -171,7 +171,7 @@ Lproxy_function:
   cmp H,0
   ne Ldispatch_done
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_proxy_construct
   jump Ldispatch_done
 Lproxy_construct: .asciz "construct"
 .p2align 2

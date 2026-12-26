@@ -96,11 +96,11 @@ Lparse_statements:
   jnz(B,23f)
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_DEFAULTS)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_strict_directive)
   ld(C,B,FUNC_FLAGS)
   mov D,C
   mask(D,FUNC_FLAG_ESCAPE)
-  jnz(D,Lcompile_reject)
+  jnz(D,Lreject_octal_token)
   bits(C,FUNC_FLAG_STRICT)
   st(C,B,FUNC_FLAGS)
   jump 22f
@@ -246,7 +246,7 @@ Lparse_statement_as:
   jnz(B,Lparse_statement_analyzed)
 Lparse_statement_body:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   mov R,A
   cmp K,123
   ne Lparse_stmt_declaration
@@ -273,7 +273,7 @@ Lparse_stmt_declaration:
   ne Lparse_stmt_using
 21:
   cmp R,1
-  ne Lcompile_reject
+  ne Lreject_lexical
 2:
   invoke(Lparse_var)
 22:
@@ -286,7 +286,7 @@ Lparse_stmt_using:
   invoke(Lparse_using_head)
   jz(A,Lparse_stmt_class)
   cmp R,1
-  ne Lcompile_reject
+  ne Lreject_lexical
   jump 22b
 Lparse_stmt_class:
   cmp K,64
@@ -312,20 +312,20 @@ Lparse_stmt_async:
   cmp A,TOK_FUNCTION
   ne Lparse_stmt_function
   cmp R,1
-  ne Lcompile_reject
+  ne Lreject_async_place
   imm(A,9)
   invoke(Lparse_async_function)
   leave
 Lparse_stmt_function:
   cmp K,TOK_FUNCTION
   ne Lparse_stmt_if
-  jz(R,Lcompile_reject)
+  jz(R,Lreject_function_place)
   cmp R,1
   eq 2f
   ld(A,S,PARSE_FN)
   ld(A,A,FUNC_FLAGS)
   mask(A,FUNC_FLAG_STRICT)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_function_strict)
   cmp R,2
   ne 2f
   // Annex B treats a declaration in an if arm as a one-item block.
@@ -339,7 +339,7 @@ Lparse_stmt_function:
   cmp K,42
   ne 21f
   cmp R,1
-  ne Lcompile_reject
+  ne Lreject_generator_place
 21:
   imm(A,17)
   invoke(Lparse_function)
@@ -432,7 +432,7 @@ Lparse_stmt_expression:
   jz(C,22f)
   ld(D,C,AST_A)
   cmp D,R
-  eq Lcompile_reject
+  eq Lreject_label
   ld(C,C,AST_C)
   jump 21b
 22:

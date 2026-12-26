@@ -14,13 +14,13 @@ Ltime_max: .byte 23,59,59
 
 Ltemporal_complete_date:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(B,ArrTag)
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 1:
   ld(C,R,8)
   addr(B,Ltemporal_day_input)
@@ -43,7 +43,7 @@ Ltemporal_complete_date:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lto_text)
 3:
   st(A,SP,8)
@@ -55,14 +55,14 @@ Ltemporal_complete_date:
   ne 3f
   take(A,C)
   cmp C,B
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 1:
   addr(B,Ltemporal_year_input)
 2:
   invoke(Ltemporal_option)
   imm(B,Tag)
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Ltemporal_int)
   jump 4f
 3:
@@ -71,7 +71,7 @@ Ltemporal_complete_date:
   ld(A,SP,8)
   imm(C,Tag)
   cmp A,C
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lcalendar_era_year)
   take(C,B)
   keep(A,A)
@@ -84,7 +84,7 @@ Ltemporal_complete_date:
   invoke(Ltemporal_int)
   ld(B,SP,0)
   cmp A,B
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 3:
   take(A,B)
 4:
@@ -103,8 +103,8 @@ Ltemporal_complete_date:
   cmp B,TmYearMonth
   ne 3f
   cmp A,0
-  eq Lthrow_range_error
-  negv Lthrow_range_error
+  eq Lthrow_temporal_range
+  negv Lthrow_temporal_range
   st(A,R,TEMPORAL_D)
   jump 2f
 3:
@@ -126,8 +126,8 @@ Ltemporal_complete_date:
   cmp H,TmYearMonth
   ne 5f
   cmp G,0
-  eq Lthrow_range_error
-  negv Lthrow_range_error
+  eq Lthrow_temporal_range
+  negv Lthrow_temporal_range
   mov C,G
   imm(D,0)
   jump 6f
@@ -163,7 +163,7 @@ Ltemporal_bag:
 
 Ltemporal_with:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   imm(H,Tag)
   cmp F,2
   lo 1f
@@ -172,7 +172,7 @@ Ltemporal_with:
   keep(H,H)
   ld(A,D,-16)
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   cmp C,TmDuration
   eq 2f
   imm(E,ObjTag)
@@ -182,14 +182,14 @@ Ltemporal_with:
   untag E
   ld(E,E,8)
   cmp E,TmZoned
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp E,TmDate
   lo 2f
   cmp E,TmMonthDay
   hi 2f
   mask(E,127)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
 2:
   keep(A,C)
   mov A,R
@@ -256,7 +256,7 @@ Ltemporal_read_fields:
   eq 1f
   ld(B,SP,8)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   invoke(Ltemporal_calendar_like)
   st(A,R,TEMPORAL_CAL)
 1:
@@ -272,7 +272,7 @@ Ltemporal_read_fields:
   invoke(Lbinary)
   imm(B,Tag)
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   addr(G,Ltemporal_fields)
   jump Ltemporal_next_field
 2:
@@ -355,20 +355,20 @@ Ltemporal_next_field:
   invoke(Lto_primitive)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   mov B,A
   untag B
   byte(h,B,0)
   cmp H,43
   eq 2f
   cmp H,45
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 2:
   imm(G,0)
   invoke(Liso_read_offset)
   byte(a,B,0)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   st(E,R,136)
   take(G,H)
   jump Ltemporal_next_field
@@ -379,7 +379,7 @@ Ltemporal_next_field:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lto_text)
   take(G,H)
   st(A,SP,48)
@@ -401,11 +401,11 @@ Ltemporal_next_field:
   take(G,H)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   untag A
   byte(b,A,0)
   cmp B,77
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   mov B,A
   plus(B,1)
   iso_read 2
@@ -419,10 +419,10 @@ Ltemporal_next_field:
   cmp C,0
   eq 1f
   cmp C,76
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   byte(c,B,1)
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   plus(A,16)
 1:
   st(A,SP,24)
@@ -451,8 +451,8 @@ Ltemporal_next_field:
   ne 3f
 2:
   cmp A,0
-  eq Lthrow_range_error
-  negv Lthrow_range_error
+  eq Lthrow_temporal_range
+  negv Lthrow_temporal_range
 3:
   cmp H,TmYears
   lo 4f
@@ -474,18 +474,18 @@ Ltemporal_finish_bag:
   cmp A,0
   ne 1f
   cmp B,C
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   jump 3f
 1:
   cmp B,C
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lcalendar_era_year)
   ld(B,SP,32)
   cmp B,0
   eq 2f
   ld(B,R,TEMPORAL_Y)
   cmp A,B
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 2:
   st(A,R,TEMPORAL_Y)
   imm(B,1)
@@ -496,7 +496,7 @@ Ltemporal_finish_bag:
   take(F,G)
   plus(SP,16)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(H,R,8)
   cmp H,TmDuration
   eq Lduration_validate
@@ -504,16 +504,16 @@ Ltemporal_finish_bag:
   eq Ltemporal_regulate_time
   ld(C,R,TEMPORAL_D)
   cmp C,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp E,0
   ne 2f
   cmp F,0
   ne 2f
   cmp H,TmMonthDay
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 2:
   cmp D,29
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(C,R,TEMPORAL_CAL)
   untag C
   addr(B,Liso_calendar)
@@ -530,27 +530,27 @@ Ltemporal_finish_bag:
   cmp F,0
   ne Ltemporal_calendar_bag
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(C,R,TEMPORAL_D)
   jump Lcalendar_reference_day
 1:
   cmp D,12
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(B,R,TEMPORAL_M)
   cmp D,0
   eq 3f
   cmp G,0
   eq 2f
   cmp D,B
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 2:
   mov B,D
   st(B,R,TEMPORAL_M)
 3:
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp B,12
   ls 4f
   imm(B,12)
@@ -561,7 +561,7 @@ Ltemporal_finish_bag:
   invoke(Ldays_in_month)
   ld(C,R,TEMPORAL_D)
   cmp C,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp C,A
   ls 5f
   st(A,R,TEMPORAL_D)
@@ -612,7 +612,7 @@ Ltemporal_finish_overflow:
   ld(A,R,TEMPORAL_EPOCH)
   mask(A,16)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 1:
   ld(B,R,8)
   cmp B,TmZoned
@@ -621,7 +621,7 @@ Ltemporal_finish_overflow:
   cmp B,-1
   eq Ltemporal_result
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   imm(G,0)
   jump Ltemporal_resolve_zone
 
@@ -631,7 +631,7 @@ Ltemporal_overflow:
   cmp A,B
   eq 2f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   mov B,A
   addr(A,Loverflow_prop)
   imm(C,StrTag)
@@ -644,7 +644,7 @@ Ltemporal_overflow:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lto_text)
   mov R,A
   addr(B,Lreject_key)
@@ -658,7 +658,7 @@ Ltemporal_overflow:
   addr(B,Lconstrain_option)
   system(strcmp)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 2:
   imm(A,0)
   leave

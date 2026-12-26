@@ -83,7 +83,7 @@ Ltemplate_value:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   jump Lbox_text
 
 Lfrom_char_failed:
@@ -171,7 +171,7 @@ Lfrom_char:
   invoke(Larray_index)
   imm(E,0x110000)
   cmp D,E
-  hs Lthrow_range_error
+  hs Lthrow_code_point
   mov A,D
 4:
   take(C,D)

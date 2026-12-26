@@ -153,10 +153,10 @@ Lcollection_create:
   cmp D,FinalCtor
   ne 1f
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_callback
   ld(A,R,-16)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_cleanup
   st(A,C,32)
   imm(E,0)
   st(E,C,40)
@@ -177,10 +177,10 @@ Lcollection_create:
   cmp D,WeakRefCtor
   ne 1f
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_weak_ref
   ld(E,R,-16)
   invoke(Lweak_key)
-  ne Lthrow_type_error
+  ne Lthrow_weak_ref
   st(E,C,32)
   ld(E,S,REALM_ROOT)
   ld(E,E,WEAK_EPOCH)
@@ -211,7 +211,7 @@ Lcollection_create:
   mov C,E
   invoke(Llookup)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   ld(B,SP,8)
   keep(A,B)
   ld(A,SP,40)
@@ -240,7 +240,7 @@ Lcollection_create:
   jump 4f
 3:
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_pair
   mov B,A
   imm(A,0)
   imm(C,At)
@@ -277,7 +277,7 @@ Lcollection_close:
 Lcollection_method:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_collection_receiver
   mov B,A
   untag B
   minus(C,CollectionMethods)
@@ -286,7 +286,7 @@ Lcollection_method:
   plus(H,SetCtor)
   ld(E,B,8)
   cmp E,H
-  ne Lthrow_type_error
+  ne Lthrow_collection_kind
   mask(C,15)
   // Map.get and Map.set already have a checked receiver and raw arguments.
   cmp H,MapCtor
@@ -346,16 +346,16 @@ Lcollection_method:
   ne 1f
   mov A,G
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
 1:
   cmp H,WeakSetCtor
   lo 3f
   invoke(Lweak_key)
   eq 3f
   cmp C,0
-  eq Lthrow_type_error
+  eq Lthrow_weak_value
   cmp C,10
-  hs Lthrow_type_error
+  hs Lthrow_weak_value
   jump Lcollection_miss
 3:
   mask(H,1)
@@ -736,10 +736,10 @@ Lcollection_insert:
 Lgroup_by:
   entry
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_no_callback
   ld(A,D,-32)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   ld(B,D,-16)
   imm(E,0)
   keep(E,E)

@@ -634,7 +634,7 @@ Lconstruct_local:
 1:
   imm(D,FnTag)
   cmp C,D
-  lo Lthrow_type_error
+  lo Lthrow_not_constructor
   mov D,C
   untag D
   ld(H,D,8)
@@ -647,7 +647,7 @@ Lconstruct_local:
   imm(F,LEXICAL+METHOD)
   mask(D,F)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_not_constructor
   jump 1f
 Lconstruct_target:
   entry
@@ -700,7 +700,7 @@ Lconstruct_target:
   untag D
   ld(D,D,56)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_revoked_target
 5:
   imm(C,FnTag)
   cmp B,C

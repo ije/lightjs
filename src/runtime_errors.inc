@@ -9,29 +9,36 @@ Lpending:
   st(B,S,OUTPUT)
   imm(A,1) // LJS_PENDING
   jump Lexit
-Lthrow_syntax_error:
-  // A shared helper can report an early error while compiling an eval.
-  jump Lcompile_syntax_error
 Lreport_syntax_error:
   ld(B,S,MODULE_CURRENT)
   cmp B,0
   eq 1f
   ld(C,S,MODULE_ROOT)
   cmp B,C
-  ne Lresolution
+  ne Lresolution_failed
 1:
+  invoke(Lsyntax_report)
   imm(A,-1)
   jump Lexit
+// Clobbers: A, B, C, D, E, F, G, H, T, R
+Lsyntax_report:
+  ld(A,S,SYNTAX_MESSAGE)
+  jz(A,Lreturn_value)
+  entry
+  invoke(Lsyntax_message)
+  mov B,A
+  mov A,S
+  system(js_stack_report)
+  leave
 Ltrap:
   imm(A,-2)
   jump Lexit
-Lcall_overflow:
-Lthrow_limit:
+// P = message. Running code can catch a limit. Without room for a new error it
+// gets the one that the first limit left.
+Lraise_limit:
 #ifdef __aarch64__
   str x30,[sp,-16]!
 #endif
-  // Running code can catch a limit. Without room for a new error it gets the
-  // one that the first limit left.
   ld(A,S,LIMIT_RAISED)
   cmp A,0
   ne 1f
@@ -43,16 +50,17 @@ Lthrow_limit:
   ld(A,S,LIMIT_ERROR)
   jnz(A,3f)
   // Keep an error for a pool without room for another one.
-  addr(A,Lempty)
+  addr(A,Ltext_memory)
   imm(B,RangeErr)
   invoke(Lmake_error)
   st(S,C,ERROR_TRAP)
   st(A,S,LIMIT_ERROR)
 3:
+  mov A,P
   imm(B,RangeErr)
-// Throw an error with the constructor id in B that Wasm code cannot catch.
+// Throw an error that Wasm code cannot catch.
+// In: A = raw message, B = constructor ID
 Lraise_trap:
-  addr(A,Lempty)
   invoke(Lmake_error)
   st(S,C,ERROR_TRAP)
   imm(B,0)
@@ -65,30 +73,6 @@ Lraise_trap:
   jnz(A,Lraise)
   imm(A,-3)
   jump Lexit
-Lthrow_reference_error:
-  imm(B,RefErr)
-  imm(A,-4)
-  jump Lhost_error
-Lthrow_type_error:
-  imm(B,TypeErr)
-  imm(A,-5)
-Lhost_error:
-  ld(C,S,HANDLER)
-  jnz(C,1f)
-  entry_frame C,D,Lexit
-1:
-  // A VM entry installs a handler even if the script has no catch block.
-#ifdef __aarch64__
-  // A helper without a frame has its return address only here.
-  keep(A,x30)
-#else
-  keep(A,A)
-#endif
-  addr(A,Lempty)
-  invoke(Lmake_error)
-  invoke(Ldebug_throw)
-  take(T,C)
-  jump Lraise_status
 Lexit:
   entry_frame B,C,1f
   mov SP,B

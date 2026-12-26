@@ -75,10 +75,10 @@ Lintl_plural:
   ne Lintl_number
   imm(C,Tag)
   cmp A,C
-  eq Lthrow_type_error
+  eq Lthrow_range_missing
   ld(B,R,112)
   cmp B,C
-  eq Lthrow_type_error
+  eq Lthrow_range_missing
   invoke(Lintl_plural_operand)
   st(A,R,0)
   ld(A,R,112)
@@ -88,10 +88,10 @@ Lintl_plural:
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
-  hi Lthrow_range_error
+  hi Lthrow_range_number
   shlq(A,1)
   cmp A,C
-  hi Lthrow_range_error
+  hi Lthrow_range_number
   // A range takes the category of its end or is always other.
   ld(A,R,112)
   ld(B,R,0)

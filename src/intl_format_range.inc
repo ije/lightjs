@@ -31,9 +31,9 @@ Lintl_range:
   ld(B,R,112)
   imm(E,Tag)
   cmp A,E
-  eq Lthrow_type_error
+  eq Lthrow_range_missing
   cmp B,E
-  eq Lthrow_type_error
+  eq Lthrow_range_missing
   ld(C,R,104)
   cmp C,IntlDateTime
   ne 1f
@@ -44,7 +44,7 @@ Lintl_range:
   st(A,R,112)
   take(A,C)
   cmp B,C
-  ne Lthrow_type_error
+  ne Lthrow_range_kind
   cmp B,TmTime
   ne Lintl_range_dates
 1:
@@ -889,7 +889,7 @@ Lintl_range_parts:
   ld(B,A,0)
   ld(A,A,16)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_range_kind
   mov D,A
   mov E,B
 2:
@@ -901,7 +901,7 @@ Lintl_range_parts:
   untag F
   addr(G,Lintl_nan)
   cmp F,G
-  eq Lthrow_range_error
+  eq Lthrow_time
   plus(D,8)
   minus(E,1)
   cmp E,0

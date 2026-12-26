@@ -13,7 +13,7 @@ Lwasm_tag_new:
   keep(A,A)
   invoke(Lwasm_list_length)
   cmp A,MaxSignature
-  hi Lthrow_type_error
+  hi Lthrow_wasm_type
   keep(A,A)
   mov R,SP
   mov B,A
@@ -174,23 +174,23 @@ Lwasm_tag_object:
 Lwasm_check_tag:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_wasm_type
   untag A
   ld(B,A,8)
   cmp B,WasmTag
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(A,A,32)
   ret
 
 Lwasm_exception_new:
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_wasm_type
   ld(B,D,-32)
   keep(A,B)
   invoke(Lwasm_check_tag)
   ld(B,A,16)
   cmp B,1
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   keep(A,A)
   ld(A,SP,24)
   invoke(Lwasm_list_length)
@@ -198,7 +198,7 @@ Lwasm_exception_new:
   ld(B,B,8)
   low32 B
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   minus(SP,80)
   mov R,SP
   st(A,R,16)
@@ -334,10 +334,10 @@ Lwasm_exception_method:
   untag A
   ld(B,A,8)
   cmp B,WasmException
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   ld(R,A,32)
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_wasm_type
   ld(A,G,-16)
   mov E,A
   invoke(Lwasm_check_tag)
@@ -349,9 +349,9 @@ Lwasm_exception_method:
   jump Lreturn_false
 1:
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_wasm_type
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_wasm_type
   keep(A,A)
   ld(A,G,-32)
   imm(B,0)
@@ -360,7 +360,7 @@ Lwasm_exception_method:
   ld(C,B,8)
   low32 C
   cmp A,C
-  hs Lthrow_range_error
+  hs Lthrow_wasm_range
   ld(B,B,0)
   mov C,A
   shlq(C,2)

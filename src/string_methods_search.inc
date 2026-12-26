@@ -928,7 +928,7 @@ Lstring_repeat:
   ld(B,SP,16)
   plus(SP,32)
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_count
   ne 1f
   addr(A,Lempty)
   jump Lreturn_string
@@ -952,7 +952,7 @@ Lstring_repeat:
   cmp E,0
   eq 4f
   cmp D,C
-  hs Lthrow_range_error
+  hs Lthrow_string_length
   put(e,D,0)
   plus(B,1)
   plus(D,1)
@@ -979,10 +979,10 @@ Lstring_repeat:
   mov H,C
   minus(H,D)
   cmp R,H
-  hi Lthrow_range_error
+  hi Lthrow_string_length
   product R,F
   cmp R,H
-  hi Lthrow_range_error
+  hi Lthrow_string_length
   mov B,A
 6:
   mov C,D
@@ -1145,7 +1145,7 @@ Lstring_pad:
   mov E,S
   plus(E,SCRIPT_SIZE)
   cmp H,E
-  hi Lthrow_range_error
+  hi Lthrow_string_length
   st(H,S,HEAP)
   mov T,G
   cmp R,STRING_METHOD_padStart

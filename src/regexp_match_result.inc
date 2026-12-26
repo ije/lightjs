@@ -8,7 +8,7 @@ Lregexp_set_last:
   ld(C,B,24)
   mask(C,WRITABLE)
   cmp C,0
-  eq Lthrow_type_error
+  eq Lthrow_last_index
   st(A,B,16)
 1:
   ret

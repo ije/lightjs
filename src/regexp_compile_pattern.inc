@@ -3,7 +3,7 @@
 // and the outer record with the capture count at the start.
 Lregexp_sequence:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   ld(A,K,96)
   ld(B,K,16)
   keep(A,B)
@@ -61,11 +61,11 @@ Lregexp_parse_next:
   cmp A,91
   eq Lregexp_parse_set
   cmp A,42
-  eq Lregexp_invalid
+  eq Lregexp_bad_repeat
   cmp A,43
-  eq Lregexp_invalid
+  eq Lregexp_bad_repeat
   cmp A,63
-  eq Lregexp_invalid
+  eq Lregexp_bad_repeat
   cmp A,123
   ne 1f
   keep(A,P)
@@ -80,7 +80,7 @@ Lregexp_parse_next:
 3:
   rx_unit(a,P)
   cmp A,125
-  eq Lregexp_invalid
+  eq Lregexp_bad_repeat
 2:
   take(A,P)
 1:
@@ -111,11 +111,11 @@ Lregexp_parse_next:
   cmp C,0
   eq 1f
   cmp A,93
-  eq Lregexp_invalid
+  eq Lregexp_bad_brackets
   cmp A,123
-  eq Lregexp_invalid
+  eq Lregexp_bad_brackets
   cmp A,125
-  eq Lregexp_invalid
+  eq Lregexp_bad_brackets
   invoke(Lregexp_surrogate)
 1:
   st(A,R,16)
@@ -186,7 +186,7 @@ Lregexp_duplicate_name:
   ld(D,K,96)
 1:
   cmp D,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_duplicate
   ld(E,D,8)
   ld(F,D,0)
   ld(D,F,0)
@@ -250,7 +250,7 @@ Lregexp_group_body:
   st(B,K,8)
   rx_unit(b,P)
   cmp B,41
-  ne Lregexp_invalid
+  ne Lregexp_bad_group_end
   plus(P,2)
   st(A,R,16)
   jump Lregexp_quantifier
@@ -266,7 +266,7 @@ Lregexp_modifiers:
   cmp A,45
   ne 2f
   cmp F,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_group
   imm(F,1)
   jump 4f
 2:
@@ -278,13 +278,13 @@ Lregexp_modifiers:
   eq 3f
   imm(B,REGEXP_S)
   cmp A,115
-  ne Lregexp_invalid
+  ne Lregexp_bad_group
 3:
   mov C,D
   bits(C,E)
   mask(C,B)
   cmp C,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_repeated_flag
   cmp F,0
   ne 3f
   bits(D,B)
@@ -299,7 +299,7 @@ Lregexp_modifiers:
   mov C,E
   bits(C,D)
   cmp C,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_flags
   imm(A,-1)
   xorq(E,A)
   ld(A,K,8)
@@ -321,7 +321,7 @@ Lregexp_group_name:
 1:
   rx_unit(a,P)
   cmp A,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_name
   cmp A,62
   eq 4f
   plus(P,2)
@@ -329,11 +329,11 @@ Lregexp_group_name:
   ne 3f
   rx_unit(a,P)
   cmp A,117
-  ne Lregexp_invalid
+  ne Lregexp_bad_name
   invoke(Lregexp_escape)
   mov A,B
   cmp A,62
-  eq Lregexp_invalid
+  eq Lregexp_bad_name
   mov C,A
   shrq(C,16)
   cmp C,0
@@ -381,10 +381,10 @@ Lregexp_group_name:
   cmp C,25
   ls 2f
   cmp P,A
-  eq Lregexp_invalid
+  eq Lregexp_bad_name
   minus(B,48)
   cmp B,9
-  hi Lregexp_invalid
+  hi Lregexp_bad_name
 2:
   plus(P,2)
   jump 1b
@@ -394,22 +394,22 @@ Lregexp_group_name:
   plus(P,2)
   ld(B,K,40)
   cmp P,B
-  hs Lregexp_invalid
+  hs Lregexp_bad_name
   invoke(Lregexp_surrogate)
   invoke(Lidentifier_class)
   take(A,C)
   cmp B,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_name
   cmp B,2
   eq 1b
   cmp C,A
-  eq Lregexp_invalid
+  eq Lregexp_bad_name
   jump 1b
 3:
   mov B,P
   minus(B,A)
   cmp B,0
-  eq Lregexp_invalid
+  eq Lregexp_bad_name
   shrq(B,1)
   take(P,R)
   invoke(Lstring_text)
@@ -432,7 +432,7 @@ Lregexp_quantifier:
   eq 9f
   ld(B,R,8)
   cmp B,REGEXP_NOTSET
-  eq Lregexp_invalid
+  eq Lregexp_bad_negated
 9:
   rx_unit(a,P)
   imm(B,0)
@@ -472,7 +472,7 @@ Lregexp_quantifier:
   cmp A,125
   ne 3f
   cmp C,B
-  lo Lregexp_invalid
+  lo Lregexp_bad_numbers
   plus(SP,16)
   jump 4f
 3:
@@ -483,14 +483,14 @@ Lregexp_quantifier:
   cmp A,REGEXP_START
   lo 5f
   cmp A,REGEXP_GROUP
-  lo Lregexp_invalid
+  lo Lregexp_bad_repeat
   eq 5f
   cmp A,REGEXP_BEHIND
-  hs Lregexp_invalid
+  hs Lregexp_bad_repeat
   ld(A,K,8)
   mask(A,REGEXP_U+REGEXP_V)
   cmp A,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_repeat
 5:
   st(B,R,24)
   st(C,R,32)
@@ -781,7 +781,7 @@ Lregexp_ascii_item:
   ret
 6:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   mov R,C
   imm(A,0)
   keep(A,A)

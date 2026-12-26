@@ -1,11 +1,9 @@
-Lthrow_range_error:
-  imm(B,RangeErr)
+// In: A = raw message, B = constructor ID
 Lraise_error:
 #ifdef __aarch64__
   // A helper without a frame has its return address only here.
   str x30,[sp,-16]!
 #endif
-  addr(A,Lempty)
   invoke(Lmake_error)
 // Unwind to the innermost handler.
 // In: A = thrown value, [S,HANDLER] = handler record
@@ -129,11 +127,25 @@ Lcause_key: .asciz "cause"
 
 // In: A = raw message, B = constructor ID such as TypeErr
 // Out: A = tagged error
-// Clobbers: B, C, E, F, G, H, T
-// Preserves: D, P, K, J, S, R
+//      C = raw error
+// Clobbers: B, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Lmake_error:
+  entry
   mov C,B
+  mov D,A
   imm(F,0)
+  invoke(Lerror_new)
+  mov R,A
+  imm(A,StrTag)
+  bits(A,D)
+  addr(B,Lmessage_key)
+  invoke(Ladd_property)
+  imm(E,WRITABLE+CONFIG)
+  st(E,D,PROP_FLAGS)
+  mov A,R
+  leave
+
 Lerror_new:
   entry
   keep(D,F)
@@ -172,7 +184,7 @@ Laggregate_new:
 Laggregate_error:
   entry
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_iterable
   keep(D,F)
   invoke(Laggregate_new)
   mov R,C
@@ -233,7 +245,7 @@ Lerror_method:
   cmp A,B
   hs 2f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_this_error
 2:
   cmp C,ErrorString
   eq 7f
@@ -369,7 +381,7 @@ Lerror_string:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_symbol_string
   jump Lbox_text
 
 Lerror_fields:

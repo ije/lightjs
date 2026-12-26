@@ -76,7 +76,7 @@ Linstant_read_ns:
   invoke(Lto_primitive)
   imm(B,Tag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(C,Big)
   invoke(Lunary)
   st(A,R,TEMPORAL_EPOCH)
@@ -84,7 +84,7 @@ Linstant_read_ns:
   cell_ptr B
   ld(C,B,0)
   cmp C,24
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov B,S
   plus(B,BIG_TMP)
   invoke(Lbigint_load)
@@ -98,7 +98,7 @@ Linstant_read_ns:
 1:
   ld(C,G,16)
   cmp C,468
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   shlq(C,32)
   ld(A,G,8)
   plus(A,C)
@@ -137,13 +137,13 @@ Linstant_check:
   plus(B,A)
   shlq(A,1)
   cmp B,A
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ne 1f
   ld(A,R,TEMPORAL_US)
   ld(B,R,TEMPORAL_NS)
   bits(A,B)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 1:
   ret
 
@@ -172,10 +172,10 @@ Ltemporal_zone:
   invoke(Lflatten)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_temporal_type
   st(A,R,TEMPORAL_ZONE)
   imm(B,0)
   st(B,R,TEMPORAL_ZONE_FILE)
@@ -207,7 +207,7 @@ Ltemporal_zone:
   byte(c,D,0)
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   calendar_mul A,10
   plus(A,C)
   plus(D,1)
@@ -215,7 +215,7 @@ Ltemporal_zone:
   cmp E,2
   ne 3f
   cmp A,23
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov F,A
   imm(A,0)
   byte(c,D,0)
@@ -230,9 +230,9 @@ Ltemporal_zone:
   lo 2b
   byte(c,D,0)
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   cmp A,59
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 5:
   calendar_mul F,60
   plus(A,F)
@@ -250,7 +250,7 @@ Ltemporal_zone:
 
 Ltemporal_epoch_ctor:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   keep(D,F)
   invoke(Linstant_read_ns)
@@ -259,7 +259,7 @@ Ltemporal_epoch_ctor:
   cmp B,TmInstantCtor
   eq Ltemporal_result
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   ld(A,D,-32)
   keep(D,F)
   invoke(Ltemporal_zone)
@@ -285,8 +285,8 @@ Ltemporal_epoch:
   cmp F,0
   ne 1f
   cmp B,TmFromEpochMilliseconds
-  eq Lthrow_range_error
-  jump Lthrow_type_error
+  eq Lthrow_temporal_range
+  jump Lthrow_temporal_type
 1:
   cmp B,TmFromEpochNanoseconds
   ne 2f

@@ -360,7 +360,7 @@
   take(S,D)
 .endm
 
-.macro check_stack call=0,fail=Lthrow_limit
+.macro check_stack call=0,fail=Lthrow_stack
   mov T,SP
   // Leave room to construct and catch a RangeError in guest calls.
 .if \call
@@ -873,4 +873,32 @@
   negv 981f
   ld(\dst,\dst,FUSE_LIST)
 981:
+.endm
+
+// A = the text of the stub with the return address REG. Clobbers: B, C
+#ifdef __aarch64__
+#define STUB_SIZE 8 // instruction, call of a routine
+#else
+#define STUB_SIZE 5
+#endif
+.macro stub_text reg
+#ifdef __aarch64__
+  adr B,Lthrow_stubs+STUB_SIZE
+  sub B,\reg,B
+#else
+  lea B,[rip+Lthrow_stubs+STUB_SIZE]
+  sub B,\reg
+  neg B
+#endif
+  addr(A,Ltexts)
+988:
+  jz(B,989f)
+  // The texts are in the order of the stubs.
+987:
+  byte(c,A,0)
+  plus(A,1)
+  jnz(C,987b)
+  minus(B,STUB_SIZE)
+  jump 988b
+989:
 .endm

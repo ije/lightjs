@@ -53,7 +53,7 @@ Linterp_op_KeyPrimitive:
   jb Linterp_dispatch
   sub B,T
   cmp B,1
-  jbe Lthrow_type_error
+  jbe Lthrow_key_primitive
   mov A,R
   mov B,2
   call Lto_primitive
@@ -110,7 +110,7 @@ Linterp_op_RequireObject:
   mov B,R
   sub B,A
   cmp B,1
-  jbe Lthrow_type_error
+  jbe Lthrow_destructure
   jmp Linterp_dispatch
 .macro interp_bind_op name,helper
 Linterp_op_\name:

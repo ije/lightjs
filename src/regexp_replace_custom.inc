@@ -115,7 +115,7 @@ Lregexp_custom_result:
   ld(B,R,72)
   cmp A,B
   hi 3f
-  check_stack fail=Lthrow_limit
+  check_stack
   st(A,R,128)
   regexp_number A
   ld(B,R,136)
@@ -145,7 +145,7 @@ Lregexp_custom_result:
   ld(B,R,96)
   tagged C,1
   cmp B,C
-  eq Lthrow_type_error
+  eq Lthrow_last_index
   untag A
   mov E,A
   mov F,A

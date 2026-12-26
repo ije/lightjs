@@ -349,7 +349,7 @@ Ldynamic_import:
   mov A,B
   invoke(Lis_object)
   take(A,C)
-  lo Lthrow_type_error
+  lo Lthrow_import_options
   keep(A,C)
   addr(A,Lwith_word)
   imm(C,StrTag)
@@ -360,7 +360,7 @@ Ldynamic_import:
   cmp A,B
   eq 4f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_import_options
   keep(R,R)
   mov R,A
   imm(C,Keys)
@@ -382,10 +382,10 @@ Ldynamic_import:
   take(B,C)
   imm(D,StrTag)
   cmp A,D
-  lo Lthrow_type_error
+  lo Lthrow_import_value
   imm(D,ArrTag)
   cmp A,D
-  hs Lthrow_type_error
+  hs Lthrow_import_value
   keep(A,A)
   addr(A,Limport_type_word)
   untag B
@@ -412,7 +412,7 @@ Ldynamic_import:
   mov D,C
   shrq(D,50)
   cmp D,MOD_UNSUPPORTED
-  eq Lthrow_type_error
+  eq Lthrow_import_type
 1:
   keep(A,C)
   imm(B,48)
@@ -479,12 +479,11 @@ Limport_job:
   imm(B,MOD_SOURCE)
   jump 7f
 6:
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  jump Lthrow_json_module
 1:
   ld(D,A,8)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_import_source
   shrq(B,2)
 7:
   keep(A,B)
@@ -609,11 +608,15 @@ Limport_finished:
 
 // The loader has no such module. The function __ljsImport of the realm gives the
 // value, or a promise of it, for (specifier, referrer, type).
+Limport_missing:
+  ld(A,SP,72)
+  ld(A,A,16)
+  jump Lthrow_import_absent
 Limport_ask:
   ld(B,SP,72)
   ld(B,B,40)
   mask(B,3)
-  jnz(B,Lthrow_type_error)
+  jnz(B,Limport_missing)
   addr(A,Limport_ask_key)
   imm(C,StrTag)
   bits(A,C)
@@ -624,7 +627,7 @@ Limport_ask:
   imm(C,At)
   invoke(Lbinary)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Limport_missing
   imm(B,Tag)
   keep(A,B)
   ld(B,SP,88)
@@ -821,7 +824,7 @@ Lmodule_access:
   mov A,R
   invoke(Lmodule_ready)
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_import_failed
   keep(P,K)
   ld(B,S,COMPLETION)
   keep(B,B)
@@ -897,6 +900,10 @@ Limport_compile:
   imm(A,0)
   st(A,B,0)
 3:
+  .irp slot,SYNTAX_TEXT,SYNTAX_AT,SYNTAX_END,SYNTAX_MESSAGE,SYNTAX_NAME,SYNTAX_REQUEST
+    ld(A,S,\slot)
+    st(A,SP,\slot)
+  .endr
   mov B,SP
   mov A,S
   imm(C,HEADER_BYTES)
@@ -905,11 +912,9 @@ Limport_compile:
   cmp R,0
   eq Lthrow_limit
   cmp R,-5
-  eq Lthrow_type_error
+  eq Lthrow_import_failed
   cmp R,-1
-  ne 4f
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  eq Lraise_syntax
 4:
   mov A,R
   leave

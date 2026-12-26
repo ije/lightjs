@@ -17,7 +17,7 @@ Lduration_split:
   cmp A,B
   lo 4f
   cmp A,H
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
   mov B,A
   shrq(B,52)
   minus(B,1075)
@@ -109,7 +109,7 @@ Lduration_seconds:
   plus(A,F)
   shlq(F,1)
   cmp A,F
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,H,56)
   calendar_mul A,24
   ld(B,H,64)
@@ -120,7 +120,7 @@ Lduration_seconds:
   plus(A,F)
   shlq(B,1)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov A,F
   calendar_mul A,60
   ld(B,H,72)
@@ -131,7 +131,7 @@ Lduration_seconds:
   plus(A,F)
   shlq(B,1)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov A,F
   calendar_mul A,60
   ld(B,H,80)
@@ -142,7 +142,7 @@ Lduration_seconds:
   plus(A,B)
   shlq(B,1)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov A,E
   ret
 
@@ -163,7 +163,7 @@ Lduration_add:
   lo 1b
 2:
   cmp E,24
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
   keep(H,E)
   mov H,R
   invoke(Lduration_seconds)

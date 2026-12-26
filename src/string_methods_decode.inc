@@ -172,13 +172,13 @@ Lstring_value:
   lo 1f
   imm(B,FnTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_string_receiver
   untag A
   ld(A,A,BOX_VALUE)
 1:
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_string_receiver
   imm(B,ArrTag)
   cmp A,B
   lo 2f
@@ -187,7 +187,7 @@ Lstring_value:
   imm(C,ObjTag)
   bits(B,C)
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_string_receiver
   addr(A,Lempty)
   jump Lreturn_string
 2:
@@ -225,7 +225,7 @@ Lstring_integer:
   lo 1f
   hi 4f
   cmp R,STRING_METHOD_repeat
-  eq Lthrow_range_error
+  eq Lthrow_count_value
   jump 1f
 4:
   imm(A,0)
@@ -773,7 +773,7 @@ Lstring_decode_next:
   cmp A,224
   hs 4f
   byte(e,B,0)
-  jz(E,Lthrow_type_error)
+  jz(E,Lthrow_string_argument)
   plus(B,1)
   mask(A,31)
   mask(E,63)
@@ -797,7 +797,7 @@ Lstring_decode_next:
 3:
   byte(e,B,0)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_string_argument
   plus(B,1)
   mask(E,63)
   shlq(A,6)

@@ -94,7 +94,7 @@ Ltyped_subarray:
 
 Ltyped_set:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   ld(H,D,-16)
   keep(H,E)
   imm(A,0)
@@ -103,12 +103,12 @@ Ltyped_set:
   ld(A,D,-32)
   invoke(Larray_integer)
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_set_offset
 1:
   ld(E,SP,8)
   byte(b,E,TYPED_BAD)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(B,E,TYPED_COUNT)
   keep(A,B)
   ld(A,SP,16)
@@ -116,7 +116,7 @@ Ltyped_set:
   mov G,A
   minus(G,E)
   cmp G,1
-  ls Lthrow_type_error
+  ls Lthrow_to_object
   imm(B,ObjTag)
   cmp A,B
   lo 1f
@@ -127,7 +127,7 @@ Ltyped_set:
   ne 1f
   byte(b,E,TYPED_BAD)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(A,E,TYPED_COUNT)
   jump 4f
 1:
@@ -137,7 +137,7 @@ Ltyped_set:
   plus(B,A)
   ld(E,SP,8)
   cmp B,E
-  hi Lthrow_range_error
+  hi Lthrow_set_offset
   imm(B,0)
   keep(A,B)
   ld(A,SP,32)
@@ -168,11 +168,11 @@ Ltyped_set:
   cmp C,1
   hi 1f
   cmp D,1
-  hi Lthrow_type_error
+  hi Lthrow_mixed_bigint
   jump 4f
 1:
   cmp D,1
-  ls Lthrow_type_error
+  ls Lthrow_mixed_bigint
 4:
   ld(B,B,TYPED_BUFFER)
   ld(C,SP,40)
@@ -334,7 +334,7 @@ Ltyped_big_raw:
   tagged B,2
   minus(A,B)
   cmp A,1
-  hi Lthrow_type_error
+  hi Lthrow_to_bigint_lost
   tagged H,2
   plus(H,A)
   leave
@@ -343,8 +343,7 @@ Ltyped_big_raw:
   imm(B,Tag)
   cmp A,B
   ne 2f
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  jump Lthrow_string_bigint
 2:
   mov H,A
   invoke(Lbig_low)

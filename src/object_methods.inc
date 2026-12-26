@@ -1,7 +1,7 @@
 Lobject_methods:
   entry
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   mov R,C
   ld(A,D,-16)
   cmp R,ObjectFromEntries
@@ -438,7 +438,7 @@ Lcopy_own:
   str xzr,[S,NAMED_STORE]
 #endif
   cmp D,-1
-  eq Lthrow_type_error
+  eq Lthrow_assign
 8:
   plus(SP,16)
   take(B,D)
@@ -472,7 +472,7 @@ Lfrom_entries:
   hs 3f
   mov A,B
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_pair
 3:
   imm(A,0)
   imm(C,At)

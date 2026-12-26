@@ -122,17 +122,17 @@ Lregexp_read:
 1:
   byte(a,P,0)
   cmp A,0
-  eq Lthrow_syntax_error
+  eq Lreject_regexp_end
   cmp A,10
-  eq Lthrow_syntax_error
+  eq Lreject_regexp_end
   cmp A,13
-  eq Lthrow_syntax_error
+  eq Lreject_regexp_end
   cmp A,226
   ne 2f
   mov A,P
   invoke(Lspace_utf8)
   cmp B,1
-  eq Lthrow_syntax_error
+  eq Lreject_regexp_end
   byte(a,P,0)
 2:
   plus(P,1)

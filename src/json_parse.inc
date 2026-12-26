@@ -1,15 +1,32 @@
 // JSON.parse and the reviver.
 
+Ljson_module:
+  addr(C,Ltext_json_module_text)
+  jump Lresolution_text
 Ljson_invalid:
   ld(B,S,MODULE_CURRENT)
   cmp B,0
-  ne Lresolution
+  ne Ljson_module
+  ld(A,S,JSON_SOURCE)
+  minus(SP,512)
+  mov B,SP
+  imm(C,0)
+  cmp R,JsonRaw
+  ne 1f
+  imm(C,1)
+1:
+  system(js_json_error)
+  mov C,A
+  plus(C,1)
+  mov B,SP
+  invoke(Lerror_copy)
   imm(B,SyntaxErr)
   jump Lraise_error
 
 Ljson_parse:
   keep(P,K)
   keep(J,R)
+  st(A,S,JSON_SOURCE)
   mov P,A
   mov J,B
   imm(K,0)

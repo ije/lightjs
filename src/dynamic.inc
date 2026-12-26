@@ -234,14 +234,13 @@ Lcheck_globals:
   mask(E,CONFIG)
   cmp E,0
   ne 4f
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  jump Lthrow_declared
 2:
   invoke(Lglobal_entry)
   cmp D,0
   ne 3f
   sealed_object E,C
-  ne Lthrow_type_error
+  ne Lthrow_not_definable
   jump 4f
 3:
   ld(A,R,16)
@@ -254,7 +253,7 @@ Lcheck_globals:
   ne 4f
   mask(E,ACCESSOR+WRITABLE+ENUMERABLE)
   cmp E,WRITABLE+ENUMERABLE
-  ne Lthrow_type_error
+  ne Lthrow_redefine
 4:
   plus(R,40)
   jump 1b
@@ -318,7 +317,7 @@ Lexport_globals:
   cmp D,0
   ne 6f
   sealed_object E,C
-  ne Lthrow_type_error
+  ne Lthrow_not_definable
   ld(E,R,8)
   plus(E,B)
   plus(E,1)

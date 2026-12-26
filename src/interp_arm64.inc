@@ -180,7 +180,7 @@ Linterp_invoke:
   sub x10,x10,256
   add x10,x10,STACK_BUDGET
   cmp x10,BP
-  b.LO Lthrow_limit
+  b.LO Lthrow_stack
   ldr w10,[S,INTERRUPT]
   cbnz w10,Linterp_stop
   stp R,x30,[sp,-16]!
@@ -347,11 +347,18 @@ Linterp_caught_rethrow:
 #include "interp_debug.inc"
 
 // A strict write that did nothing.
-Linterp_write_failed:
-  mov A,ACC
-  mov C,Const
-  bl Lunary
-  interp_next
+// A strict store failed. The bytecode has its receiver and key.
+Linterp_named_failed:
+  sub PC,PC,IC_SET
+  interp_reg C
+  interp_const B
+  add PC,PC,IC_SET-4
+  b Lthrow_denied
+Linterp_keyed_failed:
+  sub PC,PC,4
+  interp_reg C
+  interp_reg B
+  b Lthrow_denied
 
 #include "interp_args_arm64.inc"
 wasm_entry js_interp_end

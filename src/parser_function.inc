@@ -235,7 +235,7 @@ Lparse_preparse_fallback:
 // B is the source start. K follows function or starts the arrow head.
 Lparse_function:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   keep(A,B)
   parse_alloc FUNC_BYTES
   mov R,A
@@ -358,7 +358,7 @@ Lparse_function:
 1:
   // A declaration needs a name.
   ld(A,SP,0)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_no_function_name)
 Lparse_function_scope:
   st(R,S,PARSE_FN)
   imm(A,SCOPE_FUNCTION)
@@ -468,7 +468,7 @@ Lparse_parameter_name:
 47:
   ld(B,R,FUNC_FLAGS)
   mask(B,FUNC_FLAG_REST)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_rest_start)
   invoke(Llex_next)
   invoke(Lparse_assign_in)
   ld(B,SP,0)
@@ -548,12 +548,14 @@ Lparse_parameters_close:
   plus(B,C)
   ld(C,S,TOK_START)
   cmp B,C
-  ne Lcompile_reject
+  ne Lreject_argument_end
   ld(A,R,FUNC_FLAGS)
   bits(A,FUNC_FLAG_ANONYMOUS)
   st(A,R,FUNC_FLAGS)
 50:
-  parse_expect 41
+  cmp K,41
+  ne Lreject_parameter_end
+  invoke(Llex_next)
   parse_annotation
 Lparse_parameters_done:
   ld(A,R,FUNC_NLOCALS)
@@ -732,13 +734,13 @@ Lparse_function_finish:
   ld(B,R,FUNC_NAME)
   jz(B,64f)
   ld32(c,B,NAME_STRICT)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_strict_binding)
 64:
   mask(A,FUNC_FLAG_ARGUMENTS)
   jz(A,6f)
   ld(B,R,FUNC_FLAGS)
   mask(B,FUNC_FLAG_FIELD)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_field_arguments_token)
   invoke(Lparse_arguments_binding)
 6:
   invoke(Lparse_scope_close)
@@ -907,7 +909,7 @@ Lparse_arguments_binding:
   // A strict function cannot declare a binding named arguments.
   ld(E,R,FUNC_FLAGS)
   mask(E,FUNC_FLAG_STRICT)
-  jnz(E,Lcompile_reject)
+  jnz(E,Lreject_strict_arguments)
   // A parameter of that name hides the object.
   ld32(e,D,VAR_KIND)
   cmp E,VAR_PARAM

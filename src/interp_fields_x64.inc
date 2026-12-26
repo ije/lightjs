@@ -816,7 +816,7 @@ Linterp_super_value:
   add J,IC_GET-4
   tagged T,1
   cmp C,T
-  je Lthrow_type_error
+  je Lthrow_super_value
   mov A,[K+FRAME_THIS]
   call Llookup_receiver
   jmp Linterp_result
@@ -1251,8 +1251,12 @@ Linterp_set_denied:
   cmp D,-1
   jne Linterp_dispatch
   cmp dword ptr [J-8],0
-  jne Lthrow_type_error
-  jmp Linterp_dispatch
+  je Linterp_dispatch
+  sub J,IC_SET
+  interp_reg C
+  interp_const B
+  add J,IC_SET-4
+  jmp Lthrow_denied
 Linterp_op_SetKeyedStrict:
 Linterp_op_SetKeyed:
   movsx T,word ptr [J]
@@ -1272,9 +1276,13 @@ Linterp_op_SetKeyed:
   cmp D,-1
   jne Linterp_dispatch
   cmp word ptr [J-6],OP_SetKeyedStrict
-  je Lthrow_type_error
+  je 1f
   mov B,[K+FRAME_CONSTS]
   mov B,[B+CODE_HDR_DESC]
   cmp qword ptr [B+FNDESC_STRICT],0
-  jne Lthrow_type_error
-  jmp Linterp_dispatch
+  je Linterp_dispatch
+1:
+  sub J,4
+  interp_reg C
+  interp_reg B
+  jmp Lthrow_denied

@@ -23,7 +23,7 @@ Lregexp_property_escape:
   eq Lregexp_identity
   rx_unit(a,P)
   cmp A,123
-  ne Lregexp_invalid
+  ne Lregexp_bad_property
   plus(P,2)
   entry
   keep(B,E)
@@ -72,7 +72,7 @@ Lregexp_find_property:
   cmp H,4
   eq 6f
   cmp H,0
-  ne Lregexp_invalid
+  ne Lregexp_bad_property
   ld(A,K,8)
   mask(A,REGEXP_V)
   cmp A,0
@@ -113,7 +113,7 @@ Lregexp_find_property:
   cmp H,4
   ne 3f
   cmp C,112
-  ne Lregexp_invalid
+  ne Lregexp_bad_property
   imm(A,REGEXP_EMOJI)
   jump 1f
 3:

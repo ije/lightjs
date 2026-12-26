@@ -48,7 +48,7 @@ Ldelete_element:
 Ldelete_object:
   imm(C,ObjTag)
   cmp B,C
-  lo Lthrow_type_error
+  lo Lthrow_to_object
   mov C,B
   mov B,A
   mov D,C

@@ -94,7 +94,7 @@ Lcalendar_shift:
   plus(D,C)
   shlq(C,1)
   cmp D,C
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   keep(G,A)
   ld(B,R,TEMPORAL_CAL)
   untag B

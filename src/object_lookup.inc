@@ -420,7 +420,7 @@ Llookup_result:
   ld(A,D,PROP_VALUE)
   tagged F,ArrayHole
   cmp A,F
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized_property
   mov F,E
   minus(F,S)
   cmp F,SCRIPT_SIZE

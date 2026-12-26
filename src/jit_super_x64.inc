@@ -65,8 +65,8 @@ Ljit_enter_constructor:
   call Lcallable
   je 2f
   cmp A,F
-  je Lthrow_reference_error
-  jmp Lthrow_type_error
+  je Lthrow_this_missing
+  jmp Lthrow_derived_result
 2:
   leave
 1:

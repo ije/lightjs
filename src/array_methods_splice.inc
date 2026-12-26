@@ -75,7 +75,7 @@ Larray_check_size:
   plus(A,C)
   imm(D,0x1fffffffffffff)
   cmp A,D
-  hi Lthrow_type_error
+  hi Lthrow_array_size
   st(A,R,ARRAY_METHOD_POS)
   ld(D,R,ARRAY_METHOD_ID)
   cmp D,ARRAY_METHOD_unshift
@@ -258,7 +258,7 @@ Larray_shift_tail:
 Larray_spliced:
   imm(B,0xffffffff)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_array_length
   invoke(Larray_new)
   st(A,R,ARRAY_METHOD_OUT)
   // Copy the elements before and after the insertions of a plain array.
@@ -366,7 +366,7 @@ Larray_spread:
   plus(B,A)
   imm(D,0x1fffffffffffff)
   cmp B,D
-  hi Lthrow_type_error
+  hi Lthrow_array_size
   mov D,A
   // Without indexed prototypes or accessors, copy the dense part as a
   // block and visit only the indices a sparse source defines.

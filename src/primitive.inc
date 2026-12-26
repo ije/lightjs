@@ -15,7 +15,7 @@ Lprimitive_proto:
   minus(B,A)
   plus(B,1)
   cmp B,1
-  ls Lthrow_type_error
+  ls Lthrow_to_object
   big_test A,B
   eq Lbigint_proto
   tagged B,3
@@ -269,7 +269,7 @@ Lprimitive_methods:
   lo 1f
   imm(B,FnTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_primitive_receiver
   untag A
   ld(A,A,BOX_VALUE)
 1:
@@ -277,7 +277,7 @@ Lprimitive_methods:
   lo 1f
   imm(B,Tag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_primitive_receiver
   invoke(Ldecimal_method)
   jump Ldispatch_done
 1:
@@ -299,7 +299,7 @@ Lprimitive_methods:
   mov H,A
   minus(H,B)
   cmp H,1
-  hi Lthrow_type_error
+  hi Lthrow_primitive_receiver
   cmp C,NativeBoolText
   ne Ldispatch_done
   jump 6f
@@ -308,11 +308,11 @@ Lprimitive_methods:
   ne 4f
   imm(B,Tag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_primitive_receiver
   jump 5f
 4:
   big_test A,B
-  ne Lthrow_type_error
+  ne Lthrow_primitive_receiver
 5:
   cmp C,NativeNumberLocale
   lo 5f
@@ -334,9 +334,9 @@ Lprimitive_methods:
   mov F,A
   take(A,R)
   cmp F,2
-  lo Lthrow_range_error
+  lo Lthrow_radix
   cmp F,36
-  hi Lthrow_range_error
+  hi Lthrow_radix
   cmp F,10
   eq 6f
   big_test A,B

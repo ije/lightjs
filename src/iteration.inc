@@ -36,6 +36,10 @@ Literation_open:
   cmp C,D
   hs 1f
   mov B,C
+  imm(D,Tag)
+  minus(C,D)
+  cmp C,1
+  ls Lthrow_iteration
   literal Tag+IteratorSymbol
   imm(C,At)
   invoke(Lbinary)
@@ -124,7 +128,7 @@ Literation_open:
 Literation_lookup:
   imm(D,ObjTag)
   cmp C,D
-  lo Lthrow_type_error
+  lo Lthrow_iteration
   literal Tag+IteratorSymbol
   mov B,A
   ld(A,R,16)
@@ -140,7 +144,7 @@ Literation_lookup:
 4:
   cmp D,0
   ne 5f
-  jump Lthrow_type_error
+  jump Lthrow_iteration
 5:
   ld(B,R,16)
 Literation_method:
@@ -186,7 +190,7 @@ Literation_method:
   leave
 5:
 Literation_custom:
-  invoke(Literation_call)
+  invoke(Literation_begin)
   st(A,R,16)
   mov B,A
   addr(A,Literation_next_key)
@@ -203,7 +207,7 @@ Literation_custom:
 // B is the raw array.
 Literation_foreign:
   invoke(Lrealm_find)
-  jz(E,Lthrow_type_error)
+  jz(E,Lthrow_realm)
   ld(A,E,ARRAY_PROTO)
   jz(A,6b)
   keep(E,E)
@@ -375,12 +379,22 @@ Literation_call:
   entry
   invoke(Literation_invoke)
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
+  leave
+// Call an iterator method.
+// In: A = method, B = source, R = record
+Literation_begin:
+  entry
+  invoke(Lcallable)
+  ne Lthrow_iteration_method
+  invoke(Literation_invoke)
+  invoke(Lis_object)
+  lo Lthrow_iterator_type
   leave
 Literation_invoke:
   entry
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   keep(A,B)
   mov B,SP
   imm(A,0)
@@ -407,7 +421,7 @@ Literation_next:
   untag C
   byte(d,C,TYPED_BAD)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(D,R,0)
   ld(E,C,TYPED_COUNT)
   cmp D,E
@@ -603,7 +617,7 @@ Literation_close:
   cmp B,0
   eq Lreturn_value
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
   imm(B,0)
   leave
 
@@ -630,7 +644,7 @@ Literation_return:
   jz(B,1f)
   untag B
   invoke(Lrealm_find)
-  jz(E,Lthrow_type_error)
+  jz(E,Lthrow_realm)
 3:
   ld(C,E,ITER_PROTO)
   jnz(C,4f)

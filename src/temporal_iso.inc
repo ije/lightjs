@@ -51,7 +51,7 @@ Ltemporal_format:
   cmp A,B
   hs 2f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 2:
   invoke(Ltemporal_format_settings)
   mov H,A
@@ -388,7 +388,7 @@ Lduration_format:
 
 Ltemporal_input:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(H,Tag)
   cmp F,2
@@ -420,7 +420,7 @@ Ltemporal_input_options:
   hs 1f
   keep(A,E)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   take(A,E)
   ld(B,R,8)
 1:
@@ -474,7 +474,7 @@ Ltemporal_input_options:
 
 Ltemporal_compare:
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   cmp C,TmDuration
   eq Lduration_compare
   keep(D,C)
@@ -488,7 +488,7 @@ Ltemporal_compare:
   jump Ltemporal_compare_pair
 Ltemporal_equals:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
 Ltemporal_compare_pair:
   keep(B,C)
@@ -570,7 +570,7 @@ Ltemporal_from_options:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   jump 3f
 1:
   imm(B,ArrTag)
@@ -643,7 +643,7 @@ Ltemporal_from_options:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lto_text)
   imm(B,StrTag)
   bits(A,B)

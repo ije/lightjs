@@ -524,6 +524,11 @@ static void errors(void) {
   ljs_free(s);
 }
 
+static const ljs_module *nothing(const char *from, const char *name, void *context) {
+  (void)from, (void)name, (void)context;
+  return NULL;
+}
+
 // The frames of errors are the same in all tiers, and as in V8.
 static void stacks(void) {
   ljs_value out;
@@ -583,6 +588,25 @@ static void stacks(void) {
   CHECK(!eval(s, "JSON.stringify([__ljsStack(undefined, 1), eval('__ljsStack()')[0]])", &out) && is_text(out, "[[[\"\",\"test\",1,17,4]],[\"eval\",\"<anonymous>\",1,1,12]]"));
   CHECK(!eval(s, "function h() { return __ljsStack(undefined, 9, f2) } function f2() { return h() } JSON.stringify(f2())", &out) && is_text(out, "[[\"\",\"test\",1,98,4]]"));
   CHECK(!eval(s, "'' + [__ljsStack({}), __ljsStack(1), Object.hasOwn(f(), 'stack'), 'stack' in Error.prototype]", &out) && is_text(out, ",,false,true"));
+
+  // The text names the source expression, and a syntax error has its own place.
+  static const char *const subjects[][2] = {
+    {"const u = undefined, o = {a: {b: 1}, f: () => o}; o.a . b (1)", "o.a.b is not a function"}, {"o.f(')', 1).x()", "o.f(...).x is not a function"},
+    {"(o.a)['b']()", "o.a.b is not a function"}, {"new o.a.b(1)", "o.a.b is not a constructor"}, {"o.a.x.y()", "Cannot read properties of undefined (reading 'y')"},
+    {"for (const x of o.a);", "o.a is not iterable"}, {"{ const [x] = o.f() }", "o.f is not a function or its return value is not iterable"},
+    {"{ late; let late }", "Cannot access 'late' before initialization"}, {"{ late += 1; let late }", "Cannot access 'late' before initialization"}, {"class S { m() { super.zz() } } new S().m()", "(intermediate value).zz is not a function"},
+    {"function hot(f) { return f.g(1) }\nfor (let i = 0; i < 100000; i++) hot({g: () => i}); hot({})", "f.g is not a function"},
+  };
+  for (size_t i = 0; i < sizeof subjects / sizeof *subjects; i++) {
+    char text[256];
+    snprintf(text, sizeof text, "Error: %s\n    at ", subjects[i][1]);
+    CHECK(eval(s, subjects[i][0], &out) == LJS_THROWN && strstr(out.data, text));
+  }
+  CHECK(eval(s, "let one = 'é';\nlet  one", &out) == LJS_THROWN && is_text(out, "SyntaxError: Identifier 'one' has already been declared\n    at test:2:6"));
+  CHECK(!eval(s, "try { eval('\\n+') } catch (e) { JSON.stringify(__ljsStack(e)) }", &out) && is_text(out, "[[\"\",\"<anonymous>\",2,2,20],[\"\",\"test\",1,7,4]]"));
+  ljs_script *bad;
+  CHECK(ljs_compile(&bad, "1;\nlet a, a", NULL) == LJS_INVALID && strstr(ljs_compile_error(), "declared\n    at <anonymous>:2:8"));
+  CHECK(ljs_compile_module(&bad, &(ljs_module){"app:main", "import 'x'", 0}, NULL, nothing, NULL, NULL) == LJS_RESOLUTION && !strcmp(ljs_compile_error(), "SyntaxError: Cannot load the module 'x'"));
 
   // Own stacks are for each realm.
   ljs_script *page = ljs_new_realm(s, NULL);
@@ -696,6 +720,76 @@ static void modules(void) {
   CHECK(!ljs_compile_module(&s, &main, NULL, load, load, NULL));
   CHECK(ljs_start(s, &out) == LJS_THROWN && !strncmp(out.data, "Error: top", 10));
   CHECK(!eval(s, "1", &out) && ljs_poll(s, NULL) == LJS_OK);
+  ljs_free(s);
+}
+
+static const ljs_module *load_link(const char *from, const char *name, void *context) {
+  static const ljs_module importer = {"importer", "import {x} from 'empty'", 0}, empty = {"empty", "", 0};
+  (void)from, (void)context;
+  return strcmp(name, "empty") ? &importer : &empty;
+}
+
+// The texts of errors are those of V8.
+static void messages(void) {
+  static const struct { const char *source, *message; } cases[] = {
+    {"undefined.foo", "TypeError: Cannot read properties of undefined (reading 'foo')"},
+    {"null[Symbol.iterator] = 1", "TypeError: Cannot set properties of null (setting 'Symbol(Symbol.iterator)')"},
+    {"missing", "ReferenceError: missing is not defined"},
+    {"const c = 1; c = 2", "TypeError: Assignment to constant variable."},
+    {"[1].map(2)", "TypeError: number 2 is not a function"},
+    {"new Map([1])", "TypeError: Iterator value 1 is not an entry object"},
+    {"Map.prototype.get.call({})", "TypeError: Method Map.prototype.get called on incompatible receiver #<Object>"},
+    {"class A { #x; static f(o) { return o.#x } } A.f({})",
+      "TypeError: Cannot read private member #x from an object whose class did not declare it"},
+    {"class B {} B()", "TypeError: Class constructor B cannot be invoked without 'new'"},
+    {"new class extends Object { constructor() {} }",
+      "ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor"},
+    {"(function f() { f() })()", "RangeError: Maximum call stack size exceeded"},
+    {"[].length = -1", "RangeError: Invalid array length"},
+    {"1n + 1", "TypeError: Cannot mix BigInt and other types, use explicit conversions"},
+    {"`${Symbol()}`", "TypeError: Cannot convert a Symbol value to a string"},
+    {"'use strict'; Object.freeze({x: 1}).x = 2", "TypeError: Cannot assign to read only property 'x' of object '#<Object>'"},
+    {"'use strict'; delete Object.freeze({x: 1}).x", "TypeError: Cannot delete property 'x' of #<Object>"},
+    {"Object.defineProperty(Object.freeze({}), 'x', {})", "TypeError: Cannot define property x, object is not extensible"},
+    {"'use strict'; new Proxy({}, {set() {}}).x = 1", "TypeError: 'set' on proxy: trap returned falsish for property 'x'"},
+    {"'x' in 'y'", "TypeError: Cannot use 'in' operator to search for 'x' in y"},
+    {"JSON.parse('{a}')", "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"},
+    {"JSON.parse('[1')", "SyntaxError: Expected ',' or ']' after array element in JSON at position 2 (line 1 column 3)"},
+    {"JSON.parse('a')", "SyntaxError: Unexpected token 'a', \"a\" is not valid JSON"},
+    {"new RegExp('(')", "SyntaxError: Invalid regular expression: /(/: Unterminated group"},
+    // Getters and toString of the values do not run.
+    {"var ran = 0; try { [1].map({get name() { ran = 1 }, toString() { ran = 1 }}) } catch { } if (ran) throw 1; null.x",
+      "TypeError: Cannot read properties of null (reading 'x')"},
+    // Syntax errors
+    {"let = = 1", "SyntaxError: Unexpected token '='"},
+    {"f(", "SyntaxError: Unexpected end of input"},
+    {"f(1 2)", "SyntaxError: missing ) after argument list"},
+    {"a b", "SyntaxError: Unexpected identifier 'b'"},
+    {"let twice; let twice", "SyntaxError: Identifier 'twice' has already been declared"},
+    {"const none", "SyntaxError: Missing initializer in const declaration"},
+    {"1 = 2", "SyntaxError: Invalid left-hand side in assignment"},
+    {"'use strict'; let public", "SyntaxError: Unexpected strict mode reserved word"},
+    {"break far", "SyntaxError: Undefined label 'far'"},
+    {"class C { m() { this.#no } }", "SyntaxError: Private field '#no' must be declared in an enclosing class"},
+    {"import a from 'a'", "SyntaxError: Cannot use import statement outside a module"},
+    {"() => { await 1 }", "SyntaxError: await is only valid in async functions and the top level bodies of modules"},
+  };
+  ljs_value out;
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+    ljs_script *s = start("0");
+    size_t length = strlen(cases[i].message);
+    CHECK(eval(s, cases[i].source, &out) == LJS_THROWN);
+    int same = !strncmp(out.data, cases[i].message, length) && (!out.data[length] || out.data[length] == '\n');
+    if (!same) printf("%s: %s\n", cases[i].source, out.data);
+    CHECK(same);
+    ljs_free(s);
+  }
+  // An import without a binding, found while the graph links.
+  ljs_script *s;
+  ljs_module main = {"main", "globalThis.later = n => import(n).catch(e => { globalThis.text = e.message }); 0", 0};
+  CHECK(!ljs_compile_module(&s, &main, NULL, load_link, NULL, NULL) && !ljs_start(s, NULL));
+  CHECK(!ljs_call(s, "later", &STRING("importer"), 1, NULL) && !ljs_poll(s, NULL));
+  CHECK(!eval(s, "text", &out) && is_text(out, "The requested module 'empty' does not provide an export named 'x'"));
   ljs_free(s);
 }
 
@@ -848,7 +942,7 @@ static void analysis(void) {
     {1, "function f() { return <T\n>x }", 22, "assertion"},
     {0, "a b", 2, NULL}, {0, "let x: = 1", 7, NULL}, {0, "import a from b", 14, NULL}, {0, "f<T>()", 6, NULL},
     {0, "import 'a'; a b", 14, NULL}, {0, "return 1; import 'a'", 0, NULL}, {0, "<a/>", 4, NULL},
-    {LJS_ANALYZE_MODULE, "return", 0, NULL}, {LJS_ANALYZE_SCRIPT, "import 'a'", 7, NULL},
+    {LJS_ANALYZE_MODULE, "return", 0, NULL}, {LJS_ANALYZE_SCRIPT, "import 'a'", 0, NULL},
   };
   for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
     int status = ljs_analyze(&a, bad[i].source, bad[i].flags, &offset, &message);
@@ -1947,7 +2041,7 @@ static void snapshots(void) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
-    {"errors", errors}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
+    {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };

@@ -78,7 +78,7 @@ Lintl_duration_unit:
   cmp D,117
   eq 4f
   cmp F,0
-  ne Lthrow_range_error
+  ne Lthrow_duration_style
   jump 5f
 4:
   cmp F,0
@@ -124,7 +124,7 @@ Lintl_duration_unit:
   untag A
   byte(a,A,1)
   cmp A,108
-  eq Lthrow_range_error
+  eq Lthrow_duration_style
 8:
   leave
 

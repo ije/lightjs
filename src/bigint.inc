@@ -44,14 +44,14 @@
 // Keep the low N bits, then sign-extend or zero-extend the partial word.
 Lbigint_bits:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_undefined_bigint
   ld(A,D,-16)
   keep(C,D)
   keep(F,F)
   invoke(Lbuffer_index)
   take(F,B)
   cmp F,2
-  lo Lthrow_type_error
+  lo Lthrow_undefined_bigint
   ld(D,SP,8)
   st(A,SP,8)
   ld(A,D,-32)
@@ -325,7 +325,7 @@ Lbigint_pack_sized:
   imm(D,-1)
   low32 D
   cmp E,D
-  ne Lthrow_range_error
+  ne Lthrow_bigint_size
 1:
   ld(B,S,BIG_N)
   plus(B,A)
@@ -397,7 +397,7 @@ Lvalue_cell:
 Lbigint_size:
   imm(D,BIG_WORDS)
   cmp C,D
-  hi Lthrow_range_error
+  hi Lthrow_bigint_size
   shlq(C,3)
   st(C,S,BIG_N)
   ld(A,S,HEAP)

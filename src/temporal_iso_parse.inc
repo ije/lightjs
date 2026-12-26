@@ -5,7 +5,7 @@ Liso_read:
   byte(c,B,0)
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   calendar_mul A,10
   plus(A,C)
   plus(B,1)
@@ -29,7 +29,7 @@ Liso_read_fraction:
   cmp C,9
   hi 2f
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   calendar_mul A,10
   plus(A,C)
   plus(B,1)
@@ -37,7 +37,7 @@ Liso_read_fraction:
   jump 1b
 2:
   cmp D,9
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
 3:
   cmp D,0
   eq 4f
@@ -112,11 +112,11 @@ Ltemporal_parse:
   byte(c,D,0)
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   byte(c,D,1)
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   plus(D,2)
   byte(c,D,0)
   cmp E,4
@@ -149,7 +149,7 @@ Ltemporal_parse:
   hi Liso_only_time
   ld(A,R,144)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   jump 3f
 1:
   keep(B,A)
@@ -166,7 +166,7 @@ Ltemporal_parse:
   hi 5f
   ld(A,R,144)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   take(B,D)
   jump Liso_short_month
 5:
@@ -211,7 +211,7 @@ Ltemporal_parse:
   cmp E,45
   ne 5f
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   imm(E,0)
   minus(E,A)
   mov A,E
@@ -244,7 +244,7 @@ Ltemporal_parse:
   cmp E,45
   ne 8f
   cmp C,45
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   plus(B,1)
 8:
   iso_read 2
@@ -257,9 +257,9 @@ Ltemporal_parse:
   cmp C,32
   eq Liso_time_designator
   cmp F,TmTime
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp F,TmInstantCtor
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   jump Liso_annotations
 
 Liso_short_month:
@@ -337,11 +337,11 @@ Liso_offset:
   ne 2f
 1:
   cmp F,TmInstantCtor
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
   mov C,G
   mask(C,512)
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   bits(G,6)
   plus(B,1)
   jump Liso_annotations
@@ -360,7 +360,7 @@ Liso_read_offset:
   plus(B,1)
   iso_read 2
   cmp A,23
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov E,A
   calendar_mul E,60
   byte(c,B,0)
@@ -376,7 +376,7 @@ Liso_read_offset:
 5:
   iso_read 2
   cmp A,59
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   plus(E,A)
   byte(c,B,0)
   mov D,G
@@ -395,7 +395,7 @@ Liso_read_offset:
   iso_read 2
   bits(G,128)
   cmp A,59
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   calendar_mul E,60
   plus(E,A)
   calendar_mul E,1000000000
@@ -424,7 +424,7 @@ Liso_annotations:
   cmp C,0
   eq Liso_parsed
   cmp C,91
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   plus(B,1)
   byte(c,B,0)
   imm(E,0)
@@ -438,27 +438,27 @@ Liso_annotations:
 2:
   byte(c,B,0)
   cmp C,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp C,93
   eq 4f
   cmp C,61
   ne 3f
   cmp H,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   mov H,B
 3:
   plus(B,1)
   jump 2b
 4:
   cmp B,D
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   plus(B,1)
   cmp H,0
   ne 6f
   mov A,G
   mask(A,24)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   bits(G,8)
   cmp F,TmZoned
   eq 4f
@@ -474,10 +474,10 @@ Liso_annotations:
   invoke(Liso_read_offset)
   mask(G,128)
   cmp G,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   byte(c,B,0)
   cmp C,93
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   take(B,G)
   jump Liso_annotations
 2:
@@ -495,7 +495,7 @@ Liso_annotations:
   cmp C,95
   eq 1f
   cmp H,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp C,93
   eq Liso_annotations
   cmp C,47
@@ -506,7 +506,7 @@ Liso_annotations:
   eq 1f
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 1:
   imm(H,1)
   jump 3b
@@ -526,14 +526,14 @@ Liso_annotations:
   cmp T,25
   ls 2f
   cmp A,D
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp C,61
   eq 3f
   cmp C,45
   eq 2f
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 2:
   plus(A,1)
   jump 1b
@@ -552,13 +552,13 @@ Liso_annotations:
   ls 3b
   byte(t,A,-1)
   cmp T,45
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp T,61
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp C,45
   eq 3b
   cmp C,93
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   mov A,H
   minus(A,D)
   cmp A,4
@@ -588,19 +588,19 @@ Liso_annotations:
   mov A,G
   mask(A,32)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   jump Liso_annotations
 7:
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   jump Liso_annotations
 8:
   mov A,B
   minus(A,D)
   cmp A,64
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   keep(B,G)
   keep(F,H)
   keep(D,A)
@@ -662,14 +662,14 @@ Liso_parsed:
   ld(B,R,TEMPORAL_M)
   minus(B,1)
   cmp B,11
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   plus(B,1)
   invoke(Ldays_in_month)
   ld(C,R,TEMPORAL_D)
   cmp C,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp C,A
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   imm(A,1972)
   st(A,R,TEMPORAL_Y)
   jump 2f
@@ -703,7 +703,7 @@ Liso_parsed:
   eq 3f
   mask(G,256)
   cmp G,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   cmp F,TmMonthDay
   eq Lcalendar_month_day
   invoke(Lcalendar_month_start)
@@ -725,7 +725,7 @@ Liso_parsed:
   mov A,G
   mask(A,8)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   mov A,G
   mask(A,1)
   cmp A,0
@@ -740,7 +740,7 @@ Liso_parsed:
 1:
   mask(G,2)
   cmp G,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   ld(B,R,TEMPORAL_OFFSET)
   imm(A,0)
   st(A,R,TEMPORAL_OFFSET)
@@ -803,7 +803,7 @@ Lduration_parse:
 3:
   bits(C,32)
   cmp C,112
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   plus(B,1)
   imm(F,0)
   imm(H,0)
@@ -813,19 +813,19 @@ Lduration_component:
   cmp C,116
   ne 1f
   cmp F,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   imm(F,4)
   plus(B,1)
 1:
   byte(c,B,0)
   minus(C,48)
   cmp C,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   imm(E,0)
 2:
   literal 900719925474099
   cmp E,A
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   calendar_mul E,10
   plus(E,C)
   plus(B,1)
@@ -842,7 +842,7 @@ Lduration_component:
   jump 4f
 3:
   cmp F,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   invoke(Liso_read_fraction)
 4:
   byte(c,B,0)
@@ -860,13 +860,13 @@ Lduration_component:
   cmp T,C
   eq 6f
   cmp D,4
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp D,7
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   jump 5b
 6:
   cmp D,H
-  ls Lthrow_range_error
+  ls Lthrow_temporal_range
   mov H,D
   shlq(D,3)
   plus(D,R)
@@ -875,7 +875,7 @@ Lduration_component:
   cmp A,0
   negv 9f
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   cmp H,5
   ne 7f
   calendar_mul A,60

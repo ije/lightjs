@@ -142,7 +142,7 @@ Lrealm_array_proto:
   untag B
   invoke(Lrealm_find)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_realm
   keep(S,K)
   mov S,E
   mov K,S
@@ -244,7 +244,7 @@ Lrealm_reflect:
   ne 2f
   ld(E,B,56)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_realm
   ld(B,B,48)
   jump 1b
 2:
@@ -347,7 +347,7 @@ Lrealm_invoke:
   untag B
   invoke(Lrealm_find)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_realm
   ld(C,B,8)
   addr(F,Lrealm_descriptor)
   cmp C,F
@@ -413,9 +413,9 @@ Lrealm_resume:
   take(S,H)
   take(K,P)
   cmp F,RefErr
-  eq Lthrow_reference_error
+  eq Lthrow_this_missing
   cmp F,TypeErr
-  eq Lthrow_type_error
+  eq Lthrow_derived_result
   cmp F,0
   ne Lraise
   leave

@@ -24,7 +24,7 @@ Linterp_decorate:
   plus(T,STACK_BUDGET)
   minus(T,H)
   cmp T,BP
-  lo Lthrow_limit
+  lo Lthrow_stack
   keep(E,F)
 1:
   ld(E,D,-8)
@@ -129,7 +129,7 @@ Linterp_super_set:
   ld16(c,J,0)
   plus(J,2)
   mask(C,D)
-  jnz(C,Lthrow_type_error)
+  jnz(C,Lthrow_denied_super)
   jump Linterp_dispatch
 
 // Finish the instruction after a super().
@@ -144,17 +144,17 @@ Linterp_bind_this:
   hs 2f
   st(J,S,INTERP_PC)
   cmp R,E
-  eq Lthrow_reference_error
+  eq Lthrow_this_missing
   imm(D,Tag)
   cmp R,D
-  eq Lthrow_reference_error
-  jump Lthrow_type_error
+  eq Lthrow_this_missing
+  jump Lthrow_derived_result
 2:
   ld(D,K,FRAME_THIS)
   this_unbound D,E
   eq 3f
   st(J,S,INTERP_PC)
-  jump Lthrow_reference_error
+  jump Lthrow_super_twice
 3:
   st(A,K,FRAME_THIS)
   mov R,A
@@ -167,11 +167,11 @@ Linterp_check_this:
   interp_next
 1:
   st(J,S,INTERP_PC)
-  jump Lthrow_reference_error
+  jump Lthrow_this_missing
 
 Linterp_super_homeless:
   st(J,S,INTERP_PC)
-  jump Lthrow_reference_error
+  jump Lthrow_super_home
 
 // Leave the only initializer function of the class in R, or run all of them.
 Linterp_class_fields:
@@ -231,7 +231,7 @@ Linterp_super_call:
   shlq(C,4)
   minus(E,C)
   cmp E,BP
-  lo Lthrow_limit
+  lo Lthrow_stack
   mov C,A
   jz(C,2f)
 1:

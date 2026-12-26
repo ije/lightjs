@@ -62,14 +62,14 @@ Lparse_assign:
   jnz(A,Lparse_assign_analyzed)
 Lparse_assign_body:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   cmp K,TOK_YIELD
   ne 10f
   ld(A,S,PARSE_FN)
   ld(A,A,FUNC_FLAGS)
   mov B,A
   mask(B,FUNC_FLAG_PARAMETERS)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_yield_parameter)
   mov B,A
   mask(B,FUNC_FLAG_GENERATOR)
   jz(B,Lcompile_reject)
@@ -175,9 +175,9 @@ Lparse_assign_body:
   invoke(Lparse_function)
 16:
   cmp K,61
-  eq Lcompile_reject
+  eq Lreject_arrow
   cmp K,TOK_ASSIGN_OP
-  eq Lcompile_reject
+  eq Lreject_arrow
   leave
 3:
 Lparse_assign_tail:
@@ -208,21 +208,21 @@ Lparse_assign_tail:
   cmp B,AST_SUPER_GET
   eq 2f
   cmp B,AST_CHAIN
-  eq Lcompile_reject
+  eq Lreject_assign
   cmp B,AST_CALL
   ne 12f
   mov C,R
   minus(C,TOK_OR)
   cmp C,TOK_NULLISH-TOK_OR
-  ls Lcompile_reject
+  ls Lreject_assign
   invoke(Lparse_call_target_check)
   jump 2f
 12:
-  jnz(R,Lcompile_reject)
+  jnz(R,Lreject_assign)
   cmp B,AST_ARRAY
   eq 11f
   cmp B,AST_OBJECT
-  ne Lcompile_reject
+  ne Lreject_assign
 11:
   imm(B,-1)
   invoke(Lparse_pattern)
@@ -239,7 +239,7 @@ Lparse_assign_tail:
   mov A,R
 9:
   cmp K,TOK_ARROW
-  eq Lcompile_reject
+  eq Lreject_arrow
   leave
 
 // Record that an arrow starts at R. The first one reserves the map.
@@ -366,7 +366,7 @@ Lparse_binary:
   mov R,A
   invoke(Llex_next)
   cmp K,TOK_IN
-  ne Lcompile_reject
+  ne Lreject_private_node
   mov A,R
   jump Lparse_binary_next
 11:
@@ -374,7 +374,7 @@ Lparse_binary:
   minus(B,TOK_NAME)
   cmp B,TOK_STRING-TOK_NAME
   hi 12f
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   invoke(Lparse_postfix)
   jump Lparse_binary_next
 12:
@@ -447,9 +447,9 @@ Lparse_binary_next:
   cmp D,B
   eq 53f
   cmp D,TOK_NULLISH
-  eq Lcompile_reject
+  eq Lreject_nullish
   cmp B,TOK_NULLISH
-  eq Lcompile_reject
+  eq Lreject_nullish
 53:
   cmp C,A
   eq 8f
@@ -564,20 +564,20 @@ Lparse_await_flags:
 // Preserves: S, R
 Lparse_unary:
   entry
-  check_stack 0,Lcompile_limit
+  check_stack 0,Lcompile_deep
   cmp K,TOK_AWAIT
   ne 10f
   invoke(Lparse_await_flags)
   mask(A,FUNC_FLAG_ASYNC+FUNC_FLAG_PARAMETERS)
   imm(B,FUNC_FLAG_ASYNC)
   cmp A,B
-  ne Lcompile_reject
+  ne Lreject_await_outside
   parse_node AST_AWAIT,24
   mov R,A
   invoke(Llex_next)
   invoke(Lparse_unary)
   cmp K,TOK_POW
-  eq Lcompile_reject
+  eq Lreject_unary_power
   st(A,R,AST_A)
   mov A,R
   leave
@@ -623,7 +623,7 @@ Lparse_unary_operator:
   invoke(Lparse_unary)
   // Only an update expression or a parenthesized unary can precede **.
   cmp K,TOK_POW
-  eq Lcompile_reject
+  eq Lreject_unary_power
   st(A,R,AST_B)
   mov A,R
   leave
@@ -652,7 +652,7 @@ Lparse_target:
   cmp B,AST_CALL
   eq Lparse_call_target_check
   cmp B,AST_INDEX
-  ne Lcompile_reject
+  ne Lreject_target
 1:
   ret
 Lparse_call_target_check:
@@ -660,12 +660,12 @@ Lparse_call_target_check:
   jz(C,1f)
   ld32(c,C,AST_KIND)
   cmp C,AST_TEMPLATE
-  eq Lcompile_reject
+  eq Lreject_target
 1:
   ld(C,S,PARSE_FN)
   ld(C,C,FUNC_FLAGS)
   mask(C,FUNC_FLAG_STRICT)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_target)
   ret
 
 Lparse_postfix:

@@ -44,7 +44,7 @@ Linterp_super_store:
   ldr x9,[x9,CODE_HDR_DESC]
   ldr w9,[x9,FNDESC_STRICT]
   tst D,x9
-  b.NE Lthrow_type_error
+  b.NE Lthrow_denied_super
   mov ACC,JS_TAG
   add PC,PC,IC_SETTER
   interp_next

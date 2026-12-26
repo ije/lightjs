@@ -678,7 +678,7 @@ Lbigint_mixed:
   cmp R,LessEq
   eq 1f
   cmp R,MoreEq
-  ne Lthrow_type_error
+  ne Lthrow_mixed_bigint
 1:
   big_test B,D
   eq 3f

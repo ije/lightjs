@@ -37,8 +37,8 @@ Lgen_place:
   ld(D,S,ARENA)
   imm(E,GEN_PLACES)
   plus(D,E)
-  // Bit 31 marks parentheses. Some of them hide the position.
-  imm(B,0x7fffffff)
+  // The high bits mark parentheses and appends. Some nodes have no position.
+  imm(B,0x1fffffff)
   mask(A,B)
   cmp A,B
   eq 9f

@@ -159,10 +159,10 @@ Literator_method:
 2:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_receiver
   ld(B,S,ITER_PROTO)
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_receiver
   mov E,C
   mov C,A
   imm(A,Tag)
@@ -201,7 +201,7 @@ Literator_dispatch:
   cmp C,IterConcat
   eq Literator_concat
   cmp C,IteratorCtor
-  eq Lthrow_type_error
+  eq Lthrow_needs_new_ref
   cmp C,IterFrom
   eq Literator_from
   cmp C,IterString
@@ -227,7 +227,7 @@ Literator_string:
   mov E,A
   minus(E,B)
   cmp E,1
-  ls Lthrow_type_error
+  ls Lthrow_string_iterator
   invoke(Larray_string)
   keep(A,A)
   imm(B,64)
@@ -247,11 +247,11 @@ Literator_string:
 Literator_string_next:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_string_next
   untag A
   ld(C,A,8)
   cmp C,IterStringNext
-  ne Lthrow_type_error
+  ne Lthrow_string_next_raw
   mov B,A
   plus(B,32)
   invoke(Literation_next)
@@ -262,13 +262,13 @@ Literator_string_next:
 
 Literator_from:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_iterator_from
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
   hs 1f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_from
 1:
   minus(SP,32)
   mov B,SP
@@ -299,11 +299,11 @@ Literator_from:
 Literator_wrapper:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_receiver
   untag A
   ld(B,A,8)
   cmp B,IterWrapNext
-  ne Lthrow_type_error
+  ne Lthrow_receiver_raw
   ld(B,A,ITER_HELPER_SRC)
   cmp C,IterWrapNext
   ne 1f
@@ -324,7 +324,7 @@ Literator_wrapper:
   ls Literator_finished
 2:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   keep(A,B)
   mov B,SP
   imm(A,0)
@@ -364,7 +364,7 @@ Literator_record:
   entry
   mov R,B
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_from
   st(A,R,16)
   mov B,A
   addr(A,Literation_next_key)
@@ -381,7 +381,7 @@ Literator_start:
   entry
   check_stack
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_receiver
   minus(SP,ITER_HELPER_SIZE)
   mov R,SP
   st(A,R,ITER_HELPER_SRC)
@@ -457,7 +457,7 @@ Literator_start:
 6:
   imm(B,Tag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_iterator_argument
   imm(B,Inf)
   cmp A,B
   eq Literation_positive_infinity
@@ -465,15 +465,15 @@ Literator_start:
   shlq(B,1)
   imm(D,0xffe0000000000000)
   cmp B,D
-  hi Lthrow_type_error
+  hi Lthrow_iterator_argument
   ne 6f
   cmp C,IterIncludes
-  eq Lthrow_range_error
-  jump Lthrow_type_error
+  eq Lthrow_positive
+  jump Lthrow_iterator_argument
 6:
   imm(D,0x8680000000000000)
   cmp B,D
-  hs Lthrow_range_error
+  hs Lthrow_positive
   keep(A,C)
   invoke(Larray_integer)
   take(B,C)
@@ -482,17 +482,17 @@ Literator_start:
   shlq(E,1)
   shlq(B,1)
   cmp E,B
-  ne Lthrow_type_error
+  ne Lthrow_iterator_argument
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_positive_integer
   cmp C,IterIncludes
   eq 9f
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_positive_integer
   mov B,A
   shrq(B,32)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_positive_integer
   st(A,R,ITER_HELPER_ARG)
   cmp C,IterWindows
   ne 8f
@@ -502,10 +502,10 @@ Literator_start:
   eq 8f
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_iterator_argument
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_iterator_argument
   untag A
   addr(B,Literator_only_full)
   system(strcmp)
@@ -516,13 +516,13 @@ Literator_start:
   addr(B,Literator_allow_partial)
   system(strcmp)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_iterator_argument
   imm(A,1)
   st(A,R,ITER_HELPER_INNER)
   jump 8f
 Literation_positive_infinity:
   cmp C,IterIncludes
-  ne Lthrow_type_error
+  ne Lthrow_iterator_argument
   imm(A,0x1fffffffffffff)
 9:
   st(A,R,ITER_HELPER_INDEX)
@@ -533,20 +533,20 @@ Literation_positive_infinity:
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
-  hi Lthrow_range_error
+  hi Lthrow_positive
   eq 7f
   imm(C,0x8680000000000000)
   cmp B,C
-  hs Lthrow_range_error
+  hs Lthrow_positive
 7:
   invoke(Larray_integer)
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_positive_integer
   ld(C,R,ITER_HELPER_OP)
   cmp C,IterChunks
   lo 3f
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_positive_integer
 3:
   st(A,R,ITER_HELPER_ARG)
 8:
@@ -592,7 +592,7 @@ Literator_done:
 Literator_bad:
   addr(A,Literator_abrupt)
   protect
-  jump Lthrow_type_error
+  jump Lthrow_iterator_callback
 Literator_abrupt:
   ld(C,R,ITER_HELPER_SRC)
   ld(D,R,ITER_HELPER_KIND)

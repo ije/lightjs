@@ -108,7 +108,7 @@ Lgenerator_create:
 Lgenerator_method:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_generator_receiver
   untag A
   ld(B,A,8)
   addr(E,Lgenerator_name)
@@ -116,7 +116,7 @@ Lgenerator_method:
   eq 1f
   addr(E,Lasync_gen_name)
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_generator_receiver_raw
 1:
   mov B,A
   imm(A,Tag)
@@ -126,7 +126,7 @@ Lgenerator_method:
 1:
   ld(E,B,GENERATOR_STATE)
   cmp E,GENERATOR_RUNNING
-  eq Lthrow_type_error
+  eq Lthrow_generator_running
   cmp E,GENERATOR_SUSPENDED
   eq 4f
   // A return or throw before the first next never enters the body.
@@ -248,7 +248,7 @@ Lgenerator_step:
   cmp C,NativeReturn
   eq 2f
   cmp C,NativeThrow
-  eq Lthrow_type_error
+  eq Lthrow_iterator_throw
   invoke(Literation_next)
   cmp B,0
   ne 1f
@@ -324,18 +324,18 @@ Lgenerator_step:
   cmp D,5
   eq 5f
   invoke(Literation_close)
-  jump Lthrow_type_error
+  jump Lthrow_iterator_throw
 5:
   // Await the result of return before the TypeError.
   invoke(Literation_return)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_iterator_throw
   imm(B,7)
   imm(C,0)
   leave
 6:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   ld(B,R,16)
   ld(C,SP,0)
   keep(A,B)
@@ -352,7 +352,7 @@ Lgenerator_step:
   leave
 1:
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
   mov R,A
   mov B,R
   addr(A,Literation_done_key)

@@ -15,10 +15,10 @@ Lstring_normalize:
   untag A
   byte(c,A,0)
   cmp C,78
-  ne Lthrow_range_error
+  ne Lthrow_normalize_form
   byte(c,A,1)
   cmp C,70
-  ne Lthrow_range_error
+  ne Lthrow_normalize_form
   imm(B,0)
   plus(A,2)
   byte(c,A,0)
@@ -31,12 +31,12 @@ Lstring_normalize:
   cmp C,68
   eq 3f
   cmp C,67
-  ne Lthrow_range_error
+  ne Lthrow_normalize_form
   plus(B,1)
 3:
   byte(c,A,1)
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_normalize_form
   take(A,R)
 4:
   invoke(Lnormalize_string)

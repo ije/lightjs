@@ -6,7 +6,7 @@ Lbound_name: .asciz "bound "
 .p2align 2
 Lfunction_bind:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_bind
   imm(C,Tag)
   cmp F,0
   eq 1f
@@ -165,7 +165,7 @@ Lbound_args:
   minus(B,C)
   plus(B,STACK_BUDGET)
   cmp B,BP
-  lo Lthrow_limit
+  lo Lthrow_stack
 1:
   cmp F,0
   eq 2f
@@ -205,7 +205,7 @@ Lbound_args:
 
 Lfunction_apply:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_apply
   imm(C,Tag)
   cmp F,0
   eq 1f
@@ -226,7 +226,7 @@ Lfunction_apply:
   hs 1f
   mov A,E
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_array_like
   jump 4f
 1:
   imm(B,ErrorTag)

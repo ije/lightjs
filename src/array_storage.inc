@@ -29,13 +29,13 @@ Larray_length_value:
 2:
   invoke(Lto_number)
   mov B,A
-  array_uint Lthrow_range_error
+  array_uint Lthrow_array_length
   take(A,C)
   imm(B,ArrTag)
   cmp A,B
   lo 2f
   cmp R,D
-  ne Lthrow_range_error
+  ne Lthrow_array_length
 2:
   leave
 

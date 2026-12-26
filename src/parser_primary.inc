@@ -2,7 +2,7 @@
 // lookahead until the parser consumes the saved primary.
 .macro parse_continue parse
   cmp K,TOK_ARROW
-  eq Lcompile_reject
+  eq Lreject_arrow
   keep(A,K)
   ld(B,S,TOK_VALUE)
   keep(B,B)
@@ -52,9 +52,9 @@ Lparse_primary:
   cmp C,4
   ne 3f
   ld(B,S,MODULE_CURRENT)
-  jz(B,Lcompile_reject)
+  jz(B,Lreject_import_meta)
   ld(B,S,EVAL_SITE)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_import_meta)
   addr(B,Lmeta_word)
   system(memcmp)
   jnz(A,Lcompile_reject)
@@ -79,10 +79,10 @@ Lparse_primary:
   invoke(Llex_next)
 2:
   cmp K,40
-  ne Lcompile_reject
+  ne Lreject_import
   invoke(Llex_next)
   cmp K,41
-  eq Lcompile_reject
+  eq Lreject_import_specifier
   cmp K,TOK_SPREAD
   eq Lcompile_reject
   cmp K,44
@@ -139,7 +139,7 @@ Lparse_primary_super:
   ld(B,S,PARSE_FN)
   ld(B,B,FUNC_FLAGS)
   mask(B,FUNC_FLAG_FIELD)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_super)
   imm(B,AST_SUPER_CALL)
   st32(b,R,AST_KIND)
   invoke(Llex_next)
@@ -163,7 +163,7 @@ Lparse_primary_super:
   jump 13f
 12:
   cmp K,46
-  ne Lcompile_reject
+  ne Lreject_super
   invoke(Llex_next)
   cmp K,TOK_NAME
   eq 121f
@@ -229,7 +229,7 @@ Lparse_primary_template:
   ld(B,S,TOK_VALUE)
   imm(C,Tag)
   cmp B,C
-  eq Lcompile_reject
+  eq Lreject_unicode
   st(B,A,AST_A)
   jz(R,72f)
   invoke(Lparse_template_add)
@@ -240,7 +240,7 @@ Lparse_primary_template:
   invoke(Llex_next)
   invoke(Lparse_expression_in)
   cmp K,125
-  ne Lcompile_reject
+  ne Lreject_template_close
   keep(A,A)
   parse_node AST_UNARY,32
   take(B,C)
@@ -299,7 +299,7 @@ Lparse_primary_group:
   invoke(Lparse_expression_in)
   cmp K,41
   eq 22f
-  jnz(R,Lcompile_reject)
+  jnz(R,Lreject_rest_parameter)
 23:
   invoke(Lparse_arrow_head)
   parse_node AST_SEQUENCE,24
@@ -321,7 +321,9 @@ Lparse_primary_group:
   ne 3f
 31:
   // A parenthesized identifier is not a label or a named assignment.
-  imm(B,-1)
+  ld32(b,R,AST_POS)
+  imm(C,0x80000000)
+  bits(B,C)
   st32(b,R,AST_POS)
 3:
   mov A,R
@@ -494,7 +496,7 @@ Lparse_primary_array:
   imm(C,StrTag)
   bits(A,C)
   bits(B,C)
-  imm(C,1)
+  mov C,P
   invoke(Lregexp_compile)
   take(D,E)
   ld(B,S,REGEXP_EPOCH)
@@ -503,7 +505,7 @@ Lparse_primary_array:
   st(A,R,16)
   jump 25f
 24:
-  imm(C,1)
+  mov C,P
   invoke(Lregexp_compile)
 25:
   invoke(Lgen_keep)
@@ -630,10 +632,10 @@ Lparse_object_next:
   hi 23f
   ld(D,B,FUNC_NPARAMS)
   cmp C,D
-  ne Lcompile_reject
+  ne Lreject_accessor
   ld(D,B,FUNC_FLAGS)
   mask(D,FUNC_FLAG_REST)
-  jnz(D,Lcompile_reject)
+  jnz(D,Lreject_accessor)
 23:
   ld(C,B,FUNC_FLAGS)
   bits(C,FUNC_FLAG_METHOD)

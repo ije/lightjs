@@ -22,7 +22,7 @@ Lset_flat:
   hs Lset_property
   imm(D,ErrorTag)
   cmp C,D
-  hs Lthrow_type_error
+  hs Lthrow_write_failed
   imm(D,ArrTag)
   cmp C,D
   hs 1f
@@ -37,7 +37,7 @@ Lset_flat:
   mov E,C
   minus(E,D)
   cmp E,1
-  ls Lthrow_type_error
+  ls Lthrow_write
   imm(D,StrTag)
   cmp C,D
   lo 3f
@@ -238,7 +238,7 @@ Lstore_index:
   mov G,D
   mask(G,FROZEN_FLAG)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_push_fixed
   mov G,D
   mask(G,-SEALED_FLAG)
   mask(D,SEALED_FLAG-1)
@@ -248,7 +248,7 @@ Lstore_index:
   lo Lstore_length
   imm(H,DENSE_MAX)
   cmp B,H
-  hs Lthrow_range_error
+  hs Lthrow_array_length
   invoke(Lgrow_elements)
   jump Lstore_length
 

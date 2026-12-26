@@ -33,9 +33,9 @@ Ltemporal_ctor:
   mov A,C
   mask(A,127)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   cmp C,TmNow
-  hs Lthrow_type_error
+  hs Lthrow_temporal_type
   keep(D,F)
   invoke(Ltemporal_new)
   take(D,F)
@@ -151,22 +151,22 @@ Ltemporal_check_time:
 Ltemporal_validate_time:
   ld(A,R,TEMPORAL_H)
   cmp A,23
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,R,TEMPORAL_MIN)
   cmp A,59
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,R,TEMPORAL_SEC)
   cmp A,59
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,R,TEMPORAL_MS)
   cmp A,999
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,R,TEMPORAL_US)
   cmp A,999
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,R,TEMPORAL_NS)
   cmp A,999
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ret
 Ltemporal_result:
   ld(B,R,8)
@@ -194,7 +194,7 @@ Ltemporal_result:
   minus(D,1)
   cmp D,0
   ne 1b
-  jump Lthrow_range_error
+  jump Lthrow_temporal_range
 2:
   tag_object A,R
   leave
@@ -214,7 +214,7 @@ Ltemporal_integer_value:
 1:
   imm(C,0x87c0000000000000)
   cmp B,C
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
   argfp(A)
 #ifdef __aarch64__
   fcvtzs A,d0
@@ -234,7 +234,7 @@ Ltemporal_integer_value:
   cvtsi2sd xmm1,A
   ucomisd xmm1,xmm0
 #endif
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 1:
   leave
 
@@ -245,7 +245,7 @@ Lduration_large_int:
   shrq(B,1)
   literal 0x451dcd6500000000
   cmp B,A
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
   mov A,B
   cmp C,0
   negv 1f
@@ -259,10 +259,10 @@ Ltemporal_calendar:
   entry
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_temporal_type
   untag A
   mov R,A
   addr(B,Liso_calendar)
@@ -283,17 +283,17 @@ Ltemporal_check_date:
   plus(C,D)
   calendar_const D,547581
   cmp C,D
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov C,B
   minus(C,1)
   cmp C,11
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   invoke(Ldays_in_month)
   ld(C,R,TEMPORAL_D)
   cmp C,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp C,A
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(A,R,TEMPORAL_Y)
   ld(B,R,TEMPORAL_M)
   ld(D,R,8)
@@ -304,14 +304,14 @@ Ltemporal_check_date:
   cmp D,0
   ne 2f
   cmp B,4
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
   leave
 2:
   calendar_const E,547581
   cmp D,E
   ne 1f
   cmp B,9
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   leave
 1:
   invoke(Ldays_from_civil)
@@ -319,7 +319,7 @@ Ltemporal_check_date:
   plus(A,D)
   calendar_const D,200000001
   cmp A,D
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   leave
 
 Lduration_validate:
@@ -340,7 +340,7 @@ Lduration_validate:
   cmp B,0
   eq 3f
   cmp B,E
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 3:
   mov B,E
   cmp C,3
@@ -355,7 +355,7 @@ Lduration_validate:
 5:
   shrq(E,32)
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 4:
   plus(D,8)
   plus(C,1)

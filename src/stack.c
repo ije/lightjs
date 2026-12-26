@@ -11,7 +11,9 @@
 extern const char js_interp_start[], js_interp_end[];
 
 struct pair {
-  uintptr_t function, pc;  // descriptor
+  // The descriptor and the pc. The place of a syntax error has the file in the
+  // heap plus 1 and the column plus the line << 32.
+  uintptr_t function, pc;
 };
 
 // The cell of ERROR_FRAME
@@ -25,7 +27,7 @@ struct place {
   uint64_t line, column, flags;
 };
 
-enum { CONSTRUCTOR = 1, ASYNC = 2, TOP = 4, EVAL = 8 };
+enum { CONSTRUCTOR = 1, ASYNC = 2, TOP = 4, EVAL = 8, SYNTAX = 16 };
 
 static _Thread_local uint64_t scratch[(sizeof(struct stack) + (STACK_LIMIT + 1) * sizeof(struct pair)) / 8];
 
@@ -188,6 +190,13 @@ static void index_lines(struct source *source, const char *text) {
     if (*p == '\n' || (*p == '\r' && p[1] != '\n')) source->lines[i++] = p + 1 - text;
 }
 
+// Count UTF-16 units from 1.
+static uint32_t columns(const char *p, const char *end) {
+  uint32_t column = 1;
+  for (; p < end; p++) column += (*p & 0xc0) != 0x80 ? 1 + ((*p & 0xf8) == 0xf0) : 0;
+  return column;
+}
+
 static void find(ljs_script *s, const char *text, struct place *place) {
   struct debug *d = debug_of(s);
   struct source *source = d ? js_source_find(d, s, (uintptr_t)text) : NULL;
@@ -205,10 +214,7 @@ static void find(ljs_script *s, const char *text, struct place *place) {
     else high = middle;
   }
   place->line = low + 1;
-  place->column = 1;
-  // Count UTF-16 units.
-  for (const char *p = base + source->lines[low]; p < text; p++)
-    place->column += (*p & 0xc0) != 0x80 ? 1 + ((*p & 0xf8) == 0xf0) : 0;
+  place->column = columns(base + source->lines[low], text);
 }
 
 // The realm that owns a descriptor
@@ -222,6 +228,10 @@ static ljs_script *owner(ljs_script *s, uintptr_t f) {
 ENTRY long js_stack_place(ljs_script *s, const struct stack *stack, size_t index, struct place *place) {
   if (index >= stack->count) return 0;
   const struct pair *pair = stack->pairs + index;
+  if (pair->function & 1) {
+    *place = (struct place){"", (char *)pair->function - 1, pair->pc >> 32, (uint32_t)pair->pc, TOP | SYNTAX};
+    return 1;
+  }
   uintptr_t f = pair->function, flags = WORD(f, FLAGS), start = WORD(f, FN_START), at;
   *place = (struct place){(const char *)WORD(f, FN_NAME), "<anonymous>", 0, 0, 0};
   uintptr_t caller = pair[1].function;
@@ -236,6 +246,44 @@ ENTRY long js_stack_place(ljs_script *s, const struct stack *stack, size_t index
   find(realm, (start >= StrTag ? POINTER(start) : (char *)WORD(realm, SOURCE_COPY) + start) + offset, place);
   if ((place->flags & (TOP | EVAL)) == (TOP | EVAL)) place->name = "eval";
   return 1;
+}
+
+// Find the place of the last syntax error. Return 0 without one.
+ENTRY long js_stack_syntax(ljs_script *s, struct place *place) {
+  *place = (struct place){"", "<anonymous>", 0, 0, 0};
+  if (!WORD(s, SYNTAX_TEXT)) return 0;
+  const char *text = (char *)WORD(s, SYNTAX_TEXT), *at = text + WORD(s, SYNTAX_AT);
+  find(s, at, place);
+  if (!place->line) {
+    // The first script has not started.
+    uintptr_t host = WORD(s, MODULE_HOST);
+    if (host && text != *(char **)(host + HOST_PRELUDE)) place->file = (*(const ljs_module **)host)->name;
+    place->line = 1;
+    for (const char *p = text; p < at; p++)
+      if (*p == '\n' || (*p == '\r' && p[1] != '\n')) place->line++, text = p + 1;
+    place->column = columns(text, at);
+  }
+  place->column |= place->line << 32;
+  return place->line != 0;
+}
+
+static _Thread_local char kept[1024], compile_error[2048];
+
+ENTRY char *js_stack_keep(ljs_script *s, const char *text, size_t size) {
+  (void)s;
+  return memcpy(kept, text, size < sizeof kept ? size : sizeof kept);
+}
+
+// Describe an error of the first script for ljs_compile_error.
+ENTRY void js_stack_report(ljs_script *s, const char *message) {
+  struct place place;
+  int size = snprintf(compile_error, sizeof compile_error, "SyntaxError: %s", message);
+  if (js_stack_syntax(s, &place) && (size_t)size < sizeof compile_error)
+    snprintf(compile_error + size, sizeof compile_error - size, "\n    at %s:%u:%u", place.file, (unsigned)(place.column >> 32), (unsigned)place.column);
+}
+
+const char *ljs_compile_error(void) {
+  return compile_error;
 }
 
 // Write the lines of all frames to OUT, or return their length for OUT = NULL.
@@ -255,4 +303,263 @@ ENTRY size_t js_stack_text(ljs_script *s, const struct stack *stack, char *out, 
     }
   }
   return length;
+}
+
+// The expression of a message such as "a.b is not a function", printed as V8
+// does: without white space, calls as (...) and most literals as
+// (intermediate value).
+
+struct printer {
+  char *at, *end;
+};
+
+static void print(struct printer *out, const char *text, size_t size) {
+  if (size > (size_t)(out->end - out->at)) size = out->end - out->at;
+  memcpy(out->at, text, size);
+  out->at += size;
+}
+
+static int is_word(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#' || c == '\\' || c < 0;
+}
+
+static int is_space(char c) {
+  return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
+static const char *skip(const char *p) {
+  for (;; p++) {
+    if (*p == '/' && p[1] == '*') {
+      p = strstr(p + 2, "*/");
+      if (!p) return "";
+      p++;
+    } else if (*p == '/' && p[1] == '/') {
+      p += strcspn(p, "\n");
+      if (!*p) return p;
+    } else if (!is_space(*p)) return p;
+  }
+}
+
+static const char *skip_back(const char *start, const char *p) {
+  for (;;) {
+    while (p > start && is_space(p[-1])) p--;
+    if (p - start < 4 || p[-1] != '/' || p[-2] != '*') return p;
+    for (p -= 3; p > start && (p[-1] != '/' || *p != '*'); p--);
+    if (p > start) p--;
+  }
+}
+
+static int is_name(const char *p, const char *end, const char *names) {
+  size_t size = end - p;
+  for (; *names; names += strcspn(names, " "), names += *names == ' ')
+    if (strcspn(names, " ") == size && !memcmp(p, names, size)) return 1;
+  return 0;
+}
+
+// Find the end of a string or a bracket. Return NULL without one.
+static const char *close(const char *p) {
+  char open = *p++;
+  if (open == '"' || open == '\'' || open == '`') {
+    for (; *p != open; p++) if (!*p || (*p == '\\' && !*++p)) return NULL;
+    return p + 1;
+  }
+  char end = open == '(' ? ')' : open == '[' ? ']' : '}';
+  while ((p = skip(p)) && *p != end) {
+    if (!*p) return NULL;
+    if (strchr("\"'`([{", *p)) p = close(p);
+    else p++;
+    if (!p) return NULL;
+  }
+  return p ? p + 1 : NULL;
+}
+
+// The same from the character before END to the start.
+static const char *open(const char *start, const char *end) {
+  char last = *--end;
+  if (last == '"' || last == '\'' || last == '`') {
+    while (end-- > start) {
+      const char *q = end;
+      while (q > start && q[-1] == '\\') q--;
+      if (*end == last && !((end - q) & 1)) return end;
+    }
+    return NULL;
+  }
+  char first = last == ')' ? '(' : last == ']' ? '[' : '{';
+  while ((end = skip_back(start, end)) > start) {
+    if (end[-1] == first) return end - 1;
+    if (strchr("\"'`)]}", end[-1])) {
+      end = open(start, end);
+      if (!end) return NULL;
+    } else end--;
+  }
+  return NULL;
+}
+
+#define KEYWORDS "return typeof void delete in instanceof case throw yield await else do of"
+
+// Print the member expression at P, up to a call at LAST or without calls
+// after new. Return its end, or NULL if it is something else.
+static const char *member(struct printer *out, const char *p, const char *last, int construct) {
+  static const char other[] = "(intermediate value)";
+  const char *q = p;
+  if (*p == '(') {
+    q = close(p);
+    if (!q) return NULL;
+    struct printer inner = *out;
+    const char *end = member(&inner, skip(p + 1), NULL, 0);
+    if (end && *(end = skip(end)) == ')' && end + 1 == q) *out = inner;
+    else print(out, other, sizeof other - 1);
+  } else if (*p == '"' || *p == '\'' || *p == '`') {
+    q = close(p);
+    if (!q) return NULL;
+    print(out, "\"", 1);
+    print(out, p + 1, q - p - 2);
+    print(out, "\"", 1);
+  } else if (*p == '[' || *p == '/') {
+    if (*p == '[') q = close(p);
+    else {
+      for (q = p + 1; *q != '/'; q++) if (!*q || *q == '\n' || (*q == '\\' && !*++q)) return NULL;
+      for (q++; is_word(*q); q++);
+    }
+    if (!q) return NULL;
+    for (const char *c = p; c < q; c++) if (!is_space(*c)) print(out, c, 1);
+  } else {
+    while (is_word(*q) || (*q == '.' && *p >= '0' && *p <= '9')) q++;
+    if (q == p || is_name(p, q, KEYWORDS " function class async import")) return NULL;
+    if (is_name(p, q, "new")) {
+      struct printer callee = *out;
+      q = member(&callee, skip(q), last, 1);
+      if (!q) return NULL;
+      const char *arguments = skip(q);
+      if (*arguments == '(' && arguments != last) q = close(arguments);
+      if (!q) return NULL;
+      print(out, other, sizeof other - 1);
+    } else if (is_name(p, q, "super")) print(out, other, sizeof other - 1);
+    else print(out, p, q - p);
+  }
+  for (;;) {
+    p = skip(q);
+    if (p == last) return q;
+    int optional = *p == '?' && p[1] == '.' && !(p[2] >= '0' && p[2] <= '9');
+    const char *name = skip(p + (optional ? 2 : *p == '.'));
+    if (name == last) return q;
+    if (*name == '(' || *name == '`') {
+      if (construct) return q;
+      if (optional) print(out, "?.", 2);
+      q = close(name);
+      if (!q) return NULL;
+      print(out, "(...)", 5);
+    } else if (*name == '[') {
+      const char *key = skip(name + 1);
+      q = close(name);
+      if (!q) return NULL;
+      struct printer inner = *out;
+      const char *end = strchr("\"'`", *key) ? close(key) : NULL;
+      if (end && skip(end) + 1 == q) {
+        print(out, optional ? "?." : ".", 1 + optional);
+        print(out, key + 1, end - key - 2);
+        continue;
+      }
+      print(&inner, optional ? "?.[" : "[", optional ? 3 : 1);
+      end = member(&inner, key, NULL, 0);
+      if (end && skip(end) + 1 == q) *out = inner;
+      else {
+        print(out, optional ? "?.[" : "[", optional ? 3 : 1);
+        print(out, other, sizeof other - 1);
+      }
+      print(out, "]", 1);
+    } else if (optional || *p == '.') {
+      for (q = name; is_word(*q); q++);
+      if (q == name) return NULL;
+      print(out, optional ? "?." : ".", 1 + optional);
+      print(out, name, q - name);
+    } else return q;
+  }
+}
+
+// Write the expression that gave the wrong value of the instruction that runs
+// now: the callee, the iterable for WHAT = 1, or the name of a variable for 2.
+// Return its size, or 0 if it is not known.
+ENTRY size_t js_stack_subject(ljs_script *s, uintptr_t sp, char *out, size_t size, long what) {
+  js_stack_capture(s, 1, sp, 0);
+  const struct stack *stack = (struct stack *)scratch;
+  struct debug *d = debug_of(s);
+  if (!stack->count) return 0;
+  uintptr_t f = stack->pairs[0].function, at;
+  uint64_t start = WORD(f, FN_START);
+  ljs_script *realm = owner(s, f);
+  int64_t offset = position(stack->pairs, &at);
+  if (!realm || !at || WORD(f, FLAGS) >> HOSTED_SHIFT & 1) return 0;
+  const char *text = (start >= StrTag ? POINTER(start) : (char *)WORD(realm, SOURCE_COPY) + start), *p = text + offset, *last = NULL;
+  struct source *source = d ? js_source_find(d, realm, (uintptr_t)p) : NULL;
+  if (!source) return 0;
+  text = (const char *)(source->base ? source->base : WORD(realm, SOURCE_COPY));
+  struct printer printer = {out, out + size};
+  const char *word = p;
+  while (is_word(*word)) word++;
+  if (what == 2) {
+    // The operator of an assignment
+    if (word == p) for (p = word = skip_back(text, p); p > text && is_word(p[-1]); p--);
+    if (word == p || is_name(p, word, "let const class")) return 0;
+    print(&printer, p, word - p);
+    return printer.at - out;
+  }
+  int iterable = what;
+  // A pattern and an array have the same start.
+  if (iterable && *p == '[') return 0;
+  if (!iterable && is_name(p, word, "new")) return member(&printer, skip(word), NULL, 1) ? printer.at - out : 0;
+  // The place is that of the last name or the open parenthesis. Go back to the first name.
+  int back = !iterable || word > p;
+  if (!iterable) {
+    last = skip(word);
+    if (word > p) p = word;
+    for (; *last == ')'; last = skip(last)) p = ++last;
+    if (last[0] == '?' && last[1] == '.') last = skip(last + 2);
+    if (*last != '(' && *last != '`') return 0;
+    const char *optional = skip_back(text, p);
+    if (optional - text > 2 && optional[-1] == '.' && optional[-2] == '?') p = optional - 2;
+  } else if (word > p) p = word;
+  while (back) {
+    p = skip_back(text, p);
+    if (p == text) return 0;
+    if (strchr(")]\"'`", p[-1])) {
+      char bracket = p[-1];
+      p = open(text, p);
+      if (!p) return 0;
+      if (bracket == ')' || bracket == ']') {
+        const char *before = skip_back(text, p), *name = before;
+        while (name > text && is_word(name[-1])) name--;
+        if (before > text && (name < before ? !is_name(name, before, KEYWORDS) : strchr(")]\"'`", before[-1]) != NULL)) {
+          p = before;
+          continue;
+        }
+        if (before - text > 1 && before[-1] == '.' && before[-2] == '?') {
+          p = before - 2;
+          continue;
+        }
+      }
+    } else {
+      const char *end = p;
+      while (p > text && is_word(p[-1])) p--;
+      if (p == end) return 0;
+    }
+    const char *before = skip_back(text, p);
+    if (before == text || before[-1] != '.' || (before - text > 2 && before[-2] == '.')) break;
+    p = before - 1;
+    if (p > text && p[-1] == '?') p--;
+  }
+  // new a.b().c
+  const char *before = skip_back(text, p), *name = before;
+  while (name > text && is_word(name[-1])) name--;
+  if (is_name(name, before, "new")) p = name;
+  p = member(&printer, p, last, 0);
+  if (!p) return 0;
+  if (iterable) {
+    if (!strchr(")],;}", *skip(p))) return 0;
+    if (p[-1] == ')' && printer.at - out > 5 && !memcmp(printer.at - 5, "(...)", 5)) {
+      printer.at -= 5;
+      print(&printer, " is not a function or its return value", 38);
+    }
+  }
+  return printer.at - out;
 }

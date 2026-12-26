@@ -242,7 +242,7 @@ Lobject_keys:
   ld(T,T,0)
   tagged E,ArrayHole
   cmp T,E
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized_entry
   ld(E,C,PROP_FLAGS)
 7:
   mask(E,ENUMERABLE)
@@ -476,7 +476,7 @@ Ldefine_many:
   keep(A,B)
   mov A,B
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_define_properties
   ld(A,SP,0)
   invoke(Lto_object)
   st(A,SP,0)
@@ -556,7 +556,7 @@ Ldefine_many:
   take(E,F)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_define_many
   plus(E,DESC_SIZE+8)
   jump 4b
 5:

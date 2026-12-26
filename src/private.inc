@@ -324,9 +324,9 @@ Lclass_private_install:
   // A returned built-in function has its fields on its property object.
   ld(F,D,OBJ_KIND)
   cmp F,ModuleMarker
-  eq Lthrow_type_error
+  eq Lthrow_private_module
   cmp F,DeferredMarker
-  eq Lthrow_type_error
+  eq Lthrow_private_module
   cmp F,GlobalThis
   eq Lbinary
 1:
@@ -350,7 +350,7 @@ Lclass_private_install:
   take(A,B)
 1:
   invoke(Lprivate_find)
-  jnz(D,Lthrow_type_error)
+  jnz(D,Lthrow_private_twice)
   // Only a property list can hold private names that left the record.
   ld(E,C,OBJ_KIND)
   shrq(E,48)
@@ -358,10 +358,10 @@ Lclass_private_install:
   cmp E,OUTLINE_KIND-SHAPE_KIND
   ls 1f
   invoke(Lscan_own)
-  jnz(D,Lthrow_type_error)
+  jnz(D,Lthrow_private_twice)
 1:
   sealed_object D,C
-  ne Lthrow_type_error
+  ne Lthrow_not_definable
 #ifdef __aarch64__
   bl Lprivate_add
 #else
@@ -396,6 +396,7 @@ Lprivate_has:
 Lprivate_write:
   imm(R,61)
 Lprivate_element:
+  st(B,S,ERROR_NAME)
   keep(C,R)
   // An instance method is found through the brand of its class.
   mov E,B
@@ -441,7 +442,7 @@ Lprivate_value:
   mov A,C
   invoke(Lcallable)
   take(A,B)
-  ne Lthrow_type_error
+  ne Lthrow_private_value
   invoke(Lnative_object)
   jump 11b
 2:
@@ -455,7 +456,7 @@ Lprivate_value:
   jump Lreturn_false
 1:
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_private
   ld(E,D,24)
   mov F,E
   mask(F,ACCESSOR)
@@ -468,7 +469,7 @@ Lprivate_value:
 1:
   mask(E,WRITABLE)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_private_constant
   st(A,D,16)
   leave
 2:
@@ -477,7 +478,7 @@ Lprivate_value:
   ne 3f
   ld(A,D,16)
   cmp A,F
-  eq Lthrow_type_error
+  eq Lthrow_private_getter
   keep(A,C)
   mov B,SP
   imm(A,0)
@@ -487,7 +488,7 @@ Lprivate_value:
 3:
   ld(E,D,32)
   cmp E,F
-  eq Lthrow_type_error
+  eq Lthrow_private_setter
   keep(E,C)
   keep(A,A)
   mov B,SP

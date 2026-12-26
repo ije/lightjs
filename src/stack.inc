@@ -467,17 +467,8 @@ Lstack_sites_limit:
   bits(A,D)
   st(A,E,0)
   keep(E,E)
-  // The name of a source can go away.
   ld(A,SP,24)
-  system(strlen)
-  plus(A,1)
-  keep(A,A)
-  mov B,A
-  invoke(Lreserve)
-  mov A,C
-  take(C,D)
-  ld(B,SP,24)
-  system(memcpy)
+  invoke(Lstack_file)
   imm(D,StrTag)
   bits(A,D)
   ld(E,SP,0)
@@ -523,4 +514,75 @@ Lstack_array:
   jump 1b
 2:
   tag_array A,C
+  leave
+
+// The name of a source can go away.
+// In: A = C string outside of the heap
+// Out: A = raw copy
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lstack_file:
+  entry
+  mov R,A
+  system(strlen)
+  plus(A,1)
+  keep(A,A)
+  mov B,A
+  invoke(Lreserve)
+  mov A,C
+  take(C,D)
+  mov B,R
+  system(memcpy)
+  leave
+
+// Give a new SyntaxError the place in its source as the first frame.
+// In: A = tagged error
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: A, P, K, J, S, R
+Lstack_syntax:
+  entry
+  keep(A,A)
+  minus(SP,SITE_PLACE)
+  mov B,SP
+  mov A,S
+  system(js_stack_syntax)
+  jz(A,3f)
+  ld(R,SP,SITE_PLACE)
+  untag R
+  ld(R,R,ERROR_FRAME)
+  jz(R,3f)
+  ld(A,SP,8)
+  invoke(Lstack_file)
+  st(A,SP,8)
+  ld(C,R,0)
+  shlq(C,4)
+  plus(C,STACK_PAIRS+32)
+  invoke(Lallocate_cell)
+  ld(A,SP,8)
+  plus(A,1)
+  st(A,C,STACK_PAIRS)
+  ld(A,SP,24)
+  st(A,C,STACK_PAIRS+8)
+  ld(D,SP,SITE_PLACE)
+  untag D
+  st(C,D,ERROR_FRAME)
+  ld(D,R,0)
+  mov A,D
+  plus(A,1)
+  st(A,C,0)
+  imm(A,0)
+  st(A,C,STACK_TEXT)
+  // One pair more than the count
+  shlq(D,1)
+  plus(D,2)
+1:
+  ld(A,R,STACK_PAIRS)
+  st(A,C,STACK_PAIRS+16)
+  plus(R,8)
+  plus(C,8)
+  minus(D,1)
+  jnz(D,1b)
+3:
+  plus(SP,SITE_PLACE)
+  take(A,B)
   leave

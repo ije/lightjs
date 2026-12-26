@@ -303,7 +303,7 @@ wasm_entry js_op_wasm_memory
   imm(B,0)
   system(js_shared_memory)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_buffer_failed
   invoke(Lwasm_memory_object)
   leave
 
@@ -316,7 +316,7 @@ wasm_entry js_op_wasm_module
   mov A,S
   system(js_shared_module)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_buffer_failed
   imm(B,WasmModule)
   invoke(Lwasm_wrap)
   leave

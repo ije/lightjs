@@ -251,7 +251,7 @@ Lcalendar_month_day:
 
 Lcalendar_reference_day:
   cmp C,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(B,R,TEMPORAL_CAL)
   untag B
   addr(E,Ltemporal_calendars)
@@ -281,7 +281,7 @@ Lcalendar_reference_day:
   cmp D,17
   lo 4f
   cmp D,28
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   cmp G,30
   eq 4f
   cmp B,704
@@ -293,7 +293,7 @@ Lcalendar_reference_day:
   jump 1b
 4:
   cmp G,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   mov C,G
 5:
   shrq(A,5)
@@ -317,7 +317,7 @@ Lcalendar_resolve:
   plus(B,A)
   calendar_const C,600000
   cmp B,C
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ld(B,R,TEMPORAL_CAL)
   untag B
   imm(C,1)
@@ -338,16 +338,16 @@ Lcalendar_resolve:
   cmp D,T
   ne 2f
   cmp A,6
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   jump 1f
 2:
   addr(T,Ltemporal_calendars+704)
   minus(D,T)
   cmp D,64
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   minus(A,1)
   cmp A,12
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 1:
   imm(T,-1)
   st(T,R,144)
@@ -359,7 +359,7 @@ Lcalendar_resolve:
   addr(T,Ltemporal_calendars+320)
   minus(D,T)
   cmp D,128
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 3:
   cmp F,0
   eq 4f
@@ -370,12 +370,12 @@ Lcalendar_resolve:
   cmp G,0
   eq 4f
   cmp H,A
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 4:
   mov H,A
 5:
   cmp H,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp H,E
   ls 6f
   mov H,E
@@ -402,7 +402,7 @@ Lcalendar_resolve:
 9:
   ld(A,R,TEMPORAL_D)
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp A,D
   ls 1f
   mov A,D
@@ -475,7 +475,7 @@ Lcalendar_era_year:
   addr(D,Lcalendar_eras_end)
   cmp R,D
   lo 1b
-  jump Lthrow_range_error
+  jump Lthrow_temporal_range
 3:
   calendar_day D,R,20
   product B,D

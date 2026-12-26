@@ -140,10 +140,10 @@ Lpromise_construct:
   imm(C,0)
 Lpromise_derived:
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_no_resolver
   ld(A,R,-16)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_resolver
   keep(A,C)
   cmp C,0
   eq 1f
@@ -171,7 +171,7 @@ Lpromise_resolve:
   mov R,C
   cmp A,R
   ne 1f
-  addr(A,Lempty)
+  addr(A,Ltext_promise_cycle)
   imm(B,TypeErr)
   invoke(Lmake_error)
   jump Lpromise_reject
@@ -284,11 +284,11 @@ Lpromise_then:
   mov R,A
   imm(A,ObjTag)
   cmp R,A
-  lo Lthrow_type_error
+  lo Lthrow_promise_receiver
   untag R
   ld(A,R,8)
   cmp A,PromiseCtor
-  ne Lthrow_type_error
+  ne Lthrow_promise_receiver
   keep(E,G)
   mov C,R
   invoke(Lpromise_default_species)
@@ -424,7 +424,7 @@ Lpromise_constructor_species:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_promise_constructor
 1:
   mov B,A
   literal Tag+IteratorSymbol+2
@@ -436,7 +436,7 @@ Lpromise_constructor_species:
   cmp D,1
   ls 2f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_species
   leave
 2:
   literal Tag+NativeRef+PromiseCtor
@@ -508,7 +508,7 @@ Lpromise_static_resolve:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_promise_resolve
 1:
   imm(B,ObjTag)
   cmp E,B
@@ -579,7 +579,7 @@ Lpromise_try:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_not_object
 1:
   addr(A,Lpromise_try_failed)
   protect
@@ -625,7 +625,7 @@ Lpromise_finally:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_not_object
 1:
   keep(A,E)
   mov B,A

@@ -42,7 +42,7 @@ Lclass_member_ready:
   addr(B,Lproto_key)
   system(strcmp)
   cmp A,0
-  eq Lthrow_type_error
+  eq Lthrow_static_prototype
   take(A,B)
 2:
   imm(D,StrTag)
@@ -489,10 +489,12 @@ Ldefine_field:
   take(A,B)
 3:
   mov C,R
+  keep(B,C)
   invoke(Lcreate_data_property)
+  take(B,C)
   tagged D,3
   cmp A,D
-  ne Lthrow_type_error
+  ne Lthrow_define
   leave
 
 #ifdef __aarch64__
@@ -518,7 +520,8 @@ Lclass_inherit:
   tagged C,NativeRef+Function
   cmp A,C
   eq 4f
-  invoke(Lrequire_ctor)
+  invoke(Lis_ctor)
+  ne Lthrow_parent
 4:
   st(A,E,PROTO)
   keep(E,F)
@@ -532,7 +535,7 @@ Lclass_inherit:
   cmp A,C
   eq 2f
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_parent_prototype
 2:
   st(A,F,PROTO)
   leave
@@ -599,8 +602,8 @@ Lderived_result:
   jump Lrealm_resume
 3:
   cmp F,RefErr
-  eq Lthrow_reference_error
-  jump Lthrow_type_error
+  eq Lthrow_this_missing
+  jump Lthrow_derived_result
 
 Lsuper_bind:
   entry
@@ -614,7 +617,7 @@ Lsuper_bind:
   ld(C,K,RECEIVER)
   imm(D,Tag)
   cmp C,D
-  ne Lthrow_reference_error
+  ne Lthrow_super_twice
   st(A,K,RECEIVER)
   // Bind before running fields: an initializer can call an escaped arrow.
   ld(D,SP,0)
@@ -887,7 +890,7 @@ Lderived_proto:
   imm(G,LEXICAL+METHOD)
   mask(G,F)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_constructor
   invoke(Ldispatch_new)
   invoke(Lis_object)
   hs 1f

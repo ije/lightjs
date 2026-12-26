@@ -84,7 +84,7 @@ Linterp_gen_resume:
   minus(T,E)
   plus(T,STACK_BUDGET)
   cmp T,BP
-  lo Lthrow_limit
+  lo Lthrow_stack
   entry
   keep(K,J)
   ld(D,S,INTERP_TOP)
@@ -273,5 +273,5 @@ Linterp_async_closed:
   ne Linterp_gen_next
   mov A,R
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_iterator_result
   jump Linterp_gen_next

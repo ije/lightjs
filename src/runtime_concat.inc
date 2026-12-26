@@ -345,7 +345,7 @@ Lconcat_pair:
   plus(D,G)
   imm(B,POOL_LIMIT)
   cmp D,B
-  hs Lthrow_range_error
+  hs Lthrow_string_length
   imm(B,0xdfffffffffffffff)
   mask(F,B)
   plus(F,G)
@@ -387,7 +387,7 @@ Lconcat_pair:
   lo Lconcat_flat
   imm(H,POOL_LIMIT)
   cmp F,H
-  hs Lthrow_range_error
+  hs Lthrow_string_length
   ld(F,S,HEAP)
   ld(H,S,POOL_AT)
   cmp F,H
@@ -557,7 +557,7 @@ Lconcat_start:
   copy_text A,D,E,2f
 #else
   cmp D,C
-  hs Lthrow_range_error
+  hs Lthrow_string_length
   mov E,C
   minus(E,D)
   cmp E,8
@@ -592,7 +592,7 @@ Lconcat_start:
 #endif
 4:
   cmp D,C
-  hs Lthrow_range_error
+  hs Lthrow_string_length
   byte(e,A,0)
   put(e,D,0)
   cmp E,0

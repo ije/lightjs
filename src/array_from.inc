@@ -75,7 +75,7 @@ Larray_data:
   invoke(Lcreate_data_property)
   tagged B,3
   cmp A,B
-  ne Lthrow_type_error
+  ne Lthrow_element
   leave
 
 // For async factories the frame stays on the heap across promise reactions.
@@ -149,14 +149,14 @@ Larray_factory:
   cmp A,B
   eq 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
 1:
   ld(B,R,ARRAY_FROM_SOURCE)
   imm(A,Tag)
   mov D,B
   minus(D,A)
   cmp D,1
-  ls Lthrow_type_error
+  ls Lthrow_no_iterable
   ld(C,R,8)
   cmp C,ArrayFromAsync
   ne 2f
@@ -182,7 +182,7 @@ Larray_factory:
   ls 4f
 3:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_from_iterator
   keep(A,C)
   ld(A,R,ARRAY_FROM_CTOR)
   imm(B,-1)
@@ -195,7 +195,7 @@ Larray_factory:
   ld(C,R,8)
   cmp C,ArrayFromAsync
   ne 5f
-  invoke(Literation_call)
+  invoke(Literation_begin)
   mov B,R
   plus(B,ARRAY_FROM_ITER)
   invoke(Literator_record)

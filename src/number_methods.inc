@@ -37,13 +37,13 @@ Ldecimal_method:
   ls 2f
   ld(C,R,8)
   cmp C,NumberFixed
-  eq Lthrow_range_error
+  eq Lthrow_digits_fixed
   ld(B,R,0)
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
   hs Ldecimal_default
-  jump Lthrow_range_error
+  jump Lthrow_digits
 2:
   mov E,A
   ld(C,R,8)
@@ -64,7 +64,7 @@ Ldecimal_method:
   cmp C,NumberPrecision
   ne 4f
   cmp E,0
-  eq Lthrow_range_error
+  eq Lthrow_digits
 4:
   cmp C,NumberFixed
   ne 5f

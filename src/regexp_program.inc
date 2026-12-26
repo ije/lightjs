@@ -125,7 +125,7 @@ Lregexp_program:
 // Clobbers: A-H, T. Preserves: P, K, J, S, R
 Lrx_measure:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   mov R,A
   imm(A,0)
   imm(B,1)
@@ -295,7 +295,7 @@ Lrx_measure:
 // Clobbers: A-H, T. Preserves: P, K, S, R
 Lrx_emit_list:
   entry
-  check_stack fail=Lthrow_limit
+  check_stack
   // Reverse the links to walk the list backward and restore them on the way.
   imm(A,0)
 1:

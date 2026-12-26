@@ -116,7 +116,7 @@ Lnative_method:
   jump Ldispatch_done
 2:
   cmp E,FnPrototype
-  ne Lthrow_type_error
+  ne Lthrow_not_callable
   imm(A,Tag)
   jump Ldispatch_done
 1:
@@ -191,26 +191,26 @@ Lnative_method:
   .endr
 #ifdef LJS_TEST262
   cmp C,AgentClock
-  hi Lthrow_type_error
+  hi Lthrow_not_callable
   cmp C,AgentStart
   hs Lagent_method
 #endif
   cmp C,HostLast
-  hi Lthrow_type_error
+  hi Lthrow_not_callable
   cmp C,DomException
-  eq Lthrow_type_error
+  eq Lthrow_needs_new
   hi Ldom_get
   cmp C,SetTimeout
   hs Lhost_timer
   cmp C,IntlEnd
-  hs Lthrow_type_error
+  hs Lthrow_not_callable
   invoke(Lintl_method)
   jump Ldispatch_done
 1:
   cmp C,TmDate
   lo 1f
   cmp C,TmEnd
-  hs Lthrow_type_error
+  hs Lthrow_not_callable
   invoke(Ltemporal_method)
   jump Ldispatch_done
 1:
@@ -224,10 +224,10 @@ Lnative_method:
   eq Ldispatch_done
   lo Lgenerator_method
   cmp C,NativeTypeThrow
-  eq Lthrow_type_error
+  eq Lthrow_poison
   cmp C,CollectionNext
   eq Lcollection_next
-  lo Lthrow_type_error
+  lo Lthrow_not_callable
   cmp C,CollectionSpecies
   eq Ldispatch_done
   cmp C,NativeDeref
@@ -252,12 +252,12 @@ Lnative_method:
   hi 8f
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_not_date
   mov B,A
   untag B
   ld(D,B,8)
   cmp D,DateCtor
-  ne Lthrow_type_error
+  ne Lthrow_not_date
   cmp C,NativeDateText
   ne 1f
   invoke(Lto_text)
@@ -296,7 +296,7 @@ Lnative_method:
   jump Ldispatch_done
 1:
   cmp C,StringMethods+64
-  hs Lthrow_type_error
+  hs Lthrow_not_callable
   cmp C,Object
   ne 1f
   imm(A,Tag)
@@ -326,7 +326,7 @@ Lnative_method:
   mov D,B
   minus(D,C)
   cmp D,1
-  ls Lthrow_type_error
+  ls Lthrow_to_object
 4:
   invoke(Lhas_proto)
   tagged B,2
@@ -351,7 +351,7 @@ Lnative_method:
   hi 8f
   imm(B,2)
   invoke(Lto_primitive)
-  jump Lthrow_type_error
+  jump Lthrow_to_object
 8:
   minus(C,NativeOwn)
   plus(C,HasOwn)
@@ -365,13 +365,13 @@ Lnative_method:
   cmp C,NativeString
   ne 6f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_this_function
   jump 1f
 6:
   cmp C,NativeJoin
   ne 2f
   cmp F,0
-  ne Lthrow_type_error
+  ne Lthrow_join
 1:
   invoke(Lto_text)
   imm(B,StrTag)
@@ -384,13 +384,13 @@ Lnative_method:
   jump Ldispatch_done
 3:
   cmp C,NativePush
-  ne Lthrow_type_error
+  ne Lthrow_not_callable
   imm(B,ArrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_receiver
   imm(B,ErrorTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_receiver
 4:
   cmp F,0
   eq 5f

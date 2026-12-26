@@ -10,14 +10,14 @@ Lregexp_short_escapes: .asciz "tnvfr"
 Lregexp_escape_text:
   entry
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_string_argument
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_string_argument
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_string_argument
   invoke(Lstring_units)
   // The decoded input is scratch. Release it with the result.
   keep(A,A)

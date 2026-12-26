@@ -86,16 +86,16 @@ Latomic_properties:
 
 Latomic_method:
   cmp C,SharedMarker
-  eq Lthrow_type_error
+  eq Lthrow_buffer_new
   cmp C,AtomicAdd
   hs Latomic_call
   imm(E,ObjTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_buffer_receiver
   untag A
   ld(E,A,8)
   cmp E,SharedMarker
-  ne Lthrow_type_error
+  ne Lthrow_buffer_receiver_raw
   invoke(Lshared_follow)
   cmp C,SharedMarker+1
   ne 1f
@@ -121,7 +121,7 @@ Latomic_method:
   jump Ldispatch_done
 4:
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_not_growable
   keep(A,A)
   imm(A,Tag)
   cmp F,0
@@ -132,7 +132,7 @@ Latomic_method:
   take(C,D)
   ld(B,C,TB_MAX)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_buffer_grow
   keep(A,C)
   ld(E,C,TB_FLAGS)
   cmp E,1
@@ -141,7 +141,7 @@ Latomic_method:
   ld(A,C,TB_DATA)
   system(js_shared_grow)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_buffer_grow
   take(A,C)
   mov A,C
   invoke(Lshared_follow)
@@ -159,7 +159,7 @@ Latomic_method:
   system(js_shared_unlock)
   take(A,B)
   cmp A,-1
-  eq Lthrow_range_error
+  eq Lthrow_buffer_grow
   imm(A,Tag)
   jump Ldispatch_done
 
@@ -239,12 +239,12 @@ Latomic_call:
   imm(B,Tag)
   cmp A,B
   eq 1f
-  hs Lthrow_type_error
+  hs Lthrow_pause
   mov B,A
   shlq(B,1)
   imm(E,0xffe0000000000000)
   cmp B,E
-  hs Lthrow_type_error
+  hs Lthrow_pause
   argfp(A)
 #ifdef __aarch64__
   frintz d1,d0
@@ -253,7 +253,7 @@ Latomic_call:
   roundsd xmm1,xmm0,3
   ucomisd xmm0,xmm1
 #endif
-  ne Lthrow_type_error
+  ne Lthrow_pause
 1:
 #ifdef __aarch64__
   yield
@@ -265,21 +265,21 @@ Latomic_call:
 3:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_integer_view
   untag A
   ld(E,A,8)
   cmp E,TypedMarker
-  ne Lthrow_type_error
+  ne Lthrow_integer_view_raw
   byte(e,A,TYPED_BAD)
   cmp E,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(E,A,TYPED_KIND)
   cmp C,AtomicNotify
   lo 4f
   cmp E,BigIntView
   eq 3f
   cmp E,TypedMarker+5
-  ne Lthrow_type_error
+  ne Lthrow_wait_view_raw
 3:
   cmp C,AtomicNotify
   eq 5f
@@ -287,19 +287,19 @@ Latomic_call:
   untag B
   ld(B,B,8)
   cmp B,SharedMarker
-  ne Lthrow_type_error
+  ne Lthrow_shared_view_raw
   jump 5f
 4:
   cmp E,TypedMarker+2
-  eq Lthrow_type_error
+  eq Lthrow_integer_view_raw
   cmp E,BigIntView
-  lo Lthrow_type_error
+  lo Lthrow_integer_view_raw
   cmp E,TypedMarker+6
-  hi Lthrow_type_error
+  hi Lthrow_integer_view_raw
   cmp C,AtomicLoad
   eq 5f
   typed_immutable A,B
-  ne Lthrow_type_error
+  ne Lthrow_immutable
 5:
   ld(B,A,TYPED_COUNT)
   minus(SP,96)
@@ -317,7 +317,7 @@ Latomic_call:
 6:
   ld(B,SP,88)
   cmp A,B
-  hs Lthrow_range_error
+  hs Lthrow_atomic_index
   st(A,SP,88)
   ld(A,SP,8)
   invoke(Ltyped_size)
@@ -369,11 +369,11 @@ Latomic_access:
   ld(B,SP,0)
   byte(g,B,TYPED_BAD)
   cmp G,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(G,B,TYPED_COUNT)
   ld(A,SP,88)
   cmp A,G
-  hs Lthrow_range_error
+  hs Lthrow_atomic_index
   ld(B,SP,24)
   ld(C,SP,16)
   ld(D,SP,48)
@@ -609,11 +609,11 @@ Latomic_wait:
   jnz(A,8f)
   ld(A,E,RUN_MODE)
   cmp A,RUN_POLL
-  hs Lthrow_type_error
+  hs Lthrow_wait
 8:
   ld(E,E,THREAD_NO_BLOCK)
   cmp E,0
-  ne Lthrow_type_error
+  ne Lthrow_wait
 4:
   st(E,SP,72)
 7:

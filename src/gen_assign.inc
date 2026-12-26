@@ -139,7 +139,9 @@ Lgen_assign:
   ld(B,R,AST_A)
   cmp B,TOK_APPEND
   ne 111f
-  ld(A,A,AST_B)
+  mov C,A
+  gen_at C
+  ld(A,C,AST_B)
   ld32(b,A,VAR_WHERE)
   invoke(Lgen_load_slot)
   invoke(Lgen_temp)
@@ -358,7 +360,7 @@ Lgen_store_binding:
   ld(B,S,PARSE_FN)
   ld(B,B,FUNC_FLAGS)
   mask(B,FUNC_FLAG_STRICT)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_strict_store)
 1:
   jz(G,11f)
   imm(D,0)

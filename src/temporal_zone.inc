@@ -72,7 +72,7 @@ Ltemporal_zone_file:
   eq 1f
   invoke(Ltemporal_zone_lookup)
   cmp B,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
 1:
   ld(D,S,ZONE_CACHE)
   cmp D,0
@@ -154,7 +154,7 @@ Ltemporal_zone_file:
 Ltemporal_zone_missing:
   take(B,D)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   system(js_now)
   imm(B,0)
   system(js_timezone)
@@ -362,7 +362,7 @@ Ltemporal_wall_offset:
   eq 5f
 2:
   cmp D,3
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   jump 6f
 5:
   mov G,H
@@ -396,7 +396,7 @@ Ltemporal_resolve_zone:
   literal 8640000000000000
   plus(A,E)
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_temporal_range
   mov A,B
   calendar_div 1000000
   mov B,A
@@ -464,7 +464,7 @@ Ltemporal_resolve_zone:
   mov D,H
   mask(D,12)
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
 6:
   mask(H,3)
   invoke(Ltemporal_zone_disambiguate)
@@ -477,7 +477,7 @@ Ltemporal_directions: .asciz "next","previous",""
 .p2align 2
 Ltemporal_transition:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(B,ArrTag)
   cmp A,B
@@ -486,7 +486,7 @@ Ltemporal_transition:
   cmp A,B
   hs 2f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 1:
   addr(B,Ltemporal_direction)
   invoke(Ltemporal_option)
@@ -636,7 +636,7 @@ Ltemporal_day_start:
   plus(C,E)
   shlq(A,1)
   cmp C,A
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   mov A,E
   leave
 
@@ -717,15 +717,15 @@ Ltemporal_zone_like:
   untag A
   ld(B,A,8)
   cmp B,TmZoned
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   ld(A,A,TEMPORAL_ZONE)
 1:
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_temporal_type
   mov D,A
   untag D
   byte(c,D,0)
@@ -780,7 +780,7 @@ Ltemporal_parsed_zone:
   mov A,G
   mask(A,256)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 1:
   cmp B,2
   eq Ltemporal_result
@@ -791,7 +791,7 @@ Ltemporal_parsed_zone:
   mov B,G
   mask(B,128)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   mov B,G
   mask(B,4)
   cmp B,0
@@ -804,7 +804,7 @@ Ltemporal_parsed_zone:
 1:
   mask(G,2)
   cmp G,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   ld(A,R,TEMPORAL_OFFSET)
   calendar_div 1000000
   st(A,R,TEMPORAL_OFFSET)
@@ -854,7 +854,7 @@ Ltemporal_offset_id:
 
 Ltemporal_to_zoned:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(B,Tag)
   cmp F,2
@@ -883,7 +883,7 @@ Ltemporal_to_zoned:
   invoke(Ltemporal_option)
   imm(B,Tag)
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Ltemporal_zone_like)
   take(A,B)
   addr(B,Ltemporal_plain_time)
@@ -920,7 +920,7 @@ Ltemporal_to_zoned:
   cmp A,B
   hs 2f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 2:
   addr(B,Ltemporal_disambiguation)
   invoke(Ltemporal_option)

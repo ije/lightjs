@@ -5,7 +5,7 @@
 Lstructured_clone:
   entry
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_clone_missing
   ld(A,D,-16)
   cmp F,1
   ne 1f
@@ -36,7 +36,7 @@ Lstructured_clone:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_options
 1:
   mov C,A
   string_key Ltransfer_key
@@ -45,7 +45,7 @@ Lstructured_clone:
   cmp A,B
   eq Lclone_root
   invoke(Lis_object)
-  lo Lthrow_type_error
+  lo Lthrow_options
   keep(A,A)
   imm(C,91)
   invoke(Lunary)
@@ -68,7 +68,7 @@ Lstructured_clone:
   hs 2f
   mov A,R
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_transfer
   jump Lthrow_clone_error
 2:
   imm(D,ObjTag)
@@ -198,7 +198,7 @@ Lclone_value:
   cmp A,B
   hs 2f
   big_test A,B
-  ne Lthrow_clone_error
+  ne Lthrow_clone_value
 1:
   ret
 2:
@@ -207,7 +207,7 @@ Lclone_value:
   lo 1b
   imm(B,FnTag)
   cmp A,B
-  hs Lthrow_clone_error
+  hs Lthrow_clone_value
   entry
   check_stack 1
   mov R,A

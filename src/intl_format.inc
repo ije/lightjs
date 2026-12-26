@@ -75,7 +75,7 @@ Lintl_format_new:
   hs 1f
   mov A,P
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_intl_callback
 1:
   mov C,R
   invoke(Lintl_alloc)
@@ -143,7 +143,7 @@ Lintl_format_new:
   ld(A,R,INTL_type)
   imm(B,Tag)
   cmp A,B
-  eq Lthrow_type_error
+  eq Lthrow_display_type
   untag A
   byte(b,A,0)
   cmp B,108
@@ -336,7 +336,7 @@ Lintl_call:
   eq Lintl_plural
   cmp C,IntlRelative
   eq Lintl_relative
-  jump Lthrow_type_error
+  jump Lthrow_intl_object
 
 // Getter results are stable bound function objects.
 Lintl_bound:

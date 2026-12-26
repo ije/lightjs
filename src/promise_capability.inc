@@ -34,10 +34,10 @@ Lpromise_capability:
   st(A,R,CAP_PROMISE)
   ld(A,R,CAP_RESOLVE)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_promise_callable
   ld(A,R,CAP_REJECT)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_promise_callable
   ld(A,R,CAP_PROMISE)
   mov D,R
   leave
@@ -46,10 +46,10 @@ Lpromise_cap_executor:
   imm(A,Tag)
   ld(B,D,CAP_RESOLVE)
   cmp B,A
-  ne Lthrow_type_error
+  ne Lthrow_promise_executor
   ld(B,D,CAP_REJECT)
   cmp B,A
-  ne Lthrow_type_error
+  ne Lthrow_promise_executor
   ld(B,K,FIRST_SLOT)
   st(B,D,CAP_RESOLVE)
   ld(B,K,FIRST_SLOT+8)

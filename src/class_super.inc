@@ -22,7 +22,7 @@ Lsuper_home:
   ld(B,R,RECEIVER)
   imm(D,Tag)
   cmp B,D
-  eq Lthrow_reference_error
+  eq Lthrow_this_missing
   imm(D,FnTag)
   bits(C,D)
   addr(B,Lproto_key)
@@ -33,7 +33,7 @@ Lsuper_home:
 3:
   ld(A,C,HOME_OBJECT)
   cmp A,0
-  eq Lthrow_reference_error
+  eq Lthrow_super_home
 4:
   untag A
   ld(C,A,PROTO)
@@ -46,7 +46,7 @@ Lsuper_read:
   ld(C,R,16)
   tagged D,1
   cmp C,D
-  eq Lthrow_type_error
+  eq Lthrow_super_read
   ld(A,R,0)
   imm(B,2)
   invoke(Lto_primitive)
@@ -70,8 +70,8 @@ Lsuper_set:
   entry
   tagged D,1
   cmp A,D
-  eq Lthrow_type_error
-  keep(E,E)
+  eq Lthrow_super_write
+  keep(E,B)
   invoke(Lsuper_put)
   take(E,F)
   tagged B,3

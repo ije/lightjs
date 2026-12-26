@@ -104,7 +104,7 @@ Larray_new:
   mov D,A
   imm(B,0xffffffff)
   cmp D,B
-  hi Lthrow_range_error
+  hi Lthrow_array_length
   jump Lmake_holes
 
 // Look up the element each time so earlier callbacks can change later slots.
@@ -433,7 +433,7 @@ Larray_species:
   cmp A,B
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_species
 1:
   mov B,A
   tagged A,IteratorSymbol+2

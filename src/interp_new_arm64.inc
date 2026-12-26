@@ -106,7 +106,7 @@ Linterp_new_generic:
 // A derived constructor returned without calling super().
 Linterp_new_unbound:
   interp_save
-  b Lthrow_reference_error
+  b Lthrow_this_missing
 // A constructor returned a value below ArrTag. Only built-in functions
 // replace the new object.
 Linterp_new_primitive:
@@ -126,7 +126,7 @@ Linterp_new_primitive:
   cmp ACC,x10
   b.EQ Linterp_new_unbound
   interp_save
-  b Lthrow_type_error
+  b Lthrow_derived_result
 // Group instances by allocation site. Sites sharing a run keep
 // independent shape checks and field plans.
 .macro interp_instance_slot dst,plan
@@ -808,7 +808,7 @@ Linterp_super_stage:
   sub x13,sp,x10,lsl 4
   add x13,x13,STACK_BUDGET
   cmp x13,BP
-  b.LO Lthrow_limit
+  b.LO Lthrow_stack
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 2:
@@ -970,7 +970,7 @@ Linterp_jit_super_call:
   sub x9,sp,x0,lsl 4
   add x9,x9,STACK_BUDGET
   cmp x9,BP
-  b.LO Lthrow_limit
+  b.LO Lthrow_stack
   stp x1,x2,[sp,-16]!
   mov x9,x0
   cbz x9,2f

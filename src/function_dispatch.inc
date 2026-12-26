@@ -242,7 +242,7 @@ Ldispatch_wasm:
   mov T,H
   mask(H,G)
   cmp H,0
-  ne Lthrow_type_error
+  ne Lthrow_class_call
   imm(H,ESCAPES+NEED_ARGS)
   mask(G,H)
   cmp G,0
@@ -506,7 +506,7 @@ Larguments_expand:
   lo 1f
   mov B,C
   invoke(Lrealm_find)
-  jz(E,Lthrow_type_error)
+  jz(E,Lthrow_realm)
   mov S,E
 1:
   ld(A,R,ARG_COUNT)

@@ -1796,9 +1796,9 @@ Lintl_display:
   byte(b,P,0)
   take(P,K)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_display_code
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_display_code
   addr(B,Llocale_types)
   invoke(Llocale_alias)
   imm(G,12)
@@ -1810,7 +1810,7 @@ Lintl_display:
   invoke(Llocale_class)
   byte(e,D,0)
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_display_code
   cmp G,114
   ne 1f
   invoke(Llocale_region)
@@ -1826,10 +1826,10 @@ Ldisplay_names_language:
   untag A
   ld(B,A,LOCALE_EXT_LIST)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_display_code
   ld(B,A,LOCALE_PRIVATE)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_display_code
   keep(P,K)
   mov K,A
   // A dialect can have a name of its own.
@@ -1958,7 +1958,7 @@ Ldisplay_names_field:
   invoke(Ldisplay_names_find)
   cmp B,0
   ne Lreturn_string
-  jump Lthrow_range_error
+  jump Lthrow_display_code
 Ldisplay_names_currency:
   untag A
   invoke(Ldisplay_names_currency_code)

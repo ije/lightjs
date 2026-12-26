@@ -52,13 +52,13 @@ Llex_ascii_name:
 .macro lex_name_continue
   ld(B,S,ARENA_END)
   cmp D,B
-  eq Lcompile_reject
+  eq Lreject_illegal
   plus(B,1)
   cmp D,B
   ne 990f
   byte(b,B,-1)
   cmp B,35
-  eq Lcompile_reject
+  eq Lreject_illegal
 990:
 .endm
 Llex_unicode:
@@ -107,7 +107,7 @@ Llex_unicode_next:
   // \uXXXX or \u{X...}
   byte(a,P,1)
   cmp A,117
-  ne Lcompile_reject
+  ne Lreject_illegal
   plus(P,2)
   imm(R,1)
   imm(A,0)
@@ -146,7 +146,7 @@ Llex_unicode_next:
   byte(b,B,0)
   minus(B,128)
   cmp B,63
-  hi Lcompile_reject
+  hi Lreject_illegal
   shlq(A,6)
   bits(A,B)
   plus(G,1)
@@ -156,14 +156,14 @@ Llex_unicode_next:
   // A = code point, H = its source bytes or 0 for an escape.
   cmp A,128
   hs 61f
-  jnz(H,Lcompile_reject)
+  jnz(H,Lreject_unicode)
   addr(B,Llex_class)
   plus(B,A)
   byte(b,B,0)
   cmp B,3
   eq 62f
   cmp B,4
-  ne Lcompile_reject
+  ne Lreject_unicode
   lex_name_continue
 62:
   put(a,D,0)
@@ -172,7 +172,7 @@ Llex_unicode_next:
 61:
   imm(B,0x110000)
   cmp A,B
-  hs Lcompile_reject
+  hs Lreject_code_point_escape
   keep(A,D)
   keep(H,R)
   invoke(Lidentifier_class)
@@ -181,7 +181,7 @@ Llex_unicode_next:
   cmp B,0
   ne 63f
   // Not part of a name: an escape is an error, a character ends it.
-  jz(H,Lcompile_reject)
+  jz(H,Lreject_unicode)
   jump Llex_unicode_end
 63:
   cmp B,2
@@ -209,7 +209,7 @@ Llex_unicode_next:
 Llex_unicode_end:
   ld(B,S,ARENA_END)
   cmp D,B
-  eq Lcompile_reject
+  eq Lreject_illegal
   // The hash of the decoded name.
   keep(R,R)
   ld(C,S,ARENA_END)

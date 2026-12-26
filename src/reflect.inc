@@ -63,7 +63,7 @@ Lreflect:
   entry
   mov R,C
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_reflect_receiver
   ld(A,D,-16)
   imm(B,Tag)
   mov E,B
@@ -318,7 +318,7 @@ Lreflect_receiver:
   ld(G,D,16)
   tagged H,ArrayHole
   cmp G,H
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized_property
   jump Lreturn_false
 3:
   mask(F,ACCESSOR+WRITABLE)
@@ -389,6 +389,15 @@ Lreflect_receiver:
 
 // Validate both constructors before reading the argument list.
 Lrequire_ctor:
+  entry
+  invoke(Lis_ctor)
+  ne Lthrow_value_constructor
+  leave
+// In: A = value
+// Out: EQ if it is a constructor
+// Clobbers: D, H, T
+// Preserves: A, B, C, E, F, G, P, K, J, S, R
+Lis_ctor:
   mov H,A
 3:
   imm(D,FnTag)
@@ -423,7 +432,6 @@ Lrequire_ctor:
   imm(H,LEXICAL+METHOD)
   mask(D,H)
   cmp D,0
-  ne Lthrow_type_error
   ret
 1:
   imm(D,Tag)
@@ -466,20 +474,20 @@ Lrequire_ctor:
   cmp D,IntlLocale
   lo 1f
   cmp D,IntlSegmenter
-  hi Lthrow_type_error
+  hi Lnot_ctor
   mask(D,63)
   cmp D,0
   eq 2f
-  jump Lthrow_type_error
+  jump Lnot_ctor
 1:
   cmp D,TmDate
   lo 1f
   cmp D,TmZoned
-  hi Lthrow_type_error
+  hi Lnot_ctor
   mask(D,127)
   cmp D,0
   eq 2f
-  jump Lthrow_type_error
+  jump Lnot_ctor
 1:
   cmp D,NativeRef+RegExpCtor
   eq 2f
@@ -507,10 +515,14 @@ Lrequire_ctor:
   ls 2f
 1:
   cmp D,NativeRef+ToNumber
-  lo Lthrow_type_error
+  lo Lnot_ctor
   cmp D,NativeRef+ToBool
-  hi Lthrow_type_error
+  hi Lnot_ctor
 2:
+  cmp D,D
+  ret
+Lnot_ctor:
+  cmp S,0
   ret
 
 Lreflect_derived_proto:
@@ -529,7 +541,7 @@ Lreflect_derived_proto:
   untag R
   ld(D,R,56)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_revoked_target
   leave
 
 Lreflect_construct:
@@ -548,13 +560,13 @@ Lreflect_construct:
   jump Lreflect_args
 Lreflect_apply:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_apply
 Lreflect_args:
   keep(A,B)
   mov A,E
   invoke(Lis_object)
   take(A,B)
-  lo Lthrow_type_error
+  lo Lthrow_array_like
   keep(F,F)
   keep(R,E)
   keep(A,B)
@@ -568,7 +580,7 @@ Lreflect_args:
   invoke(Lto_number)
   imm(C,Tag)
   cmp A,C
-  hs Lthrow_type_error
+  hs Lthrow_bigint_number
   mov D,A
   shlq(D,1)
   imm(C,0xffe0000000000000)
@@ -639,9 +651,9 @@ Lreflect_local:
   imm(D,Tag)
   xorq(D,C)
   cmp D,NativeRef+Big
-  eq Lthrow_type_error
+  eq Lthrow_not_constructor
   cmp D,NativeRef+SymbolFn
-  eq Lthrow_type_error
+  eq Lthrow_not_constructor
   cmp D,NativeRef+FinalCtor
   eq 9f
   cmp D,NativeRef+ShadowCtor
@@ -802,7 +814,7 @@ Lreflect_local:
   cmp C,D
   ne 1f
   cmp C,E
-  eq Lthrow_type_error
+  eq Lthrow_abstract
   jump 7f
 1:
   imm(D,FnTag)
@@ -849,7 +861,7 @@ Lreflect_local:
   untag C
   ld(D,C,56)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_revoked_target
 3:
   take(B,R)
   mov C,B
@@ -876,8 +888,8 @@ Lreflect_local:
   ld(D,C,TB_FLAGS)
   mask(D,2)
   cmp D,0
-  ne Lthrow_type_error
-  jump Lthrow_range_error
+  ne Lthrow_detached
+  jump Lthrow_view_bounds
 1:
   mov A,B
 6:

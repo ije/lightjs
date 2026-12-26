@@ -249,7 +249,7 @@ Ldecorator_threw:
   cmp A,B
   hs 21f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_decorator_result
 21:
   keep(A,A)
   mov B,A
@@ -273,7 +273,7 @@ Ldecorator_threw:
   jump 1f
 2:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_decorator_result
   ld(B,R,24)
   mask(B,7)
   cmp B,3
@@ -372,7 +372,7 @@ Ldecorator_part:
   leave
 1:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_decorator_result
   leave
 
 // Record the initializers in list B for a member of kind C in class E.
@@ -464,7 +464,7 @@ Ldecorator_set_entry:
   ld(A,K,FIRST_SLOT+8)
   invoke(Lset_index_value)
   cmp D,-1
-  eq Lthrow_type_error
+  eq Lthrow_read_only_field
   jump Lreturn_undefined
 Ldecorator_add:
   entry
@@ -472,10 +472,10 @@ Ldecorator_add:
   untag R
   ld(R,R,HOME_OBJECT)
   cmp R,0
-  eq Lthrow_type_error
+  eq Lthrow_initializer
   ld(A,K,FIRST_SLOT)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_value_callback
   imm(B,16)
   invoke(Lzero_cell)
   ld(B,K,FIRST_SLOT)

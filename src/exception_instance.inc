@@ -129,7 +129,7 @@ Linstanceof:
   cmp A,C
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_instance_object
 1:
   keep(B,A)
   mov B,A
@@ -146,7 +146,7 @@ Linstanceof:
   hi 3f
   ld(A,SP,8)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_instance_callable
 2:
   take(A,B)
   invoke(Linstance)
@@ -155,7 +155,7 @@ Linstanceof:
   jump Lreturn_true
 3:
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_callback
   take(C,B)
   keep(A,B)
   keep(C,C)
@@ -204,7 +204,7 @@ Linstance:
   cmp A,C
   hs 4f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_instance_prototype
 4:
   mov B,A
   take(A,C)
@@ -270,7 +270,7 @@ Lproxy_instance:
   leave
 1:
   cmp A,C
-  eq Lthrow_type_error
+  eq Lthrow_proto_value
   invoke(Lhas_proto)
   leave
 

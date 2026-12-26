@@ -155,7 +155,7 @@ Lpad_space: .asciz " "
 Lstring_raw:
   entry
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   keep(D,F)
   ld(A,D,-16)
   addr(B,Lraw_key)
@@ -375,7 +375,7 @@ Lstring_methods:
   mov G,A
   minus(G,E)
   cmp G,1
-  ls Lthrow_type_error
+  ls Lthrow_this_missing_string
   cmp R,STRING_METHOD_toString
   eq Lstring_value
   cmp R,STRING_METHOD_valueOf

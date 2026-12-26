@@ -158,7 +158,7 @@ Ltemporal_method:
   mask(B,127)
   minus(C,B)
   cmp B,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp C,TmNow
   eq Ltemporal_now
   cmp B,TmFrom
@@ -171,12 +171,12 @@ Ltemporal_method:
   eq Ltemporal_epoch
   imm(E,ObjTag)
   cmp A,E
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   mov R,A
   untag R
   ld(E,R,8)
   cmp E,C
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   cmp B,TmEquals
   eq Ltemporal_equals
   cmp B,TmRound
@@ -341,7 +341,7 @@ Ltemporal_method:
   leave
 1:
   cmp B,TmMonthCode
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
   ld(A,R,TEMPORAL_M)
 Ltemporal_month_code:
   invoke(Ltemporal_make_month_code)
@@ -447,7 +447,7 @@ Ltemporal_convert:
   cmp B,TmAbs
   eq 2f
   cmp B,TmNegated
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 2:
   keep(B,B)
   imm(C,TmDuration)
@@ -481,7 +481,7 @@ Lduration_negate:
 
 Ltemporal_with_calendar:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   invoke(Ltemporal_calendar_like)
   keep(A,A)
@@ -502,24 +502,24 @@ Ltemporal_calendar_like:
   cmp B,TmZoned
   eq 1f
   cmp B,TmTime
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   cmp B,TmDate
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   cmp B,TmMonthDay
-  hi Lthrow_type_error
+  hi Lthrow_temporal_type
   mask(B,127)
   cmp B,0
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 1:
   ld(A,A,TEMPORAL_CAL)
   leave
 2:
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_temporal_type
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_temporal_type
   invoke(Lflatten)
   mov D,A
   untag D

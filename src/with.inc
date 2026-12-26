@@ -3,7 +3,7 @@ Lwith_object:
   mov C,A
   minus(C,B)
   cmp C,1
-  ls Lthrow_type_error
+  ls Lthrow_to_object
   st(B,S,COMPLETION)
   jump Lto_object
 
@@ -29,7 +29,7 @@ Lwith_resolve:
   ld(G,F,SELF)
   ld(F,F,PARENT)
   cmp F,0
-  eq Lthrow_reference_error
+  eq Lthrow_undefined_with
   minus(D,1)
   cmp D,0
   ne 3b
@@ -160,7 +160,7 @@ Lwith_runtime:
   cmp A,F
   eq 5f
   cmp D,STRICT_FN
-  eq Lthrow_reference_error
+  eq Lthrow_undefined_with
   cmp C,0
   eq Lreturn_undefined
 5:
@@ -177,13 +177,15 @@ Lwith_runtime:
   mov A,B
   ld(B,R,48)
   mov C,E
+  keep(E,E)
   invoke(Lset_index_value)
+  take(E,F)
   cmp D,-1
   ne Lreturn_value
   ld(D,R,32)
   mask(D,STRICT_FN)
   cmp D,0
-  ne Lthrow_type_error
+  ne Lthrow_denied_with
   leave
 
 // Intrinsic shortcuts can also be ordinary identifiers.

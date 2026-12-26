@@ -129,18 +129,87 @@ Lcompile_functions:
   jnz(R,1b)
 2:
   leave
-Lcompile_eval_conflict:
+// The stubs Lreject_NAME get here for a text of their own.
+Lreject_text:
+#ifdef __aarch64__
+  stub_text x30
+#else
+  pop A
+  stub_text A
+#endif
+// In: A = text, P = end of the source it is about, from TOK_START
+Lreject_place:
+  jump 1f
+// Report a syntax error at the current token, with a text that fits its kind.
 Lcompile_reject:
-  ld(A,S,ANALYSIS)
-  jz(A,1f)
-  ld(A,A,ANALYSIS_TRY)
-  jz(A,1f)
-  mov SP,A
+  imm(A,0)
+1:
+  ld(B,S,ANALYSIS)
+  jz(B,1f)
+  ld(B,B,ANALYSIS_TRY)
+  jz(B,1f)
+  mov SP,B
   jump Lparse_try_failed
 1:
+  ld(B,S,TOK_START)
+  jnz(A,Lcompile_error_place)
+  byte(c,B,0)
+  addr(A,Ltext_end)
+  jz(K,Lcompile_error_place)
+  addr(A,Ltext_number_token)
+  cmp K,TOK_NUMBER
+  eq Lcompile_error_place
+  addr(A,Ltext_string_token)
+  cmp K,TOK_STRING
+  eq Lcompile_error_place
+  addr(A,Ltext_template)
+  cmp C,96
+  eq Lcompile_error_place
+  addr(A,Ltext_reserved)
+  cmp K,TOK_AWAIT
+  eq Lcompile_error_place
+  cmp K,TOK_UNSUPPORTED
+  ne 2f
+  cmp C,101 // enum
+  eq Lcompile_error_place
+  addr(A,Ltext_escaped)
+  jump Lcompile_error_place
+2:
+  addr(A,Ltext_identifier)
+  cmp K,TOK_PRIVATE
+  eq Lcompile_error_place
+  cmp K,TOK_NAME
+  addr(A,Ltext_token)
+  ne Lcompile_error_place
+  ld(D,S,PARSE_FN)
+  ld(D,D,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_STRICT)
+  ld(C,S,TOK_VALUE)
+  ld32(c,C,NAME_STRICT)
+  addr(A,Ltext_identifier)
+  jz(D,Lcompile_error_place)
+  cmp C,3
+  ne Lcompile_error_place
+  addr(A,Ltext_strict_reserved)
+// In: A = text, B = start and P = end of the source it is about
+Lcompile_error_place:
+  st(A,S,SYNTAX_MESSAGE)
+  ld(C,S,SOURCE)
+  st(C,S,SYNTAX_TEXT)
+  minus(B,C)
+  st(B,S,SYNTAX_AT)
+  mov B,P
+  minus(B,C)
+  st(B,S,SYNTAX_END)
   imm(R,-1)
   jump Lcompile_abort
+Lcompile_deep:
+  addr(A,Ltext_stack)
+  jump 1f
 Lcompile_limit:
+  addr(A,Ltext_memory)
+1:
+  st(A,S,SYNTAX_MESSAGE)
   imm(R,RangeErr)
 Lcompile_abort:
   ld(A,S,EVAL_SITE)
@@ -293,6 +362,7 @@ Lcompile_arena_setup:
   st(C,S,SOURCE_COPY)
 .endm
 
+#include "parser_errors.inc"
 #include "compile_global.inc"
 #include "compile_lazy.inc"
 #include "compile_eval.inc"
@@ -300,8 +370,19 @@ Lcompile_arena_setup:
 // A syntax error found by a runtime helper while compiling.
 Lcompile_syntax_error:
   ld(B,S,ARENA)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_illegal)
+  st(B,S,SYNTAX_TEXT)
+  addr(A,Ltext_illegal)
+  st(A,S,SYNTAX_MESSAGE)
   jump Lreport_syntax_error
+
+// Throw the last syntax error.
+Lraise_syntax:
+  invoke(Lsyntax_message)
+  imm(B,SyntaxErr)
+  invoke(Lmake_error)
+  invoke(Lstack_syntax)
+  jump Lraise
 
 // A = bytes, a multiple of 8. Returns cleared compile heap memory in A.
 Lgen_heap:

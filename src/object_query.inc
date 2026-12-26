@@ -454,7 +454,7 @@ Lindexed_query:
   ld(E,D,PROP_VALUE)
   tagged F,ArrayHole
   cmp E,F
-  eq Lthrow_reference_error
+  eq Lthrow_uninitialized_property
   cmp R,Descriptor
   ne 4f
   invoke(Lown_stack)
@@ -560,7 +560,7 @@ Lobject_create:
   cmp A,C
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_prototype
   imm(B,0)
 1:
   // An object without a prototype is most likely a map.
@@ -594,8 +594,7 @@ Lset_proto:
   cmp A,D
   hs 1f
   invoke(Lcallable)
-  eq 1f
-  invoke(Lrequire_object)
+  ne Lthrow_prototype
 1:
   mov A,B
   imm(D,ArrTag)
@@ -605,7 +604,7 @@ Lset_proto:
   mov C,A
   minus(C,D)
   cmp C,1
-  ls Lthrow_type_error
+  ls Lthrow_set_proto
   invoke(Lcallable)
   eq 1f
   leave
@@ -708,4 +707,4 @@ Lset_proto:
 5:
   cmp R,RefSetProto
   eq Lreturn_false
-  jump Lthrow_type_error
+  jump Lthrow_not_changeable

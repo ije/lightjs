@@ -14,7 +14,7 @@ Lnative_object:
   eq 1f
   literal Tag+MathObject
   cmp A,R
-  ne Lthrow_type_error
+  ne Lthrow_native_object
 1:
   ld(C,S,NATIVE_CACHE)
 2:

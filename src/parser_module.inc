@@ -87,6 +87,8 @@ Lparse_import_value:
   take(P,B)
   invoke(Llex_next)
 4:
+  ld(A,S,TOK_START)
+  st(A,S,SYNTAX_AT)
   addr(A,Ldefault_name)
   ld(B,S,TOK_VALUE)
   invoke(Lparse_bind_import)
@@ -115,6 +117,8 @@ Lparse_import_value:
   eq 9f
   invoke(Lparse_type_specifier)
   jnz(A,81f)
+  ld(A,S,TOK_START)
+  st(A,S,SYNTAX_AT)
   imm(B,0)
   cmp K,TOK_NAME
   ne 71f
@@ -184,6 +188,8 @@ Lparse_export_var:
 
 Lparse_export:
   invoke(Llex_next)
+  ld(A,S,TOK_START)
+  st(A,S,SYNTAX_AT)
   cmp K,42
   eq Lparse_export_star
   cmp K,123
@@ -260,6 +266,8 @@ Lparse_export_list:
   eq 4f
   invoke(Lparse_type_specifier)
   jnz(A,31f)
+  ld(A,S,TOK_START)
+  st(A,S,SYNTAX_AT)
   // Without "from", a string or a reserved word can't name a binding.
   cmp K,TOK_NAME
   eq 11f

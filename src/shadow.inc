@@ -15,7 +15,7 @@ Lshadow_wrap:
   eq 1f
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_shadow_value
   invoke(Lshadow_move)
   leave
 1:
@@ -210,23 +210,23 @@ Lshadow_new:
 Lshadow_method:
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_shadow_receiver
   untag A
   ld(B,A,8)
   cmp B,ShadowCtor
-  ne Lthrow_type_error
+  ne Lthrow_shadow_receiver
   ld(E,A,32)
   cmp C,ShadowImport
   eq 1f
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_shadow_value
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_shadow_value
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_shadow_value
   keep(E,E)
   mov D,S
   invoke(Lshadow_move)
@@ -254,10 +254,10 @@ Lshadow_method:
   ld(A,SP,0)
   imm(C,StrTag)
   cmp A,C
-  lo Lthrow_type_error
+  lo Lthrow_shadow_value
   imm(C,ArrTag)
   cmp A,C
-  hs Lthrow_type_error
+  hs Lthrow_shadow_value
   mov D,S
   invoke(Lshadow_move)
   st(A,SP,0)
@@ -302,7 +302,7 @@ Lshadow_import_resume:
   addr(A,Lshadow_reject)
   protect
   cmp D,2
-  eq Lthrow_type_error
+  eq Lthrow_shadow_value
   mov A,E
   ld(B,R,24)
   ld(C,R,32)
@@ -345,7 +345,7 @@ Lshadow_call:
   untag B
   invoke(Lrealm_find)
   cmp E,0
-  eq Lthrow_type_error
+  eq Lthrow_shadow_value
   mov C,E
   take(A,D)
   plus(D,2)
@@ -393,7 +393,7 @@ Lshadow_run:
   ld(B,R,72)
   invoke(Llookup)
   cmp D,0
-  eq Lthrow_type_error
+  eq Lthrow_shadow_export
   jump 6f
 2:
   ld(B,R,72)
@@ -442,9 +442,12 @@ Lshadow_failed:
   eq 8f
   tagged B,ShadowSyntax
   cmp A,B
-  ne Lthrow_type_error
-  imm(B,SyntaxErr)
-  jump Lraise_error
+  ne Lthrow_shadow_value
+  .irp slot,SYNTAX_TEXT,SYNTAX_AT,SYNTAX_END,SYNTAX_MESSAGE,SYNTAX_NAME,SYNTAX_REQUEST
+    ld(A,E,\slot)
+    st(A,S,\slot)
+  .endr
+  jump Lraise_syntax
 8:
   cmp D,-1
   eq Lreturn_value
@@ -459,4 +462,4 @@ Lshadow_failed:
   plus(SP,32)
   leave
 Lshadow_wrap_failed:
-  jump Lthrow_type_error
+  jump Lthrow_shadow_value

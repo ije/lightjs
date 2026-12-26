@@ -2,7 +2,7 @@
 
 Ltemporal_difference:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(E,ObjTag)
   cmp A,E
@@ -29,7 +29,7 @@ Ltemporal_difference:
   ld(E,A,TEMPORAL_CAL)
   ld(G,R,TEMPORAL_CAL)
   cmp E,G
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 1:
   keep(A,B)
   imm(A,Tag)
@@ -92,7 +92,7 @@ Ltemporal_diff_resolved:
   invoke(Ltemporal_zone_key)
   cmp A,D
   take(A,B)
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   jump 3f
 2:
   cmp E,2
@@ -168,9 +168,9 @@ Ltemporal_month_span:
   calendar_const F,271821*12-4
   mov C,D
   plus(C,F)
-  jz(C,Lthrow_range_error)
+  jz(C,Lthrow_temporal_range)
   plus(F,E)
-  jz(F,Lthrow_range_error)
+  jz(F,Lthrow_temporal_range)
   cmp B,TmSince
   ne 1f
   mov C,D
@@ -250,7 +250,7 @@ Ltemporal_month_start:
   jnz(B,3f)
   ld(B,R,TEMPORAL_M)
   cmp B,4
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   jump 3f
 2:
   imm(C,TmDate)
@@ -473,7 +473,7 @@ Lspan_instant:
   plus(B,D)
   shlq(D,1)
   cmp B,D
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
   entry
   calendar_mul A,86400000
   keep(A,A)
@@ -495,12 +495,12 @@ Lspan_instant:
   plus(B,C)
   shlq(C,1)
   cmp B,C
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   ne 2f
   ld(B,R,TEMPORAL_US)
   ld(C,R,TEMPORAL_NS)
   bits(B,C)
-  jnz(B,Lthrow_range_error)
+  jnz(B,Lthrow_temporal_range)
 2:
   leave
 
@@ -522,7 +522,7 @@ Lspan_anchor_at:
   plus(E,D)
   shlq(D,1)
   cmp E,D
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   entry
   ld(R,R,SPAN_START)
   keep(C,C)
@@ -865,8 +865,8 @@ Ltemporal_nudge:
   minus(A,F)
   product A,D
   cmp A,0
-  eq Lthrow_range_error
-  negv Lthrow_range_error
+  eq Lthrow_temporal_range
+  negv Lthrow_temporal_range
   minus(B,F)
   product B,D
   product C,D

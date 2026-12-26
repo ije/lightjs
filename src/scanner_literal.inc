@@ -53,7 +53,7 @@ Ldecimal_separators:
   ne 1f
   byte(a,P,1)
   cmp A,95
-  eq Lthrow_syntax_error
+  eq Lreject_separator_zero
   minus(A,48)
   cmp A,9
   hi 1f
@@ -63,7 +63,7 @@ Ldecimal_separators:
   plus(C,1)
   byte(a,C,0)
   cmp A,95
-  eq Lthrow_syntax_error
+  eq Lreject_separator_twice
   minus(A,48)
   cmp A,9
   ls 9b
@@ -84,13 +84,13 @@ Ldecimal_separators:
   byte(c,P,-1)
   minus(C,48)
   cmp C,9
-  hi Lthrow_syntax_error
+  hi Lreject_separator
   plus(P,1)
   byte(a,P,0)
   mov C,A
   minus(C,48)
   cmp C,9
-  hi Lthrow_syntax_error
+  hi Lreject_separator
   jump 5f
 3:
   cmp A,46
@@ -105,7 +105,7 @@ Ldecimal_separators:
   cmp C,101
   ne 7f
   cmp F,2
-  hs Lthrow_syntax_error
+  hs Lreject_illegal
   imm(F,2)
   jump 5f
 7:
@@ -135,7 +135,7 @@ Ldecimal_separators:
   invoke(Lread_decimal)
   take(C,D)
   cmp B,C
-  ne Lthrow_syntax_error
+  ne Lreject_illegal
   jump Lliteral_value
 
 Lliteral_radix:
@@ -146,11 +146,11 @@ Lliteral_radix:
   cmp A,95
   ne 4f
   cmp P,R
-  eq Lthrow_syntax_error
+  eq Lreject_illegal
   ld(C,S,START)
   plus(C,2)
   cmp C,R
-  ne Lthrow_syntax_error
+  ne Lreject_separator_twice
   plus(P,1)
   byte(a,P,0)
 4:
@@ -171,10 +171,10 @@ Lliteral_radix:
   jump 1b
 3:
   cmp P,R
-  eq Lthrow_syntax_error
+  eq Lreject_illegal
   byte(c,P,-1)
   cmp C,95
-  eq Lthrow_syntax_error
+  eq Lreject_separator_end
   mov A,R
   mov F,B
   imm(E,95)
@@ -191,7 +191,7 @@ Lnumber_token:
   mov A,P
   invoke(Lspace_utf8)
   cmp B,0
-  eq Lthrow_syntax_error
+  eq Lreject_illegal
   imm(K,TOK_NUMBER)
   leave
 
@@ -286,7 +286,7 @@ Lstring_next:
 1:
   byte(a,P,0)
   cmp A,0
-  eq Lthrow_syntax_error
+  eq Lreject_end
   cmp A,36
   ne 7f
   byte(b,P,1)
@@ -311,7 +311,7 @@ Lstring_next:
   ne 4f
   byte(a,P,0)
   cmp A,0
-  eq Lthrow_syntax_error
+  eq Lreject_end
   plus(P,1)
   cmp A,10
   eq 1b
@@ -443,14 +443,14 @@ Lbad_template:
   byte(a,P,0)
   plus(P,1)
   cmp A,0
-  eq Lthrow_syntax_error
+  eq Lreject_end
   cmp A,96
   eq Ltemplate_done
   cmp A,92
   ne 2f
   byte(a,P,0)
   cmp A,0
-  eq Lthrow_syntax_error
+  eq Lreject_end
   plus(P,1)
   jump 1b
 2:

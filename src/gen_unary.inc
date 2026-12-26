@@ -79,7 +79,7 @@ Lgen_delete:
   ld(C,R,AST_B)
   ld32(c,C,AST_KIND)
   cmp C,AST_PRIVATE
-  eq Lcompile_reject
+  eq Lreject_private_delete
 12:
   cmp B,AST_MEMBER
   ne 1f
@@ -104,7 +104,7 @@ Lgen_delete:
   ld(A,S,PARSE_FN)
   ld(A,A,FUNC_FLAGS)
   mask(A,FUNC_FLAG_STRICT)
-  jnz(A,Lcompile_reject)
+  jnz(A,Lreject_strict_delete)
   mov A,R
   imm(B,2)
   invoke(Lgen_eval_check)
@@ -153,7 +153,7 @@ Lgen_delete:
   invoke(Lgen_jump)
   keep(A,A)
   imm(A,OP_Unary)
-  imm(B,Const)
+  imm(B,Delete)
   invoke(Lgen_op_u16)
   take(A,B)
   invoke(Lgen_label)

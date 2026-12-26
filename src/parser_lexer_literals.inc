@@ -22,7 +22,7 @@ Llex_number:
   bits(C,FUNC_FLAG_ESCAPE)
   st(C,B,FUNC_FLAGS)
   mask(C,FUNC_FLAG_STRICT)
-  jnz(C,Lcompile_reject)
+  jnz(C,Lreject_octal)
   jump Llex_extended
 1:
   mov A,K
@@ -65,11 +65,11 @@ Llex_number_suffix:
   addr(B,Llex_class)
   byte(b,B,K)
   cmp B,3
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp B,4
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp K,92
-  eq Lcompile_reject
+  eq Lreject_illegal
   st(A,S,TOK_VALUE)
   imm(K,TOK_NUMBER)
   leave
@@ -97,7 +97,7 @@ Llex_hex:
   jump 1b
 3:
   cmp D,0
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp D,13
   hi Llex_extended
   to_double A
@@ -115,7 +115,7 @@ Llex_hex_digit:
   bits(C,32)
   minus(C,97)
   cmp C,5
-  hi Lcompile_reject
+  hi Lreject_unicode
   plus(C,10)
 1:
   mov B,C
@@ -132,7 +132,7 @@ Llex_braced_codepoint:
   plus(A,B)
   imm(B,0x110000)
   cmp A,B
-  hs Lcompile_reject
+  hs Lreject_code_point_escape
   byte(b,P,0)
   cmp B,125
   ne 1b
@@ -151,11 +151,11 @@ Llex_string:
   cmp A,92
   eq 4f
   cmp A,10
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp A,13
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp A,0
-  eq Lcompile_reject
+  eq Lreject_illegal
   plus(P,1)
   jump 1b
 2:
@@ -206,15 +206,15 @@ Llex_string_decode:
   cmp A,R
   eq Llex_string_decoded
   cmp A,10
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp A,13
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp A,0
-  eq Lcompile_reject
+  eq Lreject_illegal
   cmp A,92
   ne Llex_string_raw
   byte(a,P,0)
-  jz(A,Lcompile_reject)
+  jz(A,Lreject_illegal)
   plus(P,1)
   cmp A,110
   ne 61f
@@ -271,7 +271,7 @@ Llex_string_decode:
   bits(B,FUNC_FLAG_ESCAPE)
   st(B,C,FUNC_FLAGS)
   mask(B,FUNC_FLAG_STRICT)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_octal_escape)
   byte(a,P,-1)
   minus(A,48)
   cmp A,7

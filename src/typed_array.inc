@@ -278,14 +278,14 @@ Ltyped_create_target:
   ne 1f
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_view_argument
   mov B,A
   untag B
   ld(B,B,8)
   cmp B,SharedMarker
   eq 2f
   cmp B,BufferMarker
-  ne Lthrow_type_error
+  ne Lthrow_view_argument
 2:
   imm(B,1)
   st(B,R,24)
@@ -316,7 +316,7 @@ Ltyped_create_target:
   ne 4f
   byte(c,B,TYPED_BAD)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(C,B,TYPED_KIND)
   ld(D,R,16)
   minus(C,BigIntView)
@@ -324,11 +324,11 @@ Ltyped_create_target:
   cmp C,1
   ls 5f
   cmp D,1
-  ls Lthrow_type_error
+  ls Lthrow_mixed_bigint
   jump 2f
 5:
   cmp D,1
-  hi Lthrow_type_error
+  hi Lthrow_mixed_bigint
 2:
   ld(A,B,TYPED_COUNT)
   jump 3f
@@ -358,11 +358,11 @@ Ltyped_space:
   ld(C,B,TB_FLAGS)
   mask(C,2)
   cmp C,0
-  ne Lthrow_type_error
+  ne Lthrow_detached
   ld(B,B,TB_SIZE)
   ld(A,R,40)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_view_start
   minus(B,A)
   ret
 
@@ -382,7 +382,7 @@ Ltyped_view:
   minus(C,1)
   mask(A,C)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_view_align
   imm(A,-1)
   st(A,R,0)
   ld(F,R,56)
@@ -406,7 +406,7 @@ Ltyped_view:
   invoke(Lbuffer_index)
   take(B,C)
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_view_length
   st(A,R,0)
 1:
   invoke(Ltyped_space)
@@ -426,7 +426,7 @@ Ltyped_view:
   cmp A,-1
   eq 3f
   cmp A,B
-  hi Lthrow_range_error
+  hi Lthrow_view_length
   jump Ltyped_init
 3:
   ld(C,R,8)
@@ -440,7 +440,7 @@ Ltyped_view:
   jump 5f
 4:
   cmp E,0
-  ne Lthrow_range_error
+  ne Lthrow_view_multiple
 5:
   st(B,R,0)
 Ltyped_init:

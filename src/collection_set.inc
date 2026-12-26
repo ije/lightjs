@@ -26,13 +26,13 @@ Lset_intrinsic:
 // current key, receiver size and a 32-byte iterator record.
 Lset_operation:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_set_other
   ld(E,D,-16)
   keep(A,C)
   mov A,E
   invoke(Lis_object)
   take(A,C)
-  lo Lthrow_type_error
+  lo Lthrow_set_other
   keep(R,R)
   minus(SP,112)
   mov R,SP
@@ -50,10 +50,10 @@ Lset_operation:
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
-  hi Lthrow_type_error
+  hi Lthrow_set_size
   invoke(Lstring_integer)
   cmp A,0
-  negv Lthrow_range_error
+  negv Lthrow_set_range
   st(A,R,24)
   addr(A,Lhas_key)
   imm(C,StrTag)
@@ -62,7 +62,7 @@ Lset_operation:
   imm(C,At)
   invoke(Lbinary)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_set_has
   st(A,R,32)
   addr(A,Lkeys_key)
   imm(C,StrTag)
@@ -71,7 +71,7 @@ Lset_operation:
   imm(C,At)
   invoke(Lbinary)
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_set_keys
   st(A,R,40)
   ld(B,R,0)
   untag B

@@ -37,13 +37,13 @@ Ltemporal_choice:
   imm(B,2)
   invoke(Lto_primitive)
   invoke(Lis_symbol)
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Lto_text)
   imm(D,0)
 1:
   byte(c,R,0)
   cmp C,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   mov E,A
 2:
   byte(c,R,0)
@@ -170,7 +170,7 @@ Ltemporal_settings:
   cmp A,D
   hs 1f
   invoke(Lcallable)
-  ne Lthrow_type_error
+  ne Lthrow_temporal_type
 1:
   cmp B,TmRound
   ne 1f
@@ -206,7 +206,7 @@ Ltemporal_settings:
   minus(A,1)
   calendar_const B,1000000000
   cmp A,B
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
   plus(A,1)
   st(A,R,TEMPORAL_OPT_STEP)
 3:
@@ -229,7 +229,7 @@ Ltemporal_settings:
   invoke(Ltemporal_unit)
 Ltemporal_set_small:
   cmp A,10
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   st(A,R,TEMPORAL_OPT_SMALL)
 Ltemporal_settings_ready:
   ld(C,R,TEMPORAL_OPT_CLASS)
@@ -239,9 +239,9 @@ Ltemporal_settings_ready:
   cmp E,10
   ne 1f
   cmp C,TmDuration
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   cmp F,10
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   imm(E,9)
   st(E,R,TEMPORAL_OPT_SMALL)
 1:
@@ -285,7 +285,7 @@ Ltemporal_settings_ready:
   st(F,R,TEMPORAL_OPT_LARGE)
 4:
   cmp F,E
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   eq 4f
   cmp C,TmDuration
   ne 4f
@@ -293,17 +293,17 @@ Ltemporal_settings_ready:
   hi 4f
   ld(D,R,TEMPORAL_OPT_STEP)
   cmp D,1
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 4:
   cmp C,TmYearMonth
   ne 4f
   cmp E,1
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 4:
   cmp C,TmDate
   ne 4f
   cmp E,3
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
 4:
   cmp C,TmTime
   eq 5f
@@ -311,14 +311,14 @@ Ltemporal_settings_ready:
   ne 6f
 5:
   cmp F,4
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
 6:
   cmp B,TmRound
   ne 6f
   cmp C,TmDuration
   eq 6f
   cmp E,3
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
 6:
   mov B,E
   shlq(B,3)
@@ -337,7 +337,7 @@ Ltemporal_settings_ready:
   cmp C,TmDuration
   eq 9f
   cmp D,1
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   jump 9f
 7:
   cmp C,TmInstantCtor
@@ -348,16 +348,16 @@ Ltemporal_settings_ready:
   mov D,A
   literal 86400000000000
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   cmp D,A
-  hi Lthrow_range_error
+  hi Lthrow_temporal_range
   jump 7f
 8:
   addr(A,Ltemporal_bases)
   plus(A,B)
   ld(A,A,0)
   cmp D,A
-  hs Lthrow_range_error
+  hs Lthrow_temporal_range
 7:
 #ifdef __aarch64__
   udiv T,A,D
@@ -367,7 +367,7 @@ Ltemporal_settings_ready:
   div D
 #endif
   cmp C,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 9:
   mov A,R
   leave
@@ -432,11 +432,11 @@ Ltemporal_round_integer:
 
 Ltemporal_round:
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   ld(A,D,-16)
   imm(E,Tag)
   cmp A,E
-  eq Lthrow_type_error
+  eq Lthrow_temporal_type
   invoke(Ltemporal_settings)
 Ltemporal_round_time:
   ld(B,R,8)
@@ -455,7 +455,7 @@ Ltemporal_round_time:
 2:
   ld(B,A,TEMPORAL_OPT_LARGE)
   cmp B,3
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
   keep(A,A)
   imm(A,0)
   invoke(Lduration_elapsed)
@@ -497,7 +497,7 @@ Ltemporal_round_time:
   ld(B,H,TEMPORAL_OPT_NS)
   ld(G,H,TEMPORAL_OPT_MODE)
   cmp B,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   invoke(Ltemporal_round_integer)
   calendar_div 1000
   st(C,R,TEMPORAL_NS)
@@ -527,7 +527,7 @@ Ltemporal_round_time:
   literal -8640000000000000
   cmp B,A
   mov A,C
-  negv Lthrow_range_error
+  negv Lthrow_temporal_range
 1:
   invoke(Linstant_write_ms)
   jump Ltemporal_zoned
@@ -545,7 +545,7 @@ Ltemporal_round_span:
   invoke(Ltemporal_round_seconds)
   ld(H,H,TEMPORAL_OPT_LARGE)
   cmp H,2
-  lo Lthrow_range_error
+  lo Lthrow_temporal_range
   shlq(H,3)
   jump Lduration_balance
 
@@ -589,7 +589,7 @@ Ltemporal_round_seconds:
   shlq(B,2)
   mov A,F
   cmp B,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   invoke(Ltemporal_round_integer)
   calendar_div 4
   imm(B,0)
@@ -599,7 +599,7 @@ Ltemporal_round_seconds:
   cmp D,1
   eq 9f
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   // Include one or two seconds for the sign and the half-even tie parity.
   imm(E,0)
   cmp A,0
@@ -702,7 +702,7 @@ Ltemporal_format_settings:
   lo 3f
   shlq(A,1)
   cmp A,0
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
 3:
   invoke(Larray_integer)
   st(A,R,FMT_DIGITS)
@@ -767,7 +767,7 @@ Ltemporal_format_settings:
   ne 6f
   ld(B,R,TEMPORAL_OPT_CLASS)
   cmp B,TmDuration
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   imm(A,-2)
   jump 7f
 6:
@@ -799,12 +799,12 @@ Ltemporal_format_settings:
   addr(B,Ltemporal_display)
   invoke(Ltemporal_choice)
   cmp A,3
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   st(A,R,FMT_ZONE)
 9:
   ld(A,R,TEMPORAL_OPT_NS)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_temporal_range
   mov A,R
   leave
 

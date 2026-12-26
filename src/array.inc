@@ -279,7 +279,7 @@ Lmake_array:
   imm(E,Tag)
   cmp B,E
   hs 1f
-  array_uint Lthrow_range_error
+  array_uint Lthrow_array_length
 Lmake_holes:
   imm(G,0)
   cmp D,DENSE_LIMIT

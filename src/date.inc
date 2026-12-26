@@ -132,17 +132,17 @@ Ldate_hint:
   entry
   imm(B,ObjTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_not_date
   mov R,A
   cmp F,0
-  eq Lthrow_type_error
+  eq Lthrow_no_hint
   ld(A,D,-16)
   imm(B,StrTag)
   cmp A,B
-  lo Lthrow_type_error
+  lo Lthrow_hint
   imm(B,ArrTag)
   cmp A,B
-  hs Lthrow_type_error
+  hs Lthrow_hint
   keep(A,R)
   string_key Lnumber_type
   invoke(Lstring_compare)
@@ -158,7 +158,7 @@ Ldate_hint:
   string_key Ldefault_hint
   invoke(Lstring_compare)
   cmp A,0
-  ne Lthrow_type_error
+  ne Lthrow_hint_lost
 2:
   imm(B,2)
   jump Lordinary_primitive
@@ -266,11 +266,11 @@ Ldate_receiver:
   shrq(B,48)
   imm(E,0xfffd)
   cmp B,E
-  ne Lthrow_type_error
+  ne Lthrow_not_date
   untag A
   ld(E,A,8)
   cmp E,DateCtor
-  ne Lthrow_type_error
+  ne Lthrow_not_date
   st(A,R,64)
   cmp C,DateSetTime
   ne 1f
@@ -288,7 +288,7 @@ Ldate_single:
   invoke(Ldate_integer)
   imm(B,DATE_INVALID)
   cmp A,B
-  eq Lthrow_range_error
+  eq Lthrow_time
   invoke(Linstant_from_ms)
   jump Ldate_return
 3:
@@ -312,7 +312,7 @@ Ldate_single:
   cmp A,B
   ne 2f
   cmp G,DateISO
-  eq Lthrow_range_error
+  eq Lthrow_time
   cmp G,DateRFC
   ne 1f
   addr(A,Ldate_invalid_text)

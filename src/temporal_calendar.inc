@@ -68,7 +68,7 @@ Ltemporal_find_calendar:
   addr(A,Ltemporal_calendars_end)
   cmp B,A
   lo 2b
-  jump Lthrow_range_error
+  jump Lthrow_temporal_range
 3:
   mov A,B
   jump Lreturn_string
@@ -175,7 +175,7 @@ Lcalendar_find:
 8:
   addr(B,Ltemporal_calendars+640)
   cmp R,B
-  ne Lthrow_range_error
+  ne Lthrow_temporal_range
   addr(R,Ltemporal_calendars+512)
   jump 1b
 

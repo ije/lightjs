@@ -44,6 +44,9 @@ typedef void (*ljs_print)(const char *text, int last, void *context);
 // Source is NUL-terminated. On failure, compilation sets *script to NULL.
 // The optional error offset counts bytes in the main source, or zero if unknown.
 int ljs_compile(ljs_script **script, const char *source, size_t *error_offset);
+// "SyntaxError: message\n    at name:line:column" for the last compilation on this thread
+// that returned LJS_INVALID or LJS_RESOLUTION. Valid until the next one.
+const char *ljs_compile_error(void);
 
 // Return a canonical module name and source, or NULL for a missing module.
 // Keep them valid until compilation or the current run ends, across polls.
@@ -230,7 +233,8 @@ void ljs_fix_prototype(ljs_script *script);
 //   __ljsStack(error, limit)  Return the frames of an error, innermost first, as arrays of
 //       [function, file, line, column, flags], or undefined without a stack. Names can be "",
 //       and line is 0 for an unknown place. Flags: 1 constructor, 2 async function, 4 top level,
-//       8 in the text of an eval or new Function.
+//       8 in the text of an eval or new Function,
+//       16 the place of a syntax error.
 //   __ljsStack(undefined, limit, fn)  The same for the current stack. With a function, start
 //       at its caller.
 //   __ljsStack(null)  From now on, the errors of the realm have an own property "stack", as in

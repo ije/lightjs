@@ -25,9 +25,9 @@ Lgen_check_parameters:
   // A body directive or a later default can forbid a repeated name.
   imm(B,FUNC_FLAG_ARROW+FUNC_FLAG_METHOD+FUNC_FLAG_STRICT)
   mask(B,A)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_parameter_names)
   ld(B,R,FUNC_DEFAULTS)
-  jnz(B,Lcompile_reject)
+  jnz(B,Lreject_parameter_names)
 10:
   ld(B,R,FUNC_BODY)
   cmp B,-1

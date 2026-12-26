@@ -19,7 +19,7 @@ Lintl_option_value:
   eq Lintl_option_default
   plus(A,1)
   cmp B,A
-  eq Lthrow_type_error
+  eq Lthrow_to_object
   mov A,R
   plus(A,8)
   imm(C,StrTag)
@@ -63,7 +63,7 @@ Lintl_option_value:
   plus(B,52)
   invoke(Lintl_member)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_option
   byte(d,R,6)
   cmp D,7
   ne Lreturn_string
@@ -102,11 +102,11 @@ Lintl_option_default:
   cmp D,4
   ne 1f
   cmp B,99
-  eq Lthrow_type_error
+  eq Lthrow_currency_missing
   jump Lreturn_undefined
 1:
   cmp B,117
-  eq Lthrow_type_error
+  eq Lthrow_unit_missing
   jump Lreturn_undefined
 2:
   cmp D,3
@@ -157,15 +157,15 @@ Lintl_option_integer:
   invoke(Ldate_integer)
   byte(b,R,7)
   cmp A,B
-  lo Lthrow_range_error
+  lo Lthrow_option
   ld(C,R,0)
   shrq(C,32)
   mask(C,65535)
   cmp A,C
-  hi Lthrow_range_error
+  hi Lthrow_option
   imm(B,DATE_INVALID)
   cmp E,B
-  hi Lthrow_range_error
+  hi Lthrow_option
   mov B,A
   mov A,C
   invoke(Ldate_number)
@@ -173,7 +173,7 @@ Lintl_option_integer:
   ls 1f
   imm(D,DATE_INVALID)
   cmp E,D
-  ne Lthrow_range_error
+  ne Lthrow_option
 1:
   mov A,B
   cmp C,4096
@@ -183,7 +183,7 @@ Lintl_option_integer:
   ld(D,B,0)
   mask(D,65535)
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_option
   plus(B,2)
   cmp D,A
   ne 1b
@@ -199,14 +199,14 @@ Lintl_option_currency:
   bits(D,32)
   minus(D,97)
   cmp D,25
-  hi Lthrow_range_error
+  hi Lthrow_currency
   plus(C,1)
   minus(B,1)
   cmp B,0
   ne 1b
   byte(d,C,0)
   cmp D,0
-  ne Lthrow_range_error
+  ne Lthrow_currency
   mov G,A
   imm(B,3)
   invoke(Llocale_slice)
@@ -230,10 +230,10 @@ Lintl_option_type:
   invoke(Llocale_type)
   byte(b,P,0)
   cmp B,0
-  ne Lthrow_range_error
+  ne Lthrow_option
   take(P,K)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_option
   ld(B,R,0)
   shrq(B,16)
   mask(B,65535)
@@ -266,7 +266,7 @@ Lintl_option_unit:
 1:
   byte(d,C,0)
   cmp D,0
-  eq Lthrow_range_error
+  eq Lthrow_zone
   plus(C,1)
   cmp D,45
   ne 1b
@@ -291,13 +291,13 @@ Lintl_option_unit:
   addr(B,Lintl_values_unit)
   invoke(Lintl_member)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_option
   mov A,G
   plus(A,5)
   addr(B,Lintl_values_unit)
   invoke(Lintl_member)
   cmp A,0
-  eq Lthrow_range_error
+  eq Lthrow_option
   mov A,R
   jump Lreturn_string
 
