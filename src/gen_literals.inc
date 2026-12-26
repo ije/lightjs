@@ -525,41 +525,47 @@ Lgen_literal_names:
 9:
   ret
 
-Lgen_object:
-  ld(A,R,AST_C)
-  jnz(A,Lcompile_reject)
-  invoke(Lgen_literal_names)
-  ld(A,S,GEN_TEMP)
-  keep(A,A)
-  // The leading plain data properties with distinct names become the
-  // fields of a shape. E counts them.
+// Count the leading plain data properties with distinct names. They can become
+// the fields of a layout.
+// In: A = first property or 0
+// Out: E = count, at most LITERAL_FIELDS, D = next property or 0
+// Clobbers: B, C, F, G, H
+// Preserves: A, T, P, K, J, S, R
+#define LITERAL_FIELDS 16
+// Stores with a cache after each spread. A cache takes far more room.
+#define FIELD_STORES 16
+Lgen_count_names:
   imm(E,0)
-  ld(D,R,AST_A)
+  mov D,A
 1:
   jz(D,5f)
-  cmp E,16
+  cmp E,LITERAL_FIELDS
   hs 5f
+  // A pattern has -1 for a name with a default.
   ld(C,D,AST_C)
-  jnz(C,5f)
-  ld(A,D,AST_A)
-  mov B,A
-  shrq(B,48)
-  imm(C,0xfffa)
-  cmp B,C
+  plus(C,1)
+  cmp C,1
+  hi 5f
+  ld(B,D,AST_A)
+  mov G,B
+  shrq(G,48)
+  imm(H,StrTag>>48)
+  cmp G,H
   ne 5f
-  untag A
+  untag B
   // A name that starts with a digit can be an index.
-  byte(b,A,0)
+  byte(b,B,0)
   minus(B,48)
   cmp B,10
   lo 5f
-  ld(F,R,AST_A)
+  mov F,A
 2:
   cmp F,D
   eq 4f
   ld(G,F,AST_A)
+  ld(H,D,AST_A)
   untag G
-  mov H,A
+  untag H
 3:
   byte(b,G,0)
   byte(c,H,0)
@@ -576,6 +582,86 @@ Lgen_object:
   plus(E,1)
   ld(D,D,AST_NEXT)
   jump 1b
+5:
+  ret
+
+// Make a layout of the names of properties: 0, the bytes of the names, the
+// names.
+// In: A = first property, E = count
+// Out: A = record, B = bytes of the names
+// Clobbers: C, D, E, F, G, H
+// Preserves: T, P, K, J, S, R
+Lgen_name_record:
+  entry
+  keep(A,E)
+  mov A,E
+  shlq(A,3)
+  plus(A,16)
+  invoke(Lgen_heap)
+  take(D,E)
+  mov B,E
+  shlq(B,3)
+  st(B,A,8)
+  mov F,A
+  plus(F,16)
+1:
+  jz(E,2f)
+  ld(C,D,AST_A)
+  untag C
+  st(C,F,0)
+  plus(F,8)
+  ld(D,D,AST_NEXT)
+  minus(E,1)
+  jump 1b
+2:
+  leave
+
+#ifdef __aarch64__
+// Emit CopyFields and the constant with the names of its site.
+// In: A = first property with a name, E = count, C = flags,
+//     fewer than SHORT_CONSTS constants
+// Clobbers: A, B, C, D, E, F, G, H
+// Preserves: T, P, K, J (advanced), S, R
+Lgen_copy_fields:
+  entry
+  mov R,C
+  bl Lgen_name_record
+  add A,A,8
+  bl Lgen_const
+  mov A,OP_CopyFields
+  bl Lgen_op_u16
+  strh w23,[J],2
+  mov B,IC_COPY-4
+1:
+  str wzr,[J],4
+  subs B,B,4
+  ne 1b
+  leave
+
+// The number of computed keys in the rest of a literal.
+// In: A = property or 0
+// Out: C = count. Clobbers: A, B
+Lgen_count_computed:
+  mov C,0
+1:
+  cbz A,2f
+  ldr wb,[A,AST_KIND]
+  cmp wb,AST_COMPUTED
+  cinc C,C,EQ
+  ldr A,[A,AST_NEXT]
+  b 1b
+2:
+  ret
+#endif
+
+Lgen_object:
+  ld(A,R,AST_C)
+  jnz(A,Lcompile_reject)
+  invoke(Lgen_literal_names)
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+  ld(A,R,AST_A)
+  invoke(Lgen_count_names)
 5:
   // A shape needs a constant with a 16-bit index.
   ld(C,S,GEN_NCONSTS)
@@ -594,36 +680,16 @@ Lgen_object:
   ld(A,R,AST_A)
   jz(A,6f)
 #ifdef __aarch64__
-  // A leading spread mostly replaces the object, so leave out its slots.
-  ldr A,[A,AST_C]
-  cmp A,OwnSpread
-  eq 6f
+  ldr B,[A,AST_C]
+  cmp B,OwnSpread
+  eq Lgen_object_copy
 #endif
   gen_op OP_Object
   jump 7f
 6:
-  // The shape: 0, the bytes of the names, the names.
-  mov A,E
-  shlq(A,3)
-  plus(A,16)
-  invoke(Lgen_heap)
   ld(E,SP,0)
-  mov B,E
-  shlq(B,3)
-  st(B,A,8)
-  mov F,A
-  plus(F,16)
-  ld(D,R,AST_A)
-61:
-  jz(E,62f)
-  ld(C,D,AST_A)
-  untag C
-  st(C,F,0)
-  plus(F,8)
-  ld(D,D,AST_NEXT)
-  minus(E,1)
-  jump 61b
-62:
+  ld(A,R,AST_A)
+  invoke(Lgen_name_record)
 #ifdef __aarch64__
   // Runs of the same eval code share the shape of a literal, so its caches
   // stay valid and objects can add fields. The site is part of the key,
@@ -717,6 +783,33 @@ Lgen_object:
   invoke(Lgen_op_reg)
   keep(R,R)
   ld(R,R,AST_A)
+#ifdef __aarch64__
+  jump Lgen_object_next
+// Copy the source of a leading spread into a new object that also has the
+// fields for the names that follow.
+Lgen_object_copy:
+  ldr A,[A,AST_B]
+  bl Lgen_expr
+  ldr A,[R,AST_A]
+  ldr A,[A,AST_NEXT]
+  keep(A,A)
+  bl Lgen_count_names
+  ldr A,[SP]
+  bl Lgen_count_computed
+  lsl C,C,1
+  take(A,B)
+  bl Lgen_copy_fields
+  bl Lgen_temp
+  keep(A,A)
+  mov B,A
+  mov A,OP_Star
+  bl Lgen_op_reg
+  keep(R,R)
+  ldr R,[R,AST_A]
+  mov C,-FIELD_STORES
+  str C,[SP,40]
+  jump Lgen_object_step
+#endif
 Lgen_object_next:
   ld(B,R,AST_C)
   cmp B,0
@@ -779,6 +872,10 @@ Lgen_object_next:
   ld(B,SP,16)
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
+#ifdef __aarch64__
+  mov C,-FIELD_STORES
+  str C,[SP,40]
+#endif
   jump 8f
 111:
   imm(A,OP_DefineOwn)
@@ -791,7 +888,27 @@ Lgen_object_next:
   st16(b,J,0)
   plus(J,2)
   ld(C,R,AST_C)
+#ifdef __aarch64__
+  cbnz C,4f
+  // After a spread, stores differ by layout and get a cache.
+  ldr C,[SP,40]
+  tbz C,63,8f
+  add C,C,1
+  str C,[SP,40]
+  mov C,OP_SetNamed
+  sturh wc,[J,-6]
+  mov C,IC_SET-4
+21:
+  str wzr,[J],4
+  subs C,C,4
+  ne 21b
+  mov C,FIELD_STORE
+  stur wc,[J,-8]
+  jump 8f
+4:
+#else
   jz(C,8f)
+#endif
   st16(c,J,0)
   plus(J,2)
   jump 8f
@@ -808,6 +925,7 @@ Lgen_object_next:
   st16(c,J,6)
   plus(J,8)
 8:
+Lgen_object_step:
   ld(R,R,AST_NEXT)
   jnz(R,Lgen_object_next)
   take(R,A)

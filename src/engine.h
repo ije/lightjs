@@ -222,6 +222,21 @@
 #define GC_CLOCK 0x2108
 #define GC_TICKS (GC_CLOCK + 8)
 #define GC_OPENED (GC_CLOCK + 16)
+// Rows for Object.assign and later spreads of a literal: layouts of the target
+// and the source, result, number of fields, head of Object.prototype and epoch
+// for Object.assign, and the place of each field in words.
+#define MERGE_TABLE  0x2120
+#define MERGE_TARGET 0
+#define MERGE_SOURCE 8
+#define MERGE_RESULT 16
+#define MERGE_COUNT  24
+#define MERGE_HEAD   32
+#define MERGE_EPOCH  40
+#define MERGE_SLOTS  48
+#define MERGE_FIELDS 16
+#define MERGE_ROW_SHIFT 6
+#define MERGE_HASH_BITS 6
+#define MERGE_BYTES (1 << (MERGE_ROW_SHIFT + MERGE_HASH_BITS))
 #define APPEND_END 0x2140
 // Two weak rows about memory that machine code has checked: its address and
 // bytes, then for each element kind a typed array over all of it. ObjTag
@@ -1245,7 +1260,7 @@ _\name:
 #define AST_ARRAY      19   // A elements, B count
 #define AST_OBJECT     20   // A properties, B count, C duplicate __proto__
 #define AST_PROPERTY   21   // A key (tagged string or number), B value, C 0 or the Own operator, D raw key
-                            // as the name entry of a function
+                            // as the name entry of a function. Rest element: A first name, D count
 #define AST_SEQUENCE   22   // A expressions
 #define AST_UNDEFINED  23
 #define AST_HOLE       24   // array elision
@@ -1638,6 +1653,20 @@ _\name:
 #define OP_NewResult 121       // r frame of the New before it: an object in acc stays, else its this
 #define OP_InstanceOf 122      // r value, constructor in acc; cache of 24 bytes at 8
 #define IC_INSTANCE 32
+// CopyFields: the last five fields are a cache entry. COPY_MORE entries start
+// at the same offsets.
+#define COPY_NAMES  0    // the names that a literal adds or that a pattern has read
+#define COPY_FLAGS  2    // COPY_REST or twice the number of computed keys
+#define COPY_SIZE   4    // bytes of the result
+#define COPY_SOURCE 8    // layout of the source
+#define COPY_MASK   16   // one bit per slot to copy
+#define COPY_RESULT 24   // layout of the result, with the added names
+#define COPY_MORE   32   // record of further source layouts or 0
+#define IC_COPY     40
+#define COPY_REST   1
+#define COPY_ENTRY_SHIFT 5
+#define COPY_HASH_BITS 3
+#define COPY_MORE_BYTES (1 << (COPY_ENTRY_SHIFT + COPY_HASH_BITS))
 #define OP_GetTypedField 123 // like GetNamed: typed array getter at 8, epoch at 4, prototype at 16
 #define OP_GetNamedStr 124    // like GetNamedArray for a string: the guards start at String.prototype
 #define OP_GetNamedKind 125   // like GetNamedFn for an object of one built-in kind with the own properties it was made with, or with none
@@ -1736,7 +1765,12 @@ _\name:
 #endif
 #define OP_Require (OP_UNOPTIMIZED)         // i: throw a TypeError unless acc is an object (0) or callable (1)
 #define OP_Suppress (OP_UNOPTIMIZED+1)      // r value, r completion token: error in acc, wrapped if the token is a throw
+#ifdef __aarch64__
+#define OP_CopyFields (OP_UNOPTIMIZED+2)    // k names, i flags, cache: object spread or rest of acc
+#define OP_COUNT (OP_UNOPTIMIZED+3)
+#else
 #define OP_COUNT (OP_UNOPTIMIZED+2)
+#endif
 
 // Results of typeof, in the order of Ltype_names.
 #define TYPE_UNDEFINED 0

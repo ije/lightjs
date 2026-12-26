@@ -131,6 +131,24 @@ Ljit_frame_call:
   ldr x30,[sp],16
   b Ljit_resumed
 
+Ljit_op_CopyFields:
+  str x30,[sp,-16]!
+  mov w0,1
+  bl Ljit_sync_acc
+  mov x2,BCP
+  bl Ljit_throw_pc
+  mov w1,1
+  mov x2,BCP
+  bl Ljit_imm
+  mov w1,16
+  far_addr x2,Lcopy_fields
+  bl Ljit_imm
+  jit_emit mov x0,x23
+  jit_emit blr x16
+  jit_emit mov x23,x0
+  ldr x30,[sp],16
+  b Ljit_resumed
+
 // Emit the address of the record that the first operand names.
 // In: w0 = output register
 // Clobbers: x0-x5 and flags

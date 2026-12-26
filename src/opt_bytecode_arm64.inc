@@ -18,6 +18,8 @@
   b.EQ Lopt_new_literal
   cmp w28,OP_InitField
   b.EQ Lopt_init_literal
+  cmp w28,OP_CopyFields
+  b.EQ Lopt_copy_fields
   cmp w28,OP_PushContext
   b.EQ Lopt_scope
   cmp w28,OP_LocalClosure

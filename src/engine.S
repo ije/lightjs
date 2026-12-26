@@ -63,6 +63,9 @@ Lthrow_type_error_hop:
 #include "realm.inc"
 #include "gc.inc"
 #include "object_methods.inc"
+#ifdef __aarch64__
+#include "object_copy_arm64.inc"
+#endif
 #include "json.inc"
 #include "builtin.inc"
 #include "date.inc"

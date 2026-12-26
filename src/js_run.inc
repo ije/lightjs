@@ -70,6 +70,7 @@ Lrun_script:
   cbnz C,1f
   str B,[S,SHAPE_BASE]
   str B,[S,SHAPE_NEXT]
+  str xzr,[S,MERGE_TABLE]
   // Each root holds its own address, capacity, first transition and length.
   add C,S,SHAPE_ROOTS
   add C,C,24

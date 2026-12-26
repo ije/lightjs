@@ -641,6 +641,14 @@ interp_op Require,OP_Require
 interp_op Suppress,OP_Suppress
   interp_save
   b Linterp_suppress
+interp_op CopyFields,OP_CopyFields
+  interp_save
+  mov A,ACC
+  mov B,PC
+  bl Lcopy_fields
+  mov ACC,A
+  add PC,PC,IC_COPY
+  interp_next
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

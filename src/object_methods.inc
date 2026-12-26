@@ -124,6 +124,58 @@ Lto_object:
 1:
   ret
 
+// The names of a layout never change, so they need no snapshot. Object.assign
+// can call setters, which must see index keys first.
+// In: A = tagged source, R = frame of Lcopy_own
+// Out: B = first name or 0, D = end of the names
+// Clobbers: C, E, F and flags
+// Preserves: A, G, H, T, P, K, J, S, R
+Lcopy_layout_keys:
+  imm(B,0)
+  ld(E,R,32)
+  jz(E,9f)
+  ld(C,R,24)
+  jnz(C,9f)
+  untag E
+  ld(D,E,0)
+#ifdef __aarch64__
+  shape_keys E,D
+#endif
+  plus(E,8)
+  plus(D,E)
+  ld(C,R,16)
+  cmp C,OwnSpread
+  eq 2f
+  cmp C,ObjectAssign
+  ne 9f
+  mov F,E
+1:
+  cmp F,D
+  hs 2f
+  ld(C,F,0)
+  byte(c,C,0)
+  minus(C,48)
+  cmp C,10
+  lo 9f
+  plus(F,8)
+  jump 1b
+2:
+  mov B,E
+9:
+  ret
+
+#ifdef __aarch64__
+// A field of a record adds a name like a named store.
+// In: B = tagged name, R = frame of Lcopy_own. Clobbers: D
+Lcopy_name:
+  ldr D,[R,32]
+  cbz D,1f
+  and D,B,0xffffffffffff
+  str D,[S,NAMED_STORE]
+1:
+  ret
+#endif
+
 // Snapshot keys, then check enumerability immediately before each Get.
 // D is the exclusion set for a rest binding, or zero. While a shaped
 // source keeps its layout, each own key reads its slot directly.
@@ -154,6 +206,10 @@ Lcopy_own:
   compare_shape E
   ne 1f
   st(D,R,32)
+#ifdef __aarch64__
+  bl Lmerge_fields
+  eq 9f
+#endif
   // Spreading into a fresh literal copies the layout and its values.
   cmp E,SHAPE_KIND
   ne 1f
@@ -221,18 +277,28 @@ Lcopy_own:
   st(A,R,8)
   jump 9f
 1:
+  invoke(Lcopy_layout_keys)
+  jnz(B,1f)
   imm(C,DefineMany)
   invoke(Lunary)
   untag A
   ld(B,A,ARR_ELEMENTS)
   ld(D,A,ARR_LENGTH)
-  st(B,R,40)
   shlq(D,3)
   plus(D,B)
+1:
+  st(B,R,40)
 1:
   cmp B,D
   eq 9f
   ld(A,B,0)
+  // The names of a layout have no tag.
+  mov C,A
+  shrq(C,48)
+  jnz(C,11f)
+  imm(C,StrTag)
+  bits(A,C)
+11:
   plus(B,8)
   keep(B,D)
   keep(A,A)
@@ -333,12 +399,24 @@ Lcopy_own:
 6:
   ld(B,SP,0)
   ld(C,R,8)
+#ifdef __aarch64__
+  bl Lcopy_name
+#endif
   invoke(Lput_data)
+#ifdef __aarch64__
+  str xzr,[S,NAMED_STORE]
+#endif
   jump 8f
 7:
   ld(B,SP,0)
   ld(C,R,8)
+#ifdef __aarch64__
+  bl Lcopy_name
+#endif
   invoke(Lset_index_value)
+#ifdef __aarch64__
+  str xzr,[S,NAMED_STORE]
+#endif
   cmp D,-1
   eq Lthrow_type_error
 8:

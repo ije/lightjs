@@ -160,6 +160,100 @@ Lopt_private_layout:
   mov x4,32
   bl Lopt_binary
   b Lopt_return
+
+// Object spread or rest of a source with one layout: check it, read the slots
+// and initialize a private object that already has the added names.
+#define COPY_INLINE_FIELDS 16
+Lopt_copy_fields:
+  cbz x24,Lopt_fail
+  ldr x0,[CTX,JIT_TRY]
+  cbnz x0,Lopt_fail
+  ldr x0,[CTX,OPT_BRANCH]
+  cbnz x0,Lopt_fail
+  add x12,BCP,2
+  ldr x0,[x12,COPY_MORE]
+  cbnz x0,Lopt_fail
+  ldp x4,x9,[x12,COPY_SOURCE]
+  lsr x0,x4,48
+  cmp x0,SHAPE_KIND
+  b.NE Lopt_fail
+  fmov d0,x9
+  cnt v0.8b,v0.8b
+  addv b0,v0.8b
+  fmov w0,s0
+  cmp w0,COPY_INLINE_FIELDS
+  b.HI Lopt_fail
+  // No other field of the region can wait in a register.
+  ldr x0,[CTX,OPT_MUTABLE]
+  cbz x0,Lopt_mutate
+  bl Lopt_checkpoint
+  mov w0,SSAOP_DYNOBJ
+  mov x1,x24
+  ldr x4,[BCP,2+COPY_SOURCE]
+  bl Lopt_unary
+  mov x10,x0
+  mov x1,x0
+  ldr x9,[BCP,2+COPY_MASK]
+1:
+  cbz x9,2f
+  rbit x11,x9
+  clz x11,x11
+  sub x0,x9,1
+  and x9,x9,x0
+  mov w0,OP_GetNamedOwn
+  lsl x4,x11,3
+  add x4,x4,OBJ_HEADER
+  bl Lopt_unary
+  // Name the property like Lopt_name.
+  ldr x2,[BCP,2+COPY_SOURCE]
+  and x2,x2,0xffffffffffff
+  add x2,x2,x4
+  ldur x2,[x2,8-OBJ_HEADER]
+  mov x4,StrTag
+  orr x2,x2,x4
+  add x4,CTX,OPT_KEYS
+  str x2,[x4,x0,lsl 3]
+  b 1b
+2:
+  stp x10,x0,[sp,-16]!
+  ldr x10,[BCP,2+COPY_RESULT]
+  ldr w9,[BCP,2+COPY_SIZE]
+  bl Lopt_private_object
+  mov x24,x0
+  mov x1,x0
+  ldp x2,x9,[sp],16
+  mov x4,OBJ_HEADER
+3:
+  // The reads follow their check.
+  cmp x2,x9
+  b.EQ Lopt_next
+  add x2,x2,1
+  mov w0,SSAOP_INIT
+  bl Lopt_binary
+  add x4,x4,8
+  b 3b
+
+// Make a node for an object of this layout that nothing else can see yet.
+// In: x9 = bytes, x10 = layout
+// Out: x0 = node. Clobbers: x1-x8, x11
+Lopt_private_object:
+  stp x9,x30,[sp,-32]!
+  str x10,[sp,16]
+  mov x0,72
+  bl Ljit_alloc
+  ldr x9,[sp]
+  ldr x10,[sp,16]
+  str xzr,[x0]
+  str xzr,[x0,24]
+  stp x10,x9,[x0,56]
+  mov x4,x0
+  mov w0,OP_New
+  bl Lopt_input
+  str x0,[CTX,OPT_ALLOCS]
+  opt_mark x0,NODE_CHECKED
+  ldp x9,x30,[sp],32
+  ret
+
 Lopt_init_literal:
   cbz x24,Lopt_fail
   bl Lopt_operand

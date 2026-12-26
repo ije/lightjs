@@ -243,6 +243,8 @@
 #ifdef __aarch64__
   .elseif (\id) == OP_LdaOuter || (\id) == OP_StaOuter
     .set Lfuse_flags,FT_OK+FT_K1
+  .elseif (\id) == OP_CopyFields
+    .set Lfuse_flags,FT_OK+FT_K1+FT_USER
 #endif
   .elseif (\id) == OP_LdaIn || (\id) == OP_StaIn || (\id) == OP_ClosureIn
     .set Lfuse_flags,FT_OK+FT_R1

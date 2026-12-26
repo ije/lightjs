@@ -158,6 +158,28 @@ Lgen_pattern:
   gen_op OP_RequireObject
   ld(B,R,AST_B)
   shrq(B,63)
+#ifdef __aarch64__
+  cbz B,11f
+  // The names are known unless a key is computed or can be an index.
+  ldr A,[R,AST_A]
+  bl Lgen_count_names
+  ldr C,[S,GEN_NCONSTS]
+  mov B,SHORT_CONSTS
+  cmp C,B
+  cset B,HS
+  hs 11f
+  mov B,1
+  cbz D,11f
+  ldr C,[D,AST_C]
+  cmp C,OwnSpread
+  cset B,NE
+  ne 11f
+  // Let the rest element find its site.
+  ldr A,[R,AST_A]
+  str A,[D,AST_A]
+  str E,[D,AST_D]
+11:
+#endif
   keep(B,J)
   jz(B,1f)
   gen_op OP_Object
@@ -177,6 +199,19 @@ Lgen_pattern:
   ld(A,R,AST_B)
   invoke(Lgen_bind_capture)
   keep(A,A)
+#ifdef __aarch64__
+  ldr B,[SP,16]
+  cbnz B,20f
+  ldr B,[SP,32]
+  mov A,OP_Ldar
+  bl Lgen_op_reg
+  ldr A,[R,AST_A]
+  ldr E,[R,AST_D]
+  mov C,COPY_REST
+  bl Lgen_copy_fields
+  jump 4f
+20:
+#endif
   ld(B,SP,32)
   imm(A,OP_CopyRest)
   invoke(Lgen_op_reg)
