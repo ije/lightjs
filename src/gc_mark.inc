@@ -641,6 +641,12 @@ Lcode_forget:
 5:
   jz(K,7f)
   ld(G,K,8)
+#ifdef __aarch64__
+  // Layouts are permanent.
+  lsr A,G,48
+  cmp A,SHAPE_KIND
+  eq 6f
+#endif
   invoke(Lweak_block)
   cmp H,128
   hs 6f

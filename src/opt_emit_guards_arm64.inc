@@ -250,6 +250,32 @@ Lopt_check_dynamic:
   opt_rrr and x0,x0,0xffffffffffff
   b 12f
 11:
+  cmp w28,SSAOP_DYNOBJ
+  b.NE 111f
+  ldrb w0,[STA,NODE_FLAGS]
+  tbnz w0,6,111f
+  str x2,[sp,-16]!
+  ldr w0,[STA,NODE_A]
+  ldr x1,[STA,NODE_IMM]
+  bl Lopt_proven
+  ldr x2,[sp],16
+  mov w1,w8
+  cbz x0,111f
+  mov w3,0
+  opt_rrr and x0,x0,0xffffffffffff
+#ifdef LJS_FACTS
+  opt_ins ldr x17,[x0,8]
+  orr w0,w0,w8,lsl 5
+  str w0,[J],4
+  mov w1,15
+  ldr x2,[STA,NODE_IMM]
+  bl Ljit_imm
+  opt_emit cmp x17,x15
+  opt_emit b.EQ .+8
+  opt_emit brk 77
+#endif
+  b 4f
+111:
   bl Lopt_decode_object
   opt_ins cbnz x17,.
   bl Ljit_bcold

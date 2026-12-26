@@ -443,6 +443,10 @@ Ljit_new_check_forward:
   jit_ins str x9,[x2]
   orr w0,w0,w1,lsl 10
   bl Ljit_heap_store
+  ldur x2,[x17,56-IC_FIELDS_SIZE]
+  lsl x3,x12,3
+  mov w1,9
+  bl Ljit_fact
   add x12,x12,1
   cmp x12,x16
   b.LO 6b
@@ -695,6 +699,17 @@ Ljit_direct_new:
 3:
   add w0,w0,w24,lsl 10
   bl Ljit_heap_store
+  ldr x2,[sp,32]
+  ldr x2,[x2,56]
+  lsl x3,x24,3
+  add x1,sp,16
+  ldrb w1,[x1,x24]
+  tbnz w1,7,31f
+  bl Ljit_fact
+  b 32f
+31:
+  bl Ljit_fact_any
+32:
   add x24,x24,1
   ldr x0,[sp,40]
   cmp x24,x0

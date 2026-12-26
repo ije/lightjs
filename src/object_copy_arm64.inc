@@ -259,7 +259,9 @@ Lcopy_learn:
 82:
   ldr C,[x9,-16]
 9:
-  // E = new layout, C = its bytes
+  // Copies do not join. E = new layout, C = its bytes
+  mov x9,E
+  bl Lfact_drop
   mov D,SHAPE_TAG
   orr H,E,D
   add C,C,OBJ_HEADER
@@ -526,7 +528,9 @@ Lmerge_learn:
   strb wd,[G,MERGE_SAVED_FIELDS-1]
   jump 3b
 6:
-  // E = result, H = bytes of the names
+  // E = result, H = bytes of the names. Copies do not join.
+  mov x9,E
+  bl Lfact_drop
   lsr x10,H,3
   mov G,SHAPE_TAG
   orr G,G,E

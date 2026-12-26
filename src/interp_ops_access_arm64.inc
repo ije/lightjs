@@ -235,8 +235,8 @@ interp_op SetNamedOwn,OP_SetNamedOwn
   cmp x12,x11
   b.NE Linterp_set_miss
   str ACC,[x1,x13]
-  add PC,PC,IC_SET
-  interp_next
+  sub x10,x13,OBJ_HEADER
+  b Linterp_store_fact
 interp_op SetNamedAdd,OP_SetNamedAdd
   // Add a field: the receiver and its prototypes are as they were.
   ldrsh x9,[PC]

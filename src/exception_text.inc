@@ -248,7 +248,6 @@ text regexp_pattern,"The flags\11Kundefined when\11Ppattern is a RegExp"
 text last_index,"\11Jassign to read only\11L'lastIndex' of \11R '[\11R RegExp]'"
 text join,"The method takes no \11Ss"
 texts range
-text range_error,"\11Ivalue"
 text array_length,"\11Iarray length"
 text string_length,"\11Istring length"
 text fraction_bigint,"The number \1R cannot be converted to a BigInt because it\11Han integer"

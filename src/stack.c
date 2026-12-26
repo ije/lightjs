@@ -48,7 +48,8 @@ static int64_t position(const struct pair *pair, uintptr_t *at) {
   const unsigned char *p = (unsigned char *)end, *limit = (unsigned char *)WORD(pair->function, FNDESC_CONSTS) - 24;
   while (p < limit) {
     code += varint(&p) * 2;
-    if (code >= pair->pc) break;
+    // The end can have one zero byte.
+    if (code >= pair->pc || p == limit) break;
     uint32_t delta = varint(&p);
     position += (int32_t)(delta >> 1 ^ -(delta & 1));
     // The rest of the last word is zero.
@@ -188,6 +189,13 @@ static void index_lines(struct source *source, const char *text) {
   source->lines[i++] = 0;
   for (const char *p = text; p < end; p++)
     if (*p == '\n' || (*p == '\r' && p[1] != '\n')) source->lines[i++] = p + 1 - text;
+  // The last line "//# sourceURL=..." names the source.
+  while (i--) {
+    const char *line = text + source->lines[i];
+    if (strncmp(line, "//# sourceURL=", 14)) continue;
+    source->url = strndup(line + 14, strcspn(line + 14, "\r\n"));
+    break;
+  }
 }
 
 // Count UTF-16 units from 1.
@@ -204,7 +212,8 @@ static void find(ljs_script *s, const char *text, struct place *place) {
   const char *base = (const char *)(source->base ? source->base : WORD(s, SOURCE_COPY));
   size_t offset = text - base;
   if (!source->lines) index_lines(source, base);
-  if (*source->info.name) place->file = source->info.name;
+  if (source->url && *source->url) place->file = source->url;
+  else if (*source->info.name) place->file = source->info.name;
   else if (source->base) place->flags |= EVAL;
   if (!source->lines) return;
   uint32_t low = 0, high = source->line_count;

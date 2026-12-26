@@ -145,11 +145,60 @@ Lopt_write_value:
   ldr w5,[CTX,JIT_YOUNG]
   cmp w4,w5
   b.NE 43f
+  str x3,[sp,-16]!
   bl Ljit_heap_init
-  b Lopt_advance
+  ldr x3,[sp],16
+  b Lopt_write_fact
 43:
 #endif
+  str x3,[sp,-16]!
   bl Ljit_heap_offset
+  ldr x3,[sp],16
+  cmp w28,OP_SetNamedOwn
+  mov w0,SSAOP_INIT
+  ccmp w28,w0,4,NE
+  b.NE Lopt_advance
+Lopt_write_fact:
+  ldr w0,[STA,NODE_A]
+  opt_node x1,x0
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_SHAPES
+  b.EQ 2f
+  bl Lopt_holder
+  cbz x2,Lopt_fail
+  mov w24,w14
+  cbnz w15,1f
+  bl Ljit_fact_kind
+  b Lopt_advance
+1:
+  mov w13,1
+  b 4f
+2:
+  // Objects of several layouts share this store.
+  ldr x12,[x1,NODE_IMM]
+  ldr x13,[x12],8
+3:
+  ldr x2,[x12,8]
+  add x12,x12,40
+4:
+  stp x12,x13,[sp,-32]!
+  str x3,[sp,16]
+  ldr w0,[STA,NODE_A]
+  opt_node x1,x0
+  ldrb w0,[x1,NODE_OP]
+  cmp w0,SSAOP_SHAPES
+  b.NE 5f
+  bl Lopt_shapes_offset
+5:
+  sub w4,w3,OBJ_HEADER
+  mov w5,OUTLINE_KIND
+  cmp x5,x2,lsr 48
+  csel w3,w3,w4,EQ
+  bl Ljit_fact_any
+  ldr x3,[sp,16]
+  ldp x12,x13,[sp],32
+  subs w13,w13,1
+  b.NE 3b
   b Lopt_advance
 Lopt_load:
   ldrb w0,[STA,NODE_REP]

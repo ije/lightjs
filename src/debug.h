@@ -25,6 +25,7 @@ struct source {
   uintptr_t base;
   uint32_t *lines;  // offsets where lines start, from the first error
   uint32_t line_count;
+  char *url;  // of a sourceURL comment, found with the lines
 };
 
 struct debug {

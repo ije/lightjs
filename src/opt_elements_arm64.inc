@@ -79,6 +79,61 @@ Lopt_has_element:
   bl Lopt_new_constant
   b Lopt_result
 
+// A boolean key names a property, but its number form would read an element.
+// In: w28 = opcode, x24 = accumulator, BCP
+// Clobbers: x0-x9 and flags
+Lopt_element_key:
+  mov x9,x24
+  cmp w28,OP_GetArrayLength
+  mov w0,OP_GetTypedField
+  ccmp w28,w0,4,NE
+  b.EQ 9f
+  cmp w28,OP_GetKeyed
+  b.EQ 1f
+  sub w0,w28,OP_GetTyped
+  cmp w0,SSA_TYPED_KINDS
+  b.LO 1f
+  ldrsh x0,[BCP,4]
+  mov x8,x30
+  bl Lopt_slot
+  mov x30,x8
+  mov x9,x0
+1:
+  cbz x9,Lopt_fail
+  mov w8,3
+// Fail if node x9, or an arm of up to w8 nested merges, is a boolean.
+Lopt_reject_truth:
+  stp x30,x9,[sp,-32]!
+  opt_node x1,x9
+  bl Lopt_is_truth
+  b.EQ Lopt_fail
+  ldr w3,[x1,NODE_A]
+  cmp w2,SSAOP_SELECT
+  ccmp w3,0,0,EQ
+  b.NE 3f
+  cbz w8,3f
+  sub w8,w8,1
+  ldr x4,[CTX,OPT_COUNT]
+2:
+  opt_node x1,x4
+  ldrb w2,[x1,NODE_OP]
+  ldp w3,w9,[x1,NODE_A]
+  ldr x5,[sp,8]
+  cmp w2,SSAOP_EDGE
+  ccmp w3,w5,0,EQ
+  b.NE 21f
+  str x4,[sp,16]
+  bl Lopt_reject_truth
+  ldr x4,[sp,16]
+21:
+  subs x4,x4,1
+  b.NE 2b
+  add w8,w8,1
+3:
+  ldp x30,x9,[sp],32
+9:
+  ret
+
 // Receiver of an element access. Uses the registers of Lopt_operand.
 Lopt_element_receiver:
   ldr x0,[CTX,OPT_HAS]
@@ -149,6 +204,7 @@ Lopt_concat:
 // An out-of-bounds store in a loop can be a sequential append. Do not
 // reuse dense lengths or element pointers across a possible resize.
 Lopt_append:
+  bl Lopt_element_key
   cbz x24,Lopt_fail
   ldr x0,[CTX,OPT_LOOP]
   cbz x0,Lopt_fail
@@ -177,7 +233,7 @@ Lopt_append:
 // A failed array read before an append can use guarded charAt.
 // On a miss, resume at the property read, including inherited indices.
 Lopt_text_index:
-  cbz x24,Lopt_fail
+  bl Lopt_element_key
   bl Lopt_checkpoint
   bl Lopt_operand
   mov x2,x0
@@ -213,6 +269,7 @@ Lopt_text_length:
 Lssa_typed:
 Lssa_element:
 Lopt_array:
+  bl Lopt_element_key
   bl Lopt_element_receiver
   mov x1,x0
   opt_node x5,x1
@@ -313,6 +370,7 @@ Lopt_array_any:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 Lopt_read_element:
+  bl Lopt_element_key
   bl Lopt_element_checkpoint
   bl Lopt_element_receiver
   mov x1,x0

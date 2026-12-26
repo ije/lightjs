@@ -26,9 +26,6 @@ Lparse_program:
   st(A,R,FUNC_BODY)
   st(P,R,FUNC_END)
   invoke(Lparse_annex_vars)
-  ld(B,S,ANALYSIS)
-  jnz(B,Lanalysis_done)
-  invoke(Ljsx_import)
   invoke(Lparse_scope_close)
   mov A,R
   leave
@@ -65,15 +62,6 @@ Lparse_statements:
   jz(R,21f)
   cmp K,TOK_STRING
   ne 21f
-  // "use strict" as T and "use strict"! are no directives.
-  ld(B,S,TOK_START)
-  invoke(Lparse_peek)
-  jnz(D,201f)
-  cmp A,33
-  eq 21f
-  cmp A,TOK_NAME
-  eq 21f
-201:
   ld(A,S,TOK_START)
   mov B,P
   minus(B,A)
@@ -242,9 +230,6 @@ Lparse_loop_expression:
   st32(b,R,FUNC_LOOP_DEPTH)
   leave
 Lparse_statement_as:
-  ld(B,S,ANALYSIS)
-  jnz(B,Lparse_statement_analyzed)
-Lparse_statement_body:
   entry
   check_stack 0,Lcompile_deep
   mov R,A
@@ -292,15 +277,7 @@ Lparse_stmt_class:
   cmp K,64
   eq 11f
   cmp K,TOK_CLASS
-  eq 11f
-  invoke(Lparse_type_head)
-  jz(A,Lparse_stmt_async)
-  cmp A,3
-  eq 11f
-  cmp R,1
-  ne Lcompile_reject
-  invoke(Lparse_type_declaration)
-  leave
+  ne Lparse_stmt_async
 11:
   cmp R,1
   ne Lcompile_reject

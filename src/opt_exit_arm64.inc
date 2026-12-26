@@ -104,7 +104,13 @@ Lopt_materialize:
   add x3,x9,4
   lsl x3,x3,3
   opt_ins str x0,[x0]
+  str x1,[sp,-16]!
   bl Ljit_heap_offset
+  ldr x1,[sp],16
+  ldr x2,[x8]
+  ldr x2,[x2,56]
+  lsl x3,x9,3
+  bl Ljit_fact_exit
 71:
   add x9,x9,1
   ldr x0,[x8,8]

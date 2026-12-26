@@ -47,21 +47,8 @@ Lparse_arguments:
   ne 1b
 3:
   cmp K,41
-  ne 5f
-  invoke(Llex_next)
-  cmp K,58
-  ne 6f
-  invoke(Lparse_arrow_type)
-  jump 6f
-5:
-  // async (x: T) => x
-  cmp K,63
-  eq 51f
-  cmp K,58
   ne Lreject_arguments
-51:
-  invoke(Lparse_arrow_head)
-6:
+  invoke(Llex_next)
   take(A,B)
   mov B,R
   leave
@@ -121,9 +108,6 @@ Lparse_call:
   st(B,A,AST_B)
   mov R,A
   invoke(Llex_next)
-  cmp K,60
-  eq Lts_optional
-Lparse_optional_call:
   cmp K,40
   eq 51f
   cmp K,91
@@ -149,7 +133,7 @@ Lparse_optional_call:
   jump 3b
 51:
   cmp K,40
-  ne 8f
+  ne 9f
 #ifdef __aarch64__
   ld32(b,R,AST_KIND)
   cmp B,AST_IDENT
@@ -162,18 +146,6 @@ Lparse_optional_call:
   invoke(Lparse_call_node)
   mov R,A
   jump 3b
-8:
-  cmp K,33
-  eq 81f
-  cmp K,58
-  eq 81f
-  cmp K,60
-  eq 81f
-  cmp K,TOK_SHL
-  ne 9f
-81:
-  invoke(Lparse_erased_suffix)
-  jnz(A,3b)
 9:
   take(A,B)
   jz(A,91f)
@@ -382,8 +354,6 @@ Lparse_new:
   invoke(Lparse_tagged)
   jump 3b
 51:
-  invoke(Lparse_erased_suffix)
-  jnz(A,3b)
   mov A,R
   take(R,B)
   st(A,R,AST_A)

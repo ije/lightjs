@@ -173,7 +173,7 @@ Lreflect_operation:
 Lreflect_get:
   cmp F,3
   lo 1f
-  imm(D,ObjTag)
+  imm(D,ArrTag)
   cmp A,D
   lo 1f
   mov C,A

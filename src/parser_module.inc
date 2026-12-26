@@ -1,8 +1,11 @@
 // Module items use the same requests, slots and sorted exports as the linker.
+.macro parse_word word
+  addr(A,\word)
+  ld(B,S,TOK_START)
+  invoke(Lmodule_spelling)
+.endm
+
 Lparse_module_item:
-  ld(B,S,ANALYSIS)
-  jnz(B,Lparse_module_item_analyzed)
-Lparse_module_item_body:
   entry
   cmp K,TOK_EXPORT
   eq Lparse_export
@@ -18,32 +21,6 @@ Lparse_module_item_body:
   invoke(Lparse_statement)
   leave
 2:
-  // import type ... from, unless type is the default binding.
-  cmp K,TOK_NAME
-  ne Lparse_import_value
-  parse_word Limport_type_word
-  ne Lparse_import_value
-  ld(R,S,TOK_START)
-  invoke(Llex_next)
-  cmp K,123
-  eq 21f
-  cmp K,42
-  eq 21f
-  cmp K,TOK_NAME
-  ne 22f
-  parse_word Lfrom_word
-  ne 21f
-  ld(B,S,TOK_START)
-  invoke(Lparse_peek)
-  cmp A,TOK_STRING
-  eq 22f
-21:
-  invoke(Lparse_type_import)
-  leave
-22:
-  mov P,R
-  invoke(Llex_next)
-Lparse_import_value:
   invoke(Lmodule_request)
   mov R,A
   cmp K,TOK_STRING
@@ -115,8 +92,6 @@ Lparse_import_value:
 7:
   cmp K,125
   eq 9f
-  invoke(Lparse_type_specifier)
-  jnz(A,81f)
   ld(A,S,TOK_START)
   st(A,S,SYNTAX_AT)
   imm(B,0)
@@ -196,16 +171,6 @@ Lparse_export:
   eq Lparse_export_list
   cmp K,TOK_DEFAULT
   eq Lparse_export_default
-  cmp K,TOK_NAME
-  ne 5f
-  invoke(Lparse_type_head)
-  jnz(A,1f)
-  parse_word Limport_type_word
-  ne 5f
-  invoke(Llex_next)
-  invoke(Lparse_type_export)
-  leave
-5:
   imm(A,1)
   invoke(Lparse_let_head)
   cmp K,TOK_VAR
@@ -264,8 +229,6 @@ Lparse_export_list:
 1:
   cmp K,125
   eq 4f
-  invoke(Lparse_type_specifier)
-  jnz(A,31f)
   ld(A,S,TOK_START)
   st(A,S,SYNTAX_AT)
   // Without "from", a string or a reserved word can't name a binding.
@@ -286,7 +249,6 @@ Lparse_export_list:
 3:
   mov C,R
   invoke(Lmodule_entry)
-31:
   cmp K,44
   ne 4f
   invoke(Llex_next)
@@ -352,9 +314,6 @@ Lparse_specifier:
   take(B,A)
   cmp K,TOK_STRING
   ne Lcompile_reject
-  // The host of an analysis can know other attributes.
-  ld(C,S,ANALYSIS)
-  jnz(C,31f)
   addr(A,Limport_type_word)
   system(strcmp)
   jnz(A,Lresolution)
@@ -363,7 +322,6 @@ Lparse_specifier:
   invoke(Lmodule_type)
   jz(A,Lresolution)
   st(A,R,MODULE_DEP_TYPE)
-31:
   invoke(Llex_next)
   cmp K,44
   ne 4f
@@ -414,11 +372,6 @@ Lparse_export_default:
   ld(B,S,NEXT_NAME)
   keep(A,B)
   invoke(Llex_next)
-  invoke(Lparse_type_head)
-  cmp A,3
-  ne 11f
-  invoke(Lparse_erase_next)
-11:
   // A named declaration exports its own live binding.
   ld(B,S,TOK_START)
   keep(B,K)

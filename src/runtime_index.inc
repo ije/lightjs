@@ -87,6 +87,9 @@
   ld(A,D,0)
 .else
   st(A,D,0)
+#ifdef __aarch64__
+  bl Lfact_slot
+#endif
 .endif
   leave
 981:

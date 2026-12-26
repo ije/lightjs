@@ -372,8 +372,6 @@ Lparse_stmt_try:
   invoke(Lparse_pattern)
   ld(B,R,AST_C)
   st(A,B,AST_B)
-  parse_annotation
-  ld(B,R,AST_C)
   ld(C,S,PARSE_SCOPE)
   ld(D,C,SCOPE_HOISTED)
   st(D,B,AST_C)
@@ -395,7 +393,6 @@ Lparse_stmt_try:
   invoke(Lparse_declare)
   st(A,R,AST_B)
   invoke(Llex_next)
-  parse_annotation
 13:
   parse_expect 41
 2:
@@ -487,11 +484,7 @@ Lparse_stmt_switch:
   jump 42f
 41:
   parse_expect TOK_CASE
-  imm(A,NO_IN_COLON)
-  st(A,S,PARSE_NO_IN)
   invoke(Lparse_expression)
-  imm(B,0)
-  st(B,S,PARSE_NO_IN)
   ld(B,SP,16)
   st(A,B,AST_A)
 42:

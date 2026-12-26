@@ -355,9 +355,26 @@ Llearn_layout:
   stp A,B,[sp,-48]!
   stp D,H,[sp,16]
   stp T,x30,[sp,32]
+  bl Lfact_unstable
   mov D,x9
   mov x9,G
   bl Lshape_rebase
+  cbz G,4f
+  // The fields join the facts of the new layout.
+  ldr B,[R,8]
+  eor B,B,OBJECT_TAG
+  add B,B,OBJ_HEADER
+  mov E,0
+5:
+  ldr A,[B,E]
+  mov x9,G
+  mov x10,E
+  bl Lfact_store
+  add E,E,8
+  ldr F,[G]
+  cmp E,F
+  lo 5b
+4:
   ldp T,x30,[sp,32]
   ldp D,H,[sp,16]
   ldp A,B,[sp],48

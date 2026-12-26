@@ -502,7 +502,11 @@ publish:
   for (size_t i = 0; i < plan->count; i++) {
     b->users[i] = (struct vm_user){cells[i]->users, b, plan->deps[i].keys};
     cells[i]->users = b->users + i;
-    if (!(cells[i]->object >> 48)) *(uintptr_t *)(cells[i]->object + NONEXT) |= PROTO_CELL;
+    uintptr_t object = cells[i]->object;
+    if (!(object >> 48)) *(uintptr_t *)(object + NONEXT) |= PROTO_CELL;
+#ifdef __aarch64__
+    if (object >> 48 == SHAPE_KIND) *(uintptr_t *)((object & ~SHAPE_TAG) + SHAPE_FACT) |= FACT_WATCHED;
+#endif
   }
   // The JIT caller installs start in the slot after we link the block.
   *at = b;
@@ -1486,19 +1490,12 @@ struct module_host {
   size_t slots;
   ljs_module input;
   const char *prelude;
-  const char *jsx;
   // Hash of the module records by name, up to LAST_FOUND in their list.
   char **index, *last_found;
   size_t index_size, index_count;
   char name[];
 };
-_Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE && offsetof(struct module_host, jsx) == HOST_JSX, "module host layout");
-
-static _Thread_local const char *jsx_runtime;
-
-void ljs_set_jsx_runtime(const char *module) {
-  jsx_runtime = module;
-}
+_Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE, "module host layout");
 
 // The compile arena of the bytecode pipeline. Pages are committed on use.
 void *js_vm_arena(size_t size) {
@@ -1652,9 +1649,8 @@ const ljs_module *js_module_load(struct module_host *host, const ljs_module *fro
   return m && m->name ? m : NULL;
 }
 
-// With ANALYSIS, only parse, and give the caller the script after an error too.
 static int compile(ljs_script **out, const char *source, struct module_host *host,
-                   ljs_script *owner, size_t *offset, void *analysis) {
+                   ljs_script *owner, size_t *offset) {
   if (offset) *offset = 0;
   if (!out) return LJS_INVALID;
   *out = NULL;
@@ -1693,26 +1689,18 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
     return LJS_LIMIT;
   }
   if (host) {
-    if (!owner && !analysis) host->jsx = jsx_runtime;
-    size_t name = strlen(host->root->name) + 1;
-    struct module_host *copy = malloc(sizeof(*host) + name + (host->jsx ? strlen(host->jsx) + 1 : 0));
+    struct module_host *copy = malloc(sizeof(*host) + strlen(host->root->name) + 1);
     if (!copy) {
       free_script(s);
       return LJS_LIMIT;
     }
     *copy = *host;
     strcpy(copy->name, host->root->name);
-    if (host->jsx) copy->jsx = strcpy(copy->name + name, host->jsx);
     copy->input = (ljs_module){copy->name, host->root->source, 0};
     copy->root = &copy->input;
     *(struct module_host **)((char *)s + MODULE_HOST) = copy;
   }
-  *(void **)((char *)s + ANALYSIS) = analysis;
   int status = js_compile(s);
-  if (analysis) {
-    *out = s;
-    return status;
-  }
   if (status) {
     if (offset) {
       // Modules parse a copy. Report syntax errors only in the requested source.
@@ -1730,7 +1718,7 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
 }
 
 int ljs_compile(ljs_script **out, const char *source, size_t *offset) {
-  return compile(out, source, NULL, NULL, offset, NULL);
+  return compile(out, source, NULL, NULL, offset);
 }
 
 int ljs_compile_script(ljs_script **out, const ljs_module *source, ljs_loader load,
@@ -1749,26 +1737,14 @@ int ljs_set_loader(ljs_script *s, ljs_loader load, void *context) {
 int ljs_compile_script_with_prelude(ljs_script **out, const ljs_module *source, const char *prelude,
                                     ljs_loader load, void *context, size_t *offset) {
   struct module_host host = { .root = source, .load = load, .context = context, .prelude = prelude };
-  return compile(out, source ? source->source : NULL, &host, NULL, offset, NULL);
+  return compile(out, source ? source->source : NULL, &host, NULL, offset);
 }
 
 int ljs_compile_module(ljs_script **out, const ljs_module *module, const char *prelude,
                        ljs_loader load, void *context, size_t *offset) {
   struct module_host host = { .root = module, .load = load, .context = context,
                               .as_module = 1, .prelude = prelude };
-  return compile(out, module ? module->source : NULL, &host, NULL, offset, NULL);
-}
-
-__attribute__((visibility("hidden")))
-int js_compile_analysis(ljs_script **out, const char *source, int module, const char *jsx, void *analysis) {
-  ljs_module root = {"", source, 0};
-  struct module_host host = { .root = &root, .as_module = 1, .jsx = jsx };
-  return compile(out, source, module ? &host : NULL, NULL, NULL, analysis);
-}
-
-__attribute__((visibility("hidden")))
-void js_free_analysis(ljs_script *s) {
-  free_script(s);
+  return compile(out, module ? module->source : NULL, &host, NULL, offset);
 }
 
 void ljs_set_realm_host(ljs_script *s, const char *setup) {
@@ -1791,10 +1767,9 @@ ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
     host.root = parent->root;
     host.load = parent->load;
     host.context = parent->context;
-    host.jsx = parent->jsx;
   }
   ljs_script *child;
-  if (compile(&child, source, host.root ? &host : NULL, owner, NULL, NULL)) return NULL;
+  if (compile(&child, source, host.root ? &host : NULL, owner, NULL)) return NULL;
   js_host_lock(owner);
   *(uint32_t *)((char *)child + INTERRUPT) = *(uint32_t *)((char *)owner + INTERRUPT);
   ljs_script **head = (void *)((char *)owner + REALM_NEXT);

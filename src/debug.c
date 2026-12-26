@@ -72,6 +72,7 @@ static void *grow(void *list, size_t count, size_t *capacity, size_t size) {
 }
 
 static void release(struct source *source) {
+  free(source->url);
   free((void *)source->info.name);
   free((void *)source->info.text);
   free(source->lines);
@@ -154,7 +155,7 @@ ENTRY void js_debug_source(ljs_script *s) {
     return;
   }
   int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
-  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0};
+  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0, NULL};
   if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
 }
 
@@ -456,7 +457,7 @@ size_t ljs_frame_names(ljs_script *s, size_t frame, const ljs_name **names) {
   count = 0;
   uint32_t level = 0;
   for (struct scope *c = site->scope; c; c = c->parent, level++) {
-    // Private names and those of the JSX runtime
+    // Skip private names.
     for (uint32_t i = 0; c->names && i < c->names->count; i++)
       if (*c->names->list[i].text != '#') list[count++] = (ljs_name){c->names->list[i].text, level};
   }

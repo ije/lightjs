@@ -448,6 +448,9 @@ Ljson_member_key:
   bl Lshape_child
   cbz G,54f
   mov E,G
+  mov x9,G
+  ldr x10,[x9,SHAPE_FACT]
+  bl Lfact_any
   cmp SP,J
   lo 51b
   mov J,E

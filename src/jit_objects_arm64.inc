@@ -585,6 +585,7 @@ Ljit_op_SetNamedOutline:
   mov w1,w24
   mov w2,16
   bl Ljit_heap_field
+  bl Ljit_fact_site
   ldr w1,[BCP,4]
   orr w1,w1,0x80000000
   mov w2,1

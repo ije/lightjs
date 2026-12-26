@@ -191,7 +191,7 @@ Llookup_receiver:
   if_proxy C,F,G,Lproxy_get_direct
   imm(F,ObjTag)
   cmp C,F
-  lo Llookup_normal
+  lo Llookup_array
   mov F,C
   untag F
   ld(G,F,OBJ_KIND)
@@ -222,6 +222,12 @@ Llookup_receiver:
   eq Llookup_normal
   ld(A,D,0)
   leave
+Llookup_array:
+  imm(F,ArrTag)
+  cmp C,F
+  lo Llookup_normal
+  invoke(Lchain_value)
+  jump Llookup_result
 Llookup_normal:
 #ifdef __aarch64__
   // The cache key is the object where the lookup starts.
