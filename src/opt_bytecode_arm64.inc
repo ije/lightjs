@@ -674,8 +674,7 @@ Lssa_key:
   // A boolean is already a primitive key, not a number.
   cbz x24,Lopt_fail
   opt_node x1,x24
-  ldrb w0,[x1,NODE_OP]
-  cmp w0,SSAOP_BOOL
+  bl Lopt_is_truth
   b.EQ Lopt_next
 Lopt_convert:
   cbz x24,Lopt_fail

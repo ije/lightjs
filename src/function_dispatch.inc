@@ -131,7 +131,7 @@ Ldispatch_super:
   eor x10,x13,OBJECT_TAG
   ldr x10,[x10,OBJ_KIND]
   ldr x9,[S,NEW_TARGET]
-  cmp x10,FUNCTION_TAG
+  cmp x10,JS_TAG
   csel x9,x9,x10,LO
   stp x9,x13,[G,-16]
   mov x13,JS_TAG

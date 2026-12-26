@@ -358,9 +358,16 @@ Lnum_verify:
   b.EQ 2f
   cmp w10,NOP_MATH
   b.EQ 2f
+  mov w0,NOP_ELEMENT
   cmp w10,NOP_LOAD
   ccmp w10,NOP_STORE,4,NE
+  ccmp w10,w0,4,NE
   b.NE 9f
+  // A boolean key names a property.
+  cmp w4,NT_BOOL
+  b.EQ Lnum_reject
+  cmp w10,w0
+  b.EQ 9f
   sub w0,w10,NOP_LOAD
   orr w0,w0,w11
   mvn w0,w0
