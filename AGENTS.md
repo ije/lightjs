@@ -106,6 +106,10 @@ region checks, exits and representation choices.
   `array_properties` for holes, inherited setters and length changes.
 - Calls enter `Ldispatch` in `function_dispatch`. `native_call` and
   `global_call` select a built-in by its immediate ID. See `builtin_table`.
+- `gen_text` turns a sum with text into one `OP_Concat`, or `OP_Append` for a
+  discarded `s += text`. `string_join` writes the operands to one cell or behind
+  the open string (`APPEND_OPEN`). Any other read of the variable closes it
+  (`TOK_SEAL`). `runtime_concat` makes ropes.
 - `scanner` reads the literals that `parser_lexer` hands over: separators, radix
   prefixes, doubles and BigInts. `number` parses runtime strings.
 - GC allocates in `gc_allocate`. Marking follows `gc_mark` (roots) →
