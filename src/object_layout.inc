@@ -178,6 +178,8 @@ Lshape_expand:
   untag R
   ld(H,R,0)
 #ifdef __aarch64__
+  mov x9,R
+  bl Lfact_unstable
   shape_keys R,H
 #endif
   plus(R,8)

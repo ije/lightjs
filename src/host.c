@@ -480,7 +480,11 @@ publish:
   for (size_t i = 0; i < plan->count; i++) {
     b->users[i] = (struct vm_user){cells[i]->users, b, plan->deps[i].keys};
     cells[i]->users = b->users + i;
-    if (!(cells[i]->object >> 48)) *(uintptr_t *)(cells[i]->object + NONEXT) |= PROTO_CELL;
+    uintptr_t object = cells[i]->object;
+    if (!(object >> 48)) *(uintptr_t *)(object + NONEXT) |= PROTO_CELL;
+#ifdef __aarch64__
+    if (object >> 48 == SHAPE_KIND) *(uintptr_t *)((object & ~SHAPE_TAG) + SHAPE_FACT) |= FACT_WATCHED;
+#endif
   }
   // The JIT caller installs start in the slot after we link the block.
   *at = b;

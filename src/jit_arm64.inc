@@ -616,7 +616,9 @@ Ljit_finish:
   ldr x0,[x1],16
   sub x2,x2,1
   lsr x0,x0,48
-  cbnz x0,64b
+  cmp x0,SHAPE_KIND
+  ccmp x0,0,4,NE
+  b.NE 64b
   b 70f
 65:
   jit_ins ldr w16,[x16]

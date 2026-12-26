@@ -7,6 +7,7 @@ Lopt_emit:
   // A counted copy must carry only its induction variable. Require both
   // views to have the same integer kind and a proven full-loop range.
   str xzr,[CTX,OPT_COPY]
+  bl Lopt_fact_stores
   ldr x0,[CTX,OPT_TRIP]
   cbz x0,9f
   opt_node x0,x0

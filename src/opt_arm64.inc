@@ -147,6 +147,8 @@
 #define SCOPED_FACTORY 1     // it makes some and has no other effect
 #define SCOPED_KNOWN   2     // it is a closure of this region
 #define OPT_HANDLED  0x3510  // a node can throw to a handler of this function
+#define OPT_JOINED   0x3518  // list of layouts whose fact this code can change, -1 for all
+#define OPT_PROOF    0x3520  // recursion depth of Lopt_proven
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 // The record of such a constructor, see opt_defer_arm64.inc.
 #define CONTEXT_SLOTS_SHIFT 48  // slots of a NewContext node, above the address of its parent

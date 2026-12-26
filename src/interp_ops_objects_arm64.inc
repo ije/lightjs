@@ -80,15 +80,17 @@ interp_op SetNamedPoly,OP_SetNamedPoly
   b Linterp_poly_add
 2:
   add x11,PC,IC_SET_OFFSETS
-  lsr x12,x12,48
-  ldr w13,[x11,x13,lsl 2]
-  cmp x12,OUTLINE_KIND
+  ldr w10,[x11,x13,lsl 2]
+  mov x11,OUTLINE_KIND
+  cmp x11,x12,lsr 48
   b.NE 3f
-  ldr x1,[x1,32]
+  ldr x1,[x1,OBJ_HEADER]
+  str ACC,[x1,x10]
+  b Linterp_store_fact
 3:
-  str ACC,[x1,x13]
-  add PC,PC,IC_SET
-  interp_next
+  str ACC,[x1,x10]
+  sub x10,x10,OBJ_HEADER
+  b Linterp_store_fact
 interp_op Forward,OP_Forward
   ldr x12,[K,FRAME_ARGS]
   mov x9,NativeApply

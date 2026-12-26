@@ -278,8 +278,30 @@ Ljit_transition:
   ldr w3,[BCP,4]
   mov w1,w24
   mov w2,16
+  bl Ljit_heap_field
+  ldr x2,[BCP,16]
   ldr x30,[sp],16
-  b Ljit_heap_field
+  // The guard of an empty record never passes.
+  ands x3,x2,0xffffffffffff
+  b.EQ 9f
+  ldr x3,[x3]
+  sub x3,x3,8
+  mov w1,w24
+  b Ljit_fact
+9:
+  ret
+// Join the value in w24 at an own store with a single kind.
+Ljit_fact_site:
+  ldr x2,[BCP,8]
+  ldr w3,[BCP,4]
+// The same for kind x2 and offset w3 of the store.
+Ljit_fact_kind:
+  sub w4,w3,OBJ_HEADER
+  mov w5,OUTLINE_KIND
+  cmp x5,x2,lsr 48
+  csel w3,w3,w4,EQ
+  mov w1,w24
+  b Ljit_fact
 // Leave, or take the cold path of a checked store, on NE.
 Ljit_guard_ne:
   ldr x1,[CTX,JIT_CHECKED]
@@ -337,6 +359,14 @@ Ljit_poly_store:
   cmp x10,SHAPE_KIND
   ccmp x11,x10,0,EQ
   b.NE 90f
+  // The merged store does not know its layout.
+  .irp slot,0,1
+    ldr x2,[BCP,IC_SET_KINDS+8*\slot]
+    ldr w3,[BCP,IC_SET_OFFSETS+4*\slot]
+    sub w3,w3,OBJ_HEADER
+    bl Lfact_find
+    tbz x4,FACT_ANY_BIT,90f
+  .endr
   ldp w10,w11,[BCP,IC_SET_OFFSETS]
   ldr x12,[BCP,IC_SET_ADD]
   bl Ljit_pair
@@ -396,6 +426,11 @@ Ljit_poly_store:
   mov w1,w24
   mov w2,16
   bl Ljit_heap_field
+  add x11,BCP,IC_SET_KINDS
+  ldr x2,[x11,x10,lsl 3]
+  add x11,BCP,IC_SET_OFFSETS
+  ldr w3,[x11,x10,lsl 2]
+  bl Ljit_fact_kind
   ldr x9,[sp,8]
   cbz x9,5f
   add x11,sp,24
@@ -415,6 +450,16 @@ Ljit_poly_store:
   jit_ins str x0,[x16,x23]
   orr w0,w0,w24
   bl Ljit_heap_store
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  mov w2,w0
+  mov w1,17
+  mov w3,0
+  jit_rrr eor x0,x0,x27
+  mov w1,w24
+  adr x2,Lfact_stub_slot
+  bl Ljit_fact_call
   ldr x10,[sp,16]
   b 5f
 42:
@@ -471,6 +516,9 @@ Ljit_poly_store:
   jit_ins str x0,[x16,x23]
   orr w0,w0,w24
   bl Ljit_heap_store
+  jit_emit ldr x17,[x30,16]
+  mov w1,w24
+  bl Ljit_fact_loaded
   b 69f
 70:
   ldr w9,[BCP]
@@ -549,6 +597,7 @@ Ljit_set_checked:
   mov w1,w24
   mov w2,16
   bl Ljit_heap_field
+  bl Ljit_fact_site
   bl Ljit_set_cold
   ldr x30,[sp],16
   ret

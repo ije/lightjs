@@ -462,6 +462,7 @@ Ljit_op_SetNamedOwn:
   mov w1,w24
   mov w2,16
   bl Ljit_heap_field
+  bl Ljit_fact_site
   ldr w1,[BCP,4]
   mov w2,1
   bl Ljit_field_put

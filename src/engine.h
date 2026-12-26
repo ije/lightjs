@@ -669,6 +669,17 @@
 #define SHAPE_TAG 0x05a0000000000000
 #define OUTLINE_KIND 0x5a2
 #define OUTLINE_TAG 0x05a2000000000000
+#define SHAPE_PARENT -40 // layouts below a root, see object_facts.inc
+#define SHAPE_FACT -32
+#define SHAPE_GIVEN -48 // a bit per field whose fact is known to be FACT_ANY
+#define FACT_FIELDS 32 // longer layouts have no facts, a store walks the parents
+#define FACT_LAYOUT 0x0fffffffffffffff
+#define FACT_ANY 0x1000000000000000       // values of any kind
+#define FACT_ANY_BIT 60
+#define FACT_UNSTABLE 0x2000000000000000  // objects leave this layout
+#define FACT_UNSTABLE_BIT 61
+#define FACT_WATCHED 0x4000000000000000   // code depends on this layout
+#define FACT_WATCHED_BIT 62
 #define ACCESSOR    1
 #define WRITABLE    2
 #define ENUMERABLE  4
