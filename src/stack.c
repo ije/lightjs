@@ -10,13 +10,8 @@
 
 extern const char js_interp_start[], js_interp_end[];
 
-struct pair {
-  // The descriptor and the pc. The place of a syntax error has the file in the
-  // heap plus 1 and the column plus the line << 32.
-  uintptr_t function, pc;
-};
-
-// The cell of ERROR_FRAME
+// The cell of ERROR_FRAME. The pair of a syntax error has the file in the heap
+// plus 1 and the column plus the line << 32.
 struct stack {
   uint64_t count, text;  // the string of the last read, or 0
   struct pair pairs[];   // one more than COUNT if it is not the last frame
@@ -73,8 +68,11 @@ static int in_interpreter(uintptr_t address) {
 }
 
 // Find the pcs of a frame. Machine code does not write its pc. Its return
-// address is right below the frame. EXACT says that the pc is no old one.
-static size_t frame_pcs(const struct walk *w, uintptr_t f, int exact, uintptr_t *out, size_t limit) {
+// address is right below the frame. MACHINE tells the two apart.
+size_t js_frame_pairs(const struct walk *w, struct pair *pairs, size_t limit, int *machine) {
+  uintptr_t f = WORD(WORD(w->frame, FRAME_CONSTS), CODE_HDR_DESC), *out = (uintptr_t *)pairs;
+  int exact = w->exact;
+  *machine = 1;
   uintptr_t code = WORD(f, FNDESC_CODE), end = WORD(f, FNDESC_CODE_END);
   uintptr_t top = WORD(w->frame, FRAME_SP), pc = w->pc;
   size_t count = 0;
@@ -117,31 +115,29 @@ static size_t frame_pcs(const struct walk *w, uintptr_t f, int exact, uintptr_t 
     }
   }
   if (!count && pc - code > end - code) count = js_vm_locate(w->script, pc & ~(uintptr_t)1, f, -1, out, limit);
-  return count ? count : js_fuse_locate(f, pc, out, limit);
+  if (count) return count;
+  *machine = 0;
+  return js_fuse_locate(f, pc, out, limit);
 }
 
 // Copy the frames of all realms on the stack from SP to SCRATCH, innermost
 // first. With UNTIL, start behind the last call of that function. Return the size of the record.
 ENTRY size_t js_stack_capture(ljs_script *s, size_t limit, uintptr_t sp, uintptr_t until) {
   struct stack *stack = (struct stack *)scratch;
-  struct {
-    struct walk w;
-    int exact;
-  } walks[MAX_REALMS], *at;
+  struct walk walks[MAX_REALMS], *at;
   size_t count = 0, realms = 0;
   if (until && (intptr_t)WORD(until, FNDESC_FUSED) >= 4096) until = WORD(until, FNDESC_FUSED);
   for (ljs_script *r = ROOT(s); r && realms < MAX_REALMS; r = (ljs_script *)WORD(r, REALM_NEXT)) {
     if (WORD(r, INTERP_TOP) < sp) continue;
-    js_walk(&walks[realms].w, r);
-    walks[realms].exact = 0;
-    if (js_walk_valid(&walks[realms].w)) realms++;
+    js_walk(walks + realms, r);
+    if (js_walk_valid(walks + realms)) realms++;
   }
   while (realms && count <= limit) {
     at = walks;
-    for (size_t i = 1; i < realms; i++) if (walks[i].w.frame < at->w.frame) at = walks + i;
-    uintptr_t f = WORD(WORD(at->w.frame, FRAME_CONSTS), CODE_HDR_DESC);
+    for (size_t i = 1; i < realms; i++) if (walks[i].frame < at->frame) at = walks + i;
+    int machine;
     struct pair *pairs = stack->pairs + count;
-    size_t found = frame_pcs(&at->w, f, at->exact, (uintptr_t *)pairs, limit + 1 - count), super = 0;
+    size_t found = js_frame_pairs(at, pairs, limit + 1 - count, &machine), super = 0;
     // Leave out the constructors of a class of errors.
     while (!count && super < found && WORD(pairs[super].function, FLAGS) & DERIVED && calls_super(pairs + super)) super++;
     // Array methods that run as JavaScript are native for the reader.
@@ -155,11 +151,8 @@ ENTRY size_t js_stack_capture(ljs_script *s, size_t limit, uintptr_t sp, uintptr
       count -= i;
       memmove(pairs, pairs + i, count * sizeof *pairs);
     }
-#ifdef __aarch64__
-    at->exact = WORD(at->w.frame, FRAME_RETURN) != 0;
-#endif
-    js_walk_next(&at->w);
-    if (!js_walk_valid(&at->w)) *at = walks[--realms];
+    js_walk_next(at);
+    if (!js_walk_valid(at)) *at = walks[--realms];
   }
   if (count <= limit) stack->pairs[count] = (struct pair){0, 0};
   stack->count = count < limit ? count : limit;

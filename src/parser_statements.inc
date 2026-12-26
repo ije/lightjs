@@ -169,9 +169,9 @@ Lparse_site:
   cmp K,TOK_FUNCTION
   eq 9f
   entry
-  ld(E,S,PARSE_SCOPE)
-  ld(E,E,SCOPE_EVAL)
-  jnz(E,1f)
+  // The debugger finds the names around an object environment like eval.
+  ld(E,S,PARSE_WITH)
+  jz(E,1f)
   invoke(Lparse_expose)
 1:
   parse_node AST_EMPTY,40

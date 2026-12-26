@@ -28,6 +28,8 @@ struct source {
   char *url;  // of a sourceURL comment, found with the lines
 };
 
+struct names;
+
 struct debug {
   unsigned char *flags;  // DEBUG_FLAGS
   uint32_t active;       // DEBUG_ACTIVE, atomic
@@ -37,6 +39,7 @@ struct debug {
   const char *name;      // of the script that ljs_eval compiles
   struct site *sites;
   size_t site_count, site_capacity;
+  int statements;        // there is a debugger statement
   struct scope *scopes;
   struct point *points;
   size_t point_count;
@@ -51,10 +54,16 @@ struct debug {
 _Static_assert(offsetof(struct debug, flags) == DEBUG_FLAGS && offsetof(struct debug, active) == DEBUG_ACTIVE &&
   offsetof(struct debug, throws) == DEBUG_THROWS, "debug state layout");
 
-// Bytecode frames of a realm, innermost first.
+// Bytecode frames of a realm, innermost first. EXACT says that the pc is no old one.
 struct walk {
   ljs_script *script;
   uintptr_t frame, pc, handler, low, high;
+  int exact;
+};
+
+// A function and the pc in its bytecode
+struct pair {
+  uintptr_t function, pc;
 };
 
 static inline struct debug *debug_of(ljs_script *s) {
@@ -66,11 +75,13 @@ void js_debug_forget(ljs_script *s);
 void js_debug_free(ljs_script *s);
 void js_debug_idle(ljs_script *s);
 void js_debug_step(ljs_script *s, int step);
-uint64_t *js_debug_record(ljs_script *s, size_t frame, uintptr_t *k);
+uint64_t *js_debug_record(ljs_script *s, size_t frame, uintptr_t *k, struct names **locals);
+size_t js_debug_locals(const struct names *names, uintptr_t k, uint64_t *context, int store);
 void js_walk(struct walk *w, ljs_script *s);
 int js_walk_valid(struct walk *w);
 void js_walk_next(struct walk *w);
 struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text);
+size_t js_frame_pairs(const struct walk *w, struct pair *out, size_t limit, int *machine);
 void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column);
 void js_profile_free(ljs_script *s);
 
@@ -83,6 +94,7 @@ size_t js_fuse_locate(uintptr_t function, uintptr_t pc, uintptr_t *out, size_t l
 // embed.c
 ljs_script *js_host_top(ljs_script *s, int *paused);
 void js_host_pause(ljs_script *s, const uint64_t *error);
+void js_host_arm(ljs_script *s, uint32_t *active, uint32_t bits, int on);
 int js_host_running(ljs_script *s);
 int js_host_started(ljs_script *s);
 int js_host_collect(ljs_script *s);

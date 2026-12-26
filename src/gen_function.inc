@@ -61,8 +61,11 @@ Lgen_functions:
 2:
   // Direct eval and with find names at run time, so functions inside them
   // keep the whole chain. The program of a direct eval has a parent too.
+  // The debugger shows the variables of all functions around the code.
   ld(R,S,PARSE_FUNCTIONS)
   ld(D,R,FUNC_PARENT)
+  ld(A,S,DEBUG_STATE)
+  bits(D,A)
 21:
   ld(A,R,FUNC_FLAGS)
   imm(B,FUNC_FLAG_EVAL)

@@ -1772,6 +1772,7 @@ ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
   if (compile(&child, source, host.root ? &host : NULL, owner, NULL)) return NULL;
   js_host_lock(owner);
   *(uint32_t *)((char *)child + INTERRUPT) = *(uint32_t *)((char *)owner + INTERRUPT);
+  *(uint32_t *)((char *)child + DEBUG_ARMED) = *(uint32_t *)((char *)owner + DEBUG_ARMED);
   ljs_script **head = (void *)((char *)owner + REALM_NEXT);
   *(ljs_script **)((char *)child + REALM_NEXT) = *head;
   *head = child;

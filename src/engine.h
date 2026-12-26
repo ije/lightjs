@@ -467,6 +467,8 @@
 #define RT_STOP          0x3f88  // ARM64: Linterp_stop
 #define FREE_RECORDS     0x3f88  // x64: unused pages of property records
 #define INTERRUPT        0x3f90
+#define DEBUG_ARMED      0x3fb8  // 32 bits: the debugger may stop, so debug code leaves the JIT
+#define PARSE_WITH       0x3fc0  // with statements around the parser
 #define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record

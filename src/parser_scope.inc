@@ -190,6 +190,9 @@ Lparse_scope_resolve:
   jnz(F,30f)
   mask(E,VAR_STRING+VAR_APPEND)
   jz(E,30f)
+  // The debugger reads variables, so they never hold an open string buffer.
+  ld(F,S,DEBUG_STATE)
+  jnz(F,30f)
   ld32(f,B,VAR_KIND)
   cmp F,TOK_VAR
   ne 30f

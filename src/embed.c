@@ -39,6 +39,7 @@ struct command {
   const ljs_value *args;
   uint64_t value;  // of ljs_hold, the function of ljs_call_ref, or the frame of ljs_frame_eval
   uint64_t *record;  // of ljs_frame_eval
+  const struct names *locals;
   size_t mode;  // of the event loop
   int quiet;    // no result and no microtasks
   uint64_t previous;  // the last result, which the arguments can point into
@@ -402,16 +403,29 @@ static long eval(ljs_script *s, void *data) {
 static long run_frame(ljs_script *s, void *data) {
   struct command *c = data;
   const char *source = POINTER(text(s, c->text, c->length));
+  if (c->locals) {
+    // The registers of the frame are in a context of their own meanwhile.
+    uint64_t *context = (uint64_t *)ENGINE(s, alloc, js_debug_locals(c->locals, 0, NULL, 0), 0);
+    *context = WORD(c->value, FRAME_CONTEXT);
+    js_debug_locals(c->locals, c->value, context, 0);
+    WORD(c->value, FRAME_CONTEXT) = (uintptr_t)context;
+  }
   WORD(s, HOST_VALUE) = js_engine(s, js_op_frame, (uintptr_t)source, (uintptr_t)c->record, c->value);
   return LJS_OK;
 }
 
 // Code of the debugger does not stop.
 static long eval_frame(ljs_script *s, void *data) {
+  struct command c = *(struct command *)data;
+  uintptr_t *context = &WORD(c.value, FRAME_CONTEXT), before = *context;
   debug_of(s)->muted++;
-  long status = js_enter(s, run_frame, data);
+  long status = js_enter(s, run_frame, &c);
   debug_of(s)->muted--;
-  free((char *)((struct command *)data)->record - SITE_HEAD);
+  if (*context != before) {
+    js_debug_locals(c.locals, c.value, (uint64_t *)*context, 1);
+    *context = before;
+  }
+  free((char *)c.record - SITE_HEAD);
   return status;
 }
 
@@ -686,6 +700,17 @@ void js_host_unlock(ljs_script *s) {
   if (h) pthread_mutex_unlock(&h->realms);
 }
 
+// Set DEBUG_ARMED in all realms to ON, or if one of the BITS in ACTIVE is set.
+void js_host_arm(ljs_script *s, uint32_t *active, uint32_t bits, int on) {
+  js_host_lock(s);
+  on |= (__atomic_load_n(active, __ATOMIC_RELAXED) & bits) != 0;
+  // S can be a realm that is not in the list yet.
+  __atomic_store_n(&HALF(s, DEBUG_ARMED), on, __ATOMIC_RELAXED);
+  for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT))
+    __atomic_store_n(&HALF(r, DEBUG_ARMED), on, __ATOMIC_RELAXED);
+  js_host_unlock(s);
+}
+
 static int enter(ljs_script *s, ljs_value *out, const struct command *c) {
   struct host *h = host_of(s);
   ljs_value value = {0};
@@ -908,10 +933,11 @@ int ljs_frame_eval(ljs_script *s, size_t frame, const char *source, size_t lengt
   if (!ready(s) || (!source && length)) return LJS_INVALID;
   if (length > LJS_MAX_SOURCE) return LJS_LIMIT;
   uintptr_t k;
-  uint64_t *record = js_debug_record(s, frame, &k);
+  const struct names *locals;
+  uint64_t *record = js_debug_record(s, frame, &k, (struct names **)&locals);
   if (!record) return LJS_INVALID;
   return enter(s, out, &(struct command){.body = eval_frame, .script = js_host_top(s, NULL), .text = source,
-                                         .length = length, .value = k, .record = record});
+                                         .length = length, .value = k, .record = record, .locals = locals});
 }
 
 void ljs_allow_wait(ljs_script *s, int on) {

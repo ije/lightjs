@@ -1148,7 +1148,8 @@ static void debugger(void) {
   count = ljs_frame_names(s, 0, &names);
   CHECK(count >= 3 && !strcmp(names[0].name, "sum") + !strcmp(names[1].name, "sum") + !strcmp(names[2].name, "sum") == 1);
   CHECK(!look(s, 0, "[a, b, sum, base].join()", &out) && is_text(out, "1,0,1,10"));
-  CHECK(!look(s, 1, "[x, i, total].join()", &out) && is_text(out, "1,0,0"));
+  // As in V8, a function sees the variables around it that some function uses.
+  CHECK(!look(s, 1, "[x, i].join()", &out) && is_text(out, "1,0") && look(s, 1, "total", &out) == LJS_THROWN);
   CHECK(!look(s, 2, "[n, i, total, typeof f].join()", &out) && is_text(out, "2,0,0,function"));
   CHECK(look(s, 0, "total", &out) == LJS_THROWN && look(s, 0, "(", &out) == LJS_THROWN && look(s, 3, "1", &out) == LJS_INVALID);
   // Write a variable, run debug code in a pause, and collect.
