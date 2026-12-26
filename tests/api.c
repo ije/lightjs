@@ -825,6 +825,18 @@ static void context(void) {
   CHECK(!eval(page, "__ljsAsyncContext().n", &out) && is_text(out, "a"));
   CHECK(!eval(s, "[new Proxy({}, {}), new Proxy(() => 1, {}), {}, [], 1, undefined].map(__ljsIsProxy).join()", &out) && is_text(out, "true,true,false,false,false,false"));
   CHECK(!eval(s, "__ljsIsProxy()", &out) && out.type == LJS_BOOLEAN && !out.number);
+  // Plain data is cloned, all others give undefined before user code runs.
+  CHECK(!eval(s, "{ let a = {n: 1, list: [1, , 'x', {y: null}], m: new Map([[{k: 1}, new Set([2])]])}; a.self = a;"
+    "let b = __ljsClone(a); [b !== a, b.self === b, 1 in b.list, b.list[3].y, b.list[3] !== a.list[3], [...b.m][0][0].k, [...[...b.m][0][1]][0]].join() }", &out)
+    && is_text(out, "true,true,false,,true,1,2"));
+  CHECK(!eval(s, "{ let ran = 0, get = {get x() { return ran++ }}; [{a: 1, get}, [Symbol()], {f() {}}, new Proxy({}, {ownKeys() { ran++; return [] }}),"
+    "new Uint8Array(1), new Error('e'), new (class A {}), undefined].map(v => __ljsClone(v) === undefined).join() + ran }", &out)
+    && is_text(out, "true,true,true,true,true,true,true,true0"));
+  CHECK(!eval(s, "{ let deep = []; for (let i = 0; i < 1e6; i++) deep = [deep]; let name; try { __ljsClone(deep) } catch (e) { name = e.name } name + __ljsClone([[7]])[0][0] }", &out)
+    && is_text(out, "RangeError7"));
+  // Collections run while clones are half done.
+  CHECK(!eval(s, "{ let list = Array.from({length: 3e4}, (_, i) => ({i, s: 's' + i, in: {a: [i, {i}]}})), bad = 0; for (let r = 0; r < 40; r++) { let c = __ljsClone(list);"
+    "for (let i = r; i < 3e4; i += 97) if (c[i].in.a[1].i !== i || c[i].s !== 's' + i) bad++ } bad }", &out) && is_number(out, 0));
   CHECK(!eval(page, "Reflect.setPrototypeOf(globalThis, {}) && globalThis instanceof Object", &out) && out.number);
   ljs_fix_prototype(page);
   CHECK(!eval(page, "Reflect.setPrototypeOf(globalThis, {}) || !Reflect.setPrototypeOf(globalThis, Object.getPrototypeOf(globalThis))", &out) && !out.number);

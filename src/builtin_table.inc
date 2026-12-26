@@ -81,6 +81,7 @@ Lwasm_methods:
   builtin 999,HostContext,"asyncContext",1
   builtin 999,HostIsProxy,"isProxy",1
   builtin 999,HostStack,"stack",1
+  builtin 999,HostClone,"clone",1
   builtin 999,StackGet,"stack",0
   builtin 999,StackSet,"stack",1
   builtin 999,PerformanceNow,"now",0

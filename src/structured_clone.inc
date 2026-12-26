@@ -15,6 +15,19 @@ Lstructured_clone:
   invoke(Lclone_value)
   leave
 1:
+  cmp F,1
+  ne 1f
+  keep(D,F)
+  invoke(Lclone_plain)
+  take(D,F)
+  tagged B,ArrayHole
+  cmp A,B
+  ne 2f
+  ld(A,D,-16)
+  jump 1f
+2:
+  leave
+1:
   keep(A,J)
   keep(D,F)
   imm(B,72)

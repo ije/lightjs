@@ -2223,6 +2223,7 @@ _\name:
 #define HostStack 4059
 #define StackGet 4060  // of the own stack of an error, see stack.inc
 #define StackSet 4061
+#define HostClone 4062
 #define HostLast StackSet
 #define NativeBind 768
 #define NativeApply 769

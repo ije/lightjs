@@ -442,6 +442,9 @@ Lhost_install:
   addr(B,Lhost_stack_key)
   tagged A,HostStack
   invoke(Lhost_define)
+  addr(B,Lhost_clone_key)
+  tagged A,HostClone
+  invoke(Lhost_define)
 1:
   leave
 
@@ -457,6 +460,7 @@ Lhost_define:
 Lhost_context_key: .asciz "__ljsAsyncContext"
 Lhost_proxy_key: .asciz "__ljsIsProxy"
 Lhost_stack_key: .asciz "__ljsStack"
+Lhost_clone_key: .asciz "__ljsClone"
 .p2align 2
 
 // Return the async context, and replace it if there is an argument.
@@ -489,6 +493,18 @@ Lhost_is_proxy:
   jump Ldispatch_done
 2:
   literal Tag+3
+  jump Ldispatch_done
+
+// Clone plain data, or return undefined for other values.
+Lhost_clone:
+  imm(A,Tag)
+  jz(F,Ldispatch_done)
+  ld(A,D,-16)
+  invoke(Lclone_plain)
+  tagged B,ArrayHole
+  cmp A,B
+  ne Ldispatch_done
+  imm(A,Tag)
   jump Ldispatch_done
 
 // D points at the function, F counts the arguments before it.

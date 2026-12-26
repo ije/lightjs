@@ -91,6 +91,7 @@
 #include "timers.inc"
 #include "dom_exception.inc"
 #include "structured_clone.inc"
+#include "clone_plain.inc"
 #ifdef LJS_TEST262
 #include "test262_agents.inc"
 #endif
