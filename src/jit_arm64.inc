@@ -326,6 +326,14 @@ Lnum_compile:
   mov x11,0x3010000
   add x9,x0,x11
   stp x9,x9,[CTX,JIT_FIX]
+  mov x9,JIT_LOG
+  add x9,x0,x9
+  mov x10,1<<32
+  stp x10,x1,[x9]
+  str xzr,[x9,LOG_FRAME+8]
+  mov x10,-1
+  add x9,x9,LOG_ITEMS-16
+  str x10,[x9]
   mov x11,0x4010000
   add x9,x0,x11
   mov x11,0xf000000
@@ -463,6 +471,10 @@ Ljit_main:
   sub x10,BCP,x10
   str x10,[CTX,JIT_POS]
   str x10,[CTX,JIT_DPOS]
+  mov w0,w10
+  mov w1,0
+  bl Ljit_place
+  ldr x10,[CTX,JIT_POS]
   ldr x11,[CTX,JIT_TARGETS]
   lsr x12,x10,1
   ldr x0,[x11,x12,lsl 3]
@@ -549,6 +561,7 @@ Ljit_finish:
   str w0,[J],4
   b 2b
 3:
+  str x10,[CTX,JIT_COLDPOS]
   // The constants follow the cold code.
   sub x15,J,x9
   ldp x11,x12,[CTX,JIT_LIT]
@@ -683,6 +696,16 @@ Ljit_finish:
   orr w10,w10,w11
   str w10,[x9,FNDESC_RESUME]
 74:
+  cbz x0,75f
+  str x0,[sp,96]
+  mov x2,x0
+  mov x0,S
+  mov x1,JIT_LOG
+  add x1,x1,CTX
+  ldr x3,[CTX,JIT_COLDPOS]
+  system(js_vm_places)
+  ldr x0,[sp,96]
+75:
 #ifdef LJS_VM_OPT_DEBUG
   ldr x1,[CTX,JIT_TRY]
   cbz x1,8f

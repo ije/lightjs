@@ -15,6 +15,16 @@ Lfunction_source:
   cmp C,D
   hs 2f
 3:
+  // The body of a lazy function comes from a copy of its source.
+  ld(D,S,EVAL_SITE)
+  jz(D,4f)
+  ld(E,D,-16)
+  cmp E,-5
+  ne 4f
+  ld(D,D,-40)
+  minus(D,B)
+  plus(C,D)
+4:
   // Eval source is already owned by the script.
   imm(D,StrTag)
   bits(C,D)

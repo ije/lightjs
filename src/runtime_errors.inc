@@ -27,6 +27,9 @@ Ltrap:
   jump Lexit
 Lcall_overflow:
 Lthrow_limit:
+#ifdef __aarch64__
+  str x30,[sp,-16]!
+#endif
   // Running code can catch a limit. Without room for a new error it gets the
   // one that the first limit left.
   ld(A,S,LIMIT_RAISED)
@@ -75,7 +78,12 @@ Lhost_error:
   entry_frame C,D,Lexit
 1:
   // A VM entry installs a handler even if the script has no catch block.
+#ifdef __aarch64__
+  // A helper without a frame has its return address only here.
+  keep(A,x30)
+#else
   keep(A,A)
+#endif
   addr(A,Lempty)
   invoke(Lmake_error)
   invoke(Ldebug_throw)

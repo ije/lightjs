@@ -221,6 +221,17 @@ void ljs_allow_wait(ljs_script *script, int on);
 //       object is a context, anything else is none. No argument only returns it.
 //       Promise reactions, await and microtasks run in the context of their creation.
 //   __ljsIsProxy(value)
+//   __ljsStack(error, limit)  Return the frames of an error, innermost first, as arrays of
+//       [function, file, line, column, flags], or undefined without a stack. Names can be "",
+//       and line is 0 for an unknown place. Flags: 1 constructor, 2 async function, 4 top level,
+//       8 in the text of an eval or new Function.
+//   __ljsStack(undefined, limit, fn)  The same for the current stack. With a function, start
+//       at its caller.
+//   __ljsStack(null)  From now on, the errors of the realm have an own property "stack", as in
+//       V8, and Error.prototype has none.
+//   __ljsStack(fn)  Also call fn(error, frames) for the value of the property when something
+//       reads it for the first time. The property is undefined during the call.
+// A SyntaxError of a source has its own place as the first frame, without a function.
 // If the realm has the function __ljsImport(specifier, referrer, type), import() of
 // a module that the loader does not find gives its result, or waits for its promise.
 // TYPE is undefined, "text", "json" or "bytes".

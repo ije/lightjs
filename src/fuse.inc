@@ -22,8 +22,8 @@
 #define FU_BASE          48       // registers below those of this function
 #define FU_LAST          56       // previous opcode
 #define FU_CLOSURE       64       // raw closure with another context, or 0
-#define FU_LEVEL_WORDS   9
-#define FU_CUT           72       // first source unit after super(...)
+#define FU_FRAME         72       // frame of this function in the list of places
+#define FU_LEVEL_WORDS   10
 #define FU_OUT           80
 #define FU_NCONST        88
 #define FU_SELF          96       // raw closures
@@ -45,11 +45,14 @@
 #define FU_PRIVATE       464      // output position of the first DefinePrivate, or 0
 #define FU_PRIVATE_END   472      // size of the private record
 #define FU_RECHECK       480      // the jump behind the body of the parent if it did, or 0
+#define FU_CUT           488      // first source unit after super(...)
 #define FU_CONSTS        576
 #define FU_CHANGES       568      // code before super(...) could change the parent
 #define FU_MAPS          0x2000
 #define FU_JUMPS         0x6000
-#define FUSE_SCRATCH     0x8000
+#define FU_LOG           0x8000   // places of the output, see JIT_LOG
+#define FUSE_SCRATCH     0x12000
+#define FUSE_MAX_PLACES  ((FUSE_SCRATCH-FU_LOG-LOG_ITEMS)/16)
 #define FUSE_CODE_BYTES  0x2000   // largest function to copy
 #define FUSE_MAX_CONSTS  952
 #define FUSE_MAX_FIXES   512
@@ -367,6 +370,16 @@ Lfuse:
   st(A,R,FU_RECHECK)
   st(A,R,FU_REGISTERS)
   st(A,R,FU_NEXT_BASE)
+  st(A,R,FU_FRAME)
+  st(A,R,FU_CODE)
+  mov C,R
+  plus(C,FU_LOG)
+  st(A,C,LOG_COUNT)
+  st(A,C,LOG_FRAME+8)
+  imm(B,1)
+  st32(b,C,LOG_FRAMES)
+  ld(D,P,8)
+  st(D,C,LOG_FRAME)
   invoke(Lfuse_spread)
   ld(D,P,8)
   ld(E,D,FLAGS)
@@ -1160,6 +1173,29 @@ Lfuse_function:
   plus(D,8)
   cmp D,FU_LEVEL_WORDS*8
   lo 1b
+  // An error shows the parent and the initializers as calls.
+  jz(C,10f)
+  mov D,R
+  plus(D,FU_LOG)
+  ld32(e,D,LOG_FRAMES)
+  cmp E,JIT_LOG_FRAMES
+  hs Lfuse_fail
+  ld(F,R,FU_FRAME)
+  st(E,R,FU_FRAME)
+  mov G,E
+  plus(G,1)
+  st32(g,D,LOG_FRAMES)
+  shlq(E,4)
+  plus(D,E)
+  ld(E,A,8)
+  st(E,D,LOG_FRAME)
+  st32(f,D,LOG_FRAME+8)
+  // super(...), or before the code of a base class
+  ld(E,R,FU_CUT)
+  shlq(E,1)
+  minus(E,2)
+  st32(e,D,LOG_FRAME+12)
+10:
   imm(D,0)
   st(D,R,FU_CLOSURE)
   mov P,A
@@ -1396,6 +1432,24 @@ Lfuse_position:
   cmp C,FUSE_POSITIONS
   hs Lfuse_fail
   st16(c,B,0)
+  mov B,R
+  plus(B,FU_LOG)
+  ld32(a,B,LOG_COUNT)
+  cmp A,FUSE_MAX_PLACES
+  hs 1f
+  plus(A,1)
+  st32(a,B,LOG_COUNT)
+  shlq(A,4)
+  plus(B,A)
+  shlq(C,1)
+  st(C,B,LOG_ITEMS-16)
+  ld(C,R,FU_FRAME)
+  st32(c,B,LOG_ITEMS-4)
+  mov A,P
+  ld(C,R,FU_CODE)
+  minus(A,C)
+  st32(a,B,LOG_ITEMS-8)
+1:
   ret
 
 // Record a jump at J.
@@ -2206,10 +2260,23 @@ Lfuse_build:
   ld(D,P,8)
   fuse_cursor H
   ld(H,H,0)
-  // The header and the constants follow the code.
-  mov K,J
-  plus(K,7)
-  mask(K,-8)
+  // The places, the header and the constants follow the code.
+  keep(D,H)
+  mov C,J
+  plus(C,7)
+  mask(C,-8)
+  mov B,R
+  minus(B,C)
+  mov A,R
+  plus(A,FU_LOG)
+  mov D,J
+  ld(E,R,FU_OUT)
+  minus(D,E)
+  mov K,C
+  system(js_fuse_places)
+  jz(A,Lfuse_fail)
+  plus(K,A)
+  take(D,H)
   mov A,K
   ld(B,R,FU_NCONST)
   shlq(B,3)

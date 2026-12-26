@@ -49,6 +49,9 @@
 #define OPT_FRAME    0x3018
 #define OPT_BRANCH   0x3020
 #define OPT_SPLIT    0x3028
+#define OPT_PLACES   0x3f00  // by node: the offset of its instruction and its frame, see JIT_LOG
+#define OPT_CHAIN    0x3f10  // the frame at each depth
+#define OPT_CHAIN_MAX 32
 #define OPT_DIAMOND  0x3030
 #define OPT_ENV      0x3038  // captured reads or local context stores
 #define OPT_POLY     0x3040  // result shared by the receiver cases

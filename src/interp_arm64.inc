@@ -125,6 +125,7 @@ Linterp_op_\name:
 .endm
 
 // Run the prelude before the script's global declarations.
+wasm_entry js_interp_start
 Linterp_main:
   ldr x9,[S,PRELUDE_DESC]
   cbz x9,1f
@@ -353,3 +354,4 @@ Linterp_write_failed:
   interp_next
 
 #include "interp_args_arm64.inc"
+wasm_entry js_interp_end

@@ -1,6 +1,4 @@
 // DOMException carries two strings. Its legacy code depends on the name.
-#define DOM_NAME 32
-#define DOM_MESSAGE 40
 
 Ldom_code_key: .asciz "code"
 Lclone_message: .asciz "Value could not be cloned"
@@ -183,7 +181,7 @@ Ldom_new:
   string_key Lproto_key
   invoke(Llookup)
   mov R,A
-  imm(B,48)
+  imm(B,56)
   invoke(Lallocate_object)
   st(R,C,PROTO)
   imm(D,DomException)
@@ -191,4 +189,5 @@ Ldom_new:
   take(B,D)
   st(B,C,DOM_MESSAGE)
   st(D,C,DOM_NAME)
+  invoke(Lerror_frame)
   leave

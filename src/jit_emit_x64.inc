@@ -1,3 +1,22 @@
+// The code from here on belongs to the instruction at offset A in frame D.
+// Clobbers: B, C, T, flags
+Ljit_place:
+  mov esi,[R+JIT_LOG+LOG_COUNT]
+  cmp B,(JIT_LOG_END-JIT_LOG-LOG_ITEMS)/16
+  jae 1f
+  inc dword ptr [R+JIT_LOG+LOG_COUNT]
+  shl B,4
+  lea T,[R+B+JIT_LOG+LOG_ITEMS]
+  lea B,[R+JIT_CODE]
+  mov C,J
+  sub C,B
+  mov [T],edx
+  mov dword ptr [T+4],0
+  mov [T+8],eax
+  mov [T+12],ecx
+1:
+  ret
+
 Ljit_baseline:
   cmp J,[R+JIT_LIMIT]
   ja Ljit_fail
@@ -9,6 +28,10 @@ Ljit_baseline:
   mov [R+A*4+JIT_MAP],J
   cmp K,[R+JIT_END]
   jae Ljit_finish
+  mov A,K
+  sub A,[P+FNDESC_CODE]
+  xor ecx,ecx
+  call Ljit_place
 #ifndef LJS_VM_NOOPT
   test H,H
   jz 2f

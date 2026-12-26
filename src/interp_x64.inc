@@ -12,6 +12,7 @@
   mov \dst,[K+T*8]
 .endm
 // Ldispatch supplies the receiver, callee, argument count and argument pairs.
+wasm_entry js_interp_start
 Linterp_main:
   mov E,[S+PRELUDE_DESC]
   test E,E
@@ -385,3 +386,4 @@ Linterp_ops:
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr
+wasm_entry js_interp_end

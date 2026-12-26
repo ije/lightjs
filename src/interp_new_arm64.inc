@@ -86,6 +86,7 @@ Linterp_new_generic:
   mov ACC,A
   interp_next
 0:
+  interp_save
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 1:
@@ -240,6 +241,7 @@ Linterp_jit_new:
   bl Linterp_empty_array
   b 4f
 1:
+  str x23,[S,INTERP_PC]
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 2:
@@ -916,8 +918,9 @@ Lsize_layout:
 Linterp_call_array:
   ldr x9,[K,FRAME_SP]
   ldr x10,[S,INTERP_PC]
-  stp x30,P,[sp,-48]!
-  stp PC,x9,[sp,16]
+  // The frame's own stack pointer comes first for js_stack_capture.
+  stp x9,P,[sp,-48]!
+  stp PC,x30,[sp,16]
   str x10,[sp,32]
   mov x9,sp
   str x9,[K,FRAME_SP]
@@ -939,11 +942,11 @@ Linterp_call_array:
   b 1b
 2:
   bl 3f
-  ldp PC,x9,[sp,16]
+  ldp PC,x30,[sp,16]
   ldr x10,[sp,32]
-  str x9,[K,FRAME_SP]
   str x10,[S,INTERP_PC]
-  ldp x30,P,[sp],48
+  ldp x9,P,[sp],48
+  str x9,[K,FRAME_SP]
   ret
 3:
   orr PC,x30,1

@@ -357,6 +357,7 @@ Ljit_compile:
   jz Ljit_restore
   mov R,A
   mov [R+JIT_FIRST],K
+  call Ljit_log
   mov A,[SP+8]
   mov [R+JIT_END],A
   mov A,[SP+24]
@@ -425,6 +426,14 @@ Ljit_scan_next:
   jmp Ljit_scan_loop
 #endif
   jmp Ljit_baseline
+// Clear the list of places. Clobbers: A
+Ljit_log:
+  mov A,1<<32
+  mov [R+JIT_LOG],A
+  mov [R+JIT_LOG+LOG_FRAME],P
+  mov qword ptr [R+JIT_LOG+LOG_FRAME+8],0
+  ret
+
 Ljit_skip_compile:
   xor A,A
   ret
@@ -545,6 +554,15 @@ Ljit_publish:
 1:
 #endif
   mov [B],A
+  push A
+  push A
+  mov T,S
+  lea B,[R+JIT_LOG]
+  mov C,A
+  mov D,JIT_CHUNK_SIZE
+  call ext(js_vm_places)
+  pop A
+  pop A
   jmp Ljit_done
 Ljit_fail:
   mov A,[R+JIT_SLOT]

@@ -481,6 +481,7 @@ Lgen_stmt_with:
   invoke(Lgen_reset_completion)
   ld(A,R,AST_A)
   invoke(Lgen_expr)
+  gen_at R
   gen_op OP_With
   ld32(e,R,AST_C)
   jz(E,11f)

@@ -172,6 +172,7 @@ Lgen_expr_import:
 4:
   take(A,B)
   st(A,S,GEN_TEMP)
+  gen_at R
   imm(A,OP_Import)
   invoke(Lgen_op_reg)
   ld(A,S,MODULE_CURRENT)
@@ -213,9 +214,11 @@ Lgen_ident_static:
   gen_check_ready C,11f
   jump 3f
 11:
+  gen_at R
   gen_op OP_TDZ
   jump 3f
 2:
+  gen_at R
   ld(A,R,AST_A)
   imm(B,0)
   invoke(Lgen_late_record)
@@ -408,6 +411,7 @@ Lgen_expr_binary:
   imm(B,0)
   invoke(Lgen_to_reg)
   keep(A,A)
+  gen_at R
   imm(A,OP_LdaSmi)
   imm(B,1)
   invoke(Lgen_op_u16)
@@ -438,6 +442,7 @@ Lgen_expr_binary:
   keep(A,A)
   ld(A,R,AST_C)
   invoke(Lgen_expr)
+  gen_at R
   take(B,C)
   ld(A,R,AST_B)
   ld32(a,A,AST_KIND)
@@ -470,6 +475,7 @@ Lgen_expr_assign:
   imm(B,0)
   invoke(Lgen_to_reg)
   mov B,A
+  gen_at R
   imm(A,OP_GetNamed)
   invoke(Lgen_op_reg)
   invoke(Lgen_key)
@@ -519,6 +525,7 @@ Lgen_expr_update:
   invoke(Lgen_op_reg)
   ld(A,R,AST_A)
   invoke(Lgen_super_arguments)
+  gen_at R
   take(B,C)
   st(B,S,GEN_TEMP)
   plus(B,1)
@@ -561,6 +568,7 @@ Lgen_expr_this:
   ld(C,D,FUNC_FLAGS)
   mask(C,FUNC_FLAG_DERIVED)
   jz(C,23f)
+  gen_at R
   invoke(Lgen_binds_once)
   ne 24f
   gen_op OP_CheckThis
@@ -600,6 +608,7 @@ Lgen_expr_new_target:
   ld(C,D,FUNC_FLAGS)
   mask(C,FUNC_FLAG_DERIVED)
   jz(C,32f)
+  gen_at R
   invoke(Lgen_derived_this)
   leave
 32:
@@ -683,6 +692,7 @@ Lgen_expr_yield:
   invoke(Lgen_temp)
   invoke(Lgen_temp)
   mov B,A
+  gen_at R
   imm(A,OP_GenDelegate)
   invoke(Lgen_op_reg)
   take(A,B)
@@ -785,12 +795,16 @@ Lgen_expr_sequence:
 
 // In: R = member node, B = object register, the key is in the accumulator
 Lgen_get_keyed:
+  entry
+  gen_at R
   ld(C,R,AST_B)
   ld32(c,C,AST_KIND)
-  imm(A,OP_GetKeyed)
   cmp C,AST_PRIVATE
-  ne Lgen_op_reg
-  entry
+  eq 1f
+  imm(A,OP_GetKeyed)
+  invoke(Lgen_op_reg)
+  leave
+1:
   imm(A,OP_GetPrivate)
   invoke(Lgen_op_reg)
 #ifdef __aarch64__

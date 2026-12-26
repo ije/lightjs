@@ -39,6 +39,7 @@ Lgen_unary:
 3:
   cmp B,45
   ne 4f
+  gen_at R
   gen_op OP_Neg
   leave
 4:
@@ -47,6 +48,7 @@ Lgen_unary:
   gen_op OP_LdaUndefined
   leave
 5:
+  gen_at R
   imm(A,OP_Unary)
   invoke(Lgen_op_u16)
   leave
@@ -66,6 +68,7 @@ Lgen_delete:
   ne 13f
   mov A,R
   invoke(Lgen_super_key)
+  gen_at R
   imm(A,OP_Unary)
   imm(B,Name)
   invoke(Lgen_op_u16)
@@ -138,6 +141,7 @@ Lgen_delete:
   ld(A,R,AST_B)
   invoke(Lgen_expr)
 2:
+  gen_at R
   take(B,C)
   imm(A,Delete)
   invoke(Lgen_emit_binary)

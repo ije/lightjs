@@ -180,6 +180,9 @@
 #define TASK_CONTEXT (DEBUG_STATE + 8)
 #define MAY_BLOCK (TASK_CONTEXT + 8) // root realm: nonzero if Atomics.wait works in all entries
 #define ANALYSIS (MAY_BLOCK + 8) // struct analysis of analyze.c, or 0 to compile
+// 0 while Error.prototype.stack is an accessor. Else errors have an own stack: Tag+1, or
+// the function that makes its value.
+#define STACK_HOST (ANALYSIS + 16)
 #define ANALYSIS_FLAGS 0
 #define ANALYSIS_ERROR 4 // ANALYSIS_ENUM and others, or 0
 #define ANALYSIS_DONE  8 // nonzero after the whole source
@@ -683,7 +686,10 @@
 #define REST_ROOM 64    // ARM64: frame bytes for rest arguments past the registers
 #define ARRAY_CALL_MAX 32 // ARM64: longer argument arrays take the generic call
 #define LENGTH_SHIFT 18
-#define HOSTED_METHOD (1 << 40) // array method in JS, its second parameter is the result
+#define HOSTED_SHIFT 40
+#define HOSTED_METHOD (1 << HOSTED_SHIFT) // array method in JS, its second parameter is the result
+#define SCRIPT_SHIFT 41 // code outside of functions
+#define FIELD_SHIFT 42  // initializers of a class
 #define FIELD_RECORD 40
 #define ASYNC_GEN 131072
 #define ASYNC_BODY 65536
@@ -696,7 +702,29 @@
 
 // An error holds the name of its innermost frame, then a flag for traps,
 // stack overflows and other limits. Wasm code cannot catch those.
-#define ERROR_FRAME 32
+#define ERROR_FRAME 32  // raw stack record of stack.c, or 0
+#define DOM_NAME    40  // of a DOMException, instead of ERROR_TRAP
+#define DOM_MESSAGE 48
+#define STACK_TEXT  8
+#define STACK_PAIRS 16
+#define STACK_LIMIT 200
+
+// The places of the code that the JIT writes, in its arena. An item has the
+// position in the main code and in the cold code, the offset of the
+// instruction and the frame. A frame has the descriptor of a function, its
+// parent frame and the offset of the call there. Frame 0 is the function.
+#ifdef __aarch64__
+#define JIT_LOG 0x3c10000
+#define JIT_LOG_END 0x4010000
+#else
+#define JIT_LOG 0x780000
+#define JIT_LOG_END 0x800000
+#endif
+#define JIT_LOG_FRAMES 128
+#define LOG_COUNT  0
+#define LOG_FRAMES 4
+#define LOG_FRAME  8
+#define LOG_ITEMS  (LOG_FRAME+JIT_LOG_FRAMES*16)
 #define ERROR_TRAP 40
 #define ERROR_SIZE 48
 
@@ -2197,7 +2225,10 @@ _\name:
 #define HostCall 4056
 #define HostContext 4057
 #define HostIsProxy 4058
-#define HostLast HostIsProxy
+#define HostStack 4059
+#define StackGet 4060  // of the own stack of an error, see stack.inc
+#define StackSet 4061
+#define HostLast StackSet
 #define NativeBind 768
 #define NativeApply 769
 #define NativeObjectText 770

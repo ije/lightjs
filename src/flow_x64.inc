@@ -43,6 +43,7 @@
 #define FL_ARGV     0x280   // values of the parameters of the next frame
 #define FL_FRAMES   0x300
 #define FL_KEEP     0x708   // more slots that the next frame leaves alone
+#define FL_CHAIN    0x720   // index of each frame in JIT_LOG
 #define FL_WAYS     0x700   // WY_* record of the call that comes next, or 0
 #define FL_SLOTS    0x800   // values of the slots, by frame
 #define FL_HOMES    0xc00   // values in their homes

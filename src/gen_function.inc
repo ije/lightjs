@@ -226,6 +226,20 @@ Lgen_function:
   keep(R,R)
   st(R,S,PARSE_FN)
   st(J,S,GEN_CODE_BASE)
+  ld(A,S,ARENA)
+  imm(B,GEN_PLACES)
+  plus(A,B)
+  mov B,A
+  plus(B,PLACES_SIZE)
+  st(B,A,PLACES_END)
+  imm(B,0)
+  st(B,A,PLACES_PC)
+  ld(B,R,FUNC_START)
+  ld(C,S,SOURCE)
+  // The distances are never 0.
+  minus(B,C)
+  minus(B,1)
+  st(B,A,PLACES_POS)
   ld(A,S,GEN_HANDLERS)
   imm(B,ARENA_RANGES)
   plus(A,B)
@@ -931,8 +945,28 @@ Lgen_function_return:
   ld(R,R,FUNC_DESC)
   jump Lgen_function_metadata
 89:
-  // Move the code and the constants to the compile heap.
+  // Move the code, its source positions and the constants to the compile heap.
   ld(R,R,FUNC_DESC)
+  ld(B,S,ARENA)
+  imm(C,GEN_PLACES)
+  plus(B,C)
+  st(J,B,PLACES_PC)
+  ld(C,B,PLACES_END)
+  plus(B,PLACES_SIZE)
+1:
+  cmp B,C
+  hs 2f
+  ld(A,B,0)
+  st(A,J,0)
+  plus(B,8)
+  plus(J,8)
+  jump 1b
+2:
+  // C - B is at most 0 and above -8.
+  minus(C,B)
+  plus(J,C)
+  imm(A,0)
+  st(A,J,0)
   ld(C,S,GEN_CODE_BASE)
   mov A,J
   minus(A,C)
@@ -976,7 +1010,10 @@ Lgen_function_return:
   st(B,R,FNDESC_CONSTS)
   st(A,R,FNDESC_CODE)
   ld(C,S,GEN_CODE_BASE)
-  mov B,J
+  ld(B,S,ARENA)
+  imm(D,GEN_PLACES)
+  plus(B,D)
+  ld(B,B,PLACES_PC)
   minus(B,C)
   plus(B,A)
   st(B,R,FNDESC_CODE_END)
@@ -987,6 +1024,8 @@ Lgen_function_return:
   mov B,C
   mov C,J
   minus(C,B)
+  plus(C,7)
+  mask(C,-8)
   system(memcpy)
   ld(A,S,ARENA_TOP)
   cmp A,J

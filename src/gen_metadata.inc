@@ -104,6 +104,14 @@ Lgen_function_metadata:
   jz(B,5f)
   bits(A,NEED_TARGET)
 5:
+  mov B,D
+  mask(B,FUNC_FLAG_SCRIPT)
+  shlq(B,SCRIPT_SHIFT-1)
+  bits(A,B)
+  mov B,D
+  mask(B,FUNC_FLAG_FIELD)
+  shlq(B,FIELD_SHIFT-14)
+  bits(A,B)
 #ifndef __aarch64__
   test D,FUNC_FLAG_ARGUMENTS
   jz 5f
@@ -215,6 +223,7 @@ Lgen_function_metadata:
   ld(B,C,FUNC_NAME)
   jz(B,6f)
   ld(A,B,NAME_KEY)
+  untag A
 6:
   st(A,R,FN_NAME)
   ld(A,C,FUNC_START)

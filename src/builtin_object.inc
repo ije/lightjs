@@ -376,6 +376,14 @@ Lnative_error:
   st(E,D,24)
   literal Tag+NativeRef+ErrorStackSet
   st(A,D,32)
+  keep(C,C)
+  ld(C,SP,16)
+  imm(A,0x4024000000000000)
+  addr(B,Lstack_limit_key)
+  invoke(Ladd_property)
+  imm(E,WRITABLE+ENUMERABLE+CONFIG)
+  st(E,D,24)
+  take(C,D)
   jump 7f
 1:
   keep(C,R)

@@ -352,6 +352,7 @@ Lapply_descriptor:
   imm(E,0)
   jump Ldescriptor_commit
 1:
+  invoke(Lown_stack)
   ld(E,S,REALM_ROOT)
   imm(F,0)
   st(F,E,FORIN_CLEAN)

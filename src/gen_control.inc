@@ -344,6 +344,8 @@ Lgen_forof:
   invoke(Lgen_temp)
   st(A,R,AST_D)
   mov B,A
+  ld(C,R,AST_B)
+  gen_at C
   imm(A,OP_IterOpen)
   ld(C,R,AST_FOR_AWAIT)
   jz(C,1f)

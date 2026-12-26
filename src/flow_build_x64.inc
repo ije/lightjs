@@ -297,6 +297,7 @@ Lflow_start:
 Lflow_fail:
   mov SP,[R+FL_SP]
   call Lflow_drop_records
+  call Ljit_log
   mov D,1
   cmp qword ptr [R+FL_TRIED],0
   je Lflow_start

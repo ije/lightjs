@@ -567,6 +567,26 @@ Lopt_inline:
   mov x0,sp
   str x0,[CTX,OPT_FRAME]
   str x4,[CTX,OPT_DESC]
+  // Errors need the whole chain of calls.
+  ldr x0,[x1,FNDESC_CODE]
+  sub x0,BCP,x0
+  mov x1,JIT_LOG
+  add x1,x1,CTX
+  ldr w2,[x1,LOG_FRAMES]
+  cmp w2,JIT_LOG_FRAMES
+  b.HS Lopt_fail
+  cmp x9,OPT_CHAIN_MAX
+  b.HS Lopt_fail
+  add w11,w2,1
+  str w11,[x1,LOG_FRAMES]
+  add x1,x1,x2,lsl 4
+  add x11,CTX,x9,lsl 2
+  add x11,x11,OPT_CHAIN&0xf000
+  add x11,x11,OPT_CHAIN&0xfff
+  ldur w9,[x11,-4]
+  str w2,[x11]
+  str x4,[x1,LOG_FRAME]
+  stp w9,w0,[x1,LOG_FRAME+8]
   ldr x11,[x4,FNDESC_FRAME]
   cmp x11,1024
   b.HI Lopt_fail

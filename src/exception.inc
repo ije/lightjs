@@ -1,6 +1,10 @@
 Lthrow_range_error:
   imm(B,RangeErr)
 Lraise_error:
+#ifdef __aarch64__
+  // A helper without a frame has its return address only here.
+  str x30,[sp,-16]!
+#endif
   addr(A,Lempty)
   invoke(Lmake_error)
 // Unwind to the innermost handler.
@@ -117,9 +121,7 @@ Leval_name: .asciz "EvalError"
 Lsuppressed_name: .asciz "SuppressedError"
 Lerror_sep: .asciz ": "
 Lstack_key: .asciz "stack"
-Lstack_at: .asciz "\n    at "
-Lstack_root: .asciz "<script>"
-Lstack_anon: .asciz "<anonymous>"
+Lstack_limit_key: .asciz "stackTraceLimit"
 Lerror_type: .asciz "Error"
 Laggregate_name: .asciz "AggregateError"
 Lcause_key: .asciz "cause"
@@ -189,39 +191,32 @@ Laggregate_error:
   invoke(Laggregate_errors)
   leave
 
-// Keep the innermost JavaScript frame without retaining its environment.
-Lerror_frame:
-  addr(E,Lstack_root)
-  mov D,S
-  plus(D,ROOT_ENV)
-  cmp K,D
-  eq 3f
-  mov D,K
-  minus(D,S)
-  cmp D,SCRIPT_SIZE
+// In: A = value
+// Out: ZF = 1 and A = raw object if it is an error
+// Clobbers: B, flags
+// Preserves: C, D, E, F, G, H, T, P, K, J, S, R
+Lerror_object:
+  imm(B,ObjTag)
+  cmp A,B
   lo 1f
-  mov D,SP
-  cmp K,D
-  lo 3f
-  cmp K,BP
-  hs 3f
+  imm(B,BoxTag)
+  cmp A,B
+  hs 1f
+  untag A
+  ld(B,A,OBJ_KIND)
+  .irp kind,Error,AggregateCtor,SuppressedCtor,WasmCompileError,WasmLinkError,WasmRuntimeError,DomException
+    cmp B,\kind
+    eq 2f
+  .endr
+  cmp B,TypeErr
+  lo 1f
+  cmp B,UriErr
+  hi 1f
+  cmp B,B
+2:
+  ret
 1:
-  ld(D,K,SELF)
-  imm(H,FnTag)
-  cmp D,H
-  lo 3f
-  untag D
-  ld(D,D,8)
-  ld(D,D,FN_NAME)
-  addr(E,Lstack_anon)
-  cmp D,0
-  eq 3f
-  byte(h,D,0)
-  cmp H,0
-  eq 3f
-  mov E,D
-3:
-  st(E,C,ERROR_FRAME)
+  cmp S,0
   ret
 
 Lerror_method:
@@ -245,48 +240,12 @@ Lerror_method:
   cmp C,ErrorStackSet
   eq Lerror_set_stack
 3:
-  imm(B,ObjTag)
-  cmp A,B
-  lo 5f
-  imm(B,BoxTag)
-  cmp A,B
-  hs 5f
-  untag A
-  ld(B,A,8)
-  cmp B,Error
-  eq 4f
-  cmp B,AggregateCtor
-  eq 4f
-  cmp B,SuppressedCtor
-  eq 4f
-  cmp B,WasmCompileError
-  eq 4f
-  cmp B,WasmLinkError
-  eq 4f
-  cmp B,WasmRuntimeError
-  eq 4f
-  cmp B,TypeErr
-  lo 5f
-  cmp B,UriErr
-  hi 5f
-4:
+  invoke(Lerror_object)
+  ne 5f
   cmp C,ErrorIs
   eq Lreturn_true
-  ld(R,A,ERROR_FRAME)
-  invoke(Lerror_name)
-  mov B,A
-  imm(C,StrTag)
-  bits(B,C)
-  addr(A,Lstack_at)
-  bits(A,C)
-  imm(C,43)
-  invoke(Lbinary)
-  mov B,A
-  mov A,R
-  imm(C,StrTag)
-  bits(A,C)
-  imm(C,43)
-  invoke(Lbinary)
+  ld(C,A,ERROR_FRAME)
+  invoke(Lstack_text)
   leave
 5:
   cmp C,ErrorIs
@@ -494,3 +453,5 @@ Lassert_throws_caught:
 
 #include "exception_instance.inc"
 #include "exception_construct.inc"
+
+#include "stack.inc"

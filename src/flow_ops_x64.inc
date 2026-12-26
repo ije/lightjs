@@ -48,6 +48,11 @@ Lflow_next:
 1:
   cmp qword ptr [R+FL_DEAD],0
   jne Lflow_advance
+  mov A,K
+  sub A,[E+FR_CODE]
+  mov D,[R+FL_DEPTH]
+  mov ecx,[R+FL_CHAIN+D*4]
+  call Ljit_place
   inc qword ptr [R+FL_STAMP]
   mov qword ptr [R+FL_PIN],0
   mov qword ptr [R+FL_EXIT],0

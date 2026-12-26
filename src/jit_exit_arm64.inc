@@ -31,6 +31,33 @@ Ljit_patch:
   orr w2,w2,w1
   str w2,[x0]
   ret
+// The code from here on belongs to the instruction at offset w0 in frame w1.
+// Clobbers: x2-x6
+Ljit_place:
+  ldr x2,[CTX,JIT_OUT]
+  sub x2,J,x2
+  ldp x3,x4,[CTX,JIT_COLD]
+  sub x3,x4,x3
+  mov x4,JIT_LOG
+  add x4,x4,CTX
+  ldr w5,[x4]
+  add x6,x4,x5,lsl 4
+  add x6,x6,LOG_ITEMS
+  add w5,w5,1
+  str w5,[x4]
+  stp w2,w3,[x6]
+  stp w0,w1,[x6,8]
+  // An instruction without code gives its item to the next one.
+  ldp w0,w1,[x6,-16]
+  cmp w0,w2
+  ccmp w1,w3,0,EQ
+  b.NE 1f
+  ldp x2,x3,[x6]
+  stp x2,x3,[x6,-16]
+  sub w5,w5,1
+  str w5,[x4]
+1:
+  ret
 // Switch J to the cold buffer and back. Never nest these pairs.
 // Begin clobbers x0. Both keep CTX, STA, BCP and flags.
 Ljit_cold_begin:

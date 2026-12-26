@@ -439,6 +439,9 @@ Lhost_install:
   addr(B,Lhost_proxy_key)
   tagged A,HostIsProxy
   invoke(Lhost_define)
+  addr(B,Lhost_stack_key)
+  tagged A,HostStack
+  invoke(Lhost_define)
 1:
   leave
 
@@ -453,6 +456,7 @@ Lhost_define:
   jump Lcreate_data_property
 Lhost_context_key: .asciz "__ljsAsyncContext"
 Lhost_proxy_key: .asciz "__ljsIsProxy"
+Lhost_stack_key: .asciz "__ljsStack"
 .p2align 2
 
 // Return the async context, and replace it if there is an argument.

@@ -13,6 +13,20 @@ Lopt_node:
   ldr x7,[CTX,OPT_BLAME]
   ldr w0,[CTX,JIT_POS]
   str w0,[x7,x5,lsl 2]
+  ldr x7,[CTX,OPT_DEPTH]
+  cbz x7,1f
+  add x0,CTX,x7,lsl 2
+  add x0,x0,OPT_CHAIN&0xf000
+  ldr w7,[x0,OPT_CHAIN&0xfff]
+  ldr x0,[CTX,OPT_DESC]
+  ldr x0,[x0,FNDESC_CODE]
+  sub x0,BCP,x0
+1:
+  stp x8,x9,[sp,-16]!
+  ldr x8,[CTX,OPT_PLACES]
+  add x8,x8,x5,lsl 3
+  stp w0,w7,[x8]
+  ldp x8,x9,[sp],16
   add x7,CTX,OPT_KEYS
   str xzr,[x7,x5,lsl 3]
   mov x0,x5
@@ -637,6 +651,14 @@ Lopt_rebuild:
   str x2,[CTX,OPT_CALL_MAP]
   str x3,[CTX,OPT_MASKS]
   str x4,[CTX,OPT_LIMIT]
+  lsl x0,x4,3
+  bl Ljit_alloc
+  str x0,[CTX,OPT_PLACES]
+  ldr x4,[CTX,OPT_LIMIT]
+  mov x0,JIT_LOG
+  add x0,x0,CTX
+  mov w1,1
+  str w1,[x0,LOG_FRAMES]
   lsl x0,x4,NODE_SHIFT
   bl Ljit_alloc
   mov x26,x0

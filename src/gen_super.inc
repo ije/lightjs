@@ -241,6 +241,7 @@ Lgen_super_get:
   invoke(Lgen_super_name)
   jz(A,9f)
   keep(A,A)
+  gen_at R
   invoke(Lgen_super_this)
   invoke(Lgen_super_base)
   imm(A,OP_Star)
@@ -257,6 +258,7 @@ Lgen_super_get:
 9:
   mov A,R
   invoke(Lgen_super_key)
+  gen_at R
   gen_op OP_SuperRead
   leave
 
@@ -294,11 +296,13 @@ Lgen_super_call:
   ld(A,R,AST_A)
   invoke(Lgen_argument_list)
   take(E,F)
+  gen_at R
   imm(A,OP_SuperNew)
   jump 4f
 3:
   ld(A,R,AST_A)
   invoke(Lgen_spread_array)
+  gen_at R
   imm(E,0)
   imm(A,OP_SuperSpread)
 4:
@@ -461,6 +465,7 @@ Lgen_super_store:
   mov B,A
   imm(A,OP_Star)
   invoke(Lgen_op_reg)
+  gen_at R
   ld(B,SP,16)
   imm(A,OP_SuperSetter)
   invoke(Lgen_op_reg)

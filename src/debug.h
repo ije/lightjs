@@ -23,6 +23,8 @@
 struct source {
   ljs_source info;  // info.text only in debug code
   uintptr_t base;
+  uint32_t *lines;  // offsets where lines start, from the first error
+  uint32_t line_count;
 };
 
 struct debug {
@@ -31,8 +33,6 @@ struct debug {
   uint32_t throws;       // DEBUG_THROWS
   struct source *sources;
   size_t source_count, source_capacity;
-  uint32_t *names;       // without debug code, a hash of the sources by realm and name, index + 1
-  size_t names_size;
   const char *name;      // of the script that ljs_eval compiles
   struct site *sites;
   size_t site_count, site_capacity;
@@ -72,6 +72,12 @@ void js_walk_next(struct walk *w);
 struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text);
 void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column);
 void js_profile_free(ljs_script *s);
+
+// host.c
+extern __attribute__((visibility("hidden"))) void js_op_caught(void);
+size_t js_vm_locate(ljs_script *s, uintptr_t address, uintptr_t function, intptr_t depth, uintptr_t *out, size_t limit);
+
+size_t js_fuse_locate(uintptr_t function, uintptr_t pc, uintptr_t *out, size_t limit);
 
 // embed.c
 ljs_script *js_host_top(ljs_script *s, int *paused);

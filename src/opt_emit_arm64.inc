@@ -399,6 +399,10 @@ Lopt_lower:
   opt_node STA,BCP
   ldrb w28,[STA,NODE_OP]
   cbz w28,Lopt_advance
+  ldr x0,[CTX,OPT_PLACES]
+  add x0,x0,BCP,lsl 3
+  ldp w0,w1,[x0]
+  bl Ljit_place
   ldrb w24,[STA,NODE_REG]
   sub w0,w24,NODE_REG_TAG
   cmp w0,1

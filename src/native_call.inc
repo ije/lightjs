@@ -185,6 +185,10 @@ Lnative_method:
   eq Lhost_context
   cmp C,HostIsProxy
   eq Lhost_is_proxy
+  .irp id,HostStack,StackGet,StackSet
+    cmp C,\id
+    eq Lstack_native
+  .endr
 #ifdef LJS_TEST262
   cmp C,AgentClock
   hi Lthrow_type_error

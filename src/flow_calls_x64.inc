@@ -351,6 +351,20 @@ Lflow_after:
   mov A,[G+FR_RETURNS]
   mov [C+LB_PREDS],A
 6:
+  // Errors need the whole chain of calls.
+  mov eax,[R+JIT_LOG+LOG_FRAMES]
+  cmp A,JIT_LOG_FRAMES
+  jae Lflow_fail
+  inc dword ptr [R+JIT_LOG+LOG_FRAMES]
+  mov D,[R+FL_DEPTH]
+  mov esi,[R+FL_CHAIN+D*4]
+  mov [R+FL_CHAIN+D*4+4],eax
+  shl A,4
+  mov [R+A+JIT_LOG+LOG_FRAME],H
+  mov [R+A+JIT_LOG+LOG_FRAME+8],esi
+  mov C,[G-(1<<FR_SHIFT)+FR_CALL]
+  sub C,[G-(1<<FR_SHIFT)+FR_CODE]
+  mov [R+A+JIT_LOG+LOG_FRAME+12],edx
   inc qword ptr [R+FL_DEPTH]
   mov [R+FL_FRAME],G
   mov [R+FL_MAP],E

@@ -47,7 +47,6 @@ struct point {
 static _Thread_local int debugging;
 
 extern const unsigned char js_op_length[] __attribute__((visibility("hidden")));
-extern __attribute__((visibility("hidden"))) void js_op_caught(void);
 
 void ljs_set_debug(int on) {
   debugging = on;
@@ -75,39 +74,19 @@ static void *grow(void *list, size_t count, size_t *capacity, size_t size) {
 static void release(struct source *source) {
   free((void *)source->info.name);
   free((void *)source->info.text);
-}
-
-// The place of a name in the hash, or of the free slot for it.
-static uint32_t *name_slot(struct debug *d, ljs_script *s, const char *name) {
-  uint64_t hash = 0xcbf29ce484222325 ^ (uintptr_t)s >> 12;
-  for (const char *p = name; *p; p++) hash = (hash ^ (unsigned char)*p) * 0x100000001b3;
-  for (size_t i = hash ^ hash >> 32;; i++) {
-    uint32_t *slot = d->names + (i & (d->names_size - 1));
-    if (!*slot) return slot;
-    const ljs_source *info = &d->sources[*slot - 1].info;
-    if (info->realm == s && !strcmp(info->name, name)) return slot;
-  }
-}
-
-// Build the hash again with room for one more source.
-static int index_names(struct debug *d) {
-  size_t size = 64;
-  while (size <= d->source_count * 2) size *= 2;
-  uint32_t *names = calloc(size, sizeof *names);
-  if (!names) return 0;
-  free(d->names);
-  d->names = names;
-  d->names_size = size;
-  for (size_t i = 0; i < d->source_count; i++) *name_slot(d, d->sources[i].info.realm, d->sources[i].info.name) = i + 1;
-  return 1;
+  free(source->lines);
 }
 
 // Say if the collector freed the text of a source. Text outside the pool stays.
 static int is_dead(const struct source *source) {
   uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START), sweep = WORD(s, POOL_SWEEP);
   if (!source->base || source->info.text || source->base < start || source->base >= WORD(s, POOL_FRESH)) return 0;
-  const unsigned char *tag = (unsigned char *)WORD(s, POOL_MARK) + (source->base - start) / 8;
-  return !(sweep && (uintptr_t)tag >= sweep ? *tag & 128 : *tag);
+  // The text can be inside of an allocation. Only its first word has a tag.
+  const unsigned char *first = (unsigned char *)WORD(s, POOL_MARK), *text = first + (source->base - start) / 8, *tag = text;
+  while (tag > first && !*tag) tag--;
+  size_t size = *tag & 127;
+  if (size == 127) size = HALF(start + (tag - first) * 8, 0);
+  return (size_t)(text - tag) >= size || (sweep && (uintptr_t)tag >= sweep && !(*tag & 128));
 }
 
 static void forget_dead(struct debug *d) {
@@ -133,8 +112,6 @@ void js_debug_forget(ljs_script *s) {
     } else release(source);
   }
   d->source_count = count;
-  // Later sources find no hash and build a new one.
-  d->names_size = 0;
 }
 
 void js_debug_free(ljs_script *s) {
@@ -149,11 +126,11 @@ void js_debug_free(ljs_script *s) {
     free(c->names), free(c);
   }
   free(d->flags), free(d->sources), free(d->sites), free(d->points);
-  free(d->list), free(d->frames), free(d->variables), free(d->names), free(d);
+  free(d->list), free(d->frames), free(d->variables), free(d);
 }
 
-// The compiler starts with the text at SOURCE. Without debug code only named
-// texts are recorded, for profiles, and a name keeps its last text.
+// The compiler starts with the text at SOURCE. Errors, profiles and the debugger
+// find the places of functions in it. Texts of eval have an empty name.
 ENTRY void js_debug_source(ljs_script *s) {
   struct debug *d = debug_of(s);
   uintptr_t site = WORD(s, EVAL_SITE), module = WORD(s, MODULE_CURRENT), host = WORD(s, MODULE_HOST);
@@ -161,36 +138,24 @@ ENTRY void js_debug_source(ljs_script *s) {
   const char *text = (const char *)WORD(s, SOURCE), *name = "";
   if (!d || !*text) return;
   if (site) {
-    name = (intptr_t)WORD(site, -16) == -3 && d->name ? d->name : "";
-    if (!debug && !*name) return;
+    // A lazy function is part of a known text.
+    if ((intptr_t)WORD(site, -16) == -5) return;
+    if ((intptr_t)WORD(site, -16) == -3 && d->name) name = d->name;
   } else if (module) name = ((const ljs_module *)WORD(module, 8))->name;
   else if (host && text != *(const char **)(host + HOST_PRELUDE)) name = (*(const ljs_module **)host)->name;
+  if (d->source_count == d->source_capacity && !debug) forget_dead(d);
+  // Leave room, so that the next texts do not look for dead ones again.
+  size_t count = d->source_count + (debug ? 0 : d->source_count / 4);
+  struct source *list = grow(d->sources, count, &d->source_capacity, sizeof *list);
+  char *copy = strdup(name), *whole = debug ? strdup(text) : NULL;
+  if (list) d->sources = list;
+  if (!list || !copy || (debug && !whole)) {
+    free(copy), free(whole);
+    return;
+  }
   int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
-  struct source *source = NULL;
-  uint32_t *slot = NULL;
-  if (!debug) {
-    if (d->source_count * 2 >= d->names_size) {
-      forget_dead(d);
-      if (!index_names(d)) return;
-    }
-    slot = name_slot(d, s, name);
-    if (*slot) source = d->sources + *slot - 1;
-  }
-  if (!source) {
-    struct source *list = grow(d->sources, d->source_count, &d->source_capacity, sizeof *list);
-    char *copy = strdup(name), *whole = debug ? strdup(text) : NULL;
-    if (list) d->sources = list;
-    if (!list || !copy || (debug && !whole)) {
-      free(copy), free(whole);
-      return;
-    }
-    source = list + d->source_count++;
-    if (slot) *slot = d->source_count;
-    source->info = (ljs_source){copy, whole, 0, s};
-    if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
-  }
-  source->info.length = strlen(text);
-  source->base = main ? 0 : (uintptr_t)text;
+  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0};
+  if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
 }
 
 // The source with the text of a function, newest first.
@@ -201,6 +166,13 @@ struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text) {
     if (text - (source->base ? source->base : WORD(s, SOURCE_COPY)) <= source->info.length) return source;
   }
   return NULL;
+}
+
+// Say if two functions of a realm have the same place in a script and its name.
+ENTRY size_t js_source_same(ljs_script *s, uintptr_t text, uintptr_t other) {
+  struct debug *d = debug_of(s);
+  struct source *a = d ? js_source_find(d, s, text) : NULL, *b = a ? js_source_find(d, s, other) : NULL;
+  return b && text - a->base == other - b->base && !strcmp(a->info.name, b->info.name);
 }
 
 void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column) {
@@ -402,11 +374,12 @@ void js_walk_next(struct walk *w) {
   }
 #endif
   // The exception record of its entry follows the caller's INTERP_TOP and INTERP_PC.
+  // The records of a nested entry are below the frame.
   uintptr_t h = w->handler, below = w->frame;
   w->frame = 0;
-  while (h > below && h >= w->low && h <= w->high - 64 && !(h & 7)) {
+  while (h >= w->low && h <= w->high - 64 && !(h & 7)) {
     uintptr_t next = WORD(h, 0);
-    if (WORD(h, 8) == (uintptr_t)js_op_caught) {
+    if (h > below && WORD(h, 8) == (uintptr_t)js_op_caught) {
       w->frame = WORD(h, 48);
       w->pc = WORD(h, 56);
       w->handler = next;

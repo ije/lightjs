@@ -112,6 +112,9 @@ Lnum_emit_next:
   add x9,x9,x10
   cmp x9,0xb0000
   b.HS Lnum_fail
+  ldr w0,[x27,ND_POS]
+  mov w1,0
+  bl Ljit_place
   ldrb w12,[x27,ND_OP]
   adr x9,Lnum_emitters
   ldrsw x10,[x9,x12,lsl 2]

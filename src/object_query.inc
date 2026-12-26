@@ -455,6 +455,9 @@ Lindexed_query:
   tagged F,ArrayHole
   cmp E,F
   eq Lthrow_reference_error
+  cmp R,Descriptor
+  ne 4f
+  invoke(Lown_stack)
 4:
   cmp R,Descriptor
   eq Lmake_descriptor

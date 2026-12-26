@@ -638,6 +638,8 @@ Lparse_object_next:
   ld(C,B,FUNC_FLAGS)
   bits(C,FUNC_FLAG_METHOD)
   st(C,B,FUNC_FLAGS)
+  ld(D,SP,8)
+  invoke(Lparse_method_name)
   jump Lparse_object_value
 3:
   imm(C,0)
@@ -695,7 +697,7 @@ Lparse_object_done:
 
 // An anonymous function takes the key of its property as its name.
 // In: A = value, B = property
-// Clobbers: C
+// Clobbers: C, D, E, F, G
 Lparse_name_value:
   ld32(c,A,AST_KIND)
   cmp C,AST_CLASS
@@ -710,6 +712,16 @@ Lparse_name_value:
   jnz(C,2f)
   imm(C,OwnNamed)
   st(C,B,AST_C)
+  ld32(c,A,AST_KIND)
+  cmp C,AST_FUNCTION
+  ne 2f
+  entry
+  keep(B,B)
+  mov D,B
+  ld(B,A,AST_A)
+  invoke(Lparse_method_name)
+  take(B,C)
+  leave
 2:
   ret
 

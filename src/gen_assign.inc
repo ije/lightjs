@@ -29,10 +29,28 @@ Lgen_shortcut:
 // Sloppy call targets throw before the RHS or numeric conversion.
 Lgen_invalid_call:
   invoke(Lgen_expr)
+  gen_at R
   imm(A,OP_Unary)
   imm(B,Name)
   invoke(Lgen_op_u16)
   leave
+
+// The errors of a store to a variable are at the assignment.
+// In: R = assignment or update
+// Clobbers: A
+Lgen_place_store:
+  ld(A,R,AST_B)
+  ld(A,A,AST_B)
+  jz(A,1f)
+  ld32(a,A,VAR_KIND)
+  cmp A,TOK_CONST
+  eq 1f
+  cmp A,VAR_SELF
+  eq 1f
+  ret
+1:
+  ld32(a,R,AST_POS)
+  jump Lgen_place
 
 Lgen_assign:
   ld(A,R,AST_B)
@@ -53,6 +71,14 @@ Lgen_assign:
   ld(A,R,AST_C)
   invoke(Lgen_expr)
   ld(A,R,AST_B)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_ARRAY
+  ne 131f
+  // It is the value that is not iterable.
+  ld(B,R,AST_C)
+  ld32(b,B,AST_POS)
+  st32(b,A,AST_POS)
+131:
   invoke(Lgen_pattern)
   jump Lgen_assign_done
 14:
@@ -129,6 +155,7 @@ Lgen_assign:
 12:
   ld(A,R,AST_C)
   invoke(Lgen_expr)
+  gen_at R
   take(B,C)
   ld(A,R,AST_A)
   invoke(Lgen_emit_binary)
@@ -159,6 +186,7 @@ Lgen_assign:
   ld(A,R,AST_A)
   invoke(Lgen_resource_use)
 2:
+  invoke(Lgen_place_store)
   ld(A,R,AST_B)
   ld(B,SP,8)
   invoke(Lgen_store_binding)
@@ -191,6 +219,8 @@ Lgen_assign_property:
   ld(B,R,AST_A)
   jz(B,4f)
   mov B,A
+  ld(C,R,AST_B)
+  gen_at C
   imm(A,OP_GetNamed)
   invoke(Lgen_op_reg)
   keep(R,R)
@@ -210,6 +240,7 @@ Lgen_assign_property:
   invoke(Lgen_op_reg)
   ld(A,R,AST_C)
   invoke(Lgen_expr)
+  gen_at R
   take(B,C)
   ld(A,R,AST_A)
   invoke(Lgen_emit_binary)
@@ -218,6 +249,7 @@ Lgen_assign_property:
   ld(A,R,AST_C)
   invoke(Lgen_expr)
 41:
+  gen_at R
   take(B,C)
   imm(A,OP_SetNamed)
   invoke(Lgen_op_reg)
@@ -269,6 +301,7 @@ Lgen_assign_compound:
   invoke(Lgen_op_reg)
   ld(A,R,AST_C)
   invoke(Lgen_expr)
+  gen_at R
   take(B,C)
   ld(A,R,AST_A)
   invoke(Lgen_emit_binary)
@@ -277,6 +310,7 @@ Lgen_assign_rhs:
   ld(A,R,AST_C)
   invoke(Lgen_expr)
 7:
+  gen_at R
   take(B,C)
   ld(A,R,AST_B)
   invoke(Lgen_set_keyed)
@@ -376,6 +410,7 @@ Lgen_store_binding:
   invoke(Lgen_op_reg)
   ld(A,R,AST_B)
   invoke(Lgen_load_var)
+  gen_at R
   gen_op OP_TDZ
   take(B,C)
   st(B,S,GEN_TEMP)
@@ -443,6 +478,7 @@ Lgen_update:
 11:
   invoke(Lgen_expr)
 12:
+  gen_at R
   ld(B,R,AST_C)
   jnz(B,1f)
   gen_op OP_ToNumeric
@@ -480,12 +516,15 @@ Lgen_update:
   invoke(Lgen_to_reg)
   keep(A,A)
   mov B,A
+  ld(C,R,AST_B)
+  gen_at C
   imm(A,OP_GetNamed)
   invoke(Lgen_op_reg)
   keep(R,R)
   ld(R,R,AST_B)
   invoke(Lgen_key)
   take(R,A)
+  gen_at R
   imm(A,-1)
   ld(B,R,AST_C)
   jnz(B,4f)
@@ -536,6 +575,7 @@ Lgen_update:
   ld(B,SP,0)
   invoke(Lgen_target_get)
 51:
+  gen_at R
   imm(A,-1)
   ld(B,R,AST_C)
   jnz(B,6f)

@@ -491,6 +491,7 @@ Lparse_class_member:
   bits(C,FUNC_FLAG_METHOD)
   st(C,B,FUNC_FLAGS)
   ld(D,SP,8)
+  invoke(Lparse_method_name)
   ld(E,D,AST_C)
   mask(E,7)
   jz(E,Lparse_class_append)
@@ -512,6 +513,33 @@ Lparse_class_append:
 72:
   st(B,SP,0)
   jump Lparse_class_next
+
+// Name a method after its constant key for stacks. Its property "name" comes later.
+// In: B = function, D = AST_PROPERTY or AST_COMPUTED
+// Clobbers: E, F, G
+// Preserves: A, B, C, D, H, T, P, K, J, S, R
+Lparse_method_name:
+  mov E,D
+  plus(E,AST_A)
+  ld32(f,D,AST_KIND)
+  cmp F,AST_COMPUTED
+  eq 1f
+  ld(F,E,0)
+  shrq(F,48)
+  imm(G,(StrTag>>48)&65535)
+  cmp F,G
+  ne 2f
+  st(E,B,FUNC_NAME)
+2:
+  ret
+1:
+  ld(E,E,0)
+  ld32(f,E,AST_KIND)
+  cmp F,AST_PRIVATE
+  ne 2b
+  ld(E,E,AST_A)
+  st(E,B,FUNC_NAME)
+  ret
 
 // Parse a field into the initializer of its run, or into a new one.
 // In: A = raw key, B = run of the class (AST_CLASS_RUN), K = token after the key

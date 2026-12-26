@@ -13,6 +13,68 @@ Lgen_temp:
 1:
   ret
 
+.macro gen_varint
+1:
+  cmp A,128
+  lo 2f
+  mov B,A
+  bits(B,128)
+  put(b,E,0)
+  plus(E,1)
+  shrq(A,7)
+  jump 1b
+2:
+  put(a,E,0)
+  plus(E,1)
+.endm
+
+// In: A = source position (AST_POS), J = start of the instruction
+// Clobbers: A
+// Preserves: B, C, D, E, F, G, H, T, P, K, J, S, R
+Lgen_place:
+  keep(B,C)
+  keep(D,E)
+  ld(D,S,ARENA)
+  imm(E,GEN_PLACES)
+  plus(D,E)
+  // Bit 31 marks parentheses. Some of them hide the position.
+  imm(B,0x7fffffff)
+  mask(A,B)
+  cmp A,B
+  eq 9f
+  ld(C,D,PLACES_POS)
+  cmp A,C
+  eq 9f
+  ld(E,D,PLACES_END)
+  mov B,E
+  minus(B,D)
+  imm(C,PLACES_LIMIT)
+  cmp B,C
+  hs 9f
+  mov C,A
+  mov A,J
+  ld(B,S,GEN_CODE_BASE)
+  minus(A,B)
+  shrq(A,1)
+  ld(B,D,PLACES_PC)
+  st(A,D,PLACES_PC)
+  minus(A,B)
+  gen_varint
+  mov A,C
+  ld(B,D,PLACES_POS)
+  st(A,D,PLACES_POS)
+  minus(A,B)
+  mov B,A
+  sarq(B,63)
+  shlq(A,1)
+  xorq(A,B)
+  gen_varint
+  st(E,D,PLACES_END)
+9:
+  take(D,E)
+  take(B,C)
+  ret
+
 // Move register B to C.
 Lgen_move:
   gen_op OP_Mov

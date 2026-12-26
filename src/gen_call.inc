@@ -76,6 +76,7 @@ Lgen_callee_member:
   ld32(c,R,AST_KIND)
   cmp C,AST_INDEX
   eq 4f
+  gen_at R
   imm(A,OP_GetNamed)
   invoke(Lgen_op_reg)
   invoke(Lgen_key)
@@ -191,6 +192,9 @@ Lgen_call_eval:
   st(C,A,-24)
   st(A,S,EVAL_PENDING)
 52:
+  mov B,A
+  gen_at R
+  mov A,B
   invoke(Lgen_operand)
   keep(B,B)
   ld(B,SP,16)
@@ -209,6 +213,7 @@ Lgen_call_eval:
   plus(J,4)
   jump 7f
 6:
+  gen_at R
   ld(B,SP,0)
   plus(B,8)
   imm(A,OP_Call)
@@ -306,6 +311,8 @@ Lgen_spread_array:
   invoke(Lgen_op_reg)
   ld(A,R,AST_A)
   invoke(Lgen_expr)
+  ld(B,R,AST_A)
+  gen_at B
   ld(B,SP,8)
   imm(A,OP_SpreadAppend)
   invoke(Lgen_op_reg)
@@ -329,6 +336,8 @@ Lgen_spread_array:
   ne 3f
   ld(A,R,AST_A)
   invoke(Lgen_expr)
+  ld(B,R,AST_A)
+  gen_at B
   ld(B,SP,8)
   imm(A,OP_SpreadAppend)
   invoke(Lgen_op_reg)
@@ -362,6 +371,7 @@ Lgen_many_args:
 Lgen_spread:
   ld(A,R,AST_B)
   invoke(Lgen_spread_array)
+  gen_at R
   ld(B,SP,0)
   plus(B,6)
   ld32(c,R,AST_KIND)
@@ -410,6 +420,7 @@ Lgen_new:
   cmp B,MAX_REGISTERS
   hs Lgen_many_args
   invoke(Lgen_arguments)
+  gen_at R
   ld(B,SP,0)
   plus(B,8)
   imm(A,OP_New)

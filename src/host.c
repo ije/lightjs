@@ -197,7 +197,19 @@ struct vm_block {
   unsigned exits, resume;  // resume keeps FNDESC_RESUME while newer code is installed
   uint64_t stamp;
   char *records;
+  struct vm_places *places;
   struct vm_user users[];
+};
+
+// The bytecode of machine code, for the stacks of errors. The code of an
+// instruction goes up to the next entry in DATA: the distance in the code, and
+// the distance in the bytecode with a bit for a new frame, whose index follows.
+struct vm_places {
+  uint32_t frame_count, size;
+  struct vm_frame {
+    uintptr_t function;
+    uint32_t parent, pc;  // the call in the function that it is part of
+  } frames[];
 };
 
 _Static_assert(offsetof(struct vm_cell, object) == 8 && offsetof(struct vm_cell, users) == 16 &&
@@ -248,6 +260,15 @@ static void vm_index(struct vm_table *t, struct vm_cell *cell) {
     t->count++;
   }
 }
+
+// What the compiler wrote down, see JIT_LOG
+struct vm_log {
+  uint32_t count, frame_count;
+  struct vm_frame frames[JIT_LOG_FRAMES];
+  struct {
+    uint32_t main, cold, pc, frame;
+  } items[];
+};
 
 static struct vm_block *vm_find(struct vm_code *m, uintptr_t pc) {
   for (struct vm_chunk *c = m->chunks; c; c = c->next) {
@@ -373,6 +394,7 @@ static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
 #ifdef __x86_64__
         vm_free_records(s, b->records);
 #endif
+        free(b->places);
         free(b);
         continue;
       }
@@ -472,7 +494,7 @@ publish:
     free(b);
     return NULL;
   }
-  *b = (struct vm_block){*at, fallback, start, slot, room, 0, counter, 1, plan->count, 1, 0, 0, NULL};
+  *b = (struct vm_block){*at, fallback, start, slot, room, 0, counter, 1, plan->count, 1, 0, 0, NULL, NULL};
 #ifdef __aarch64__
   if (fallback && slot - counter == FNDESC_JIT - FNDESC_COUNTER)
     memcpy(&fallback->resume, counter + FNDESC_RESUME - FNDESC_COUNTER, sizeof fallback->resume);
@@ -486,6 +508,149 @@ publish:
   *at = b;
   m->published += room;
   return start;
+}
+
+static unsigned char *vm_varint(unsigned char *p, uint32_t value) {
+  for (; value > 127; value >>= 7) *p++ = value | 128;
+  *p++ = value;
+  return p;
+}
+
+static uint32_t vm_read(const unsigned char **p) {
+  uint32_t value = 0;
+  for (int shift = 0;; shift += 7) {
+    value |= (uint32_t)(**p & 127) << shift;
+    if (*(*p)++ < 128) return value;
+  }
+}
+
+// Say if machine code can call out before END.
+static int vm_calls(const char *p, const char *end) {
+#ifdef __aarch64__
+  for (; p < end; p += 4) {
+    uint32_t w = *(uint32_t *)p;
+    if ((w & 0xfffffc1f) == 0xd63f0000 || w >> 26 == 0x25 || (w & 0x9f000000) == 0x10000000) return 1;
+  }
+#else
+  for (; p < end; p++) if (*p == (char)0xff || *p == (char)0xe8) return 1;
+#endif
+  return 0;
+}
+
+// Pack the places of SIZE bytes of code. Machine code at START has a cold
+// part from MAIN on, and only its calls matter.
+static size_t vm_pack(const struct vm_log *log, const char *start, size_t main, size_t size, char *out) {
+  size_t head = sizeof(struct vm_places) + log->frame_count * sizeof *log->frames;
+  memcpy(out + sizeof(struct vm_places), log->frames, head - sizeof(struct vm_places));
+  unsigned char *p = (unsigned char *)out + head;
+  uint32_t at = 0, pc = 0, frame = 0;
+  for (int cold = 0; cold < (start ? 2 : 1); cold++) {
+    for (size_t i = 0; i < log->count; i++) {
+      int last = i + 1 == log->count;
+      uint32_t from = cold ? main + log->items[i].cold : log->items[i].main;
+      uint32_t to = cold ? last ? size : main + log->items[i + 1].cold : last ? main < size ? main : size : log->items[i + 1].main;
+      if (from >= to || (start && !vm_calls(start + from, start + to))) continue;
+      int32_t distance = log->items[i].pc - pc;
+      int other = log->items[i].frame != frame;
+      p = vm_varint(p, from - at);
+      p = vm_varint(p, ((uint32_t)distance << 1 ^ distance >> 31) << 1 | other);
+      if (other) p = vm_varint(p, frame = log->items[i].frame);
+      at = from;
+      pc = log->items[i].pc;
+    }
+  }
+  *(struct vm_places *)out = (struct vm_places){log->frame_count, (char *)p - out};
+  return (char *)p - out;
+}
+
+static size_t vm_bound(const struct vm_log *log) {
+  return sizeof(struct vm_places) + log->frame_count * sizeof *log->frames + log->count * 2 * 15 + 8;
+}
+
+// Keep the places of new code.
+ENTRY void js_vm_places(ljs_script *s, const struct vm_log *log, const char *start, size_t main) {
+  struct vm_block *b = vm_find((void *)((char *)s + JIT_CHUNKS), (uintptr_t)start);
+  char *out = b ? malloc(vm_bound(log)) : NULL;
+  if (!out) return;
+  char *fit = realloc(out, vm_pack(log, start, main, b->size, out));
+  b->places = (void *)(fit ? fit : out);
+}
+
+// Write the places of a fused constructor to OUT. Return their size in whole
+// words, or 0 without enough room.
+ENTRY size_t js_fuse_places(const struct vm_log *log, size_t room, char *out, size_t size) {
+  if (vm_bound(log) > room) return 0;
+  return (vm_pack(log, NULL, size, size, out) + 7) & ~(size_t)7;
+}
+
+// Find the entry before OFFSET.
+static int vm_place(const struct vm_places *places, uint32_t offset, uint32_t *at, uint32_t *pc, uint32_t *frame) {
+  const unsigned char *p = (unsigned char *)(places->frames + places->frame_count);
+  int found = 0;
+  *at = *pc = *frame = 0;
+  while (p < (unsigned char *)places + places->size) {
+    uint32_t step = vm_read(&p);
+    if (*at + step >= offset) break;
+    uint32_t distance = vm_read(&p);
+    if (distance & 1) *frame = vm_read(&p);
+    distance >>= 1;
+    *pc += distance >> 1 ^ -(distance & 1);
+    *at += step;
+    found = 1;
+  }
+  return found;
+}
+
+static size_t vm_chain(const struct vm_places *places, uint32_t pc, uint32_t frame, uintptr_t *out, size_t limit) {
+  for (size_t count = 0;; frame = places->frames[frame].parent) {
+    const struct vm_frame *f = places->frames + frame;
+    uintptr_t code = *(uintptr_t *)(f->function + FNDESC_CODE) + pc + 2;
+    count += js_fuse_locate(f->function, code, out + count * 2, limit - count);
+    if (!frame || count == limit) return count;
+    pc = f->pc;
+  }
+}
+
+// Write a pair for each function that the pc of a function stands for: a
+// fused constructor has the code of its parents.
+size_t js_fuse_locate(uintptr_t function, uintptr_t pc, uintptr_t *out, size_t limit) {
+  uintptr_t code = *(uintptr_t *)(function + FNDESC_CODE);
+  uint32_t at, place, frame;
+  if (!limit) return 0;
+  if (*(intptr_t *)(function + FNDESC_FUSED) >= 4096) {
+    const struct vm_places *places = (void *)((*(uintptr_t *)(function + FNDESC_CODE_END) + 7) & ~(uintptr_t)7);
+    if (!vm_place(places, pc - code, &at, &place, &frame)) place = frame = 0;
+    return vm_chain(places, place, frame, out, limit);
+  }
+  *out++ = function;
+  *out = pc;
+  return 1;
+}
+
+// Find the functions, innermost first, that run at an address in the code of
+// FUNCTION. Write up to LIMIT pairs of a descriptor and a pc, and return
+// their number, or 0 for another address. DEPTH is the distance from the end
+// of the frame to the return address on the stack, or -1.
+size_t js_vm_locate(ljs_script *s, uintptr_t address, uintptr_t function, intptr_t depth, uintptr_t *out, size_t limit) {
+  struct vm_block *b = vm_find((void *)((char *)s + JIT_CHUNKS), address);
+  if (!b || !b->places || b->places->frames[0].function != function) return 0;
+  uint32_t at, pc, frame;
+  if (!vm_place(b->places, address - (uintptr_t)b->start, &at, &pc, &frame)) return 0;
+  if (depth >= 0) {
+#ifdef __aarch64__
+    // Follow the stack pointer up to the call. The callee keeps the return address in its frame.
+    for (const uint32_t *w = (uint32_t *)(b->start + at), *end = (uint32_t *)address; w < end; w++) {
+      if ((*w & 0xff8003ff) == 0xd10003ff) depth -= (*w >> 10 & 0xfff) << (*w >> 22 & 1) * 12;
+      else if ((*w & 0xff8003ff) == 0x910003ff) depth += (*w >> 10 & 0xfff) << (*w >> 22 & 1) * 12;
+      else if ((*w & 0x3fa007e0) == 0x380007e0) depth += (int32_t)(*w << 11) >> 23;            // [sp],n or [sp,n]!
+      else if ((*w & 0x3e8003e0) == 0x288003e0) depth += ((int32_t)(*w << 10) >> 25) * (*w >> 31 || *w >> 30 & 1 ? 8 : 4);
+    }
+    if (depth <= 0 || depth > 256) return 0;
+#else
+    if (depth != 8) return 0;
+#endif
+  }
+  return vm_chain(b->places, pc, frame, out, limit);
 }
 
 #ifdef LJS_VM_OPT_DEBUG

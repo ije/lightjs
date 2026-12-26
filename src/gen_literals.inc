@@ -162,6 +162,8 @@ Lgen_class:
   ld(A,R,AST_CLASS_HERITAGE)
   jz(A,11f)
   invoke(Lgen_expr)
+  ld(B,R,AST_CLASS_HERITAGE)
+  gen_at B
   ld(B,SP,0)
   mov D,B
   plus(D,1)
@@ -210,6 +212,7 @@ Lgen_class:
   cmp B,AST_COMPUTED
   ne 3f
   invoke(Lgen_expr)
+  gen_at R
   ld(B,SP,16)
   imm(A,OP_KeyPrimitive)
   invoke(Lgen_op_reg)
@@ -272,6 +275,7 @@ Lgen_class:
   jz(A,7f)
   invoke(Lgen_store_var)
 7:
+  gen_at R
   ld(B,SP,0)
   imm(A,OP_ClassFinish)
   invoke(Lgen_op_reg)
@@ -820,6 +824,7 @@ Lgen_object_next:
   ne 10f
   ld(A,R,AST_A)
   invoke(Lgen_expr)
+  gen_at R
   ld(B,SP,16)
   imm(A,OP_KeyPrimitive)
   invoke(Lgen_op_reg)
@@ -867,6 +872,7 @@ Lgen_object_next:
   jz(C,2f)
   cmp C,OwnSpread
   ne 111f
+  gen_at R
   mov A,C
   invoke(Lgen_emit_binary)
   // The spread helper may have cloned the source's shape.

@@ -182,6 +182,16 @@ Lparse_call_node:
   entry
   parse_node AST_CALL,48
   st(R,A,AST_A)
+  // The place of a call is the last name before it.
+  ld32(b,R,AST_KIND)
+  cmp B,AST_MEMBER
+  eq 11f
+  cmp B,AST_IDENT
+  ne 12f
+11:
+  ld32(c,R,AST_POS)
+  st32(c,A,AST_POS)
+12:
   // A function that is called where it is written needs its code now.
   mov C,R
   ld32(b,R,AST_KIND)

@@ -155,6 +155,11 @@ Lgen_pattern:
   ld32(b,R,AST_KIND)
   cmp B,AST_ARRAY
   eq Lgen_pattern_array
+  ld(B,R,AST_A)
+  jnz(B,10f)
+  mov B,R
+10:
+  gen_at B
   gen_op OP_RequireObject
   ld(B,R,AST_B)
   shrq(B,63)
@@ -212,6 +217,7 @@ Lgen_pattern:
   jump 4f
 20:
 #endif
+  gen_at R
   ld(B,SP,32)
   imm(A,OP_CopyRest)
   invoke(Lgen_op_reg)
@@ -284,6 +290,7 @@ Lgen_pattern:
   ne 31f
   minus(J,2)
 31:
+  gen_at R
   ld(B,SP,32)
   imm(A,OP_GetNamed)
   invoke(Lgen_op_reg)
@@ -291,6 +298,7 @@ Lgen_pattern:
   invoke(Lgen_name)
   jump 4f
 32:
+  gen_at R
   ld(B,SP,32)
   imm(A,OP_GetKeyed)
   invoke(Lgen_op_reg)
@@ -307,6 +315,7 @@ Lgen_pattern_array:
   invoke(Lgen_temp)
   keep(A,A)
   mov B,A
+  gen_at R
   imm(A,OP_IterOpen)
   invoke(Lgen_op_reg)
   ld(R,R,AST_A)
@@ -560,6 +569,7 @@ Lgen_bind:
   ne 3f
   entry
   mov R,A
+  gen_at R
   imm(A,OP_SetNamed)
   invoke(Lgen_op_reg)
   invoke(Lgen_key)
@@ -617,6 +627,7 @@ Lgen_assign_acc:
   ld(B,SP,16)
   imm(A,OP_Ldar)
   invoke(Lgen_op_reg)
+  gen_at R
   take(B,C)
   imm(A,OP_SetNamed)
   invoke(Lgen_op_reg)

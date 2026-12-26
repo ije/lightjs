@@ -68,6 +68,15 @@ Lcompile_lazy_entry:
   ld(B,B,FN_NAME)
   system(strcmp)
   jnz(A,25f)
+  // An error shows the place in the source.
+  ld(C,SP,0)
+  ld(C,C,0)
+  ld(C,C,FN_START)
+  untag C
+  ld(B,SP,8)
+  mov A,S
+  system(js_source_same)
+  jz(A,25f)
   take(B,A)
   ld(B,B,0)
   jump 5f
@@ -85,7 +94,8 @@ Lcompile_lazy_entry:
   keep(D,R)
   ld(D,R,FN_SIZE)
   keep(C,D)
-  keep(C,C)
+  mov D,A
+  keep(C,D)
   keep(C,C)
   invoke(Lcompile_eval)
   ld(B,SP,16)

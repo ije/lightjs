@@ -166,7 +166,7 @@ static void results(void) {
   ljs_value error = {.type = LJS_ERROR, .data = "no file", .length = 7};
   CHECK(!ljs_resume(s, &error, &out) && is_text(out, "trueno file"));
   CHECK(eval(s, "function f() { host() } f()", &out) == LJS_HOST);
-  CHECK(ljs_resume(s, &error, &out) == LJS_THROWN && is_text(out, "Error: no file\n    at f"));
+  CHECK(ljs_resume(s, &error, &out) == LJS_THROWN && is_text(out, "Error: no file\n    at f (test:1:16)\n    at test:1:25"));
   CHECK(eval(s, "try { host() } catch (e) { e.name }", &out) == LJS_HOST);
   CHECK(!ljs_resume(s, &(ljs_value){.type = LJS_JSON, .data = "{x", .length = 2}, &out) && is_text(out, "SyntaxError"));
 
@@ -449,7 +449,8 @@ static void nesting(void) {
   CHECK(ljs_call(s, "inner", &a, 1, &out) == LJS_HOST);
   CHECK(ljs_host_args(s, &w) == 2 && is_text(w[0], "inner"));
   CHECK(ljs_call(s, "fail", NULL, 0, &out) == LJS_HOST);
-  CHECK(ljs_resume(s, NULL, &out) == LJS_THROWN && is_text(out, "TypeError: bad\n    at fail"));
+  CHECK(ljs_resume(s, NULL, &out) == LJS_THROWN && is_text(out, "TypeError: bad\n    at fail (<anonymous>:3:39)\n"
+    "    at inner (<anonymous>:2:29)\n    at outer (<anonymous>:1:43)"));
   CHECK(ljs_host_args(s, &w) == 2 && is_text(w[0], "inner"));
   CHECK(eval(s, "nothing()", &out) == LJS_THROWN);
   CHECK(!ljs_resume(s, &NUMBER(3), &out) && is_number(out, 15));
@@ -505,6 +506,80 @@ static void errors(void) {
   const char *text;
   CHECK(!ljs_run(s, &text) && !strcmp(text, "undefined"));
   CHECK(!ljs_run(s, &text) && !strcmp(text, "undefined"));
+  ljs_free(s);
+}
+
+// The frames of errors are the same in all tiers, and as in V8.
+static void stacks(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "let on = false, r\n"
+    "const trace = e => __ljsStack(e).map(f => f[0] + ':' + f[2] + ':' + f[3]).join(' ')\n"
+    "function fail(x) { if (on) r = new Error('é'); return x }\n"
+    "const outer = x => middle(x) + 1, middle = x => fail(x) + 1\n"
+    "class P { constructor(x) { this.x = x; this.y = fail(x) } }\n"
+    "class C extends P { f = fail(1); constructor(x) { super(x); this.z = 1 } m(x) { return fail(x) } static s(x) { return this.prototype.m(x) } }\n"
+    "class D extends P { }\n"
+    "function* items(x) { yield fail(x) }\n"
+    "const cases = {\n"
+    "  inline: () => outer(1), base: () => new P(1), derived: () => new C(1).z, implied: () => new D(1).y,\n"
+    "  method: () => C.s(1) + 1, map: () => [1, 2].map(x => fail(x)).length, generator: () => items(1).next().value,\n"
+    "  thrown: () => { try { if (on) null.x; return 1 } catch (e) { r = e; return 2 } }, call: () => { try { if (on) r.x.y(); return 1 } catch (e) { r = e; return 2 } },\n"
+    "  sort: () => [2, 1].sort((a, b) => fail(a) - b).length, reach: () => '😀é' && fail(1), closure: () => (() => { let k = 1; return () => fail(k) })()()\n"
+    "}\n"
+    "function all(count) {\n"
+    "  let out = ''\n"
+    "  for (const name in cases) {\n"
+    "    const f = cases[name]\n"
+    "    on = false\n"
+    "    for (let i = 0; i < count; i++) f()\n"
+    "    on = true\n"
+    "    r = 0\n"
+    "    f()\n"
+    "    out += trace(r).replace(/ all:.*/, '\\n')\n"
+    "  }\n"
+    "  return out\n"
+    "}\n");
+  static const char frames[] =
+    "fail:3:32 middle:4:49 outer:4:20 inline:10:17\n"
+    "fail:3:32 P:5:49 base:10:39\n"
+    "fail:3:32 <instance_members_initializer>:6:25 C:6:51 derived:10:64\n"
+    "fail:3:32 P:5:49 D:7:1 implied:10:91\n"
+    "fail:3:32 m:6:88 s:6:134 method:11:19\n"
+    "fail:3:32 :11:56 map:11:47\n"
+    "fail:3:32 items:8:28 generator:11:99\n"
+    "thrown:12:38\n"
+    "call:12:117\n"
+    "fail:3:32 :13:37 sort:13:22\n"
+    "fail:3:32 reach:13:80\n"
+    "fail:3:32 :13:137 closure:13:149\n";
+
+  CHECK(!eval(s, "all(0)", &out) && is_text(out, frames));
+  CHECK(!eval(s, "all(3000)", &out) && is_text(out, frames));
+  CHECK(!eval(s, "all(100000)", &out) && is_text(out, frames));
+
+  // The text, its limit and the errors of the engine
+  CHECK(!eval(s, "function f() { return new RangeError('m') }\nf().stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at test:2:1"));
+  CHECK(!eval(s, "Error.stackTraceLimit = 1; f().stack.split('\\n').length", &out) && is_number(out, 2));
+  CHECK(!eval(s, "Error.stackTraceLimit = 0; const none = f().stack; Error.stackTraceLimit = 10; none", &out) && is_text(out, "RangeError: m"));
+  CHECK(!eval(s, "eval('f()').stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at eval (<anonymous>:1:1)\n    at test:1:1"));
+  CHECK(!eval(s, "class E extends Error { } class F extends E { constructor() { super() } }\nnew F().stack.replace(/^.*\\n/, '')", &out) && is_text(out, "    at test:2:1"));
+  CHECK(!eval(s, "async function g() { await 0; r = new Error }\ng(); 0", &out) && !eval(s, "JSON.stringify(__ljsStack(r))", &out) && is_text(out, "[[\"g\",\"test\",1,35,2]]"));
+  CHECK(!eval(s, "JSON.stringify([__ljsStack(undefined, 1), eval('__ljsStack()')[0]])", &out) && is_text(out, "[[[\"\",\"test\",1,17,4]],[\"eval\",\"<anonymous>\",1,1,12]]"));
+  CHECK(!eval(s, "function h() { return __ljsStack(undefined, 9, f2) } function f2() { return h() } JSON.stringify(f2())", &out) && is_text(out, "[[\"\",\"test\",1,98,4]]"));
+  CHECK(!eval(s, "'' + [__ljsStack({}), __ljsStack(1), Object.hasOwn(f(), 'stack'), 'stack' in Error.prototype]", &out) && is_text(out, ",,false,true"));
+
+  // Own stacks are for each realm.
+  ljs_script *page = ljs_new_realm(s, NULL);
+  ljs_set_host(page, "host");
+  CHECK(!eval(page, "var log = 0; __ljsStack((e, frames) => (log++, e.stack + e.message + frames.map(f => f.join())))", &out) && out.type == LJS_UNDEFINED);
+  CHECK(!eval(page, "var e = new Error('a'); Object.getOwnPropertyNames(e) + ' ' + log + ' ' + e.stack + ' ' + e.stack + ' ' + log", &out) && is_text(out, "stack,message 0 undefineda,test,1,9,4 undefineda,test,1,9,4 1"));
+  CHECK(!eval(page, "e = new Error('b'); JSON.stringify(Object.getOwnPropertyDescriptor(e, 'stack'))", &out) && is_text(out, "{\"value\":\"undefinedb,test,1,5,4\",\"writable\":true,\"enumerable\":false,\"configurable\":true}"));
+  CHECK(!eval(page, "e = new Error; e.stack = 'S'; [e.stack, Object.keys(e).length, delete e.stack, e.stack, 'stack' in Error.prototype]+''", &out) && is_text(out, "S,0,true,,false"));
+  CHECK(!eval(page, "e = Object.setPrototypeOf(new Error, null); const child = Object.create(e); child.stack = 1; [e.stack, child.stack]+''", &out) && is_text(out, "NaN,test,1,27,4,1"));
+  CHECK(!eval(page, "e = Object.freeze(new Error); try { (() => { 'use strict'; e.stack = 1 })() } catch (x) { [x instanceof TypeError, Object.isFrozen(e), typeof e.stack]+'' }", &out) && is_text(out, "true,true,string"));
+  CHECK(!eval(page, "__ljsStack(null); new DOMException('m', 'AbortError').stack", &out) && is_text(out, "AbortError: m\n    at test:1:19"));
+  CHECK(!eval(s, "Object.hasOwn(new Error, 'stack')", &out) && !out.number);
   ljs_free(s);
 }
 
@@ -1834,7 +1909,7 @@ static void snapshots(void) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"echoes", echoes}, {"nesting", nesting},
-    {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
+    {"errors", errors}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };
