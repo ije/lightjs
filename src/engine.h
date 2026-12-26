@@ -467,8 +467,7 @@
 #define RT_STOP          0x3f88  // ARM64: Linterp_stop
 #define FREE_RECORDS     0x3f88  // x64: unused pages of property records
 #define INTERRUPT        0x3f90
-#define DEBUG_ARMED      0x3fb8  // 32 bits: the debugger may stop, so debug code leaves the JIT
-#define PARSE_WITH       0x3fc0  // with statements around the parser
+#define DEBUG_ARMED      0x3f94  // 32 bits: the debugger can stop, so debug code leaves the JIT
 #define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
@@ -1240,6 +1239,7 @@ _\name:
 #endif
 #define EVAL_PENDING      0x18e0 // literal eval sites waiting for bytecode
 #define GEN_WITH          0x18e8  // active with environments during code generation
+#define PARSE_WITH        GEN_WITH // before that: with statements around the parser
 #define EVAL_NAME         0x18f0  // name entries of eval and arguments
 #define ARGS_NAME         0x18f8
 #define LAZY_CACHE        0x1900  // recently compiled closed function bodies from eval
