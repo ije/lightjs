@@ -125,6 +125,32 @@ Lint_powers:
 // Preserves: P, K, J, S, R
 // P = next value, K = values left, J = output, R = last J with room for a step
 Ljoin_values:
+#ifdef __aarch64__
+  // Equal operands often come again. Three share the rows of the string pairs:
+  // the last one is where a pair has its epoch, and is a string.
+  cmp B,3
+  ccmp C,JOIN_NEW,0,EQ
+  ne 1f
+  ldp F,E,[A,-16]
+  ldr D,[A]
+  eor T,D,E,lsr 4
+  and T,T,31
+  mov G,CONCAT_CACHE
+  add G,G,S
+  add T,G,T,lsl 5
+  ldp G,H,[T]
+  cmp G,D
+  ccmp H,E,0,EQ
+  ldp G,H,[T,16]
+  ccmp H,F,0,EQ
+  mov H,StrTag>>48
+  lsr T,F,48
+  ccmp H,T,0,EQ
+  ne 1f
+  mov A,G
+  ret
+1:
+#endif
   entry
   keep(P,K)
   keep(J,J)
@@ -161,13 +187,7 @@ Ljoin_values:
   st(C,SP,JOIN_MODE)
   jump 2f
 1:
-  // Write where the next cell will be if there is room for any result.
-  ld(J,S,POOL_TOP)
-  mov R,J
-  plus(R,JOIN_BYTES)
-  ld(D,S,POOL_END)
-  cmp R,D
-  ls 2f
+  // Blocks are read back. That is slow in a new cell outside the caches.
   mov J,SP
   plus(J,JOIN_BUFFER)
   mov R,J
@@ -342,8 +362,6 @@ Ljoin_copy:
   hs 1f
   imm(B,32)
   reserve_cell 5f
-  cmp C,R
-  eq 2f
 3:
 #ifdef __aarch64__
   ldp q0,q1,[R]
@@ -354,7 +372,6 @@ Ljoin_copy:
   movdqu [C],xmm0
   movdqu [C+16],xmm1
 #endif
-2:
   imm(A,StrTag)
   bits(A,C)
   jump Ljoin_result
@@ -409,6 +426,28 @@ Ljoin_copy:
   bits(A,C)
   plus(C,32)
   st(C,C,-8)
+#ifdef __aarch64__
+  ld(B,SP,JOIN_COUNT)
+  ld(E,SP,JOIN_MODE)
+  cmp B,3
+  ccmp E,JOIN_NEW,0,EQ
+  ne Ljoin_result
+  ld(B,SP,JOIN_FIRST)
+  ldp F,E,[B,-16]
+  ldr D,[B]
+  mov H,StrTag>>48
+  cmp H,F,lsr 48
+  lsr T,E,48
+  ccmp H,T,0,EQ
+  ne Ljoin_result
+  eor T,D,E,lsr 4
+  and T,T,31
+  mov G,CONCAT_CACHE
+  add G,G,S
+  add T,G,T,lsl 5
+  stp D,E,[T]
+  stp A,F,[T,16]
+#endif
   jump Ljoin_result
 4:
   mov C,G
@@ -431,8 +470,7 @@ Ljoin_box:
   entry
   jump Lbox_result
 
-// Copy the text from R to its NUL at J, at least 32 bytes. Go from the end
-// because the destination can lie 32 bytes behind R.
+// Copy the text from R to its NUL at J, at least 32 bytes.
 // In: C = destination
 // Clobbers: B, D, v0
 Ljoin_move:
