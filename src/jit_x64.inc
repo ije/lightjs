@@ -4,6 +4,8 @@ Ljit_function:
   lea C,[E+FNDESC_JIT]
   lea D,[E+FNDESC_COUNTER]
 Ljit_entry:
+  cmp dword ptr [S+DEBUG_ARMED],0
+  jne Linterp_dispatch
   dec dword ptr [D]
   je Ljit_tier
   mov A,[C]
@@ -11,8 +13,6 @@ Ljit_entry:
   jz Linterp_dispatch
   jmp A
 Ljit_tier:
-  cmp qword ptr [S+DEBUG_STATE],0
-  jne Linterp_dispatch
   call Ljit_compile
   test A,A
   jz Linterp_dispatch

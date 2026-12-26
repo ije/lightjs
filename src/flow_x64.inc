@@ -31,7 +31,7 @@
 #define FL_BUDGET   0x188   // bytecode that can still be inlined
 #define FL_TRIED    0x190   // 1: do not inline
 #define FL_TEMP     0x1a0   // of the current operation
-#define FL_COLD     0x1e0   // this exit says nothing about the guess
+#define FL_COLD     0x1e0   // 1: this exit says nothing about the guess, 2: go on in the interpreter
 #define FL_RECORDS  0x1e8   // number of RC_* records
 #define FL_PAGES    0x180   // pages of the records
 #define FL_RECORD   0x198   // free space in the last page

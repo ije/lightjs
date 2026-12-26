@@ -425,7 +425,23 @@ Lflow_effects:
   cmp C,-1
   jne Lflow_super_effects
   ret
+// The debugger reads all variables.
+Lflow_debug_operands:
+  keep(E,F)
+  keep(G,H)
+  push 0
+  mov esi,[K+2]
+  mov A,S
+  mov C,SP
+  system(js_debug_live)
+  pop C
+  take(G,H)
+  take(E,F)
+  xor D,D
+  ret
 Lflow_operands:
+  cmp A,OP_Debug
+  je Lflow_debug_operands
   lea B,[rip+Lflow_formats]
   movzx esi,byte ptr [B+A]
   mov T,A

@@ -1234,6 +1234,58 @@ static void debugger(void) {
   // Free a script while it is paused.
   CHECK(eval(s, "debugger", &out) == LJS_PAUSED);
   ljs_free(s);
+
+  // Machine code leaves for the debugger with the variables of its frame.
+  static const char hot[] =
+    "function step(a, k) {\n"
+    "  const twice = a * 2;\n"
+    "  let unused = 'dead' + k;\n"
+    "  if (k === globalThis.at) host(k);\n"
+    "  return twice - a;\n"
+    "}\n"
+    "function hot(n) {\n"
+    "  let sum = 0, name = 'hot', list = [1, 2, 3];\n"
+    "  for (let i = 0; i < n; i++) {\n"
+    "    const before = sum;\n"
+    "    sum += step(i, i);\n"
+    "    list.forEach(v => { sum += v - 2 });\n"
+    "  }\n"
+    "  return sum;\n"
+    "}\n"
+    "function numbers(a) { let s = 0, t = 0; for (;;) { for (let i = 0; i < a.length; i++) { const v = a[i]; s += v; t = v } if (globalThis.halt) return s } }\n";
+  ljs_set_debug(1);
+  s = start("");
+  ljs_set_debug(0);
+  CHECK(!ljs_eval(s, "hot.js", hot, strlen(hot), &out));
+  ljs_value n = NUMBER(20000);
+  CHECK(!ljs_call(s, "hot", &n, 1, &out) && is_number(out, 199990000));
+  for (int k = 0; k < 4; k++) {
+    // Pause, step and set breakpoints while the callers are machine code.
+    CHECK(!eval(s, "at = 15000", &out) && ljs_call(s, "hot", &n, 1, &out) == LJS_HOST);
+    if (k == 3) CHECK(!ljs_set_breakpoint(s, "hot.js", 12, 24, 1));
+    else ljs_pause(s);
+    CHECK(ljs_resume(s, NULL, &out) == LJS_PAUSED);
+    if (k == 3) {
+      at(s, LJS_PAUSE_BREAKPOINT, "", 12, 25);
+      CHECK(!ljs_set_breakpoint(s, "hot.js", 12, 24, 0) && !look(s, 0, "v", &out) && is_number(out, 1));
+    } else {
+      at(s, LJS_PAUSE_REQUEST, "step", 5, 3);
+      CHECK(!look(s, 0, "[a, k, twice, unused].join()", &out) && is_text(out, "15000,15000,30000,dead15000"));
+    }
+    if (k) {
+      CHECK(ljs_continue(s, LJS_STEP_OUT, &out) == LJS_PAUSED);
+      at(s, LJS_PAUSE_STEP, "hot", k == 3 ? 10 : 12, 5);
+      CHECK(!look(s, 0, "[n, name, list].join('|')", &out) && is_text(out, "20000|hot|1,2,3"));
+      if (k < 3) CHECK(!look(s, 0, "[i, before].join()", &out) && is_text(out, "15000,112492500"));
+    }
+    if (k == 2) CHECK(!look(s, 0, "sum += 5", &out));
+    CHECK(!ljs_continue(s, 0, &out) && is_number(out, k == 2 ? 199990005 : 199990000));
+  }
+  CHECK(!eval(s, "var data = Float64Array.from({length: 1000}, (v, i) => i); function go() { return numbers(data) }", &out));
+  CHECK(!pthread_create(&t, NULL, pauser, s) && ljs_call(s, "go", NULL, 0, &out) == LJS_PAUSED && !pthread_join(t, NULL));
+  CHECK(!look(s, 0, "a === data && s > 0 && t >= 0 && t < 1000", &out) && out.type == LJS_BOOLEAN && out.number);
+  CHECK(!look(s, 0, "s = 0.5; halt = 1", &out) && !ljs_continue(s, 0, &out) && out.type == LJS_NUMBER && out.number != (long)out.number);
+  ljs_free(s);
 }
 
 static void wasm(void) {

@@ -16,7 +16,8 @@ Larray_hosted:
   ls Larray_next
 #endif
   ld(A,R,ARRAY_METHOD_VIEW)
-  ld(B,S,DEBUG_STATE)
+  // The debugger stops in the callbacks, not in here.
+  ld32(b,S,DEBUG_ARMED)
   bits(A,B)
   ld(B,R,ARRAY_METHOD_CUSTOM)
   bits(A,B)
@@ -104,7 +105,13 @@ Larray_hosted:
   imm(C,0)
   st(C,S,APPEND_OPEN)
   st(C,S,INDIRECT_SOURCE)
+  // The method is no debug code.
+  ld(B,S,DEBUG_STATE)
+  keep(B,B)
+  st(C,S,DEBUG_STATE)
   invoke(Lcompile_indirect_eval)
+  take(B,C)
+  st(B,S,DEBUG_STATE)
   imm(C,0)
   st(C,S,INDIRECT_SOURCE)
   take(B,C)

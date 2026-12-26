@@ -134,6 +134,8 @@ Ljit_baseline:
   je Ljit_iteration
   cmp A,OP_TDZ
   je Ljit_tdz
+  cmp A,OP_Debug
+  je Ljit_debug
   cmp A,OP_Require
   je Ljit_require
   cmp A,OP_SaveArgs
@@ -322,6 +324,20 @@ Ljit_save_args:
     mov A,[K+FRAME_RETURN]
     mov [K+FRAME_ARGS],A
   jit_template_end
+  jmp Ljit_next
+// The interpreter goes on while the debugger can stop.
+Ljit_debug:
+  jit_template_begin
+    cmp dword ptr [S+DEBUG_ARMED],0
+    je 1f
+1:
+  jit_template_end
+  push J
+  jit_leave K
+  pop A
+  mov C,J
+  sub C,A
+  mov [A-1],dl
   jmp Ljit_next
 Ljit_tdz:
   jit_template_begin

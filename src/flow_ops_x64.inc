@@ -971,6 +971,13 @@ Lflow_op_token:
   call Lflow_jump
   jmp Lflow_advance
 // Exit if a class of the fused code got another parent.
+Lflow_op_debug:
+  mov qword ptr [R+FL_COLD],2
+  flow_emit
+    cmp dword ptr [S+DEBUG_ARMED],0
+  flow_done
+  flow_guard CC_NE
+  jmp Lflow_advance
 Lflow_op_fused:
   mov C,[R+FL_FRAME]
   mov C,[C+FR_DESC]
@@ -1430,6 +1437,7 @@ Lflow_op_set_typed:
   \row OP_ArgAt,Lflow_op_unknown,FC_UNKNOWN
   \row OP_IsNumber,Lflow_op_is_number
   \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,3
+  \row OP_Debug,Lflow_op_debug
   \row OP_SuperBase,Lflow_op_super_base
   \row OP_SuperNew,Lflow_op_super
   \row OP_SuperForward,Lflow_op_super

@@ -201,9 +201,15 @@ Lflow_exit:
   movzx edx,byte ptr [J+ED_COLD]
   mov dj,[J+ED_PC]
   add J,S
+  cmp C,2
+  je 1f
   call Lflow_count
   mov SP,[K+FRAME_SP]
   jmp Ljit_continue
+1:
+  // The debugger can stop.
+  mov SP,[K+FRAME_SP]
+  jmp Linterp_dispatch
 .if 12+2 != FLOW_CALL_SIZE || IC_NEW != 12
   .error "size of a call"
 .endif
