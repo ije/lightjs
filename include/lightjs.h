@@ -237,6 +237,7 @@ void ljs_fix_prototype(ljs_script *script);
 //       V8, and Error.prototype has none.
 //   __ljsStack(fn)  Also call fn(error, frames) for the value of the property when something
 //       reads it for the first time. The property is undefined during the call.
+// A line "//# sourceURL=NAME" gives the file of a source, such as the text of an eval.
 // A SyntaxError of a source has its own place as the first frame, without a function.
 // If the realm has the function __ljsImport(specifier, referrer, type), import() of
 // a module that the loader does not find gives its result, or waits for its promise.

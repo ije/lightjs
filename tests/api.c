@@ -581,6 +581,7 @@ static void stacks(void) {
   CHECK(!eval(s, "class E extends Error { } class F extends E { constructor() { super() } }\nnew F().stack.replace(/^.*\\n/, '')", &out) && is_text(out, "    at test:2:1"));
   CHECK(!eval(s, "async function g() { await 0; r = new Error }\ng(); 0", &out) && !eval(s, "JSON.stringify(__ljsStack(r))", &out) && is_text(out, "[[\"g\",\"test\",1,35,2]]"));
   CHECK(!eval(s, "JSON.stringify([__ljsStack(undefined, 1), eval('__ljsStack()')[0]])", &out) && is_text(out, "[[[\"\",\"test\",1,17,4]],[\"eval\",\"<anonymous>\",1,1,12]]"));
+  CHECK(!eval(s, "JSON.stringify(eval('(function g() { return __ljsStack(undefined, 1) })()\\n//# sourceURL=a b.js\\n'))", &out) && is_text(out, "[[\"g\",\"a b.js\",1,24,0]]"));
   CHECK(!eval(s, "function h() { return __ljsStack(undefined, 9, f2) } function f2() { return h() } JSON.stringify(f2())", &out) && is_text(out, "[[\"\",\"test\",1,98,4]]"));
   CHECK(!eval(s, "'' + [__ljsStack({}), __ljsStack(1), Object.hasOwn(f(), 'stack'), 'stack' in Error.prototype]", &out) && is_text(out, ",,false,true"));
 

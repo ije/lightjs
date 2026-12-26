@@ -72,6 +72,7 @@ static void *grow(void *list, size_t count, size_t *capacity, size_t size) {
 }
 
 static void release(struct source *source) {
+  free(source->url);
   free((void *)source->info.name);
   free((void *)source->info.text);
   free(source->lines);
@@ -154,7 +155,7 @@ ENTRY void js_debug_source(ljs_script *s) {
     return;
   }
   int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
-  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0};
+  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0, NULL};
   if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
 }
 
