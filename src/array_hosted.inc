@@ -2,6 +2,8 @@
 // its own copy, so the compiler sees one target and can inline it.
 // In:  R = frame of the method, before its first element
 #define HOSTED_ROWS 32    // {descriptor of the callback + method, function or count}
+#define HOSTED_SORT 8     // index of sort in Lhosted_offsets
+#define HOSTED_HELPERS 3  // functions inside sort
 #define HOSTED_WORK 8192  // elements that one compilation costs
 Larray_hosted:
   ld(C,R,ARRAY_METHOD_ID)
@@ -16,8 +18,6 @@ Larray_hosted:
   ls Larray_next
 #endif
   ld(A,R,ARRAY_METHOD_VIEW)
-  ld(B,S,DEBUG_STATE)
-  bits(A,B)
   ld(B,R,ARRAY_METHOD_CUSTOM)
   bits(A,B)
   jnz(A,Larray_next)
@@ -44,19 +44,47 @@ Larray_hosted:
   imm(A,1)
   st(A,R,ARRAY_METHOD_I)
 1:
-  ld(A,R,ARRAY_METHOD_X)
-  imm(B,FnTag)
-  cmp A,B
-  lo Larray_next
-  untag A
-  ld(A,A,8)
   ld(C,R,ARRAY_METHOD_ID)
   minus(C,ARRAY_METHOD_map)
   cmp C,ARRAY_METHOD_reduceRight-ARRAY_METHOD_map
   lo 1f
   minus(C,1)
 1:
+  ld(D,R,ARRAY_METHOD_LEN)
+  invoke(Lhosted_function)
+  ne Larray_next
+  ld(A,R,ARRAY_METHOD_OBJ)
+  keep(E,A)
+  ld(A,R,ARRAY_METHOD_X)
+  keep(A,A)
+  ld(A,R,ARRAY_METHOD_OUT)
+  keep(A,A)
+  ld(A,R,ARRAY_METHOD_I)
+  array_method_number A
+  keep(A,A)
+  mov B,SP
+  imm(A,3)
+  invoke(Ldispatch)
+  jump Larray_done
+
+// Find the copy of a method for the callback in ARRAY_METHOD_X.
+// In: R = method frame, C = index in Lhosted_offsets, D = work of this call
+// Out: flags = eq if there is a copy, E = the copy
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lhosted_function:
+  entry
+  ld(B,S,DEBUG_STATE)
+  cmp B,0
+  ne 9f
+  ld(A,R,ARRAY_METHOD_X)
+  imm(B,FnTag)
+  cmp A,B
+  lo 9f
+  untag A
+  ld(A,A,8)
   plus(A,C)
+  keep(C,D)
   ld(B,S,HOSTED_METHODS)
   jnz(B,2f)
   keep(A,C)
@@ -86,15 +114,15 @@ Larray_hosted:
   st(A,B,0)
   imm(E,0)
 1:
-  ld(D,R,ARRAY_METHOD_LEN)
+  take(C,D)
   imm(F,FnTag)
   cmp E,F
   hs 3f
   plus(E,D)
   st(E,B,8)
   cmp E,HOSTED_WORK
-  ls Larray_next
-  keep(B,B)
+  ls 8f
+  keep(B,C)
   addr(A,Lhosted_offsets)
   shlq(C,1)
   plus(C,A)
@@ -111,31 +139,40 @@ Larray_hosted:
   st(A,B,8)
   mov E,A
   untag A
+  // Sort keeps its helpers in the first slots of its context.
+  ld(F,A,32)
+  imm(D,HOSTED_METHOD)
+  imm(G,0)
+  cmp C,HOSTED_SORT
+  ne 1f
+  imm(G,HOSTED_HELPERS)
+1:
   ld(A,A,8)
   ld(B,A,FLAGS)
-  imm(C,HOSTED_METHOD)
-  bits(B,C)
+  bits(B,D)
   st(B,A,FLAGS)
+  jz(G,3f)
+  minus(G,1)
+  plus(F,8)
+  ld(A,F,0)
+  untag A
+  jump 1b
 3:
-  ld(A,R,ARRAY_METHOD_OBJ)
-  keep(E,A)
-  ld(A,R,ARRAY_METHOD_X)
-  keep(A,A)
-  ld(A,R,ARRAY_METHOD_OUT)
-  keep(A,A)
-  ld(A,R,ARRAY_METHOD_I)
-  array_method_number A
-  keep(A,A)
-  mov B,SP
-  imm(A,3)
-  invoke(Ldispatch)
-  jump Larray_done
+  cmp A,A
+  leave
+8:
+  cmp E,F
+9:
+  leave
 
 .p2align 2
 Lhosted_offsets:
   .irp name,map,filter,some,every,forEach,reduce,find,findIndex
     .short Lhosted_\name-Lhosted_offsets
   .endr
+#ifdef __aarch64__
+  .short Lhosted_sort-Lhosted_offsets
+#endif
 
 // HasProperty and Get keep holes and changes of the array exact.
 .macro hosted_method name,params,body,result
@@ -155,4 +192,16 @@ Lhosted_find:
   .asciz "(function find(f){'use strict';const a=this,n=a.length;for(let i=0;i<n;i++){const v=a[i];if(f(v,i,a))return v}})"
 Lhosted_findIndex:
   .asciz "(function findIndex(f){'use strict';const a=this,n=a.length;for(let i=0;i<n;i++)if(f(a[i],i,a))return i;return -1})"
+#ifdef __aarch64__
+// Insertion sort on 16 elements, then merges between the array and its copy.
+Lhosted_sort:
+  .ascii "(function sort(){'use strict';function ins(f,a,i,e){for(let j=i+1;j<e;j++){const x=a[j];let k=j;for("
+  .ascii ";k>i;k--){const y=a[k-1];if(!(+f(y,x)>0))break;a[k]=y}a[k]=x}};function run(f,a,b,k,r,m,c){for(;k<c;"
+  .ascii "k++){let v=a[k-r];const y=a[m+r];if(+f(v,y)>0){v=y;r++}b[k]=v}return r};function mrg(f,a,b,i,m,e){le"
+  .ascii "t r=0,k=i;for(;;){let c=m-k+r;const d=e-m-r;if(d<c)c=d;if(c<=0)break;c+=k;r=run(f,a,b,k,r,m,c);k=c}f"
+  .ascii "or(;k-r<m;k++)b[k]=a[k-r];for(;k<e;k++)b[k]=a[k]};return function(f,a,b){const n=a.length;if(n>16){l"
+  .ascii "et i=1;for(;i<n;i++)if(+f(a[i-1],a[i])>0)break;if(i>=n)return a}for(let i=0;i<n;i+=16)ins(f,a,i,i+16"
+  .ascii "<n?i+16:n);for(let w=16;w<n;w*=2){for(let i=0;i<n;i+=2*w){const m=i+w<n?i+w:n;mrg(f,a,b,i,m,m+w<n?m+"
+  .asciz "w:n)}const t=a;a=b;b=t}return a}})()"
+#endif
 .p2align 2

@@ -411,7 +411,12 @@ Lopt_child_exit:
   ldr x11,[CTX,OPT_RESTART]
   cbz x11,Lopt_fail
   ldr x11,[CTX,OPT_BRANCH]
-  cbnz x11,Lopt_fail
+  cbz x11,71f
+  // A region with effects can nest conditions.
+  ldr x11,[CTX,OPT_MUTABLE]
+  cbz x11,Lopt_mutate
+  b Lopt_fail
+71:
   str x10,[CTX,OPT_BRANCH]
   bl Lopt_map_size
   lsl x0,x11,2

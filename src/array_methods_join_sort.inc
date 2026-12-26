@@ -214,9 +214,8 @@ Larray_copy_bytes:
 1:
   ret
 
-// Snapshot before sorting. Merge adjacent runs, taking the left on ties.
-// Two runs that are in order or in reverse order are copied after one
-// comparison. A pass without enough of them turns this test off.
+// Take a snapshot, move the values that need a comparison to its front and
+// sort them. Undefined values and then holes follow.
 Larray_sort:
   cmp C,ARRAY_METHOD_toSorted
   ne 1f
@@ -230,9 +229,6 @@ Larray_sort:
   // A typed array sorts its numbers without calls.
   ld(E,R,ARRAY_METHOD_VIEW)
   jz(E,1f)
-  ld(C,R,ARRAY_METHOD_ID)
-  cmp C,ARRAY_METHOD_sort
-  ne 1f
   ld(B,R,ARRAY_METHOD_X)
   imm(C,Tag)
   cmp B,C
@@ -248,106 +244,163 @@ Larray_sort:
 1:
   invoke(Larray_new)
   st(A,R,ARRAY_METHOD_OUT)
-  untag A
-  ld(B,A,16)
-  st(B,R,ARRAY_METHOD_DEST)
+  ld(C,R,ARRAY_METHOD_OBJ)
+  invoke(Larray_plain)
+  ne 2f
+  ld(B,C,ARR_LENGTH)
+  cmp B,DENSE_LIMIT
+  lo 7f
 2:
   ld(A,R,ARRAY_METHOD_I)
   ld(B,R,ARRAY_METHOD_LEN)
   cmp A,B
-  hs 4f
+  hs 6f
   invoke(Larray_read)
-  ld(B,R,ARRAY_METHOD_ID)
-  cmp B,ARRAY_METHOD_sort
-  eq 3f
-  array_method_present
-3:
-  ld(B,R,ARRAY_METHOD_LEN)
-  cmp B,DENSE_LIMIT
-  hs 5f
-  ld(C,R,ARRAY_METHOD_DEST)
-  ld(B,R,ARRAY_METHOD_I)
-  mov D,B
-  shlq(D,3)
-  plus(D,C)
-  st(A,D,0)
-  jump 6f
-5:
-  tagged B,ArrayHole
-  cmp A,B
-  eq 6f
   ld(B,R,ARRAY_METHOD_OUT)
+  ld(C,R,ARRAY_METHOD_LEN)
+  cmp C,DENSE_LIMIT
+  lo 3f
+  ld(C,R,ARRAY_METHOD_ID)
+  cmp C,ARRAY_METHOD_sort
+  eq 4f
+  array_method_present
+4:
+  tagged C,ArrayHole
+  cmp A,C
+  eq 5f
   invoke(Larray_append)
-6:
+  jump 5f
+3:
+  untag B
+  ld(B,B,ARR_ELEMENTS)
+  ld(C,R,ARRAY_METHOD_I)
+  shlq(C,3)
+  plus(B,C)
+  st(A,B,0)
+5:
   ld(B,R,ARRAY_METHOD_I)
   plus(B,1)
   st(B,R,ARRAY_METHOD_I)
   jump 2b
+6:
+  ld(C,R,ARRAY_METHOD_OUT)
+  untag C
+7:
+  // E and D are the source and the end of the values, G counts undefined
+  // values and H keeps the largest bits of a value.
+  ld(E,C,ARR_ELEMENTS)
+  ld(F,C,ARR_LENGTH)
+  shlq(F,3)
+  plus(F,E)
+  ld(C,R,ARRAY_METHOD_OUT)
+  untag C
+  ld(D,C,ARR_ELEMENTS)
+  st(D,R,ARRAY_METHOD_DEST)
+  imm(G,0)
+  imm(H,0)
+  imm(B,Tag)
+  tagged C,ArrayHole
+  jump 3f
+1:
+  ld(A,E,0)
+  plus(E,8)
+  cmp A,C
+  eq 4f
+  cmp A,B
+  eq 5f
+  st(A,D,0)
+  plus(D,8)
+  cmp A,H
+  ls 3f
+  mov H,A
+3:
+  cmp E,F
+  lo 1b
+  jump 6f
 4:
-  ld(B,R,ARRAY_METHOD_OUT)
-  untag B
-  ld(A,B,ARR_ELEMENTS)
-  st(A,R,ARRAY_METHOD_DEST)
-  ld(A,B,ARR_LENGTH)
-  imm(D,0)
-  st(D,R,SORT_TEXT)
-  st(D,R,SORT_TEST)
-  cmp A,2
-  lo Larray_sort_end
+  ld(A,R,ARRAY_METHOD_ID)
+  cmp A,ARRAY_METHOD_sort
+  eq 3b
+5:
+  plus(G,1)
+  jump 3b
+6:
+  ld(A,R,ARRAY_METHOD_DEST)
+  minus(D,A)
+  st(D,R,ARRAY_METHOD_AUX)
+  st(G,R,SORT_UNDEFINED)
+  cmp D,16
+  lo Larray_sorted
+  st(H,R,ARRAY_METHOD_ITEM)
+  ld(A,R,ARRAY_METHOD_X)
+  cmp A,B
+  eq Larray_sort_text
+#ifdef __aarch64__
+  ld(C,R,ARRAY_METHOD_OUT)
+  untag C
+  ld(A,C,ARR_LENGTH)
+  cmp A,DENSE_LIMIT
+  hs Larray_sort_native
+  imm(C,HOSTED_SORT)
+  ld(D,R,ARRAY_METHOD_AUX)
+  shrq(D,3)
+  invoke(Lhosted_function)
+  ne Larray_sort_native
+  keep(E,A)
+  ld(C,R,ARRAY_METHOD_OUT)
+  untag C
+  ld(A,C,ARR_LENGTH)
+  invoke(Larray_new)
+  mov E,A
+  untag E
+  ld(A,E,ARR_ELEMENTS)
+  ld(B,R,ARRAY_METHOD_DEST)
+  ld(C,R,ARRAY_METHOD_AUX)
+  mov D,C
+  shrq(D,3)
+  st(D,E,ARR_LENGTH)
+  ld(F,R,ARRAY_METHOD_OUT)
+  untag F
+  ld(G,F,ARR_LENGTH)
+  st(G,R,ARRAY_METHOD_COUNT)
+  st(D,F,ARR_LENGTH)
+  st(E,R,ARRAY_METHOD_SRC)
+  system(memcpy)
+  take(E,A)
+  imm(A,Tag)
+  keep(E,A)
+  ld(A,R,ARRAY_METHOD_X)
+  keep(A,A)
+  ld(A,R,ARRAY_METHOD_OUT)
+  keep(A,A)
+  ld(B,R,ARRAY_METHOD_SRC)
+  tag_array A,B
+  keep(A,A)
+  mov B,SP
+  imm(A,3)
+  invoke(Ldispatch)
+  mov SP,R
+  st(A,R,ARRAY_METHOD_OUT)
+  mov C,A
+  untag C
+  array_widen C
+  ld(A,R,ARRAY_METHOD_COUNT)
+  st(A,C,ARR_LENGTH)
+  jump Larray_sorted
+#endif
+
+// Merge adjacent runs, taking the left on ties. Two runs that are in order
+// or in reverse order are copied after one comparison. A pass without enough
+// of them turns this test off.
+Larray_sort_native:
+  ld(A,R,ARRAY_METHOD_OUT)
+  untag A
+  ld(A,A,ARR_LENGTH)
   shlq(A,3)
-  st(A,R,ARRAY_METHOD_AUX)
   record_cell B,A
   st(B,R,ARRAY_METHOD_SRC)
-  // The default order of numbers is the order of their text. Build each
-  // text once and parse it afterwards. Text loses the sign of -0.
-  imm(C,Tag)
-  ld(A,R,ARRAY_METHOD_X)
-  cmp A,C
-  ne 7f
-  ld(A,R,ARRAY_METHOD_VIEW)
-  jnz(A,7f)
-  imm(E,0x8000000000000000)
-  tagged F,ArrayHole
-  ld(B,R,ARRAY_METHOD_DEST)
-  ld(D,R,ARRAY_METHOD_AUX)
-  plus(D,B)
-1:
-  ld(A,B,0)
-  cmp A,E
-  eq 7f
-  cmp A,C
-  ls 2f
-  cmp A,F
-  ne 7f
-2:
-  plus(B,8)
-  cmp B,D
-  lo 1b
-  imm(A,1)
-  st(A,R,SORT_TEXT)
-  imm(B,0)
-3:
-  st(B,R,ARRAY_METHOD_I)
-  ld(C,R,ARRAY_METHOD_DEST)
-  plus(C,B)
-  ld(A,C,0)
-  imm(D,Tag)
-  cmp A,D
-  hs 4f
-  invoke(Larray_string)
-  imm(B,StrTag)
-  bits(A,B)
-  ld(C,R,ARRAY_METHOD_DEST)
-  ld(B,R,ARRAY_METHOD_I)
-  plus(C,B)
-  st(A,C,0)
-4:
-  ld(B,R,ARRAY_METHOD_I)
-  plus(B,8)
-  ld(D,R,ARRAY_METHOD_AUX)
-  cmp B,D
-  lo 3b
-7:
+  imm(A,0)
+  st(A,R,SORT_TEST)
   imm(A,SORT_ORDERED)
   st(A,R,SORT_CHECK)
   imm(A,0)
@@ -416,56 +469,7 @@ Larray_sort_compare:
   ld(A,B,0)
   ld(C,C,0)
 Larray_sort_values:
-  tagged D,ArrayHole
-  cmp C,D
-  eq Larray_sort_left
-  cmp A,D
-  eq Larray_sort_right
-  imm(D,Tag)
-  cmp C,D
-  eq Larray_sort_left
-  cmp A,D
-  eq Larray_sort_right
   ld(B,R,ARRAY_METHOD_X)
-  cmp B,D
-  ne 3f
-  ld(E,R,ARRAY_METHOD_VIEW)
-  cmp E,0
-  ne Ltyped_compare
-1:
-  // Reclaim formatting buffers only when no conversion can call user code.
-  imm(B,ArrTag)
-  imm(D,0)
-  cmp A,B
-  hs 2f
-  cmp C,B
-  hs 2f
-  // A flattened rope keeps its text.
-  imm(B,Inf)
-  cmp A,B
-  hi 2f
-  cmp C,B
-  hi 2f
-  ld(D,S,HEAP)
-2:
-  keep(C,D)
-  invoke(Larray_string)
-  ld(B,SP,0)
-  st(A,SP,0)
-  mov A,B
-  invoke(Larray_string)
-  ld(B,SP,0)
-  invoke(Lstring_compare)
-  take(B,D)
-  cmp D,0
-  eq 2f
-  st(D,S,HEAP)
-2:
-  cmp A,0
-  eq Larray_sort_left
-  negv Larray_sort_left
-  jump Larray_sort_right
-3:
   imm(D,Tag)
   keep(B,D)
   keep(A,A)
@@ -474,7 +478,11 @@ Larray_sort_values:
   imm(A,2)
   invoke(Ldispatch)
   mov SP,R
+  imm(B,Tag)
+  cmp A,B
+  lo 1f
   invoke(Lto_number)
+1:
   imm(B,Inf)
   cmp A,B
   hi Larray_sort_left
@@ -572,34 +580,63 @@ Larray_sort_swap:
 3:
   jump Larray_sort_pass
 Larray_sort_end:
-  ld(A,R,SORT_TEXT)
-  jz(A,2f)
-  ld(B,R,ARRAY_METHOD_AUX)
-1:
-  minus(B,8)
-  st(B,R,ARRAY_METHOD_I)
-  ld(C,R,ARRAY_METHOD_DEST)
-  plus(C,B)
-  ld(A,C,0)
-  imm(D,StrTag)
-  cmp A,D
-  lo 3f
-  invoke(Lto_number)
-  ld(C,R,ARRAY_METHOD_DEST)
-  ld(B,R,ARRAY_METHOD_I)
-  plus(C,B)
-  st(A,C,0)
-3:
-  ld(B,R,ARRAY_METHOD_I)
-  jnz(B,1b)
-2:
   ld(A,R,ARRAY_METHOD_OUT)
   untag A
   ld(B,R,ARRAY_METHOD_DEST)
-  st(B,A,16)
-  ld(B,R,ARRAY_METHOD_ID)
-  cmp B,ARRAY_METHOD_toSorted
+  st(B,A,ARR_ELEMENTS)
+  // An array that grew has more room than this buffer.
+  ld(B,A,ARR_LENGTH)
+  st32(b,A,ARR_CAPACITY)
+Larray_sorted:
+  ld(B,R,ARRAY_METHOD_OUT)
+  untag B
+  ld(E,B,ARR_ELEMENTS)
+  ld(F,B,ARR_LENGTH)
+  shlq(F,3)
+  plus(F,E)
+  ld(D,R,ARRAY_METHOD_AUX)
+  plus(E,D)
+  ld(G,R,SORT_UNDEFINED)
+  imm(A,Tag)
+1:
+  cmp E,F
+  hs 3f
+  jnz(G,2f)
+  tagged A,ArrayHole
+  plus(G,1)
+2:
+  st(A,E,0)
+  plus(E,8)
+  minus(G,1)
+  jump 1b
+3:
+  ld(A,R,ARRAY_METHOD_ID)
+  cmp A,ARRAY_METHOD_toSorted
   eq Larray_out
+  // Copy to a plain array that still has its length.
+  ld(C,R,ARRAY_METHOD_OBJ)
+  invoke(Larray_plain)
+  ne 4f
+  array_flags D,C
+  imm(A,SEALED_FLAG)
+  cmp D,A
+  hs 4f
+  ld(D,C,ARR_LENGTH)
+  ld(A,R,ARRAY_METHOD_LEN)
+  cmp A,D
+  ne 4f
+  ld(B,R,ARRAY_METHOD_OUT)
+  untag B
+  ld(A,B,ARR_LENGTH)
+  cmp A,D
+  ne 4f
+  ld(A,C,ARR_ELEMENTS)
+  ld(B,B,ARR_ELEMENTS)
+  mov C,D
+  shlq(C,3)
+  system(memcpy)
+  jump Larray_receiver
+4:
   imm(B,0)
 1:
   ld(A,R,ARRAY_METHOD_LEN)
@@ -622,7 +659,6 @@ Larray_sort_end:
   ld(B,R,ARRAY_METHOD_I)
   plus(B,1)
   jump 1b
-
 
 // Explicit iterator objects observe length again on each call to next.
 Larray_iterator:
