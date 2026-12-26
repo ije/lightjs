@@ -3,7 +3,6 @@
 // Table entries are 0 when empty, 1 when removed, or the timer. Both keep
 // callbacks and arguments visible to the GC.
 #define TIMER_INDEX 0
-#define TIMER_DUE 8
 #define TIMER_HANDLE 16
 #define TIMER_REPEAT 24
 #define TIMER_CALLBACK 32

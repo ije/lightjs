@@ -30,12 +30,16 @@ struct threads {
   void (*join)(ljs_script *);
   unsigned workers; // Workers that can still notify the main thread.
   int stop;
+  void (*wake)(void *);
+  void *context;
 };
 
 struct threads *js_threads(ljs_script *s, int create);
 size_t js_text_copy(char *out, const char *data, size_t length);
 void js_threads_close(ljs_script *s, int destroy);
 void js_threads_wake(ljs_script *s);
+double js_threads_due(ljs_script *s);
+double js_monotonic_now(void);
 void js_shared_lock(ljs_script *s);
 void js_shared_unlock(ljs_script *s);
 

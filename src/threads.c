@@ -156,6 +156,35 @@ void js_threads_wake(ljs_script *s) {
   pthread_mutex_unlock(&g->lock);
 }
 
+void ljs_set_wake(ljs_script *s, void (*wake)(void *), void *context) {
+  struct threads *g = s ? js_threads(s, 1) : NULL;
+  if (!g) return;
+  pthread_mutex_lock(&g->lock);
+  g->wake = wake;
+  g->context = context;
+  pthread_mutex_unlock(&g->lock);
+}
+
+// Return when the next event of the main script is due. Zero is now.
+double js_threads_due(ljs_script *s) {
+  struct threads *g = js_threads(s, 0);
+  if (!g) return INFINITY;
+  pthread_mutex_lock(&g->lock);
+  double due = g->ready ? 0 : INFINITY;
+  struct node *rings[] = {g->woken, g->order};
+  for (int i = 0; i < 2 && due; i++) {
+    struct node *p = rings[i];
+    do {
+      if (!p) break;
+      struct waiter *w = (struct waiter *)p;
+      if (w->target && w->script == s) due = i ? fmin(due, w->until) : 0;
+      p = p->next;
+    } while (p != rings[i]);
+  }
+  pthread_mutex_unlock(&g->lock);
+  return due;
+}
+
 static void suspend(struct threads *g, double until) {
   double ms = until - js_monotonic_now();
   if (ms <= 0) return;
@@ -220,7 +249,7 @@ done:
 static size_t notify(struct threads *g, void *address, size_t count) {
   pthread_mutex_lock(&g->lock);
   double now = js_monotonic_now();
-  size_t n = 0;
+  size_t n = 0, targets = 0;
   struct node **head = g->waiters.slots ? slot(&g->waiters, (uintptr_t)address) : NULL;
   struct node *p = head ? *head : NULL, *last = p ? p->prev : NULL;
   while (p && n < count) {
@@ -229,12 +258,16 @@ static size_t notify(struct threads *g, void *address, size_t count) {
     if (p->key == (uintptr_t)address && w->until > now) {
       unwait(g, w);
       w->status = 1;
-      if (w->target) ring_add(&g->woken, &w->order);
+      if (w->target) {
+        ring_add(&g->woken, &w->order);
+        targets++;
+      }
       n++;
     }
     p = next;
   }
   if (n) pthread_cond_broadcast(&g->signal);
+  if (targets && g->wake) g->wake(g->context);
   pthread_mutex_unlock(&g->lock);
   return n;
 }
@@ -332,6 +365,7 @@ static int complete(ljs_script *s, uint64_t id, const char *data, size_t length,
   r->status = status;
   ring_add(&g->ready, n);
   pthread_cond_broadcast(&g->signal);
+  if (g->wake) g->wake(g->context);
   pthread_mutex_unlock(&g->lock);
   return LJS_OK;
 }

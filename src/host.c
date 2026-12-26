@@ -982,6 +982,15 @@ void *js_buffer_map(ljs_script *s, char *buffer) {
   return map && map->kind == MAP_BUFFER && *(char **)map->data == buffer ? map->data : NULL;
 }
 
+// The same for a buffer over memory of the host.
+__attribute__((visibility("hidden")))
+void *js_buffer_external(ljs_script *s, char *buffer) {
+  struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
+  for (size_t i = 0; w && i < w->count; i++)
+    if (w->maps[i]->kind == MAP_EXTERNAL && *(char **)w->maps[i]->data == buffer) return w->maps[i]->data;
+  return NULL;
+}
+
 __attribute__((visibility("hidden")))
 void *js_wasm_instance(ljs_script *s, unsigned char *module) {
   size_t used = wasm_instance_layout(NULL, module);
@@ -1727,6 +1736,14 @@ int ljs_compile(ljs_script **out, const char *source, size_t *offset) {
 int ljs_compile_script(ljs_script **out, const ljs_module *source, ljs_loader load,
                        void *context, size_t *offset) {
   return ljs_compile_script_with_prelude(out, source, NULL, load, context, offset);
+}
+
+int ljs_set_loader(ljs_script *s, ljs_loader load, void *context) {
+  struct module_host *host = s ? *(struct module_host **)((char *)s + MODULE_HOST) : NULL;
+  if (!host) return LJS_INVALID;
+  host->load = load;
+  host->context = context;
+  return LJS_OK;
 }
 
 int ljs_compile_script_with_prelude(ljs_script **out, const ljs_module *source, const char *prelude,

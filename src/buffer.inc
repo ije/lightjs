@@ -443,7 +443,8 @@ Lbuffer_adopt:
   ret
 
 // Move the bytes to a new buffer and detach the old one. A mapping moves as
-// a whole, unless the result has a fixed length that differs.
+// a whole, unless the result has a fixed length that differs. Memory of the host
+// moves if nothing changes.
 // In: A = new length, B = raw source, D = new maximum, E = resizable flag
 // Out: A = tagged buffer, C = raw buffer
 // Clobbers: B, D, E, F, G, H, T
@@ -480,6 +481,32 @@ Lbuffer_move:
   invoke(Lbuffer_adjust)
   jump 4f
 2:
+  ld(E,SP,24)
+  jnz(E,21f)
+  ld(A,SP,0)
+  ld(B,R,TB_SIZE)
+  cmp A,B
+  ne 21f
+  // Memory of the host moves too, so its address stays.
+  mov A,S
+  mov B,R
+  system(js_buffer_external)
+  jz(A,21f)
+  st(A,SP,8)
+  imm(A,0)
+  imm(B,8)
+  imm(C,0)
+  invoke(Lbuffer_create)
+  ld(D,R,TB_SIZE)
+  st(D,C,TB_SIZE)
+  st(D,C,TB_MAX)
+  ld(D,SP,8)
+  st(C,D,0)
+  ld(D,D,8)
+  st(D,C,TB_DATA)
+  keep(A,C)
+  jump 4f
+21:
   ld(A,SP,0)
   ld(B,SP,16)
   ld(C,SP,24)

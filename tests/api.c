@@ -279,13 +279,15 @@ static void external(void) {
   }
   ljs_gc(s);
   CHECK(!ljs_released(s) && !eval(s, "views.map(v => v[7]).join('')", &out) && is_text(out, "01234567"));
-  // Unreachable, detached, and still in use through another view.
-  CHECK(!eval(s, "views[1] = 0; var copy = views[2].buffer.transfer(); var part = views[3].subarray(7); views[3] = 0; 0", &out));
+  // Unreachable, detached, still in use through another view, and moved to another buffer.
+  CHECK(!eval(s, "views[1] = 0; var copy = views[2].buffer.transfer(2048); var part = views[3].subarray(7); views[3] = 0; var moved = views[4].buffer.transfer(); views[4].length", &out) && is_number(out, 0));
+  memory[4][8] = 9;
+  CHECK(!eval(s, "new Uint8Array(moved)[8] + moved.byteLength", &out) && is_number(out, 4105));
   ljs_gc(s);
   for (char *p; (p = ljs_released(s));) seen[(p - memory[0]) / 4096]++;
   for (int i = 0; i < 8; i++) CHECK(seen[i] == (i == 1 || i == 2));
   CHECK(!eval(s, "part[0] + new Uint8Array(copy)[7]", &out) && is_number(out, 5));
-  CHECK(!eval(s, "views = part = copy = 0", NULL) && !eval(s, "0", NULL));
+  CHECK(!eval(s, "views = part = copy = moved = 0", NULL) && !eval(s, "0", NULL));
   ljs_gc(s);
   for (char *p; (p = ljs_released(s));) seen[(p - memory[0]) / 4096]++;
   for (int i = 0; i < 8; i++) CHECK(seen[i] == 1);
@@ -398,6 +400,19 @@ static void inlining(void) {
     "function reads(n) { const o = new A; let bad = 0; for (let i = 0; i < n; i++) if (o.read() !== -58) bad++; return bad }");
   CHECK(!eval(s, "stores(20000)", &out) && is_text(out, "40001 1543053824"));
   CHECK(!eval(s, "reads(20000)", &out) && is_number(out, 0));
+  ljs_free(s);
+}
+
+// A helper returns early in one arm of a condition while another arm is open.
+static void conditions(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "const count = (() => {\n"
+    "  const object = v => (typeof v === 'object' && v !== null) || typeof v === 'function';\n"
+    "  const small = v => (v === 1 && v !== null) || v === 2, test = v => object(v) && small ? 1 : 0, other = v => small(v) ? 1 : 0;\n"
+    "  return n => { let a = 0, b = 0; for (let i = 0; i < n; i++) { a += test({}) + test(test) - test(1); b += other(1) + other(2) - other(3) } return a + ' ' + b }\n"
+    "})()");
+  CHECK(!eval(s, "count(20000)", &out) && is_text(out, "40000 40000"));
   ljs_free(s);
 }
 
@@ -945,6 +960,10 @@ static void context(void) {
   CHECK(!eval(page, "__ljsAsyncContext().n", &out) && is_text(out, "a"));
   CHECK(!eval(s, "[new Proxy({}, {}), new Proxy(() => 1, {}), {}, [], 1, undefined].map(__ljsIsProxy).join()", &out) && is_text(out, "true,true,false,false,false,false"));
   CHECK(!eval(s, "__ljsIsProxy()", &out) && out.type == LJS_BOOLEAN && !out.number);
+  CHECK(!eval(page, "Reflect.setPrototypeOf(globalThis, {}) && globalThis instanceof Object", &out) && out.number);
+  ljs_fix_prototype(page);
+  CHECK(!eval(page, "Reflect.setPrototypeOf(globalThis, {}) || !Reflect.setPrototypeOf(globalThis, Object.getPrototypeOf(globalThis))", &out) && !out.number);
+  CHECK(!eval(s, "Reflect.setPrototypeOf(globalThis, {})", &out) && out.number);
   ljs_free(s);
 }
 
@@ -972,6 +991,11 @@ static void imports(void) {
   CHECK(is_text(out, "./more app:late undefined,RangeError,app:late,data:x main undefined,y main json"));
   CHECK(!eval(s, "log = []; __ljsImport = 0; get(import('data:x')); 0", NULL));
   CHECK(!eval(s, "log.join()", &out) && is_text(out, "TypeError"));
+  // A realm can have a loader of its own, and has its own modules.
+  ljs_module other = {"app:late", "export default 7", 0};
+  ljs_script *page = ljs_new_realm(s, "var log = []");
+  CHECK(!ljs_set_loader(page, some, &other));
+  CHECK(!eval(page, "import('app:late').then(m => log.push(m.default)); 0", NULL) && !eval(page, "log.join()", &out) && is_text(out, "7"));
   ljs_free(s);
 }
 
@@ -991,6 +1015,10 @@ static void *waiter(void *shared) {
   CHECK(!eval(s, "for (let i = 0; i < 1e5; i++) Atomics.add(a, 2, 1); Atomics.load(a, 0)", &out) && is_number(out, 7));
   ljs_free(s);
   return NULL;
+}
+
+static void count_wake(void *wakes) {
+  ++*(int *)wakes;
 }
 
 static void shared(void) {
@@ -1023,6 +1051,16 @@ static void shared(void) {
   CHECK(!eval(t, "all[4095]", &out) && is_number(out, 9));
   t = (ljs_free(t), sharing(m));
   CHECK(!eval(t, "a[2] + ' ' + buffer.byteLength", &out) && is_text(out, "200000 16"));
+  // Another script ends an asynchronous wait and wakes the host. Timeouts have a due time.
+  ljs_script *o = sharing(m);
+  int wakes = 0;
+  ljs_set_wake(t, count_wake, &wakes);
+  CHECK(isinf(ljs_next_event(t)));
+  CHECK(!eval(t, "var log = ''; Atomics.waitAsync(a, 3, 0, 50000).value.then(v => log += v); 0", &out));
+  CHECK(ljs_next_event(t) > 40000 && ljs_next_event(t) <= 50000 && !wakes);
+  CHECK(!eval(o, "Atomics.notify(a, 3)", &out) && is_number(out, 1) && wakes == 1 && !ljs_next_event(t));
+  CHECK(!ljs_poll(t, NULL) && isinf(ljs_next_event(t)) && !eval(t, "log", &out) && is_text(out, "ok"));
+  ljs_free(o);
   ljs_unshare(m);
   CHECK(!eval(t, "for (let i = 0; i < 2e4; i++) new SharedArrayBuffer(1 << 16); a[0]", &out) && is_number(out, 7));
   ljs_free(t);
@@ -1908,7 +1946,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},

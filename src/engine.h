@@ -94,6 +94,7 @@
 #define REALM_TRACE (WASM_FOUND + 8)  // struct realm_trace while a mark looks for dead shadow realms
 #define TIMERS_HEAD (WASM_FOUND + 16)
 #define TIMERS_TAIL (TIMERS_HEAD + 8)
+#define TIMER_DUE 8           // time of a timer record in the heap at TIMERS_HEAD
 #define TIMER_ID (TIMERS_TAIL + 8)
 #define RUN_VALUE (TIMER_ID + 8)
 #define RUN_MODULE (RUN_VALUE + 8)
@@ -180,9 +181,10 @@
 #define TASK_CONTEXT (DEBUG_STATE + 8)
 #define MAY_BLOCK (TASK_CONTEXT + 8) // root realm: nonzero if Atomics.wait works in all entries
 #define ANALYSIS (MAY_BLOCK + 8) // struct analysis of analyze.c, or 0 to compile
+#define GLOBAL_FIXED (ANALYSIS + 8) // nonzero if the prototype of globalThis can't change
 // 0 while Error.prototype.stack is an accessor. Else errors have an own stack: Tag+1, or
 // the function that makes its value.
-#define STACK_HOST (ANALYSIS + 16)
+#define STACK_HOST (GLOBAL_FIXED + 8)
 #define ANALYSIS_FLAGS 0
 #define ANALYSIS_ERROR 4 // ANALYSIS_ENUM and others, or 0
 #define ANALYSIS_DONE  8 // nonzero after the whole source

@@ -1060,8 +1060,10 @@ Linterp_fill_chain:
   strh w9,[x14]
   b Linterp_get_learn_done
 811:
+  // Only GetNamedOne needs the receiver. Do not keep other objects alive.
   mov w9,OP_GetNamedArray
   cmp x15,1
+  csel x10,xzr,x10,EQ
   b.EQ 82f
   mov w9,OP_GetNamedOne
   cmp x15,2

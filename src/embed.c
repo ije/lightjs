@@ -4,6 +4,7 @@
 #include "embed.h"
 #include "debug.h"
 #include "threads.h"
+#include <math.h>
 #include <alloca.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -733,6 +734,14 @@ int js_host_poll(ljs_script *s, const char **result, size_t mode) {
   return status;
 }
 
+double ljs_next_event(ljs_script *s) {
+  if (!s || s != ROOT(s)) return INFINITY;
+  if (WORD(s, JOBS_HEAD)) return 0;
+  double due = js_threads_due(s);
+  if (WORD(s, TIMERS_TAIL)) due = fmin(due, *(double *)(WORD(WORD(s, TIMERS_HEAD), 16) + TIMER_DUE));
+  return fmax(0, due - js_monotonic_now());
+}
+
 static size_t realm_bytes(ljs_script *s) {
   uintptr_t linear = WORD(s, POOL_START) + POOL_SPACE;
   size_t bytes = WORD(s, POOL_LIVE) + WORD(s, POOL_USED) + js_wasm_bytes(s);
@@ -907,6 +916,10 @@ int ljs_frame_eval(ljs_script *s, size_t frame, const char *source, size_t lengt
 
 void ljs_allow_wait(ljs_script *s, int on) {
   if (s) WORD(ROOT(s), MAY_BLOCK) = on != 0;
+}
+
+void ljs_fix_prototype(ljs_script *s) {
+  if (s) WORD(s, GLOBAL_FIXED) = 1;
 }
 
 int ljs_drain(ljs_script *s, ljs_value *out) {

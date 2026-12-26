@@ -51,6 +51,10 @@ int ljs_compile(ljs_script **script, const char *source, size_t *error_offset);
 int ljs_compile_script(ljs_script **script, const ljs_module *source, ljs_loader load,
                        void *context, size_t *error_offset);
 
+// Change the loader of a script or realm that has one, between entries. A new realm
+// starts with the loader of its main script, and has its own modules.
+int ljs_set_loader(ljs_script *script, ljs_loader load, void *context);
+
 // Compile the prelude with its own directives in the same global environment.
 int ljs_compile_script_with_prelude(ljs_script **script, const ljs_module *source, const char *prelude,
                                     ljs_loader load, void *context, size_t *error_offset);
@@ -215,6 +219,8 @@ void ljs_unshare(ljs_shared *shared);
 // realms of SCRIPT. Else they throw in all entries but ljs_run. Atomics.notify wakes
 // the waiters of all scripts that share the memory.
 void ljs_allow_wait(ljs_script *script, int on);
+// Object.setPrototypeOf(globalThis) and the like fail from now on, as for window in browsers.
+void ljs_fix_prototype(ljs_script *script);
 
 // With a host function, a realm also has these globals. The host can delete them.
 //   __ljsAsyncContext(context)  Set the async context and return the last one. An
@@ -321,6 +327,14 @@ int ljs_drain(ljs_script *script, ljs_value *out);
 // globalThis.__ljsUnhandledRejection(reason, promise), if there is one, for each
 // promise that was rejected without a handler, in the realm of the promise.
 
+// Milliseconds until ljs_poll has work for a started main script: 0 for now and
+// INFINITY without timers, timeouts, jobs and events. Then it has work again only
+// after an entry, a collection or a wake.
+double ljs_next_event(ljs_script *script);
+// Call WAKE when another thread adds an event, by Atomics.notify, ljs_resolve or
+// ljs_reject. It runs on that thread under a lock, so it must not use this API.
+void ljs_set_wake(ljs_script *script, void (*wake)(void *context), void *context);
+
 // Add a realm with its own globals to a started script while it is idle or a
 // host call waits. It shares the thread and event loop, and each entry above
 // except ljs_start takes it. PRELUDE is optional and runs first. To let it use the host
@@ -333,7 +347,8 @@ ljs_script *ljs_new_realm(ljs_script *script, const char *prelude);
 void ljs_gc(ljs_script *script);
 // Take one block of LJS_EXTERNAL memory that no script can reach any more, or
 // NULL if there is none. The host can then reuse or free it. Each buffer returns
-// its memory once, after a collection or after its script detached it. The engine
+// its memory once, after a collection or after its script detached it. transfer() without
+// a new length moves the memory to the new buffer. The engine
 // also collects on its own, so check this from time to time without ljs_gc too.
 void *ljs_released(ljs_script *script);
 // Live bytes at the last collection plus the memory opened since then, for all
