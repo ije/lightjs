@@ -359,6 +359,10 @@ static void ropes(void) {
   CHECK(!eval(s, "BigInt(long) === BigInt(x + x) && 1n < long && BigInt.asUintN(8, long) === BigInt.asUintN(8, x + x)", &out));
   CHECK(out.type == LJS_BOOLEAN && out.number == 1);
   CHECK(!eval(s, "try { BigInt(bad) } catch (e) { e.name }", &out) && is_text(out, "SyntaxError"));
+  // The number 0 is not the open string, which has zero bits when there is none.
+  CHECK(!eval(s, "function zero(n) { let s, t = 'T', u = ''; for (let i = 0; i < n; i++) { s = i % 5 - 2; s += i + 0.5 + `x${t.slice(i % 9, i % 9 + 4)}` + i;"
+    "t += 'c' + i; u += String.fromCharCode(97 + i % 26); if (typeof u != 'string') u += '' } return u.length } [zero(3), zero(150), zero(150)].join()", &out)
+    && is_text(out, "3,150,150"));
   ljs_free(s);
 }
 

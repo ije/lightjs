@@ -164,6 +164,8 @@ Ljoin_values:
   ld(B,P,0)
   minus(P,8)
   minus(K,1)
+  // The number 0 has the bits of no open string.
+  jz(B,1f)
   ld(D,S,APPEND_OPEN)
   cmp D,B
   ne 1f
