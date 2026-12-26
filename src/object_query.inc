@@ -635,6 +635,13 @@ Lset_proto:
   plus(C,OBJECT_PROTO)
   cmp B,C
   eq 5f
+  mov C,S
+  plus(C,GLOBAL_THIS)
+  cmp B,C
+  ne 21f
+  ld(C,S,GLOBAL_FIXED)
+  jnz(C,5f)
+21:
   mov C,E
 3:
   cmp C,A

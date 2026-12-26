@@ -279,13 +279,15 @@ static void external(void) {
   }
   ljs_gc(s);
   CHECK(!ljs_released(s) && !eval(s, "views.map(v => v[7]).join('')", &out) && is_text(out, "01234567"));
-  // Unreachable, detached, and still in use through another view.
-  CHECK(!eval(s, "views[1] = 0; var copy = views[2].buffer.transfer(); var part = views[3].subarray(7); views[3] = 0; 0", &out));
+  // Unreachable, detached, still in use through another view, and moved to another buffer.
+  CHECK(!eval(s, "views[1] = 0; var copy = views[2].buffer.transfer(2048); var part = views[3].subarray(7); views[3] = 0; var moved = views[4].buffer.transfer(); views[4].length", &out) && is_number(out, 0));
+  memory[4][8] = 9;
+  CHECK(!eval(s, "new Uint8Array(moved)[8] + moved.byteLength", &out) && is_number(out, 4105));
   ljs_gc(s);
   for (char *p; (p = ljs_released(s));) seen[(p - memory[0]) / 4096]++;
   for (int i = 0; i < 8; i++) CHECK(seen[i] == (i == 1 || i == 2));
   CHECK(!eval(s, "part[0] + new Uint8Array(copy)[7]", &out) && is_number(out, 5));
-  CHECK(!eval(s, "views = part = copy = 0", NULL) && !eval(s, "0", NULL));
+  CHECK(!eval(s, "views = part = copy = moved = 0", NULL) && !eval(s, "0", NULL));
   ljs_gc(s);
   for (char *p; (p = ljs_released(s));) seen[(p - memory[0]) / 4096]++;
   for (int i = 0; i < 8; i++) CHECK(seen[i] == 1);
@@ -883,6 +885,10 @@ static void context(void) {
   CHECK(!eval(page, "__ljsAsyncContext().n", &out) && is_text(out, "a"));
   CHECK(!eval(s, "[new Proxy({}, {}), new Proxy(() => 1, {}), {}, [], 1, undefined].map(__ljsIsProxy).join()", &out) && is_text(out, "true,true,false,false,false,false"));
   CHECK(!eval(s, "__ljsIsProxy()", &out) && out.type == LJS_BOOLEAN && !out.number);
+  CHECK(!eval(page, "Reflect.setPrototypeOf(globalThis, {}) && globalThis instanceof Object", &out) && out.number);
+  ljs_fix_prototype(page);
+  CHECK(!eval(page, "Reflect.setPrototypeOf(globalThis, {}) || !Reflect.setPrototypeOf(globalThis, Object.getPrototypeOf(globalThis))", &out) && !out.number);
+  CHECK(!eval(s, "Reflect.setPrototypeOf(globalThis, {})", &out) && out.number);
   ljs_free(s);
 }
 
@@ -910,6 +916,11 @@ static void imports(void) {
   CHECK(is_text(out, "./more app:late undefined,RangeError,app:late,data:x main undefined,y main json"));
   CHECK(!eval(s, "log = []; __ljsImport = 0; get(import('data:x')); 0", NULL));
   CHECK(!eval(s, "log.join()", &out) && is_text(out, "TypeError"));
+  // A realm can have a loader of its own, and has its own modules.
+  ljs_module other = {"app:late", "export default 7", 0};
+  ljs_script *page = ljs_new_realm(s, "var log = []");
+  CHECK(!ljs_set_loader(page, some, &other));
+  CHECK(!eval(page, "import('app:late').then(m => log.push(m.default)); 0", NULL) && !eval(page, "log.join()", &out) && is_text(out, "7"));
   ljs_free(s);
 }
 

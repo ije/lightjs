@@ -918,6 +918,10 @@ void ljs_allow_wait(ljs_script *s, int on) {
   if (s) WORD(ROOT(s), MAY_BLOCK) = on != 0;
 }
 
+void ljs_fix_prototype(ljs_script *s) {
+  if (s) WORD(s, GLOBAL_FIXED) = 1;
+}
+
 int ljs_drain(ljs_script *s, ljs_value *out) {
   if (out) *out = (ljs_value){0};
   if (!ready(s)) return LJS_INVALID;

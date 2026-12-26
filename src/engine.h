@@ -181,6 +181,7 @@
 #define TASK_CONTEXT (DEBUG_STATE + 8)
 #define MAY_BLOCK (TASK_CONTEXT + 8) // root realm: nonzero if Atomics.wait works in all entries
 #define ANALYSIS (MAY_BLOCK + 8) // struct analysis of analyze.c, or 0 to compile
+#define GLOBAL_FIXED (ANALYSIS + 8) // nonzero if the prototype of globalThis can't change
 #define ANALYSIS_FLAGS 0
 #define ANALYSIS_ERROR 4 // ANALYSIS_ENUM and others, or 0
 #define ANALYSIS_DONE  8 // nonzero after the whole source
