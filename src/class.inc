@@ -544,11 +544,13 @@ Lderived_body:
   ld(C,K,RECEIVER)
   st(C,B,-8)
 #ifdef __aarch64__
-  // A shaped receiver has no room for new.target, so keep it here.
+  // A shaped receiver has no room for new.target, so keep it here. It can
+  // also be a native constructor, which has the lowest tag.
   eor x9,C,OBJECT_TAG
   ldr x9,[x9,8]
   ldr x10,[S,NEW_TARGET]
-  cmp x9,FUNCTION_TAG
+  mov x11,Tag
+  cmp x9,x11
   csel x9,x9,x10,HS
   str x9,[B,-16]
 #else
@@ -556,7 +558,7 @@ Lderived_body:
   mov C,[C+OBJ_KIND]
   push C
   shr C,48
-  cmp C,(FnTag>>48)&65535
+  cmp C,(Tag>>48)&65535
   pop C
   cmovb C,[S+NEW_TARGET]
   mov [B-16],C
@@ -809,6 +811,15 @@ Linvoke_ctor:
   tagged D,Object
   cmp C,D
   ne 1f
+  // Object as its own new.target converts its argument.
+  ld(C,R,8)
+  untag C
+  ld(C,C,OBJ_KIND)
+  cmp C,D
+  ne 2f
+  invoke(Ldispatch)
+  leave
+2:
   ld(A,R,8)
   leave
 1:

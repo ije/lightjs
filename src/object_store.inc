@@ -108,6 +108,10 @@ Lshape_root_check:
   str x10,[D,OBJ_KIND]
   add D,D,H
   str A,[D,24]
+  and x9,x10,0xffffffffffff
+  str x30,[SP]
+  bl Lfact_join
+  ldr x30,[SP]
   mov D,0
   add SP,SP,16
   ret
@@ -491,6 +495,8 @@ Lshape_lookup:
   stp x10,x11,[T,32]
   stp G,D,[T,48]
 7:
+  and x9,G,0xffffffffffff
+  bl Lfact_join
   str G,[C,OBJ_KIND]
   add C,C,F
   str A,[C,OBJ_HEADER]
@@ -507,6 +513,8 @@ Lshape_widen:
   eq Lshape_lookup
   stp B,E,[sp,-32]!
   stp x9,D,[sp,16]
+  mov x9,E
+  bl Lfact_unstable
   mov x9,H
   mov D,E
   bl Lshape_rebase
@@ -574,10 +582,12 @@ Lshape_outline:
 Lshape_append:
   ldr x11,[C,OBJ_HEADER]
 3:
+  mov x9,G
   mov H,OUTLINE_TAG
   orr G,G,H
   str G,[C,OBJ_KIND]
   str A,[x11,F]
+  bl Lfact_join
   mov D,0
   leave
 
@@ -635,10 +645,42 @@ Lshape_child:
 6:
   cmp H,0x1000000-8192
   hs Lshape_full
+  // Fields of other realms and of the wide tree have no facts.
+  ldr H,[S,REALM_ROOT]
+  add x11,S,SHAPE_ROOTS
+  add x11,x11,SHAPE_WIDE_ROOT
+  cmp x9,x11
+  ccmp H,S,0,NE
+  mov x10,FACT_FIELDS*8
+  ccmp F,x10,2,EQ
+  mov x11,FACT_ANY
+  csel x11,xzr,x11,LO
+  // Stores to private fields do not join.
+  lsr x12,B,48
+  cbnz x12,61f
+  ldrb w12,[B]
+  cmp w12,HIDDEN_NAME
+  mov x12,FACT_ANY
+  csel x11,x12,x11,EQ
+61:
+  // A given up fact stays so. Copy what the parent knows.
+  ldr T,[E,SHAPE_GIVEN]
+  cmp E,x9
+  csel T,xzr,T,EQ
+  str T,[G],8
+  stp E,x11,[G],16
   ldr H,[E,-8]
   str x9,[G],8
   stp H,xzr,[G],16
   str G,[E,-8]
+  stp x9,x30,[sp,-16]!
+  mov x9,E
+  bl Lfact_unstable
+  cmp F,FACT_FIELDS*8
+  b.NE 9f
+  bl Lfact_drop
+9:
+  ldp x9,x30,[sp],16
   cmp F,MAX_SHAPE_FIELDS*8
   hs Lshape_vector
   mov H,0
@@ -856,6 +898,7 @@ Lput_data:
   b Lshape_extend
 3:
   str A,[D]
+  bl Lfact_slot
   leave
 1:
 #endif

@@ -875,6 +875,8 @@ Lsize_layout:
   b.HS 4f
   // Prototype defaults can become own data fields after construction.
   eor C,x15,OBJECT_TAG
+  lsr D,C,48
+  cbnz D,2f
   ldp C,D,[C]
   cbnz D,2f
 1:

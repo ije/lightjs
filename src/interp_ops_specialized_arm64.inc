@@ -163,8 +163,8 @@ interp_op SetNamedOutline,OP_SetNamedOutline
   b.NE Linterp_set_miss
   ldr x14,[x1,32]
   str ACC,[x14,x13]
-  add PC,PC,IC_SET
-  interp_next
+  mov x10,x13
+  b Linterp_store_fact
 interp_any BitOrAny,OP_BitOrAny,124
 interp_any BitAndAny,OP_BitAndAny,38
 interp_any BitXorAny,OP_BitXorAny,94

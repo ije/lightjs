@@ -71,5 +71,15 @@ Linterp_set_add:
   ldr w9,[x11,4]
   str x12,[x1,8]
   str ACC,[x1,x9]
+  mov x0,ACC
+  and x9,x12,0xffffffffffff
+  bl Lfact_join
+  add PC,PC,IC_SET
+  interp_next
+// The accumulator went to offset x10 of the fields of an object of kind x12.
+Linterp_store_fact:
+  mov x0,ACC
+  and x9,x12,0xffffffffffff
+  bl Lfact_store
   add PC,PC,IC_SET
   interp_next

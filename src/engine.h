@@ -180,38 +180,10 @@
 // that is current again while they run, or zero.
 #define TASK_CONTEXT (DEBUG_STATE + 8)
 #define MAY_BLOCK (TASK_CONTEXT + 8) // root realm: nonzero if Atomics.wait works in all entries
-#define ANALYSIS (MAY_BLOCK + 8) // struct analysis of analyze.c, or 0 to compile
-#define GLOBAL_FIXED (ANALYSIS + 8) // nonzero if the prototype of globalThis can't change
+#define GLOBAL_FIXED (MAY_BLOCK + 8) // nonzero if the prototype of globalThis can't change
 // 0 while Error.prototype.stack is an accessor. Else errors have an own stack: Tag+1, or
 // the function that makes its value.
 #define STACK_HOST (GLOBAL_FIXED + 8)
-#define ANALYSIS_FLAGS 0
-#define ANALYSIS_ERROR 4 // ANALYSIS_ENUM and others, or 0
-#define ANALYSIS_DONE  8 // nonzero after the whole source
-#define ANALYSIS_TRY   16 // stack to restore when a syntax error only ends Lparse_try
-#define ANALYSIS_FIELD 24 // first class field that ANALYSIS_ASSIGN can't erase, or 0
-// The flags are the LJS_ANALYZE_* of lightjs.h.
-#define ANALYSIS_TYPESCRIPT 1
-#define ANALYSIS_ASSIGN 4
-// TypeScript that needs generated code
-#define ANALYSIS_ENUM          1
-#define ANALYSIS_NAMESPACE     2
-#define ANALYSIS_PROPERTY      3
-#define ANALYSIS_IMPORT_EQUALS 4
-#define ANALYSIS_EXPORT_EQUALS 5
-#define ANALYSIS_DECORATOR     6 // of a parameter
-// These are not from the parser.
-#define ANALYSIS_ASSERTION     7
-#define ANALYSIS_MEMORY        8
-#define ANALYSIS_NOT_MODULE    9
-// How to erase a range.
-#define ERASED_TYPE      1
-#define ERASED_AS        2 // ends an expression
-#define ERASED_STATEMENT 3
-#define ERASED_MEMBER    4
-#define ERASED_MODIFIER  5
-#define ERASED_ASSERTION 6 // <T> before its operand
-#define ERASED_SPECIFIER 7 // with the comma after it
 #define DEBUG_FLAGS 0    // struct debug: a byte for each site, nonzero to stop there
 #define DEBUG_ACTIVE 8   // 32 bits, nonzero to stop at the next site
 #define DEBUG_THROWS 12  // 32 bits, nonzero to stop at exceptions
@@ -674,6 +646,17 @@
 #define SHAPE_TAG 0x05a0000000000000
 #define OUTLINE_KIND 0x5a2
 #define OUTLINE_TAG 0x05a2000000000000
+#define SHAPE_PARENT -40 // layouts below a root, see object_facts.inc
+#define SHAPE_FACT -32
+#define SHAPE_GIVEN -48 // a bit per field whose fact is known to be FACT_ANY
+#define FACT_FIELDS 32 // longer layouts have no facts, a store walks the parents
+#define FACT_LAYOUT 0x0fffffffffffffff
+#define FACT_ANY 0x1000000000000000       // values of any kind
+#define FACT_ANY_BIT 60
+#define FACT_UNSTABLE 0x2000000000000000  // objects leave this layout
+#define FACT_UNSTABLE_BIT 61
+#define FACT_WATCHED 0x4000000000000000   // code depends on this layout
+#define FACT_WATCHED_BIT 62
 #define ACCESSOR    1
 #define WRITABLE    2
 #define ENUMERABLE  4
@@ -817,14 +800,12 @@
 
 #define REVOKER 3664  // 64 bytes: descriptor of the functions that revoke a proxy
 #define MODULE_HOST 3736 // struct module_host
-#define HOST_JSX 88
 #define MODULE_ROOT 3744
 #define MODULE_CURRENT 3752
 #define MODREC_HOST 8
 #define MODREC_META 72
 #define MODREC_TYPE 144
 #define MODREC_ASYNC 136
-#define MODREC_JSX 280 // hidden names of the JSX runtime that the module uses
 #define MODULE_BASE 3760
 #define MODULE_LAST 3768
 #define MODULE_ORDER 3776 // counts modules that evaluate asynchronously
@@ -1161,9 +1142,7 @@ _\name:
 #define INTERP_PC         0x17d8  // bytecode pc of the innermost frame at its last call out
 #define GEN_HANDLERS      0x17e0  // try ranges of the current function: base, next
 #define GEN_HANDLER_POS   0x17e8
-#define PARSE_NO_IN       0x17f0  // tokens that end the expression (NO_IN_*)
-#define NO_IN_FOR         1       // in, while parsing a for-init
-#define NO_IN_COLON       2       // a colon after ), in a conditional or a case
+#define PARSE_NO_IN       0x17f0  // nonzero while parsing a for-init: in ends the expression
 #define GEN_LABELS        0x17f8  // labels for the next loop or switch record
 #define RT_DISPATCH       0x1800 // interpreter entries for machine code
 #define RT_RETURN         0x1808
@@ -1273,7 +1252,6 @@ _\name:
 #define JIT_TABLE         INSTANCE_RUNS // x64: constants and routines of machine code, up to SHORT_VIEWS
 #define CTOR_CACHE        0x1a00   // 16 weak {callee, epoch, descriptor, prototype} rows
 #define NAME_SLOTS        65536    // the table grows when it is half full
-#define ANALYSIS_NAME_SLOTS 1024
 #define ARENA_SCRATCH     0x4000000  // decoded strings past the arena end
 #define ARENA_WIDE        0x1000000  // then constants that LdaWide loads
 #define ARENA_RANGES      0x4000000  // then try ranges, and finally targets from the end

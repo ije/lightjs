@@ -60,6 +60,7 @@ Lthrow_type_error_hop:
 #include "iteration.inc"
 #include "destructuring.inc"
 #include "object.inc"
+#include "object_facts.inc"
 #include "realm.inc"
 #include "gc.inc"
 #include "object_methods.inc"

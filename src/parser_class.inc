@@ -56,9 +56,6 @@ Lparse_class_body:
   invoke(Lparse_decorators)
   st(A,R,AST_CLASS_DECORATORS)
   cmp K,TOK_CLASS
-  eq 10f
-  invoke(Lparse_type_head)
-  cmp A,3
   ne Lcompile_reject
 10:
   take(A,B)
@@ -70,11 +67,6 @@ Lparse_class_body:
   st(D,C,FUNC_FLAGS)
   imm(B,0)
   keep(B,A)
-  cmp K,TOK_CLASS
-  eq 101f
-  // abstract class
-  invoke(Lparse_erase_next)
-101:
   invoke(Llex_next)
   ld(B,SP,8)
   cmp K,TOK_NAME
@@ -84,13 +76,7 @@ Lparse_class_body:
 1:
   ld(A,S,TOK_VALUE)
   ld32(c,A,NAME_STRICT)
-  jz(C,102f)
-  // An anonymous class can start with its implements clause.
-  jnz(B,Lcompile_reject)
-  parse_word Limplements_word
-  ne Lcompile_reject
-  jump 2f
-102:
+  jnz(C,Lcompile_reject)
   st(A,R,AST_D)
   jz(B,11f)
   invoke(Lparse_ident)
@@ -104,7 +90,6 @@ Lparse_class_body:
 11:
   invoke(Llex_next)
 2:
-  invoke(Lparse_type_list)
   imm(A,SCOPE_BLOCK)
   invoke(Lparse_scope_open)
   cmp K,TOK_EXTENDS
@@ -112,14 +97,7 @@ Lparse_class_body:
   invoke(Llex_next)
   invoke(Lparse_call)
   st(A,R,AST_CLASS_HERITAGE)
-  invoke(Lparse_type_list)
 21:
-  cmp K,TOK_NAME
-  ne 22f
-  parse_word Limplements_word
-  ne Lcompile_reject
-  invoke(Lparse_type_names)
-22:
   // Private names are visible throughout the body, excluding heritage.
   imm(A,SCOPE_BLOCK)
   invoke(Lparse_scope_open)
@@ -132,19 +110,6 @@ Lparse_class_next:
   invoke(Llex_next)
   jump Lparse_class_next
 31:
-  typescript 312f
-  cmp K,64
-  eq 312f
-  ld(C,S,TOK_START)
-  keep(C,C)
-  addr(C,Lts_member)
-  invoke(Lparse_try)
-  take(C,D)
-  jz(A,312f)
-  imm(D,ERASED_MEMBER)
-  invoke(Lanalysis_erase)
-  jump Lparse_class_next
-312:
   parse_node AST_PROPERTY,48
   cmp K,64
   ne 311f
@@ -156,18 +121,6 @@ Lparse_class_next:
 311:
   ld(B,S,TOK_START)
   keep(B,A)
-  cmp K,TOK_NAME
-  ne 4f
-  imm(A,0)
-  invoke(Lparse_modifiers)
-  mov B,A
-  mask(B,MODIFIER_SEEN_ABSTRACT)
-  jnz(B,Lparse_class_erased)
-  // The method prefix replaces this later.
-  ld(B,SP,8)
-  st(A,B,AST_B)
-  ld(B,S,TOK_START)
-  st(B,SP,0)
   // A bare static before a key is a modifier.
   cmp K,TOK_NAME
   ne 4f
@@ -183,23 +136,17 @@ Lparse_class_next:
   ld(A,SP,8)
   st(B,A,AST_A)
   invoke(Llex_next)
-  invoke(Lparse_member_type)
-  ld(B,SP,8)
-  ld(C,B,AST_B)
-  imm(D,0)
-  st(D,B,AST_B)
   cmp K,40
   eq Lparse_class_member
-  jnz(A,Lparse_class_field)
   cmp K,61
   eq Lparse_class_field
   cmp K,59
   eq Lparse_class_field
   cmp K,125
   eq Lparse_class_field
+  ld(B,SP,8)
   cmp K,123
   ne 32f
-  jnz(C,Lcompile_reject)
   ld(C,B,AST_D)
   jnz(C,Lcompile_reject)
   imm(C,12)
@@ -214,26 +161,11 @@ Lparse_class_next:
   invoke(Lparse_function)
   jump Lparse_class_append
 32:
-  // Only an access modifier can precede static, and none can follow except
-  // override and readonly.
-  cmp C,MODIFIER_ACCESS
-  hi Lcompile_reject
   imm(C,8)
   st(C,B,AST_C)
-  imm(A,MODIFIER_ABSTRACT)
-  invoke(Lparse_modifiers)
   ld(B,S,TOK_START)
   st(B,SP,0)
 4:
-  cmp K,91
-  ne 42f
-  // [key: K]: T
-  ld(B,S,TOK_START)
-  imm(A,1)
-  invoke(Lparse_peek_at)
-  cmp A,58
-  eq Lparse_class_index
-42:
   invoke(Lparse_method_prefix)
   ld(B,SP,8)
   st(A,B,AST_B)
@@ -242,15 +174,12 @@ Lparse_class_next:
   st(A,B,AST_A)
   keep(C,C)
   invoke(Llex_next)
-  invoke(Lparse_member_type)
   take(C,D)
   cmp K,40
   eq 5f
   ld(B,SP,8)
   ld(B,B,AST_B)
   jnz(B,Lcompile_reject)
-  // get: T is a field, whatever starts the next line.
-  jnz(A,Lparse_class_field)
   jz(C,Lparse_class_field)
   cmp K,61
   eq Lparse_class_field
@@ -270,7 +199,6 @@ Lparse_class_next:
   ld(B,SP,8)
   st(A,B,AST_A)
   invoke(Llex_next)
-  invoke(Lparse_member_type)
   cmp K,40
   eq Lcompile_reject
   jump 5f
@@ -402,26 +330,6 @@ Lparse_class_field:
   invoke(Lparse_function)
   ld(B,A,AST_A)
   st(B,R,AST_A)
-  jump Lparse_class_next
-Lparse_class_index:
-  take(B,A)
-  ld(A,A,AST_D)
-  jnz(A,Lcompile_reject)
-  keep(B,B)
-  invoke(Lparse_group)
-  cmp K,58
-  ne Lcompile_reject
-  invoke(Lparse_annotation)
-  invoke(Lparse_semicolon)
-  take(C,D)
-  imm(D,ERASED_MEMBER)
-  invoke(Lanalysis_erase)
-  jump Lparse_class_next
-Lparse_class_erased:
-  take(B,A)
-  ld(A,A,AST_D)
-  jnz(A,Lcompile_reject)
-  invoke(Lparse_erased_member)
   jump Lparse_class_next
 Lparse_class_member:
   ld(B,SP,0)
