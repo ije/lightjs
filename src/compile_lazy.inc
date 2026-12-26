@@ -123,26 +123,6 @@ Lcompile_lazy_install:
 #endif
   jump Linterp_enter
 
-// Skip the annotation at the colon K. Enter the keywords of types first,
-// unless an earlier annotation did.
-Lcompile_lazy_type:
-  entry
-  keep(P,K)
-  addr(P,Llex_type_keywords)
-  plus(P,2)
-  st(P,S,TOK_START)
-  byte(k,P,0)
-  invoke(Llex_name)
-  take(P,K)
-  ld(A,S,TOK_VALUE)
-  ld32(a,A,NAME_TOKEN)
-  cmp A,TOK_TYPEOF
-  eq 1f
-  invoke(Llex_enter_type_keywords)
-1:
-  invoke(Lparse_annotation)
-  leave
-
 // Script functions accepted by Lparse_preparse_body have simple parameters,
 // no captures and no references to their own name. Stop at the closing brace
 // without reading the next token in the enclosing script.
@@ -170,18 +150,7 @@ Lcompile_lazy_body:
   ne 1f
   invoke(Llex_next)
 1:
-  invoke(Lparse_type_list)
   parse_expect 40
-  cmp K,TOK_THIS
-  ne 2f
-  invoke(Llex_next)
-  cmp K,58
-  ne 11f
-  invoke(Lcompile_lazy_type)
-11:
-  cmp K,44
-  ne 3f
-  invoke(Llex_next)
 2:
   cmp K,41
   eq 3f
@@ -191,14 +160,6 @@ Lcompile_lazy_body:
   imm(B,0)
   invoke(Lparse_declare)
   invoke(Llex_next)
-  cmp K,63
-  ne 21f
-  invoke(Llex_next)
-21:
-  cmp K,58
-  ne 22f
-  invoke(Lcompile_lazy_type)
-22:
   cmp K,44
   ne 3f
   invoke(Llex_next)
@@ -207,10 +168,6 @@ Lcompile_lazy_body:
   ld(A,R,FUNC_NLOCALS)
   st(A,R,FUNC_NPARAMS)
   parse_expect 41
-  cmp K,58
-  ne 31f
-  invoke(Lcompile_lazy_type)
-31:
   parse_expect 123
   // The preparse proved each statement is an assignment expression
   // or the final return. No directives, declarations or labels remain.

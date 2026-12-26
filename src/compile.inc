@@ -95,11 +95,6 @@ Lcompile_functions:
   st(A,S,ARENA)
   mov J,A
   imm(B,NAME_SLOTS)
-  ld(A,S,ANALYSIS)
-  jz(A,1f)
-  // Most modules are small, and each page that the table uses costs time.
-  imm(B,ANALYSIS_NAME_SLOTS)
-1:
   invoke(Lcompile_arena_setup)
   mov A,S
   system(js_debug_source)
@@ -131,13 +126,6 @@ Lcompile_functions:
   leave
 Lcompile_eval_conflict:
 Lcompile_reject:
-  ld(A,S,ANALYSIS)
-  jz(A,1f)
-  ld(A,A,ANALYSIS_TRY)
-  jz(A,1f)
-  mov SP,A
-  jump Lparse_try_failed
-1:
   imm(R,-1)
   jump Lcompile_abort
 Lcompile_limit:
@@ -193,9 +181,6 @@ Lcompile_abort:
 2:
   // The heap is rewound, so forget the keys interned since the start.
   ld(B,S,SAVED_HEAP)
-  // The script of an analysis goes away.
-  ld(A,S,ANALYSIS)
-  jnz(A,3f)
   ld(D,S,HEAP)
   .macro forget_keys table,slots
     mov C,S
@@ -219,7 +204,6 @@ Lcompile_abort:
 #ifdef __aarch64__
   forget_keys KEY_MORE,KEY_MORE_SLOTS
 #endif
-3:
   st(B,S,HEAP)
   ld(A,S,SAVED_NAME)
   st(A,S,NEXT_NAME)
