@@ -187,7 +187,16 @@ Ljoin_values:
   st(C,SP,JOIN_MODE)
   jump 2f
 1:
-  // Blocks are read back. That is slow in a new cell outside the caches.
+#ifndef __aarch64__
+  // Write where the next cell will be if there is room for any result.
+  // ARM64 is faster with the text in the cache.
+  ld(J,S,POOL_TOP)
+  mov R,J
+  plus(R,JOIN_BYTES)
+  ld(D,S,POOL_END)
+  cmp R,D
+  ls 2f
+#endif
   mov J,SP
   plus(J,JOIN_BUFFER)
   mov R,J
@@ -362,6 +371,8 @@ Ljoin_copy:
   hs 1f
   imm(B,32)
   reserve_cell 5f
+  cmp C,R
+  eq 2f
 3:
 #ifdef __aarch64__
   ldp q0,q1,[R]
@@ -372,6 +383,7 @@ Ljoin_copy:
   movdqu [C],xmm0
   movdqu [C+16],xmm1
 #endif
+2:
   imm(A,StrTag)
   bits(A,C)
   jump Ljoin_result
@@ -470,7 +482,8 @@ Ljoin_box:
   entry
   jump Lbox_result
 
-// Copy the text from R to its NUL at J, at least 32 bytes.
+// Copy the text from R to its NUL at J, at least 32 bytes. Go from the end
+// because the destination can lie 32 bytes behind R.
 // In: C = destination
 // Clobbers: B, D, v0
 Ljoin_move:
