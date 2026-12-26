@@ -65,13 +65,7 @@ Lopt_split:
   ldr x0,[CTX,OPT_DEPTH]
   cbz x0,2f
   ldr x0,[CTX,OPT_DESC]
-  ldr x1,[CTX,OPT_LIVE_DESC]
-  cmp x0,x1
-  b.EQ 2f
-  // Reuse the bytecode liveness pass for the inlinee. Snapshots still
-  // use the outer frame's live set at the call.
-  str x0,[CTX,OPT_LIVE_DESC]
-  bl Ljit_callee_live
+  bl Lopt_live_sets
   str x2,[CTX,OPT_LIVESETS]
 2:
   mov x0,1

@@ -66,8 +66,12 @@
 #define OPT_RESIZE   0x30a0  // bit 0 push/pop, bit 1 invariant dense array length
 #define OPT_FILTER_PC 0x30a8 // second jump in a short-circuit filter
 #define OPT_ELEMENTS 0x30b0  // common dense element form of this loop
-#define OPT_LIVE_DESC 0x30b8 // most recent inlinee with internal branches
-#define OPT_LIVESETS 0x30c0
+#define OPT_LIVE     0x30b8  // list of live sets of inlined functions
+#define OPT_LIVESETS 0x30c0  // those of the most recent one with internal branches
+#define LIVE_NEXT    0
+#define LIVE_DESC    8
+#define LIVE_WORDS   16      // per set, then the sets
+#define LIVE_BYTES   32
 #define OPT_CONTEXT  0x30c8  // calls and writes can change captured bindings
 #define OPT_BINDINGS 0x30f0  // hoist globals in a loop with no remaining calls
 #define OPT_DICTIONARY 0x30f8 // hoisted dictionary load, negated after a store

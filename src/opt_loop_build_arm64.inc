@@ -128,7 +128,7 @@ Lopt_child_start:
   b 4f
 5:
   ldr x0,[CTX,OPT_DESC]
-  bl Ljit_callee_live
+  bl Lopt_live_sets
   mov x14,0
 4:
   ldr x9,[CTX,OPT_CHILD]

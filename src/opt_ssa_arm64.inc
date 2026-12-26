@@ -54,6 +54,76 @@ Lopt_binary:
   mov w3,0
   b Lopt_node
 
+// Find the live registers of an inlined function, or scan it once per build.
+// In:  x0 = descriptor
+// Out: x1 = words per set, x2 = sets
+// Clobbers: flags
+// Preserves: all others
+Lopt_live_sets:
+  ldr x2,[CTX,OPT_LIVE]
+1:
+  cbz x2,2f
+  ldr x1,[x2,LIVE_DESC]
+  cmp x1,x0
+  b.EQ 3f
+  ldr x2,[x2,LIVE_NEXT]
+  b 1b
+3:
+  ldp x1,x2,[x2,LIVE_WORDS]
+  ret
+2:
+  stp x30,x0,[sp,-144]!
+  stp x3,x4,[sp,16]
+  stp x5,x6,[sp,32]
+  stp x7,x8,[sp,48]
+  stp x9,x10,[sp,64]
+  stp x11,x12,[sp,80]
+  stp x13,x14,[sp,96]
+  stp x15,x16,[sp,112]
+  str x17,[sp,128]
+  bl Ljit_callee_live
+  mov x4,x1
+  mov x5,x2
+  mov x0,LIVE_BYTES
+  bl Ljit_alloc
+  ldr x1,[CTX,OPT_LIVE]
+  ldr x2,[sp,8]
+  stp x1,x2,[x0,LIVE_NEXT]
+  stp x4,x5,[x0,LIVE_WORDS]
+  str x0,[CTX,OPT_LIVE]
+  mov x1,x4
+  mov x2,x5
+  ldr x17,[sp,128]
+  ldp x15,x16,[sp,112]
+  ldp x13,x14,[sp,96]
+  ldp x11,x12,[sp,80]
+  ldp x9,x10,[sp,64]
+  ldp x7,x8,[sp,48]
+  ldp x5,x6,[sp,32]
+  ldp x3,x4,[sp,16]
+  ldp x30,x0,[sp],144
+  ret
+
+// In:  x0 = descriptor, x5 = register count, x7 = resume position
+// Out: x12 = live set, x13 = count of registers to keep in any case
+// Clobbers: x1, x2, x4 and flags
+Lopt_frame_live:
+  str x30,[sp,-16]!
+  bl Lopt_live_sets
+  ldr x30,[sp],16
+  ldr x4,[x0,FNDESC_CODE]
+  sub x4,x7,x4
+  lsr x4,x4,1
+  mul x4,x4,x1
+  add x12,x2,x4,lsl 3
+  // Arguments have no operand in OP_SuperForward, which only a default
+  // constructor has. Other code can read them from the frame too.
+  ldr x13,[x0,FNDESC_NPARAMS]
+  ldr x4,[x0,FLAGS]
+  tst x4,DEFAULT_CTOR
+  csel x13,x13,x5,EQ
+  ret
+
 // Pure instructions can share an exit up to the next effect. Keep the
 // failing instruction separate from the place where execution resumes.
 // Reuse OPT_RESTART until the builder clears it (e.g. after a store).
@@ -85,8 +155,10 @@ Lopt_checkpoint:
   cbz x1,6f
   // Walk the saved maps from the outermost call inward. All homes are
   // relative to the original frame. Only the last accumulator is live.
-  stp x8,x9,[sp,-32]!
+  stp x8,x9,[sp,-64]!
   stp x10,x11,[sp,16]
+  stp x12,x13,[sp,32]
+  str x30,[sp,48]
   mov x9,x1
   ldr x8,[CTX,OPT_FRAME]
   add x8,x8,x9,lsl 5
@@ -142,6 +214,15 @@ Lopt_checkpoint:
   cmp w4,OP_RestArgs
   b.NE Lopt_fail
 29:
+  stp x0,x1,[sp,-32]!
+  str x2,[sp,16]
+  ldr x0,[CTX,OPT_DESC]
+  cbz x9,1f
+  ldur x0,[x8,-16]
+1:
+  bl Lopt_frame_live
+  ldr x2,[sp,16]
+  ldp x0,x1,[sp],32
   // Bit 0 of the resume position marks a frame entered through f.call.
   opt_forwarded x2,4
   cinc x7,x7,EQ
@@ -197,6 +278,14 @@ Lopt_checkpoint:
   mov x4,0
   cbz x5,41f
 3:
+  cmp x4,x13
+  b.LO 31f
+  // A dead temporary would keep the overflow check of a truncated sum.
+  lsr x6,x4,6
+  ldr x6,[x12,x6,lsl 3]
+  lsr x6,x6,x4
+  tbz x6,0,4f
+31:
   ldr w6,[x10,x4,lsl 2]
   cbz w6,4f
   add x7,x11,x4
@@ -210,8 +299,10 @@ Lopt_checkpoint:
   b.LO 3b
 41:
   cbnz x9,20b
+  ldr x30,[sp,48]
+  ldp x12,x13,[sp,32]
   ldp x10,x11,[sp,16]
-  ldp x8,x9,[sp],32
+  ldp x8,x9,[sp],64
   cbz x24,5f
   add x2,x0,x1,lsl 3
   stp wzr,w24,[x2,SNAP_ENTRIES]
@@ -438,6 +529,7 @@ Lopt_build:
   ldr x0,[CTX,JIT_OPT]
 #endif
 Lopt_rebuild:
+  str xzr,[CTX,OPT_LIVE]
   str xzr,[CTX,OPT_DEFER]
   str xzr,[CTX,OPT_GETTER]
   str xzr,[CTX,OPT_ACCESS]
