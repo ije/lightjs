@@ -109,7 +109,7 @@ Larray_names_end:
 #define ARRAY_METHOD_VIEW 176
 #define ARRAY_METHOD_FRAME 192
 // The fields of a sort that it shares with other methods
-#define SORT_TEXT  ARRAY_METHOD_Z    // 1: numbers are sorted as strings
+#define SORT_UNDEFINED ARRAY_METHOD_Z // number of undefined values
 #define SORT_CHECK ARRAY_METHOD_ITEM // test in this pass, see SORT_*
 #define SORT_TEST  ARRAY_METHOD_N    // test that waits for a comparison
 #define SORT_HITS  ARRAY_METHOD_STEP // pairs of this pass that passed it
@@ -436,3 +436,4 @@ Larray_done:
 #include "array_methods_write.inc"
 #include "array_methods_splice.inc"
 #include "array_methods_join_sort.inc"
+#include "array_sort_text.inc"

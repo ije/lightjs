@@ -421,6 +421,13 @@ Lopt_check_object:
   ldr w1,[CTX,OPT_ELEMENTS]
   cbnz w1,31f
   tbz w0,7,30f
+  // The loops of sort alternate between known doubles and any values.
+  ldr x0,[CTX,OPT_DESC]
+  ldr x0,[x0,FLAGS]
+  tbz x0,HOSTED_SHIFT,37f
+  opt_emit and x17,x17,~DOUBLE_ELEMENTS
+  opt_emit str x17,[x16,8]
+37:
   // Stores in the loop can then fill holes without a check.
   opt_emit tst x17,-SEALED_FLAG
   opt_guard NE

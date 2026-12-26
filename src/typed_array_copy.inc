@@ -288,39 +288,6 @@ Ltyped_move:
   system(memmove)
   leave
 
-// Map IEEE signs into unsigned order. -0 precedes +0, canonical NaN is last.
-Ltyped_compare:
-  big_test A,B
-  ne 1f
-  mov B,A
-  mov A,C
-  imm(C,62)
-  invoke(Lbinary)
-  tagged B,3
-  cmp A,B
-  eq Larray_sort_right
-  jump Larray_sort_left
-1:
-  imm(B,0x8000000000000000)
-  imm(D,-1)
-  cmp A,B
-  lo 1f
-  xorq(A,D)
-  jump 2f
-1:
-  bits(A,B)
-2:
-  cmp C,B
-  lo 3f
-  xorq(C,D)
-  jump 4f
-3:
-  bits(C,B)
-4:
-  cmp A,C
-  hi Larray_sort_right
-  jump Larray_sort_left
-
 // Extract the low 64 bits of a signed or unsigned BigInt.
 Ltyped_big_raw:
   entry
