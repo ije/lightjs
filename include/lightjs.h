@@ -300,8 +300,9 @@ size_t ljs_heap_bytes(ljs_script *script);
 // Debugger, for started scripts.
 
 // With ON, the main scripts that this thread compiles from now on have debug code,
-// also in their modules, realms and later scripts. Such code stops at statements,
-// runs without the JIT, and keeps its variables and source text until ljs_free.
+// also in their modules, realms and later scripts. Such code can stop at statements
+// and keeps its source text until ljs_free. It leaves the JIT only while it can stop:
+// with a breakpoint, a pause on exceptions, a `debugger` statement, a step or ljs_pause.
 void ljs_set_debug(int on);
 
 // When debug code stops, the entry returns LJS_PAUSED. Until ljs_continue, the host
