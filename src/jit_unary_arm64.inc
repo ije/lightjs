@@ -57,7 +57,7 @@ Ljit_type_test:
   mov w2,0
   ldr w3,[sp,16]
   jit_rrr mov x0,x0
-  far_addr x2,Linterp_jit_type
+  adr x2,Linterp_jit_type
   mov w1,17
   bl Ljit_imm
   jit_emit blr x17
@@ -163,7 +163,7 @@ Ljit_instance:
   jit_emit b.HS .+36
   jit_emit ldp x23,x30,[x16,8]
   mov w1,16
-  far_addr x2,Lproxy_marker
+  adr x2,Lproxy_marker
   bl Ljit_lit64
   jit_emit cmp x23,x16
   // A direct match skips both the proxy exit and the next iteration.
@@ -343,12 +343,12 @@ Ljit_op_Unary:
   str x30,[sp,-16]!
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isnum
-  far_addr x1,Lnumber_type
+  adr x1,Lnumber_type
   cbnz w0,2f
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isbool
   cbz w0,4f
-  far_addr x1,Lbool_type
+  adr x1,Lbool_type
 2:
   mov x0,StrTag
   orr x1,x1,x0
@@ -362,7 +362,7 @@ Ljit_op_Unary:
   mov w1,16
   mov w2,0
   jit_rrr mov x0,x0
-  far_addr x2,Linterp_jit_typeof
+  adr x2,Linterp_jit_typeof
   mov w1,17
   bl Ljit_imm
   jit_emit blr x17

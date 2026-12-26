@@ -53,7 +53,7 @@ Linterp_get_typed_info:
   b.EQ 1f
   b.HI 2f
   ldp x10,x9,[x1,TYPED_KIND]
-  far_addr x11,Ltyped_sizes
+  adr x11,Ltyped_sizes
   sub x10,x10,Float16View
   ldrb w11,[x11,x10]
   mul x9,x9,x11

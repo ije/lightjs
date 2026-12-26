@@ -129,7 +129,7 @@ Ljit_op_LdaConst:
   mov w1,0
   bl Ljit_argslot
   mov w1,16
-  far_addr x2,Lflatten
+  adr x2,Lflatten
   bl Ljit_imm
   jit_emit blr x16
   bl Ljit_restore
@@ -355,7 +355,7 @@ Ljit_undefined:
   tst x0,0xffff800000000000
   b.NE 1f
   stp x30,x4,[sp,-16]!
-  far_addr x1,Lundefined
+  adr x1,Lundefined
   system(strcmp)
   ldp x30,x4,[sp],16
   cmp w0,0

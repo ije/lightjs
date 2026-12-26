@@ -265,7 +265,7 @@ Ljit_op_GetPrivate:
   ldr x0,[CTX,JIT_NREGS]
   mov w1,1
   bl Ljit_argslot
-  far_addr x2,Linterp_jit_private_get
+  adr x2,Linterp_jit_private_get
   bl Ljit_private_call
   mov w1,w24
   mov w2,0
@@ -350,7 +350,7 @@ Ljit_op_SetPrivate:
   ldr x0,[CTX,JIT_NREGS]
   mov w1,0
   bl Ljit_argslot
-  far_addr x2,Linterp_jit_private_set
+  adr x2,Linterp_jit_private_set
   bl Ljit_private_call
   ldr x0,[sp,24]
   bl Ljit_private_end
@@ -375,7 +375,7 @@ Ljit_op_HasPrivate:
   mov w2,0
   jit_rrr mov x0,x0
   bl Ljit_next_stub
-  far_addr x2,Linterp_jit_private_test
+  adr x2,Linterp_jit_private_test
   mov w1,30
   bl Ljit_imm
   jit_emit blr x30
@@ -392,7 +392,7 @@ Ljit_op_HasPrivate:
   ldr x0,[CTX,JIT_NREGS]
   mov w1,2
   bl Ljit_argslot
-  far_addr x2,Linterp_jit_private_has
+  adr x2,Linterp_jit_private_has
   bl Ljit_private_call
   jit_emit add x17,x25,3
   jit_emit cmp x16,x17

@@ -122,7 +122,7 @@ Lopt_stub_is_array:
   b.NE 3b
   and x9,x13,0xffffffffffff
   ldr x10,[x9,8]
-  far_addr x11,Lproxy_marker
+  adr x11,Lproxy_marker
   cmp x10,x11
   b.EQ 2f
   mov x10,ARRAY_PROTO

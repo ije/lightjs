@@ -190,7 +190,7 @@ Ljit_load_g:
   mov w1,16
   bl Ljit_imm
   mov w1,17
-  far_addr x2,Lopt_stub_closure
+  adr x2,Lopt_stub_closure
   bl Ljit_imm
   jit_emit blr x17
   jit_emit ldr x30,[sp,32]

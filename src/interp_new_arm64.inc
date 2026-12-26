@@ -431,7 +431,7 @@ Linterp_validate_this:
   ldr x30,[sp],16
 11:
   ldr x0,[x13]
-  far_addr x1,Lproto_key
+  adr x1,Lproto_key
 1:
   cbnz x0,12f
   // Create the prototype of a function that is used for the first time.

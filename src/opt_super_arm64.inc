@@ -32,7 +32,7 @@ Lopt_super_base:
   cbz x0,Lopt_fail
   mov x4,x0
   // The key never changes. This only watches the prototype.
-  far_addr x9,Lproto_key
+  adr x9,Lproto_key
   bl Lopt_pinned
   ldr x4,[x4,PROTO]
   bl Lopt_new_constant

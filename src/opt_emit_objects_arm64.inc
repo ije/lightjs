@@ -894,7 +894,7 @@ Lopt_byte_char:
   opt_emit cmp w16,256
   opt_guard HS
   mov w1,17
-  far_addr x2,Lbyte_strings
+  adr x2,Lbyte_strings
   bl Ljit_imm
   opt_emit add x16,x17,x16,lsl 2
   opt_emit mov x17,StrTag

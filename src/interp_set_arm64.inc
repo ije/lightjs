@@ -163,7 +163,7 @@ Linterp_set_static:
   cbz x11,1f
   own_member 1f
   ldr x11,[x4,PROP_KEY]
-  far_addr x13,Lproto_key
+  adr x13,Lproto_key
   cmp x11,x13
   b.EQ 1f
   ldp x13,x11,[x4,PROP_VALUE]

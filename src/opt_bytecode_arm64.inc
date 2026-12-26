@@ -491,10 +491,10 @@ Lopt_op_unary:
   b.NE Lopt_invoke
   opt_node x0,x24
   ldrb w0,[x0,NODE_OP]
-  far_addr x4,Lbool_type
+  adr x4,Lbool_type
   cmp w0,SSAOP_BOOL
   b.EQ 2f
-  far_addr x4,Lnumber_type
+  adr x4,Lnumber_type
   sub w1,w0,OP_Add
   cmp w1,OP_Shr-OP_Add
   b.LS 2f

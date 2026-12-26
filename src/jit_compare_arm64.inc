@@ -186,7 +186,7 @@ Ljit_op_Concat:
   mov w1,2
   bl Ljit_imm
   mov w1,16
-  far_addr x2,Ljoin_values
+  adr x2,Ljoin_values
   bl Ljit_imm
   jit_emit blr x16
   b Ljit_text_end
@@ -282,7 +282,7 @@ Ljit_generic_binary:
   // Table lookups can return the same four-byte Latin-1 cells. Rotate
   // the low two bits to the top to check alignment and range together.
   mov w1,17
-  far_addr x2,Lbyte_strings
+  adr x2,Lbyte_strings
   mov x3,StrTag
   orr x2,x2,x3
   bl Ljit_imm

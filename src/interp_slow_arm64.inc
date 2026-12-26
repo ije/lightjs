@@ -53,7 +53,7 @@ Linterp_call_bound:
 // In: x10 = argc, x11 = callee frame, x13 = closure, x14 = descriptor
 Linterp_call_wasm:
   ldr x15,[x14,ENTRY_PC]
-  far_addr x16,Lwasm_call
+  adr x16,Lwasm_call
   cmp x15,x16
   b.NE Linterp_call_generic
   mov x16,sp
