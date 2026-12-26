@@ -834,6 +834,15 @@ static void context(void) {
     && is_text(out, "true,true,true,true,true,true,true,true0"));
   CHECK(!eval(s, "{ let deep = []; for (let i = 0; i < 1e6; i++) deep = [deep]; let name; try { __ljsClone(deep) } catch (e) { name = e.name } name + __ljsClone([[7]])[0][0] }", &out)
     && is_text(out, "RangeError7"));
+  // A realm has layouts of its own, and gets objects of others.
+  {
+    ljs_script *page = ljs_new_realm(s, "function make(i) { let o = {name: 'n' + i}; o.hash = {name: i}; o.list = [i]; return o }");
+    CHECK(page);
+    ljs_set_host(page, "host");
+    CHECK(!eval(page, "{ let bad = 0; for (let i = 0; i < 3000; i++) { let c = __ljsClone(make(i)), d = __ljsClone(Object.assign({}, c, {x: {i}})); c.more = d.more = 1;"
+      "if (c.name !== 'n' + i || c.hash.name !== i || c.list[0] !== i || d.x.i !== i || d.hash.name !== i) bad++ } bad }", &out) && is_number(out, 0));
+    ljs_free(page);
+  }
   // Collections run while clones are half done.
   CHECK(!eval(s, "{ let list = Array.from({length: 3e4}, (_, i) => ({i, s: 's' + i, in: {a: [i, {i}]}})), bad = 0; for (let r = 0; r < 40; r++) { let c = __ljsClone(list);"
     "for (let i = r; i < 3e4; i += 97) if (c[i].in.a[1].i !== i || c[i].s !== 's' + i) bad++ } bad }", &out) && is_number(out, 0));

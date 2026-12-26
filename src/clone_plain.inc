@@ -189,26 +189,25 @@ Lplain_value:
   jnz(F,Lplain_listed)
   cmp E,SHAPE_KIND
   ne Lplain_other
-  mov B,D
 #ifdef __aarch64__
-  // Literals start outside the trees. Lnew_shape gives them a layout there.
+  // Layouts outside the trees of this realm have no spare slots.
+  mov G,D
   untag D
-  ldr F,[S,REALM_ROOT]
-  ldr F,[F,SHAPE_BASE]
+  ldr B,[D]
+  ldr F,[S,SHAPE_BASE]
   sub F,D,F
   cmp F,0x1000000-4096
   hs 1f
-  mov G,B
   ldr F,[D,-24]
   ldr B,[F,-16]
+1:
   add B,B,OBJ_HEADER
   bl Lallocate_object
   str G,[C,OBJ_KIND]
-  b 2f
-1:
-#endif
+#else
+  mov B,D
   invoke(Lnew_shape)
-2:
+#endif
   // A collection can run before all fields have their values.
   ld(D,C,OBJ_KIND)
   untag D
