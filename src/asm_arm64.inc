@@ -61,18 +61,18 @@
 .endm
 .macro output_end
 991:
-  .set Lemit_bytes,991b-990b
+  .set Lemit_bytes\@,991b-990b
   .set Lemit_pos,0
-  .rept Lemit_bytes/16
+  .rept Lemit_bytes\@/16
     ldr q0,990b+Lemit_pos
     str q0,[J],16
     .set Lemit_pos,Lemit_pos+16
   .endr
-  .if Lemit_bytes & 8
+  .if Lemit_bytes\@ & 8
     ldr d0,990b+Lemit_pos
     str d0,[J],8
   .endif
-  .if Lemit_bytes & 4
+  .if Lemit_bytes\@ & 4
     ldr s0,991b-4
     str s0,[J],4
   .endif
