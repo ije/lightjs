@@ -622,7 +622,7 @@ static const char *class_of(struct heap *h, uintptr_t p) {
     if (o.key >= Tag || strcmp((char *)o.key, "constructor")) continue;
     if (o.value < FnTag || !inside(h, (uintptr_t)POINTER(o.value))) break;
     const char *name = (char *)WORD(WORD(POINTER(o.value), 8), FN_NAME);
-    return *name ? name : "Object";
+    return name && *name ? name : "Object";
   }
   return "Object";
 }
@@ -640,6 +640,7 @@ static uint32_t new_node(struct heap *h, uint64_t v, uintptr_t p, ptrdiff_t bloc
   if (v >= FnTag) {
     type = CLOSURE;
     name = (char *)WORD(WORD(p, 8), FN_NAME);
+    if (!name) name = "";
   } else if (v >= BoxTag) type = OBJECT, name = "Object";
   else if (v >= ErrorTag) {
     type = OBJECT;
