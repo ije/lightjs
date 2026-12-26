@@ -505,6 +505,15 @@
 986:
 .endm
 
+// Branch if a raw string is the key of a private name in a layout.
+.macro if_hidden key,tmp,byte,where
+#ifdef __aarch64__
+  ldrb \byte,[\key]
+  cmp \tmp,HIDDEN_NAME
+  eq \where
+#endif
+.endm
+
 // A key that no lookup can name. Enumeration skips it as a private name.
 .macro dead_key reg,tmp
   imm(\reg,Tag)

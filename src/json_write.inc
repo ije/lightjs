@@ -1123,6 +1123,7 @@ Ljson_item:
   shlq(A,3)
   plus(E,A)
   ld(E,E,0)
+  if_hidden E,D,wd,Ljson_item
   st(E,R,ITEM_KEY)
   shrq(B,48)
   jnz(B,2f)
@@ -1181,6 +1182,10 @@ Ljson_item_generic:
   minus(A,1)
   ld(E,R,ITEM_KEYS)
   json_runtime Ljson_next_key
+#ifdef __aarch64__
+  and D,A,0xffffffffffff
+#endif
+  if_hidden D,D,wd,Ljson_item
   imm(B,StrTag)
   bits(A,B)
   st(A,R,ITEM_KEY)

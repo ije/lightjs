@@ -200,8 +200,8 @@
   \row OP_Wide,4,0,1,0,0,0
   \row OP_IsNumber,0,0,1,0,Ljit_op_IsNumber,3
   \row OP_JmpArrays,4,5,0,0,Ljit_op_JmpArrays,2
-  \row OP_GetPrivate,4,1,1,0,Ljit_op_GetPrivate,3
-  \row OP_SetPrivate,6,2,1,0,Ljit_op_SetPrivate,0
+  \row OP_GetPrivate,GET_PRIVATE_BYTES,1,1,0,Ljit_op_GetPrivate,3
+  \row OP_SetPrivate,SET_PRIVATE_BYTES,2,1,0,Ljit_op_SetPrivate,3
   \row OP_HasPrivate,2,1,1,0,Ljit_op_HasPrivate,0
   \row OP_Debug,4,0,0,0,0,0
   \row OP_IsType,2,0,1,0,Ljit_op_IsType,3

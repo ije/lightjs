@@ -63,8 +63,115 @@ Ljit_private_range:
   ldr x30,[sp],16
   ret
 
+// Emit a miss unless the layout of the receiver has the name at the offset of
+// the site. w1 = register with the name, w2 = receiver.
+// x16 in the code gets the raw receiver. Clobbers x17 and x30 in the code.
+Ljit_private_shared:
+  stp x30,x1,[sp,-16]!
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x27
+  bl Ljit_private_range
+  jit_emit ldr x17,[x16,OBJ_KIND]
+  jit_emit lsr x30,x17,48
+  jit_emit cmp x30,SHAPE_KIND
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit and x17,x17,0xffffffffffff
+  jit_emit ldr x30,[x17]
+  ldr w3,[BCP,PRIVATE_SITE_OFFSET]
+  sub w3,w3,OBJ_HEADER
+  jit_ins cmp x30,0
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  jit_ins b.LS .
+  bl Ljit_bcold
+  ldr w3,[BCP,PRIVATE_SITE_OFFSET]
+  sub w3,w3,OBJ_HEADER-8
+  jit_ins ldr x17,[x17]
+  orr w0,w0,w3,lsl 7
+  str w0,[J],4
+  ldr x2,[sp,8]
+  mov w1,0
+  mov w3,0
+  jit_rrr and x30,x0,0x7ffffffffff8
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
+  cbz w3,1f
+  jit_emit ldr x30,[x30,SYMBOL_BRAND]
+  jit_emit and x30,x30,0x7ffffffffff8
+1:
+  jit_emit sub x17,x17,x30
+  jit_emit cmp x17,PRIVATE_TEXT
+  jit_ins b.NE .
+  bl Ljit_bcold
+  ldr x30,[sp],16
+  ret
+
+// Check the name and the layout of a site that has one of each.
+// w0 = register with the name. x16 in the code gets the raw receiver.
+Ljit_private_receiver_check:
+  stp x30,x0,[sp,-16]!
+  ldur x2,[BCP,PRIVATE_SITE_NAME]
+  mov w1,30
+  bl Ljit_imm
+  ldr x2,[sp,8]
+  mov w1,0
+  mov w3,0
+  jit_rrr cmp x0,x30
+  mov w0,1
+  bl Ljit_guard
+  ldr x30,[sp],16
+  b Ljit_receiver
+
+// Out: w0 = 1 if the site has one layout that code can rely on
+Ljit_private_single:
+  ldr x1,[BCP,PRIVATE_SITE_KIND]
+  mov w0,0
+  cbz x1,1f
+  tbnz x1,0,1f
+  str x30,[sp,-16]!
+  bl Ljit_nospec
+  eor w0,w0,1
+  ldr x30,[sp],16
+1:
+  ret
+
+// A load from the only layout of a site.
+Ljit_private_direct:
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  bl Ljit_private_receiver_check
+  bl Ljit_allocg
+  mov w24,w0
+  mov w1,w0
+  mov w2,16
+  ldr w3,[BCP,PRIVATE_SITE_OFFSET]
+  jit_mem ldr x0,[x0]
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
+  cbz w3,1f
+  ldur x3,[BCP,PRIVATE_SITE_NAME]
+  and x3,x3,0x7ffffffffff8
+  ldr x3,[x3,SYMBOL_METHOD]
+  mov w1,w24
+  mov w2,w24
+  jit_mem ldr x0,[x0]
+  mov w0,0
+  bl Ljit_def_g
+  ldr x30,[sp],48
+  ret
+1:
+  mov w0,0
+  bl Ljit_def_g
+  ldr w1,[BCP,PRIVATE_SITE_OFFSET]
+  mov w2,0
+  bl Ljit_field_put
+  ldr x30,[sp],48
+  ret
+
 Ljit_op_GetPrivate:
   str x30,[sp,-48]!
+  bl Ljit_private_single
+  cbnz w0,Ljit_private_direct
   ldrsh x0,[BCP]
   jit_idx x0
   bl Ljit_greg
@@ -75,13 +182,15 @@ Ljit_op_GetPrivate:
   bl Ljit_allocg
   mov w24,w0
   bl Ljit_next_stub
-  ldrh w3,[BCP,2]
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
   ldr x1,[sp,16]
   ldr x2,[sp,8]
+  ldr x4,[BCP,PRIVATE_SITE_KIND]
+  cbnz x4,5f
   cbz w3,3f
   tbnz w3,0,1f
   bl Ljit_private_entry
-  ldrh w3,[BCP,2]
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
   bic w3,w3,PRIVATE_KIND
   add w3,w3,PRIVATE_VALUE
   mov w1,w24
@@ -97,11 +206,11 @@ Ljit_op_GetPrivate:
   jit_emit ldr x30,[x23,SYMBOL_BRAND]
   mov w1,30
   ldr x2,[sp,8]
-  ldrh w3,[BCP,2]
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
   sub w3,w3,PRIVATE_METHOD
   bl Ljit_private_entry
   jit_emit ldr x17,[x23,SYMBOL_METHOD]
-  ldrh w3,[BCP,2]
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
   bic w3,w3,PRIVATE_KIND+PRIVATE_METHOD
   add w3,w3,PRIVATE_VALUE
   mov w1,16
@@ -109,6 +218,33 @@ Ljit_op_GetPrivate:
   jit_mem ldr x0,[x0]
   jit_emit add x16,x16,x17
   jit_emit ldp x17,x16,[x16]
+  jit_ins cbnz x16,.
+  bl Ljit_bcold
+  mov w1,w24
+  mov w2,0
+  mov w3,17
+  jit_rrr mov x0,x0
+  b 4f
+5:
+  bl Ljit_private_shared
+  ldr w3,[BCP,PRIVATE_SITE_OFFSET]
+  ldrh w4,[BCP,PRIVATE_SITE_RECORD]
+  cbnz w4,51f
+  mov w1,w24
+  mov w2,16
+  jit_mem ldr x0,[x0]
+  b 4f
+51:
+  mov w1,17
+  mov w2,16
+  jit_mem ldr x0,[x0]
+  ldr x2,[sp,16]
+  mov w1,0
+  mov w3,0
+  jit_rrr and x30,x0,0x7ffffffffff8
+  jit_emit ldr x30,[x30,SYMBOL_METHOD]
+  jit_emit add x17,x17,x30
+  jit_emit ldp x17,x16,[x17]
   jit_ins cbnz x16,.
   bl Ljit_bcold
   mov w1,w24
@@ -144,6 +280,25 @@ Ljit_op_GetPrivate:
 
 Ljit_op_SetPrivate:
   str x30,[sp,-32]!
+  bl Ljit_private_single
+  cbz w0,3f
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w24,w0
+  ldrsh x0,[BCP,2]
+  jit_idx x0
+  bl Ljit_greg
+  bl Ljit_private_receiver_check
+  ldr w3,[BCP,PRIVATE_SITE_OFFSET]
+  mov w1,w24
+  mov w2,16
+  bl Ljit_heap_field
+  ldr w1,[BCP,PRIVATE_SITE_OFFSET]
+  mov w2,1
+  bl Ljit_field_put
+  ldr x30,[sp],32
+  ret
+3:
   ldrsh x0,[BCP]
   jit_idx x0
   bl Ljit_greg
@@ -156,13 +311,22 @@ Ljit_op_SetPrivate:
   bl Ljit_greg
   mov w24,w0
   bl Ljit_next_stub
-  ldrh w3,[BCP,4]
-  sub w0,w3,1
-  tbz w0,0,1f
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
   ldr x1,[sp,16]
   ldr x2,[sp,8]
+  ldr x4,[BCP,PRIVATE_SITE_KIND]
+  cbz x4,31f
+  bl Ljit_private_shared
+  ldr w3,[BCP,PRIVATE_SITE_OFFSET]
+  mov w1,w24
+  mov w2,16
+  bl Ljit_heap_field
+  b 2f
+31:
+  sub w0,w3,1
+  tbz w0,0,1f
   bl Ljit_private_entry
-  ldrh w3,[BCP,4]
+  ldrh w3,[BCP,PRIVATE_SITE_RECORD]
   bic w3,w3,PRIVATE_KIND
   add w3,w3,PRIVATE_VALUE
   mov w1,w24

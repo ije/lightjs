@@ -120,7 +120,22 @@ Lshape_names:
 #endif
   plus(E,8)
   imm(G,8)
+#ifdef __aarch64__
+  // Leave out private names.
+  mov F,E
+  add H,E,D
+31:
+  cmp F,H
+  hs 3f
+  ldr T,[F],8
+  ldrb wt,[T]
+  cmp T,HIDDEN_NAME
+  ne 31b
+  sub D,D,8
+  jump 31b
+#else
   jump 3f
+#endif
 Lobject_keys:
   inline_size C,D,1f
   cmp R,OwnSymbols
@@ -147,10 +162,19 @@ Lobject_keys:
   cmp E,0
   eq Lsort_keys
   ld(B,C,0)
+#ifdef __aarch64__
+  ldrb w16,[B]
+  add C,C,G
+  cmp x16,HIDDEN_NAME
+  eq 2b
+  orr B,B,T
+  str B,[D],8
+#else
   bits(B,T)
   st(B,D,0)
   plus(C,G)
   plus(D,8)
+#endif
   minus(E,1)
   jump 2b
 1:

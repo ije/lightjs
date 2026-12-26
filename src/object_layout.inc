@@ -196,7 +196,18 @@ Lshape_expand:
 1:
   ld(B,R,0)
   ld(A,G,0)
+#ifdef __aarch64__
+  ldrb wd,[B]
+  cmp D,HIDDEN_NAME
+  ne 3f
+  bl Lprivate_expand
+  jump 4f
+3:
+#endif
   invoke(Lproperty_append)
+#ifdef __aarch64__
+4:
+#endif
   plus(R,8)
   plus(G,8)
   cmp R,H

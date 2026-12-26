@@ -289,6 +289,8 @@ Lshape_extend:
   csel B,G,B,EQ
   eq Lset_add_property
 1:
+// The same for a permanent key. E = kind of the object
+Lshape_extend_permanent:
   ldr G,[S,HEAP_START]
   lsr F,E,48
   cmp F,SHAPE_KIND+1
@@ -770,6 +772,13 @@ Lshape_vector:
   mov [T+LAYOUT_HINTS],G
 #endif
 Lset_add_property:
+#ifdef __aarch64__
+  // Only private names have keys among the layouts.
+  ldr D,[S,SHAPE_BASE]
+  sub D,B,D
+  tst D,0xffffffffff000000
+  eq Lprivate_refused
+#endif
   invoke(Ladd_property)
 Lstored_property:
   mov E,C

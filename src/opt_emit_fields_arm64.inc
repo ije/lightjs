@@ -276,7 +276,14 @@ Lopt_check_object:
   mov w8,w2
   ldr w0,[STA,NODE_A]
   ldr x1,[STA,NODE_IMM]
+  // A private name has to be the same.
+  mov x3,x0
+  mov x0,x1
+  lsr x2,x1,48
+  cbnz x2,69f
+  mov x0,x3
   bl Lopt_method_target
+69:
   mov w2,w8
   mov w3,28
   cbz x0,1f

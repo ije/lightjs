@@ -44,11 +44,7 @@ Lopt_case_find:
   and x1,x3,0xffffffffffff
   ldr x1,[x1]
   cbz x1,Lopt_fail
-  ldr x0,[CTX,OPT_DESC]
-  ldr x0,[x0,FNDESC_CONSTS]
-  ldrh w1,[BCP,4]
-  ldr x1,[x0,x1,lsl 3]
-  and x1,x1,0xffffffffffff
+  bl Lopt_key
   bl Lshape_find
   cbz x3,Lopt_fail
   bl Linterp_shape_offset
@@ -745,6 +741,10 @@ Lopt_dynamic:
   cmp x0,x1
   b.NE Lopt_fail
   add x1,BCP,IC_SET+2
+  ldrh w0,[BCP]
+  add x2,BCP,SET_PRIVATE_BYTES+2
+  cmp w0,OP_SetPrivate
+  csel x1,x2,x1,EQ
   ldrh w0,[x1]
   cmp w0,OP_Jmp
   b.NE 21f
@@ -859,11 +859,7 @@ Lopt_field_scan:
   ldr x2,[x2]
   cbz x2,Lopt_field_check
   stp x1,x4,[sp,-16]!
-  ldr x1,[CTX,OPT_DESC]
-  ldr x1,[x1,FNDESC_CONSTS]
-  ldrh w2,[BCP,4]
-  ldr x1,[x1,x2,lsl 3]
-  and x1,x1,0xffffffffffff
+  bl Lopt_key
   bl Lshape_find
   ldp x1,x4,[sp],16
   cbz x3,Lopt_field_check

@@ -58,6 +58,42 @@ Linterp_op_\name:
   cmp x4,\name
   b.NE \miss
 .endm
+// Test a private site with one layout. The name is live again on a miss.
+// In: x0 = receiver. Out: x1 = raw receiver, x5 = offset of the field.
+// Clobbers: x2-x4 and flags
+.macro private_field name,miss
+  ldur x3,[PC,PRIVATE_SITE_KIND]
+  ldur x4,[PC,PRIVATE_SITE_NAME]
+  eor x1,x0,OBJECT_TAG
+  sub x2,x1,S
+  cmp x2,x24
+  b.HS \miss
+  ldr x2,[x1,OBJ_KIND]
+  cmp x2,x3
+  ccmp x4,\name,0,EQ
+  b.NE \miss
+  ldr w5,[PC,PRIVATE_SITE_OFFSET]
+.endm
+// Compare the name at the offset of the site in the layout of raw object x1.
+// name = raw name. Out: x5 = offset. Clobbers: x3, x4 and flags
+.macro private_layout name,miss
+  ldr x3,[x1,OBJ_KIND]
+  lsr x4,x3,48
+  cmp x4,SHAPE_KIND
+  b.NE \miss
+  and x3,x3,0xffffffffffff
+  ldr w5,[PC,PRIVATE_SITE_OFFSET]
+  ldr x4,[x3]
+  add x3,x3,x5
+  sub x5,x5,OBJ_HEADER
+  cmp x5,x4
+  b.HS \miss
+  ldur x4,[x3,8-OBJ_HEADER]
+  add x5,x5,OBJ_HEADER
+  sub x4,x4,\name
+  cmp x4,PRIVATE_TEXT
+  b.NE \miss
+.endm
 // Permanent memory from the pool of the shapes.
 .macro interp_pool dst,size,t1,t2,fail
   ldr \dst,[S,SHAPE_NEXT]

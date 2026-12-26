@@ -237,6 +237,8 @@
 #define MERGE_ROW_SHIFT 6
 #define MERGE_HASH_BITS 6
 #define MERGE_BYTES (1 << (MERGE_ROW_SHIFT + MERGE_HASH_BITS))
+#define PRIVATE_NAMES 0x2128 // number of private names that a layout can have as keys
+#define MAX_PRIVATE_NAMES 4096
 #define APPEND_END 0x2140
 // Two weak rows about memory that machine code has checked: its address and
 // bytes, then for each element kind a typed array over all of it. ObjTag
@@ -584,6 +586,10 @@
 // receiver. The kind is the tag of the receiver xor that of an object.
 #define PRIVATE_USED 0
 #define PRIVATE_SIZE 8
+// The key that a private name has in a layout follows its cell. No string starts
+// with this byte.
+#define PRIVATE_TEXT 32
+#define HIDDEN_NAME 0xff
 #define PRIVATE_FIRST 16
 #define PRIVATE_VALUE 8
 #define PRIVATE_ENTRY 16
@@ -593,6 +599,24 @@
 #define PRIVATE_ARRAY 6  // the record belongs to the object in ARR_BACKING
 #define PRIVATE_KIND 6
 #define PRIVATE_LIMIT 512  // more fields go to the property list
+#ifdef __aarch64__
+// Operands of GetPrivate and SetPrivate behind their registers. The layout and
+// the offset are at the places of those in a GetNamedOwn. The offset in the
+// record also marks a method. The lowest bit of the layout is set if the
+// receivers have several.
+#define PRIVATE_SITE_OFFSET 4
+#define PRIVATE_SITE_KIND 8
+#define PRIVATE_SITE_RECORD 16
+#define PRIVATE_SITE_CHANGES 18
+#define PRIVATE_LEARNED 0x80000000
+#define PRIVATE_SITE_LAYOUTS 4  // changes that a site follows
+#define PRIVATE_SITE_NAME 20    // the name that has the field in this layout
+#define GET_PRIVATE_BYTES 28
+#define SET_PRIVATE_BYTES 28
+#else
+#define GET_PRIVATE_BYTES 4
+#define SET_PRIVATE_BYTES 6
+#endif
 
 // Property index in the NONEXT word, above the flag bits.
 #define DICTIONARY_LIST 8  // properties that a dictionary holds without an index

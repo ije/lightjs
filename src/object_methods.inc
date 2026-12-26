@@ -40,6 +40,7 @@ Lobject_methods:
   mov H,E
 1:
   ld(T,H,0)
+  if_hidden T,B,wb,6f
   byte(b,T,0)
   minus(B,48)
   cmp B,9
@@ -143,6 +144,17 @@ Lcopy_layout_keys:
 #endif
   plus(E,8)
   plus(D,E)
+#ifdef __aarch64__
+  // Private names need a list without them.
+  mov F,E
+1:
+  cmp F,D
+  hs 11f
+  ldr C,[F],8
+  if_hidden C,C,wc,9f
+  jump 1b
+11:
+#endif
   ld(C,R,16)
   cmp C,OwnSpread
   eq 2f
@@ -241,6 +253,14 @@ Lcopy_own:
   untag E
   ld(B,E,0)
   jz(B,9f)
+#ifdef __aarch64__
+  mov F,B
+21:
+  ldr H,[E,F]
+  if_hidden H,G,wg,1f
+  subs F,F,8
+  ne 21b
+#endif
   mov H,B
 #ifdef __aarch64__
   // A transition layout promises its root's capacity.

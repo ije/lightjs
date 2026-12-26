@@ -115,6 +115,20 @@ Lcopy_learn:
   sub D,D,F,lsr 3
   mov E,-1
   lsr E,E,D
+  ldr D,[SP,COPY_KIND]
+  untag D
+  mov G,1
+11:
+  // Leave out private names.
+  ldr H,[D,8]!
+  ldrb wh,[H]
+  cmp H,HIDDEN_NAME
+  ne 12f
+  bic E,E,G
+12:
+  lsl G,G,1
+  subs F,F,8
+  hs 11b
   stp E,xzr,[SP,COPY_KEEP]
 1:
   bl Lcopy_next_name
@@ -468,6 +482,7 @@ Lmerge_learn:
   add G,G,8
   str G,[SP,MERGE_SAVED_AT]
   ldr B,[T,G]
+  if_hidden B,H,wh,7f
   // A root has no names to compare.
   cbz F,4f
   mov D,SHAPE_TAG

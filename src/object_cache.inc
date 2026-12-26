@@ -8,6 +8,23 @@
 .endm
 
 #ifdef __aarch64__
+// NE if private name \name has no key. Out: \key = its key. Clobbers: \tmp
+.macro private_text key,name,tmp
+  and \key,\name,0x7ffffffffff8
+  ldr \tmp,[S,SHAPE_BASE]
+  sub \tmp,\key,\tmp
+  add \key,\key,PRIVATE_TEXT
+  tst \tmp,0xffffffffff000000
+.endm
+
+// Turn a hidden key into its private name.
+.macro private_name key,tmp
+  movz \tmp,Tag>>48,lsl 48
+  movk \tmp,CellBase>>32,lsl 32
+  sub \key,\key,PRIVATE_TEXT-(SymbolCell+PrivateBase)
+  orr \key,\key,\tmp
+.endm
+
 .macro shape_keys base,size
   cmp \size,MAX_SHAPE_FIELDS*8
   ls 985f

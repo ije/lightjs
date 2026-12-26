@@ -168,6 +168,10 @@ Lfor_next_end:
 7:
   ld(G,F,0)
   byte(g,G,0)
+#ifdef __aarch64__
+  cmp G,HIDDEN_NAME
+  eq 5f
+#endif
   minus(G,48)
   cmp G,9
   ls 5f

@@ -783,6 +783,11 @@ Lgen_get_keyed:
   entry
   imm(A,OP_GetPrivate)
   invoke(Lgen_op_reg)
+#ifdef __aarch64__
+  imm(A,0)
+  st16(a,J,0)
+  plus(J,2)
+#endif
   jump Lgen_private_site
 
 // A = member node, B = object register and C = key register. A negative key
@@ -825,7 +830,14 @@ Lgen_set_keyed:
   plus(J,2)
 Lgen_private_site:
   imm(A,0)
+#ifdef __aarch64__
+  str A,[J],8
+  str A,[J],8
+  str A,[J],8
+  leave
+#else
   jump 2b
+#endif
 
 // All ?. tests in one chain share the same short-circuit result.
 Lgen_optional:

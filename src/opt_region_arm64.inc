@@ -355,8 +355,15 @@ Lopt_plain_op:
   b.LS 801f
   cmp w28,OP_TDZ
   b.EQ 801f
-  cmp w28,OP_GetPrivate
-  b.EQ 801f
+  sub w0,w28,OP_GetPrivate
+  cmp w0,OP_SetPrivate-OP_GetPrivate
+  b.HI 805f
+  ldr x0,[BCP,2+PRIVATE_SITE_KIND]
+  ldrh w1,[BCP,2+PRIVATE_SITE_RECORD]
+  orr x0,x0,x1
+  cbz x0,Lopt_untrained_arm
+  b 801f
+805:
   ldr x0,[CTX,OPT_LOOP]
   cmp x0,0
   mov w0,OP_SetKeyed

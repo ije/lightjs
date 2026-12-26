@@ -39,6 +39,8 @@ Linterp_jit_set:
   interp_save
   bl Linterp_cached_setter
   b.LO 1f
+// In: x0 = value, x2 = receiver, x11 = setter. PC and x30 are saved.
+Linterp_jit_setter:
   // Call the setter on this stack, with the frame of the caller extended.
   ldr x9,[K,FRAME_SP]
   stp x0,x9,[sp,-16]!

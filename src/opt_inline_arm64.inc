@@ -137,10 +137,19 @@ Lopt_inline_scan:
   b.NE 18f
   orr w17,w17,0x10000
 18:
-  cmp w0,OP_GetPrivate
-  b.NE 17f
+  sub w1,w0,OP_GetPrivate
+  cmp w1,OP_SetPrivate-OP_GetPrivate
+  b.HI 17f
   // Only a field that the site has found has a guarded form.
-  ldrh w1,[x10,2]
+  ldr x1,[x10,PRIVATE_SITE_KIND]
+  sub x2,x1,1
+  tbz x1,0,19f
+  b Lopt_invoke
+19:
+  tbz x2,63,2f
+  cmp w0,OP_SetPrivate
+  b.EQ Lopt_invoke
+  ldrh w1,[x10,PRIVATE_SITE_RECORD]
   cbz w1,Lopt_invoke
   tbnz w1,0,Lopt_invoke
   b 2f
@@ -383,6 +392,14 @@ Lopt_inline_receiver:
   b.EQ 19f
   cmp w2,OP_GetNamedSame
   b.EQ 19f
+  // The code of a private method is strict, so any receiver will do.
+  cmp w2,OP_GetNamedOwn
+  b.NE 42f
+  add x2,CTX,OPT_KEYS
+  ldr x2,[x2,x1,lsl 3]
+  if_private x2,x3,20f
+  b Lopt_invoke
+42:
   // Check any other callee here. It may not be a function when this
   // arm does not run.
   cmp w2,SSAOP_SLOT

@@ -1644,11 +1644,12 @@ static void snapshots(void) {
   ljs_script *s = start(
     "class Item { constructor(i) { this.id = i; this.label = 'item ' + i } }\n"
     "var items = Array.from({length: 1000}, (_, i) => new Item(i));\n"
+    "class Vault { #gold; constructor(v) { this.#gold = v } has(o) { return #gold in o } }\n"
     "let secret = {deep: {text: 'n\\u00e9edle \\ud83d\\ude00 \\ud800 \"'.repeat(1)}};\n"
     "var wide = {}; for (let i = 0; i < 300; i++) wide['k' + i] = {i};\n"
     "var getter = {get now() { return secret }, 1: [1.5, 2.5]};\n"
     "var closure = (() => { const hidden = {inside: [secret]}; return () => hidden })();\n"
-    "var map = new Map([[{key: 1}, {value: 1}]]), bytes = new Uint8Array(100000), again = items;\n"
+    "var map = new Map([[{key: 1}, {value: 1}]]), bytes = new Uint8Array(100000), again = items, vault = new Vault({coins: [7]});\n"
     "items[5].self = items[5]; function pause() { const local = new Item(-1); host(local); return local.id }");
   size_t length;
   ljs_value out;
@@ -1662,6 +1663,7 @@ static void snapshots(void) {
   TRUE("Object.keys(roots.wide.to).filter(k => /^k\\d+$/.test(k)).length === 300");
   TRUE("roots.getter.to.now.type === 'closure' && roots.getter.to[1].name === 'Array'");
   TRUE("roots.closure.type === 'closure' && Object.values(roots.closure.to.context.to).some(n => n.to.inside?.to.element0 === roots.secret)");
+  TRUE("Object.entries(roots.vault.to).some(([k, n]) => (k === '#gold' || k === '<symbol>') && n.to.coins?.name === 'Array')");
   TRUE("roots.map.name === 'Map' && list.some(n => n.name === 'ArrayBuffer' && n.size >= 100000) && roots.Item.name === 'Item'");
   TRUE("globalThis.id = roots.secret.id; true");
   // Objects keep their ids. A host call and a second realm keep their objects.

@@ -1,8 +1,12 @@
-// Private elements are own slots, never inherited and never proxy traps. Most
-// objects hold them in a record, so their layout stays shared. An array has
-// the record on the object with its named properties. Built-in functions,
-// wrapper objects and objects with a property index list private elements as
-// properties.
+#ifdef __aarch64__
+#include "private_layout_arm64.inc"
+#endif
+
+// Private elements are own slots, never inherited and never proxy traps. On
+// ARM64 an object with a layout has them there, under keys that no lookup or
+// enumeration sees. Other objects hold them in a record. An array has the
+// record on the object with its named properties. Built-in functions, wrapper
+// objects and objects with a property index list private elements as properties.
 
 // Load the record from NONEXT word reg. Branch if there is none.
 .macro private_record reg,none
@@ -79,8 +83,8 @@ Lprivate_test:
   leave
 
 // In: B = private name, C = raw object
-// Out: D = address of the value in its record, or 0
-// Clobbers: E, F
+// Out: D = address of the value in its record or layout, or 0
+// Clobbers: E, F, x16, x17
 // Preserves: A, B, C, G, H, T, P, K, J, S, R
 Lprivate_find:
   ld(D,C,NONEXT)
@@ -96,16 +100,22 @@ Lprivate_find:
   cmp D,E
   lo 1b
 2:
+#ifdef __aarch64__
+  jump Lprivate_slot
+#else
   imm(D,0)
   ret
+#endif
 3:
   plus(D,PRIVATE_VALUE)
   ret
 
 // Remember where object C has private name B at a site.
 // In: B = private name, C = tagged receiver, D = address of the offset
-// Out: E = new offset, or 0 if the site keeps the old one
-// Clobbers: F
+//     in the record
+// Out: E = new offset, PRIVATE_LEARNED for a layout, or 0 if the site keeps
+//      what it had
+// Clobbers: F, x16, x17
 // Preserves: A, B, C, D, G, H, T, P, K, J, S, R
 Lprivate_learn:
   entry
@@ -123,6 +133,13 @@ Lprivate_learn:
   mov B,E
   ld(R,F,SYMBOL_METHOD)
 1:
+#ifdef __aarch64__
+  bl Lprivate_slot
+  cbnz D,4f
+  ldr E,[SP]
+  ldur E,[E,PRIVATE_SITE_KIND-PRIVATE_SITE_RECORD]
+  cbnz E,31f
+#endif
   invoke(Lprivate_find)
   imm(E,0)
   jz(D,3f)
@@ -143,10 +160,56 @@ Lprivate_learn:
   bits(E,D)
   ld(D,SP,0)
   st16(e,D,0)
+  jump 3f
+#ifdef __aarch64__
+31:
+  mov E,0
+#endif
 3:
   take(D,F)
   take(B,C)
   leave
+#ifdef __aarch64__
+4:
+  // The field is in the layout. Only an accessor has no value to load.
+  ldr x16,[C,OBJ_KIND]
+  lsr F,x16,48
+  cmp F,SHAPE_KIND
+  ne 3b
+  cbz R,41f
+  ldr F,[D]
+  add F,F,R
+  ldr F,[F,PROP_FLAGS-PROP_VALUE]
+  cbnz F,3b
+  // A store to a method throws.
+  ldr F,[SP]
+  ldurh wf,[F,-PRIVATE_SITE_RECORD-2]
+  cmp F,OP_SetPrivate
+  eq 3b
+  mov R,PRIVATE_METHOD
+41:
+  sub D,D,C
+  ldr F,[SP]
+  sub F,F,PRIVATE_SITE_RECORD
+  ldr C,[F,PRIVATE_SITE_KIND]
+  cbz C,42f
+  // After some changes, the site compares the name in each layout.
+  tbnz C,0,3b
+  ldrh wc,[F,PRIVATE_SITE_CHANGES]
+  add C,C,1
+  strh wc,[F,PRIVATE_SITE_CHANGES]
+  cmp C,PRIVATE_SITE_LAYOUTS
+  cset x17,HS
+  orr x16,x16,x17
+42:
+  str wd,[F,PRIVATE_SITE_OFFSET]
+  str x16,[F,PRIVATE_SITE_KIND]
+  strh wr,[F,PRIVATE_SITE_RECORD]
+  ldr C,[SP,16]
+  str C,[F,PRIVATE_SITE_NAME]
+  mov E,PRIVATE_LEARNED
+  jump 3b
+#endif
 
 // Add a private name that object C does not have yet.
 // In: A = value, B = private name, C = raw object
@@ -299,7 +362,11 @@ Lclass_private_install:
 1:
   sealed_object D,C
   ne Lthrow_type_error
+#ifdef __aarch64__
+  bl Lprivate_add
+#else
   invoke(Lprivate_append)
+#endif
   leave
 
 // In: B = private name, C = tagged receiver

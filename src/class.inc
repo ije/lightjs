@@ -179,12 +179,17 @@ Lclass_brand:
   ld(R,R,0)
   jump 1b
 2:
+#ifdef __aarch64__
+  ldr B,[SP,24]
+  bl Lprivate_brand
+#else
   addr(A,Lempty)
   imm(B,StrTag)
   bits(A,B)
   imm(C,SymbolFn)
   invoke(Lunary)
   bits(A,PrivateBase)
+#endif
   mov R,A
   imm(B,METHODS_FIRST+METHOD_ENTRY)
   invoke(Lzero_cell)
@@ -431,6 +436,10 @@ Ldefine_field:
   shrq(E,48)
   jnz(E,3f)
   byte(e,D,0)
+#ifdef __aarch64__
+  cmp E,HIDDEN_NAME
+  eq Ldefine_hidden
+#endif
   minus(E,48)
   cmp E,9
   ls 3f
@@ -489,6 +498,17 @@ Ldefine_field:
   cmp A,D
   ne Lthrow_type_error
   leave
+
+#ifdef __aarch64__
+// A constructor that defines its private fields itself has their keys.
+Ldefine_hidden:
+  mov B,D
+  private_name B,E
+  mov E,C
+  mov C,OwnData
+  bl Lclass_private_install
+  leave
+#endif
 
 Lclass_inherit:
   untag E

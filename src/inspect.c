@@ -703,6 +703,15 @@ static uint32_t literal(struct heap *h, const char *text) {
   return name_of(h, text, strlen(text));
 }
 
+// The text of a property key. A private name in a layout has its description.
+static const char *key_text(uint64_t key) {
+  if (key >= Tag) return "<symbol>";
+#ifdef __aarch64__
+  if (*(unsigned char *)key == HIDDEN_NAME) return (char *)POINTER(WORD(key - PRIVATE_TEXT, 0));
+#endif
+  return (char *)key;
+}
+
 static void link_properties(struct heap *h, uint32_t node, uintptr_t p, int function) {
   struct own o;
   own_start(&o, p, function);
@@ -710,7 +719,7 @@ static void link_properties(struct heap *h, uint32_t node, uintptr_t p, int func
   // Take the records first, so that no edge leads to one.
   for (struct own r = o; own_next(h, &r); ) if (r.record) absorb(h, node, r.record);
   while (own_next(h, &o)) {
-    const char *key = o.key < Tag ? (char *)o.key : "<symbol>";
+    const char *key = key_text(o.key);
     uint32_t to = node_at(h, o.value);
     if (to) add_edge(h, &h->edges, PROPERTY, literal(h, key), to);
     link_value(h, &h->edges, PROPERTY, o.setter ? literal(h, key) : 0, o.setter);

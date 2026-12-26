@@ -69,8 +69,9 @@
   b.LS Lopt_context
   cmp w28,OP_GetTypedField
   b.EQ Lopt_array
-  cmp w28,OP_GetPrivate
-  b.EQ Lopt_private
+  sub w9,w28,OP_GetPrivate
+  cmp w9,OP_SetPrivate-OP_GetPrivate
+  b.LS Lopt_private
   cmp w28,OP_SuperBase
   b.EQ Lopt_super_base
   cmp w28,OP_GetNamed
@@ -302,6 +303,14 @@ Lopt_next:
   ccmp x2,x0,0,EQ
   b.EQ Lopt_method_end
 1:
+  ldrh w10,[BCP]
+  cmp w10,OP_GetPrivate
+  b.NE Lopt_advance_bytecode
+  ldr x9,[BCP,2+PRIVATE_SITE_KIND]
+  cbz x9,Lopt_advance_bytecode
+  ldrh w9,[BCP,2+PRIVATE_SITE_RECORD]
+  cbnz w9,Lopt_private_method
+Lopt_advance_bytecode:
   ldr x9,[CTX,JIT_OPLEN]
   ldrh w10,[BCP],2
   ldrb w10,[x9,x10]

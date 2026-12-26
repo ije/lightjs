@@ -790,23 +790,92 @@ Lopt_dict_store:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 
-// Load a private field at the offset that the site found last. The check stays
-// at the read, because a call can replace the record of any object.
+// Access a private field. With a layout, it is an ordinary field once the name
+// is known to be that of the site. In a record, the check stays at the read,
+// because a call can replace the record of any object.
 Lopt_private:
   cbz x24,Lopt_fail
-  ldrh w4,[BCP,4]
+  ldr x9,[BCP,2+PRIVATE_SITE_KIND]
+  tbnz x9,0,Lopt_fail
+  ldr x0,[CTX,OPT_MUTABLE]
+  cbz x9,4f
+  mov x1,x24
+  cmp w28,OP_SetPrivate
+  b.NE 1f
+  ldrsh x0,[BCP,4]
+  bl Lopt_slot
+  mov x1,x0
+1:
+  ldur x4,[BCP,2+PRIVATE_SITE_NAME]
+  ldr x8,[CTX,OPT_MUTABLE]
+  cbnz x8,11f
+  // Without calls and other effects, the name is checked before the loop.
+  ldrh w0,[BCP,2+PRIVATE_SITE_RECORD]
+  cbnz w0,Lopt_mutate
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_FLAGS]
+  and w0,w0,NODE_PRE|NODE_PHI
+  cmp w0,NODE_PRE
+  b.NE Lopt_mutate
+  mov w0,SSAOP_TARGET
+  bl Lopt_receiver
+  b 5f
+11:
+  ldr x8,[CTX,OPT_COUNT]
+2:
+  cbz x8,3f
+  opt_node x5,x8
+  ldrb w2,[x5,NODE_OP]
+  opt_scan_end w2,w3,3f
+  sub x8,x8,1
+  cmp w2,SSAOP_TARGET
+  b.NE 2b
+  ldr w2,[x5,NODE_A]
+  ldr x3,[x5,NODE_IMM]
+  cmp w2,w1
+  ccmp x3,x4,0,EQ
+  b.NE 2b
+  b 5f
+3:
+  stp x1,x4,[sp,-16]!
+  bl Lopt_checkpoint
+  ldp x1,x4,[sp],16
+  mov w0,SSAOP_TARGET
+  bl Lopt_unary
+5:
+  cmp w28,OP_GetPrivate
+  mov w28,OP_GetNamedOwn
+  mov w0,OP_SetNamedOwn
+  csel w28,w28,w0,EQ
+  b Lopt_field
+4:
+  cmp w28,OP_SetPrivate
+  b.EQ Lopt_fail
+  ldrh w4,[BCP,2+PRIVATE_SITE_RECORD]
   cbz w4,Lopt_fail
   tbnz w4,0,Lopt_fail
-  ldr x0,[CTX,OPT_MUTABLE]
   cbz x0,Lopt_mutate
   bl Lopt_checkpoint
   bl Lopt_operand
   mov x1,x0
   mov x2,x24
-  ldrh w4,[BCP,4]
+  ldrh w4,[BCP,2+PRIVATE_SITE_RECORD]
   mov w0,w28
   bl Lopt_binary
   b Lopt_result
+// x24 = table of the class of the receiver. Its entries never change.
+Lopt_private_method:
+  mov x1,x24
+  ldur x3,[BCP,2+PRIVATE_SITE_NAME]
+  and x3,x3,0x7ffffffffff8
+  ldr x4,[x3,SYMBOL_METHOD]
+  mov w0,OP_GetNamedOwn
+  bl Lopt_unary
+  add x2,CTX,OPT_KEYS
+  ldur x3,[BCP,2+PRIVATE_SITE_NAME]
+  str x3,[x2,x0,lsl 3]
+  mov x24,x0
+  b Lopt_advance_bytecode
 
 Lopt_same:
   ldr x0,[CTX,OPT_DICTIONARY]

@@ -978,7 +978,7 @@ Lfuse_fields:
   ld(A,P,24)
   mask(A,7)
   cmp A,3
-  lo Lfuse_fail
+  lo Lfuse_methods
   ld(A,P,16)
   untag A
   ld(C,A,8)
@@ -1006,6 +1006,7 @@ Lfuse_fields:
   jnz(D,Lfuse_fail)
   imm(C,FUSE_VALUE)
   invoke(Lfuse_function)
+5:
   ld(B,P,8)
   invoke(Lfuse_private)
 4:
@@ -1014,6 +1015,15 @@ Lfuse_fields:
 9:
   take(P,K)
   leave
+// The table of the private methods.
+Lfuse_methods:
+  ld(B,P,16)
+  invoke(Lfuse_live_constant)
+  imm(B,OP_LdaConst)
+  st16(b,J,0)
+  st16(a,J,2)
+  plus(J,4)
+  jump 5b
 
 // Define a private field with the value in the accumulator.
 // In: B = name, J = output, R = state
@@ -1022,6 +1032,10 @@ Lfuse_fields:
 // Preserves: F, G, H, T, P, K, S, R
 Lfuse_private:
   entry
+#ifdef __aarch64__
+  private_text C,B,D
+  eq Lfuse_hidden
+#endif
   invoke(Lfuse_live_constant)
   imm(B,OP_DefinePrivate)
   st16(b,J,0)
@@ -1035,6 +1049,28 @@ Lfuse_private:
   invoke(Lfuse_private_entry)
   plus(J,8)
   leave
+
+#ifdef __aarch64__
+// Store a field with key C like a public one.
+Lfuse_hidden:
+  mov B,StrTag
+  orr B,B,C
+  bl Lfuse_live_constant
+  mov B,OP_SetNamed
+  strh wb,[J],2
+  mov B,FRAME_THIS/8
+  strh wb,[J]
+  strh wa,[J,2]
+  add B,J,IC_SET
+  add J,J,4
+1:
+  str wzr,[J],4
+  cmp J,B
+  lo 1b
+  mov A,FIELD_STORE
+  stur wa,[J,-8]
+  leave
+#endif
 
 // Count the DefinePrivate at J. The first one makes a record for all.
 // In: B = offset of its entry

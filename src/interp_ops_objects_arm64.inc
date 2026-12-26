@@ -391,9 +391,8 @@ interp_op AsyncYield,OP_AsyncYield
 interp_op PrivateBrand,OP_PrivateBrand
   interp_save
   mov A,ACC
-  mov C,SymbolFn
-  bl Lunary
-  orr ACC,A,PrivateBase
+  bl Lprivate_new
+  mov ACC,A
   interp_next
 interp_op AsyncOpen,OP_AsyncOpen
   interp_save
@@ -491,25 +490,21 @@ interp_op JmpArrays,OP_JmpArrays
   interp_next
 interp_op GetPrivate,OP_GetPrivate
   ldrsh x9,[PC]
-  ldrh w10,[PC,2]
   ldr x0,[K,x9,lsl 3]
-  tst w10,PRIVATE_KIND+PRIVATE_METHOD
-  b.NE Linterp_private_other
-  private_entry x0,ACC,x10,Linterp_private_get
-  ldr ACC,[x3,PRIVATE_VALUE]
-  add PC,PC,4
+  private_field ACC,Linterp_private_other
+  ldrh w10,[PC,PRIVATE_SITE_RECORD]
+  cbnz w10,Linterp_private_other
+  ldr ACC,[x1,x5]
+  add PC,PC,GET_PRIVATE_BYTES
   interp_next
 interp_op SetPrivate,OP_SetPrivate
   ldrsh x9,[PC]
   ldrsh x10,[PC,2]
   ldr x0,[K,x9,lsl 3]
   ldr x5,[K,x10,lsl 3]
-  ldrh w10,[PC,4]
-  tst w10,PRIVATE_KIND
-  b.NE Linterp_private_other_set
-  private_entry x0,x5,x10,Linterp_private_set
-  str ACC,[x3,PRIVATE_VALUE]
-  add PC,PC,6
+  private_field x5,Linterp_private_other_set
+  str ACC,[x1,x5]
+  add PC,PC,SET_PRIVATE_BYTES
   interp_next
 interp_op HasPrivate,OP_HasPrivate
   interp_reg B

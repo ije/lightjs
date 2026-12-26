@@ -742,11 +742,7 @@ Lopt_fresh_field:
   compare_shape x1
   b.NE 9f
   and x3,x9,0xffffffffffff
-  ldr x1,[CTX,OPT_DESC]
-  ldr x1,[x1,FNDESC_CONSTS]
-  ldrh w2,[BCP,4]
-  ldr x1,[x1,x2,lsl 3]
-  and x1,x1,0xffffffffffff
+  bl Lopt_key
   bl Lshape_find
   cbz x3,9f
   bl Linterp_shape_offset

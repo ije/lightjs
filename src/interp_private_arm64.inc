@@ -15,33 +15,76 @@ Linterp_private_holder:
   ldr x0,[x1,ARR_BACKING]
 1:
   ret
-// In: PC = operands, x0 = receiver, x10 = offset with a kind or for a method
+// The receiver has another layout than the site, or no layout with the name.
+// In: PC = operands, x0 = receiver, ACC = name
 Linterp_private_other:
+  ldrh w10,[PC,PRIVATE_SITE_RECORD]
+  ldr x9,[PC,PRIVATE_SITE_KIND]
+  cbz x9,3f
+  // Follow a site with few layouts until it knows one or has too many.
+  eor x1,x0,OBJECT_TAG
+  sub x2,x1,S
+  cmp x2,x24
+  b.HS Linterp_private_get
+  tbnz x9,0,1f
+  ldr x3,[x1,OBJ_KIND]
+  cmp x3,x9
+  b.NE Linterp_private_get
+1:
+  and x6,ACC,0x7ffffffffff8
+  tbnz w10,0,2f
+  private_layout x6,Linterp_private_get
+  ldr ACC,[x1,x5]
+  add PC,PC,GET_PRIVATE_BYTES
+  interp_next
+2:
+  // Load a method from the table of its class.
+  ldp x7,x10,[x6,SYMBOL_BRAND]
+  and x7,x7,0x7ffffffffff8
+  private_layout x7,Linterp_private_get
+  ldr x3,[x1,x5]
+  b 4f
+3:
   bl Linterp_private_holder
-  tbnz w10,0,1f
+  tbnz w10,0,31f
   private_entry x0,ACC,x10,Linterp_private_get
   ldr ACC,[x3,PRIVATE_VALUE]
-  add PC,PC,4
+  add PC,PC,GET_PRIVATE_BYTES
   interp_next
-1:
-  // Load a method from the table of its class.
+31:
   and x5,ACC,0x7ffffffffff8
-  sub x10,x10,PRIVATE_METHOD
-  ldr x6,[x5,SYMBOL_BRAND]
-  private_entry x0,x6,x10,Linterp_private_get
+  sub x9,x10,PRIVATE_METHOD
+  ldp x6,x10,[x5,SYMBOL_BRAND]
+  private_entry x0,x6,x9,Linterp_private_get
   ldr x3,[x3,PRIVATE_VALUE]
-  ldr x5,[x5,SYMBOL_METHOD]
-  add x3,x3,x5
+4:
+  add x3,x3,x10
   ldp x4,x5,[x3]
   cbnz x5,Linterp_private_get
   mov ACC,x4
-  add PC,PC,4
+  add PC,PC,GET_PRIVATE_BYTES
   interp_next
+// The same for a store of ACC. x5 = name
 Linterp_private_other_set:
+  mov x7,x5
+  ldrh w10,[PC,PRIVATE_SITE_RECORD]
+  ldr x9,[PC,PRIVATE_SITE_KIND]
+  cbz x9,1f
+  tbz x9,0,Linterp_private_set
+  eor x1,x0,OBJECT_TAG
+  sub x2,x1,S
+  cmp x2,x24
+  b.HS Linterp_private_set
+  and x6,x7,0x7ffffffffff8
+  private_layout x6,Linterp_private_set
+  str ACC,[x1,x5]
+  b 2f
+1:
   bl Linterp_private_holder
-  private_entry x0,x5,x10,Linterp_private_set
+  private_entry x0,x7,x10,Linterp_private_set
   str ACC,[x3,PRIVATE_VALUE]
-  add PC,PC,6
+2:
+  add PC,PC,SET_PRIVATE_BYTES
   interp_next
 
 // Add a private field to the new object of a fused constructor. The first one
@@ -95,11 +138,13 @@ Linterp_private_get:
   ldrsh x9,[PC]
   mov x1,ACC
   ldr x2,[K,x9,lsl 3]
-  add x3,PC,2
+  add x3,PC,PRIVATE_SITE_RECORD
   bl Lprivate_learn
+  and w15,w4,PRIVATE_LEARNED
+  bl Linterp_code_stale
   bl Lprivate_get
   mov ACC,x0
-  add PC,PC,4
+  add PC,PC,GET_PRIVATE_BYTES
   interp_next
 Linterp_private_set:
   interp_save
@@ -108,10 +153,12 @@ Linterp_private_set:
   ldr x2,[K,x9,lsl 3]
   ldr x1,[K,x10,lsl 3]
   mov x0,ACC
-  add x3,PC,4
+  add x3,PC,PRIVATE_SITE_RECORD
   bl Lprivate_learn
+  and w15,w4,PRIVATE_LEARNED
+  bl Linterp_code_stale
   bl Lprivate_set
-  add PC,PC,6
+  add PC,PC,SET_PRIVATE_BYTES
   interp_next
 
 Linterp_private_has:
@@ -129,10 +176,43 @@ Linterp_jit_private_test:
   stp x2,x3,[sp,16]
   stp x4,x5,[sp,32]
   str x30,[sp,48]
+  // Look at the names of the layout. The names of a class come early.
+  and x0,x17,0x7ffffffffff8
+  ldr x1,[x0,SYMBOL_BRAND]
+  and x1,x1,0x7ffffffffff8
+  cmp x1,0
+  csel x0,x0,x1,EQ
+  eor x2,x16,OBJECT_TAG
+  sub x3,x2,S
+  cmp x3,x24
+  b.HS 3f
+  ldr x3,[x2,OBJ_KIND]
+  lsr x4,x3,48
+  cmp x4,SHAPE_KIND
+  b.NE 3f
+  and x3,x3,0xffffffffffff
+  add x0,x0,PRIVATE_TEXT
+  ldr x4,[x3]
+  mov x5,0
+1:
+  add x5,x5,8
+  cmp x5,x4
+  b.HI 2f
+  ldr x1,[x3,x5]
+  cmp x1,x0
+  b.NE 1b
+  b 4f
+2:
+  ldr x1,[x2,NONEXT]
+  tbnz x1,63,3f
+  cmn x0,1
+  b 4f
+3:
   mov x1,x17
   mov x2,x16
   bl Lprivate_test
   cmp x3,1
+4:
   ldr x30,[sp,48]
   ldp x4,x5,[sp,32]
   ldp x2,x3,[sp,16]
@@ -149,6 +229,44 @@ Linterp_jit_private_has:
   bl Lbinary
   ldp PC,x30,[sp],16
   ret
+// Find the accessor that a private name has in the table of its class.
+// In: x1 = name, x2 = receiver
+// Out: EQ with x11 = its descriptor, or NE
+// Clobbers: x9-x16. Preserves: all others
+Linterp_private_accessor:
+  and x9,x1,0x7ffffffffff8
+  ldp x10,x11,[x9,SYMBOL_BRAND]
+  cbz x10,9f
+  eor x12,x2,OBJECT_TAG
+  sub x13,x12,S
+  cmp x13,x24
+  b.HS 9f
+  ldr x13,[x12,OBJ_KIND]
+  lsr x14,x13,48
+  cmp x14,SHAPE_KIND
+  b.NE 9f
+  and x13,x13,0xffffffffffff
+  and x10,x10,0x7ffffffffff8
+  add x10,x10,PRIVATE_TEXT
+  ldr x14,[x13]
+  mov x15,0
+1:
+  add x15,x15,8
+  cmp x15,x14
+  b.HI 9f
+  ldr x16,[x13,x15]
+  cmp x16,x10
+  b.NE 1b
+  add x15,x15,OBJ_HEADER-8
+  ldr x15,[x12,x15]
+  add x11,x11,x15
+  sub x11,x11,PROP_VALUE
+  ldr x15,[x11,PROP_FLAGS]
+  cmp x15,ACCESSOR
+  ret
+9:
+  cmp sp,0
+  ret
 // A site that learns its first offset asks for new code.
 // In: x1 = name, x2 = receiver, x3 = operands
 // Out: x0 = value. Clobbers: x1-x17 and flags
@@ -156,7 +274,14 @@ Linterp_jit_private_get:
   stp PC,x30,[sp,-16]!
   mov PC,x3
   interp_save
-  add x3,PC,2
+  bl Linterp_private_accessor
+  b.NE 2f
+  mov x0,x2
+  bl Linterp_call_getter
+  b.EQ 1f
+  mov x2,x0
+2:
+  add x3,PC,PRIVATE_SITE_RECORD
   bl Linterp_private_teach
   bl Lprivate_get
   b 1f
@@ -165,7 +290,13 @@ Linterp_jit_private_set:
   stp PC,x30,[sp,-16]!
   mov PC,x3
   interp_save
-  add x3,PC,4
+  bl Linterp_private_accessor
+  b.NE 2f
+  ldr x11,[x11,PROP_SETTER]
+  cmp x11,FUNCTION_TAG
+  b.HS Linterp_jit_setter
+2:
+  add x3,PC,PRIVATE_SITE_RECORD
   bl Linterp_private_teach
   bl Lprivate_set
 1:
@@ -183,6 +314,8 @@ Linterp_private_teach:
   cmp x9,0
   cset w15,EQ
   lsl w15,w15,31
+  and w9,w4,PRIVATE_LEARNED
+  orr w15,w15,w9
   bl Linterp_exit_any
 1:
   ldp x30,x0,[sp],32

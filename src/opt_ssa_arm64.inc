@@ -21,12 +21,30 @@ Lopt_node:
 // Name the property of field access x0, whose instruction is at BCP.
 // Preserves x0 and x3-x30. Clobbers x1 and x2.
 Lopt_name:
+  stp x30,x0,[sp,-16]!
+  bl Lopt_key
+  ldp x30,x0,[sp],16
+  mov x2,StrTag
+  orr x1,x1,x2
+  add x2,CTX,OPT_KEYS
+  str x1,[x2,x0,lsl 3]
+  ret
+// Out: x1 = raw key of the field access at BCP, which can be a private one
+// Clobbers: x2 and flags
+Lopt_key:
+  ldrh w2,[BCP]
+  sub w2,w2,OP_GetPrivate
+  cmp w2,OP_SetPrivate-OP_GetPrivate
+  b.HI 1f
+  ldur x1,[BCP,2+PRIVATE_SITE_NAME]
+  private_text x1,x1,x2
+  ret
+1:
   ldr x1,[CTX,OPT_DESC]
   ldr x1,[x1,FNDESC_CONSTS]
   ldrh w2,[BCP,4]
   ldr x1,[x1,x2,lsl 3]
-  add x2,CTX,OPT_KEYS
-  str x1,[x2,x0,lsl 3]
+  and x1,x1,0xffffffffffff
   ret
 Lopt_input:
   mov w1,0
