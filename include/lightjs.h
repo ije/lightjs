@@ -310,6 +310,14 @@ int ljs_drain(ljs_script *script, ljs_value *out);
 // globalThis.__ljsUnhandledRejection(reason, promise), if there is one, for each
 // promise that was rejected without a handler, in the realm of the promise.
 
+// Milliseconds until ljs_poll has work for a started main script: 0 for now and
+// INFINITY without timers, timeouts, jobs and events. Then it has work again only
+// after an entry, a collection or a wake.
+double ljs_next_event(ljs_script *script);
+// Call WAKE when another thread adds an event, by Atomics.notify, ljs_resolve or
+// ljs_reject. It runs on that thread under a lock, so it must not use this API.
+void ljs_set_wake(ljs_script *script, void (*wake)(void *context), void *context);
+
 // Add a realm with its own globals to a started script while it is idle or a
 // host call waits. It shares the thread and event loop, and each entry above
 // except ljs_start takes it. PRELUDE is optional and runs first. To let it use the host

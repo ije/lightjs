@@ -94,6 +94,7 @@
 #define REALM_TRACE (WASM_FOUND + 8)  // struct realm_trace while a mark looks for dead shadow realms
 #define TIMERS_HEAD (WASM_FOUND + 16)
 #define TIMERS_TAIL (TIMERS_HEAD + 8)
+#define TIMER_DUE 8           // time of a timer record in the heap at TIMERS_HEAD
 #define TIMER_ID (TIMERS_TAIL + 8)
 #define RUN_VALUE (TIMER_ID + 8)
 #define RUN_MODULE (RUN_VALUE + 8)

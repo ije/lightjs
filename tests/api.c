@@ -401,6 +401,19 @@ static void inlining(void) {
   ljs_free(s);
 }
 
+// A helper returns early in one arm of a condition while another arm is open.
+static void conditions(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "const count = (() => {\n"
+    "  const object = v => (typeof v === 'object' && v !== null) || typeof v === 'function';\n"
+    "  const small = v => (v === 1 && v !== null) || v === 2, test = v => object(v) && small ? 1 : 0, other = v => small(v) ? 1 : 0;\n"
+    "  return n => { let a = 0, b = 0; for (let i = 0; i < n; i++) { a += test({}) + test(test) - test(1); b += other(1) + other(2) - other(3) } return a + ' ' + b }\n"
+    "})()");
+  CHECK(!eval(s, "count(20000)", &out) && is_text(out, "40000 40000"));
+  ljs_free(s);
+}
+
 static void echoes(void) {
   ljs_value out, *more;
   const ljs_value *args;
@@ -918,6 +931,10 @@ static void *waiter(void *shared) {
   return NULL;
 }
 
+static void count_wake(void *wakes) {
+  ++*(int *)wakes;
+}
+
 static void shared(void) {
   ljs_value out;
   ljs_script *s = start("var buffer = new SharedArrayBuffer(16), a = new Int32Array(buffer), grow = new SharedArrayBuffer(8, { maxByteLength: 1 << 20 }), all = new Uint8Array(grow);");
@@ -948,6 +965,16 @@ static void shared(void) {
   CHECK(!eval(t, "all[4095]", &out) && is_number(out, 9));
   t = (ljs_free(t), sharing(m));
   CHECK(!eval(t, "a[2] + ' ' + buffer.byteLength", &out) && is_text(out, "200000 16"));
+  // Another script ends an asynchronous wait and wakes the host. Timeouts have a due time.
+  ljs_script *o = sharing(m);
+  int wakes = 0;
+  ljs_set_wake(t, count_wake, &wakes);
+  CHECK(isinf(ljs_next_event(t)));
+  CHECK(!eval(t, "var log = ''; Atomics.waitAsync(a, 3, 0, 50000).value.then(v => log += v); 0", &out));
+  CHECK(ljs_next_event(t) > 40000 && ljs_next_event(t) <= 50000 && !wakes);
+  CHECK(!eval(o, "Atomics.notify(a, 3)", &out) && is_number(out, 1) && wakes == 1 && !ljs_next_event(t));
+  CHECK(!ljs_poll(t, NULL) && isinf(ljs_next_event(t)) && !eval(t, "log", &out) && is_text(out, "ok"));
+  ljs_free(o);
   ljs_unshare(m);
   CHECK(!eval(t, "for (let i = 0; i < 2e4; i++) new SharedArrayBuffer(1 << 16); a[0]", &out) && is_number(out, 7));
   ljs_free(t);
@@ -1833,7 +1860,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"events", events}, {"operations", operations}, {"modules", modules}, {"jsx", jsx}, {"analysis", analysis}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
