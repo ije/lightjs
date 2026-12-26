@@ -357,13 +357,19 @@ Lopt_child_exit:
   ldrh w11,[x10]
   cmp w11,OP_Return
   b.NE 6f
+  // Inside an arm of this function, the other arm still follows this return.
+  ldr x12,[CTX,OPT_DIAMOND]
   ldr x11,[CTX,OPT_DEPTH]
-  cbnz x11,5f
+  cbnz x11,51f
   ldr x11,[CTX,OPT_LOOP]
   cbnz x11,0f
-  // Inside an arm, the other arm still follows this return.
-  ldr x11,[CTX,OPT_DIAMOND]
-  cbnz x11,Lopt_split
+  cbnz x12,Lopt_split
+  b 5f
+51:
+  cbz x12,5f
+  ldr x12,[x12,DIAMOND_DEPTH]
+  cmp x12,x11
+  b.EQ Lopt_split
 5:
   bl Lopt_checkpoint
   str xzr,[CTX,OPT_SNAPSHOT]
