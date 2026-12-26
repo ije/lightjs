@@ -219,8 +219,8 @@ Lparse_var_next:
   cmp C,AST_STRING
   ne 15f
   ld(C,R,AST_C)
-  cmp C,TOK_VAR
-  ne 15f
+  cmp C,TOK_CONST
+  eq 15f
   ld(C,B,AST_B)
   ld32(d,C,AST_KIND)
   cmp D,AST_IDENT

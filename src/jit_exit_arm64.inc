@@ -376,7 +376,7 @@ Ljit_exit_body:
   mov w3,OP_SetKeyed
   ccmp w9,w3,4,NE
   b.NE 21f
-  far_addr x2,Linterp_deopt_keyed
+  adr x2,Linterp_deopt_keyed
   mov w1,16
   bl Ljit_lit64
   b 3f

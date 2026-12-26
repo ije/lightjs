@@ -182,7 +182,7 @@ Lparse_scope_resolve:
 29:
 #endif
   // Transfer string initializers and discarded += uses to their
-  // resolved var binding.
+  // resolved var or let binding.
   ld32(e,A,AST_POS)
   // A parenthesized identifier has bit 31.
   mov F,E
@@ -195,7 +195,10 @@ Lparse_scope_resolve:
   jnz(F,30f)
   ld32(f,B,VAR_KIND)
   cmp F,TOK_VAR
+  eq 28f
+  cmp F,TOK_LET
   ne 30f
+28:
   ld32(f,B,VAR_INIT)
   bits(F,E)
   st32(f,B,VAR_INIT)

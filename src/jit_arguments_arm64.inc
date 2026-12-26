@@ -27,7 +27,7 @@ Ljit_arg_any:
   bl Ljit_allocg
   mov w24,w0
   bl Ljit_next_stub
-  far_addr x2,Linterp_jit_argument
+  adr x2,Linterp_jit_argument
   mov w1,17
   bl Ljit_imm
   jit_emit blr x17
@@ -40,7 +40,7 @@ Ljit_arg_any:
   ldr x0,[CTX,JIT_NREGS]
   mov w1,0
   bl Ljit_argslot
-  far_addr x2,Linterp_jit_argument_property
+  adr x2,Linterp_jit_argument_property
   bl Ljit_private_call
   ldr x0,[sp,24]
   bl Ljit_private_end
@@ -397,7 +397,7 @@ Ljit_apply_slow:
   mov w2,21
   jit_mem ldr x0,[x0]
   mov w1,16
-  far_addr x2,Linterp_jit_apply
+  adr x2,Linterp_jit_apply
   bl Ljit_imm
   jit_emit blr x16
   ldr x30,[sp],64

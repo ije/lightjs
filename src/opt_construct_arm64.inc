@@ -95,7 +95,7 @@ Lopt_clone_array:
   ldrh w1,[BCP,2]
   ldr x4,[x0,x1,lsl 3]
   ldp x0,x2,[x4]
-  far_addr x1,Lclone_array
+  adr x1,Lclone_array
   cmp x0,x1
   ccmp x2,LITERAL_ARRAY_MAX,2,EQ
   b.HS Lopt_fail

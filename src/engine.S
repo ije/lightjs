@@ -35,6 +35,7 @@
 #include "calendar.inc"
 #include "scanner.inc"
 #include "string_append.inc"
+#include "string_join.inc"
 #include "string_grow.inc"
 #include "class.inc"
 #include "fuse.inc"

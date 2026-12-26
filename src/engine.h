@@ -1508,12 +1508,20 @@ _\name:
 #define VAR_FN         32
 #define VAR_HOME       40   // register given at the declaration, 32 bits
 #define VAR_READY      0x40000000 // VAR_HOME now holds the initialization offset
-#define VAR_INIT       44   // lexical initializer position, or string flags on var
+#define VAR_INIT       44   // lexical initializer position, string flags on var and let
 #define VAR_ESCAPES    0x10000000 // var read outside a direct call
 #define VAR_STRING     0x40000000
 #define VAR_APPEND     0x20000000
 #define TOK_APPEND        4094 // internal binary and unary tokens
 #define TOK_SEAL          4095
+// Unary operators for the operands of a text: a string or a number stays, an
+// object becomes a primitive as in a template or as in a + b.
+#define TOK_TEXT          4092
+#define TOK_ADDEND        4093
+#define TEXT_LEVELS 16   // most nested operators whose operands one instruction takes
+#define JOIN_NEW    0
+#define JOIN_APPEND 1    // append the result to the first value
+#define JOIN_OPEN   2    // write behind the first value
 #define VAR_SIZE       48
 #define WHERE_REGISTER   0
 #define WHERE_CONTEXT    1
@@ -1951,11 +1959,13 @@ _\name:
 #define OP_SpreadGuard (OP_UNOPTIMIZED+3)   // acc = array spread runs a script; then the callee is no longer fused
 #define OP_Require (OP_UNOPTIMIZED+4)       // i: throw a TypeError unless acc is an object (0) or callable (1)
 #define OP_Suppress (OP_UNOPTIMIZED+5)      // r value, r completion token: error in acc, wrapped if the token is a throw
+#define OP_Concat (OP_UNOPTIMIZED+6)        // r first, i count: acc = joined text of primitives
+#define OP_Append (OP_UNOPTIMIZED+7)        // the same, but only this instruction can still read the first one
 #ifdef __aarch64__
-#define OP_CopyFields (OP_UNOPTIMIZED+6)    // k names, i flags, cache: object spread or rest of acc
-#define OP_COUNT (OP_UNOPTIMIZED+7)
+#define OP_CopyFields (OP_UNOPTIMIZED+8)    // k names, i flags, cache: object spread or rest of acc
+#define OP_COUNT (OP_UNOPTIMIZED+9)
 #else
-#define OP_COUNT (OP_UNOPTIMIZED+6)
+#define OP_COUNT (OP_UNOPTIMIZED+8)
 #endif
 
 // Results of typeof, in the order of Ltype_names.

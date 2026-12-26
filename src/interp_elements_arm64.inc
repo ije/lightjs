@@ -191,6 +191,17 @@ Lquick_to_string:
   mov x16,StrTag>>48
   cmp x16,x14,lsr 48
   ret
+Lquick_text:
+  str x30,[sp,-16]!
+  bl Lquick_to_string
+  ldr x30,[sp],16
+  b.EQ 1f
+  add x16,x25,3
+  cmp x14,x16
+  b.HI 1f
+  cmp x0,x0
+1:
+  ret
 // In: x13 = receiver, x14 = key
 // Out: x23 = element and EQ, or NE
 // Clobbers: x15-x17, d30, d31. x23 on a miss.

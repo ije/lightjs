@@ -266,7 +266,7 @@ Lopt_inline_scan:
   b.EQ 2f
   cmp w0,OP_NewTarget
   b.EQ 2f
-  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_NewObject,OP_InitField,OP_CloneArray,OP_CopyFields
+  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_NewObject,OP_InitField,OP_CloneArray,OP_CopyFields,OP_Concat,OP_Append
     cmp w0,\op
     b.EQ 2f
   .endr

@@ -107,7 +107,7 @@ Ljit_libm:
   b.LS 2f
   jit_emit fmov d1,d31
 2:
-  far_addr x2,Ljit_math_ops
+  adr x2,Ljit_math_ops
   add x2,x2,x4,lsl 2
   mov w1,16
   bl Ljit_imm
@@ -318,7 +318,7 @@ Ljit_regexp:
   ldr x0,[sp,8]
   mov w1,0
   bl Ljit_argslot
-  far_addr x2,Linterp_exec_entry
+  adr x2,Linterp_exec_entry
   b 2f
 1:
   mov w1,0
@@ -330,7 +330,7 @@ Ljit_regexp:
   add x0,x0,1
   mov w1,7
   bl Ljit_argslot
-  far_addr x2,Linterp_replace_entry
+  adr x2,Linterp_replace_entry
 2:
   mov w1,16
   bl Ljit_imm
@@ -465,7 +465,7 @@ Ljit_char_view:
   stp x30,x0,[sp,-16]!
   jit_emit str x30,[sp,-16]!
   mov w1,30
-  far_addr x2,Linterp_char_view
+  adr x2,Linterp_char_view
   bl Ljit_imm
   jit_emit blr x30
   jit_emit ldr x30,[sp],16
@@ -531,7 +531,7 @@ Ljit_from_char:
   mov w0,2
   bl Ljit_guard
   mov w1,17
-  far_addr x2,Lbyte_strings
+  adr x2,Lbyte_strings
   bl Ljit_imm
   jit_emit add x16,x17,x16,lsl 2
   jit_emit mov x17,StrTag

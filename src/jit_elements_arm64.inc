@@ -363,7 +363,7 @@ Ljit_getkeyed_cold:
   bl Ljit_patch
   jit_emit eor x16,x16,x26
   mov w1,30
-  far_addr x2,Linterp_element_at
+  adr x2,Linterp_element_at
   bl Ljit_imm
   jit_emit blr x30
   jit_ins b.HS .

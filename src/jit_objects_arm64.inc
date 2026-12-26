@@ -139,7 +139,7 @@ Ljit_closure_in:
   mov x2,x10
   bl Ljit_imm
   mov w1,17
-  far_addr x2,Lclosure_lazy
+  adr x2,Lclosure_lazy
   bl Ljit_imm
   jit_emit stp x17,x16,[x23]
   jit_emit add x17,x22,FUNCTION_PROTO

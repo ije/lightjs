@@ -220,6 +220,15 @@ Linterp_bin:
 Linterp_result:
   mov R,A
   jmp Linterp_dispatch
+Linterp_op_Concat:
+  movsx A,word ptr [J]
+  lea A,[K+A*8]
+  movzx esi,word ptr [J+2]
+  movzx edx,word ptr [J-2]
+  sub edx,OP_Concat
+  add J,4
+  call Ljoin_values
+  jmp Linterp_result
 Linterp_op_Inc:
 Linterp_op_Dec:
   mov T,Tag

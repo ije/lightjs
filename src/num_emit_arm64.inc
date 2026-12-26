@@ -444,7 +444,7 @@ Lnum_stub_slot:
   bl Ljit_word
   jit_emit add x30,x30,x17
   mov w1,17
-  far_addr x2,Lnum_leave
+  adr x2,Lnum_leave
   bl Ljit_imm
   jit_emit br x17
 9:

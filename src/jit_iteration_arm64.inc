@@ -20,10 +20,10 @@ Ljit_op_IterOpen:
   jit_rrr mov x0,x0
   mov w0,17
   bl Ljit_record
-  far_addr x2,Linterp_jit_iter_open
+  adr x2,Linterp_jit_iter_open
   bl Ljit_iter_leaf
   bl Ljit_save
-  far_addr x2,Literation_open
+  adr x2,Literation_open
   bl Ljit_iter_call
   mov x10,4
   bl Ljit_new_homes
@@ -33,14 +33,14 @@ Ljit_op_IterClose:
   str x30,[sp,-32]!
   mov w0,17
   bl Ljit_record
-  far_addr x2,Linterp_jit_iter_close
+  adr x2,Linterp_jit_iter_close
   bl Ljit_iter_leaf
   bl Ljit_save
   // The finally token in the accumulator says if the body threw.
   ldr x0,[CTX,JIT_NREGS]
   mov w1,23
   bl Ljit_argslot
-  far_addr x2,Linterp_iterator_close
+  adr x2,Linterp_iterator_close
   bl Ljit_iter_call
   ldr x30,[sp],32
   ret
@@ -51,7 +51,7 @@ Ljit_op_BindRest:
   bl Ljit_throw_pc
   mov w0,1
   bl Ljit_record
-  far_addr x2,Ldestructure_collect
+  adr x2,Ldestructure_collect
   mov w1,16
   bl Ljit_imm
   jit_emit blr x16
@@ -95,16 +95,16 @@ Ljit_op_DerivedThis:
   ldr x30,[sp],16
   ret
 Ljit_op_SuperCall:
-  far_addr x2,Linterp_jit_super_call
+  adr x2,Linterp_jit_super_call
   b Ljit_frame_call
 Ljit_op_SpreadAppend:
-  far_addr x2,Linterp_spread_append
+  adr x2,Linterp_spread_append
   b Ljit_frame_call
 Ljit_op_SpreadCall:
-  far_addr x2,Linterp_jit_spread_call
+  adr x2,Linterp_jit_spread_call
   b Ljit_frame_call
 Ljit_op_RestArgs:
-  far_addr x2,Linterp_rest_array
+  adr x2,Linterp_rest_array
 // Call helper x2 with all values in their homes and the registers of up to
 // two operands in x9 and x10. Its result is the accumulator.
 Ljit_frame_call:
@@ -141,7 +141,7 @@ Ljit_op_CopyFields:
   mov x2,BCP
   bl Ljit_imm
   mov w1,16
-  far_addr x2,Lcopy_fields
+  adr x2,Lcopy_fields
   bl Ljit_imm
   jit_emit mov x0,x23
   jit_emit blr x16
@@ -277,10 +277,10 @@ Ljit_op_IterNext:
   str w0,[J],4
   ldurh w9,[BCP,-2]
   cmp w9,OP_IterNext
-  far_addr x2,Literation_next
-  far_addr x3,Ldestructure_next
+  adr x2,Literation_next
+  adr x3,Ldestructure_next
   csel x2,x2,x3,EQ
-  far_addr x3,Ldestructure_skip
+  adr x3,Ldestructure_skip
   cmp w9,OP_BindSkip
   csel x2,x3,x2,EQ
   mov w1,16
@@ -318,7 +318,7 @@ Ljit_op_AsyncValue:
   jit_ins sub x1,x20,0
   orr w0,w0,w2,lsl 13
   str w0,[J],4
-  far_addr x2,Linterp_async_step
+  adr x2,Linterp_async_step
   mov w1,16
   bl Ljit_imm
   jit_emit blr x16

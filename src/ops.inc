@@ -227,6 +227,8 @@
   \row OP_SpreadGuard,0,0,2,0,Ljit_op_interp,0
   \row OP_Require,2,0,1,0,Ljit_op_Require,0
   \row OP_Suppress,4,2,1,0,Ljit_op_interp,0
+  \row OP_Concat,4,4,2,0,Ljit_op_Concat,3
+  \row OP_Append,4,4,2,0,Ljit_op_Concat,3
 #ifdef __aarch64__
   \row OP_CopyFields,IC_COPY,0,1,0,Ljit_op_CopyFields,3
 #endif

@@ -196,7 +196,7 @@
     .set Lfuse_flags,FT_OK+FT_R1+FT_W1
   .elseif (\id) == OP_Mov
     .set Lfuse_flags,FT_OK+FT_R1+FT_R2+FT_W2
-  .elseif (\id) == OP_Undefs || (\id) == OP_Array
+  .elseif (\id) == OP_Undefs || (\id) == OP_Array || (\id) == OP_Concat || (\id) == OP_Append
     .set Lfuse_flags,FT_OK+FT_R1+FT_RANGE
   .elseif (\id) == OP_InstanceOf
     .set Lfuse_flags,FT_MATH+FT_CLEAR

@@ -321,6 +321,60 @@ Lconcat_pair:
   stp H,E,[R,16]
   b Lbox_node
 4:
+  // Add up to 15 ASCII characters to either end of a long string.
+  eor F,A,R
+  tbz F,47,5f
+  ldr F,[S,HEAP]
+  cmp F,E
+  b.NE 5f
+  tst A,0x800000000000
+  csel x10,A,R,NE
+  csel T,R,A,NE
+  cset x11,EQ
+  and F,x10,0x7fffffffffff
+  ldr F,[F,16]
+  cmp wf,ROPE_MIN
+  b.LO 5f
+  and x16,T,4095
+  cmp x16,4080
+  b.HI 5f
+  ldr q0,[T]
+  cmeq v1.16b,v0.16b,0
+  cmlt v0.16b,v0.16b,0
+  shrn v1.8b,v1.8h,4
+  shrn v0.8b,v0.8h,4
+  fmov H,d1
+  fmov x16,d0
+  sub G,H,1
+  bic G,G,H
+  tst x16,G
+  rbit H,H
+  clz H,H
+  lsr G,H,2
+  sub H,G,1
+  ccmp H,15,2,EQ
+  b.HS 5f
+  add G,G,G,lsl 32
+  add F,F,G
+  tst wf,-POOL_LIMIT
+  b.NE 5f
+  // The text has no surrogate at its outer end.
+  mov x16,0x2000000000000000
+  lsl x16,x16,x11
+  bic F,F,x16
+  mov B,32
+  reserve_cell 5f
+  mov B,StrTag
+  orr T,T,B
+  orr x10,x10,B
+  cmp x11,0
+  csel A,x10,T,EQ
+  csel R,T,x10,EQ
+  stp A,R,[C]
+  stp F,xzr,[C,16]
+  mov F,B
+  b Lconcat_rope_tag
+5:
 #endif
   // A shared Latin-1 suffix contributes one unit and one or two bytes.
   // Keep the immutable prefix and its leading surrogate flags.

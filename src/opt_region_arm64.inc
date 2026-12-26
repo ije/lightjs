@@ -522,6 +522,9 @@ Lopt_test_equality:
   b.EQ Lopt_is_type
   cmp w28,OP_Unary
   b.EQ Lopt_op_unary
+  sub w1,w28,OP_Concat
+  cmp w1,OP_Append-OP_Concat
+  b.LS Lopt_concat
   cmp w28,OP_JmpIfFalse
   b.EQ Lopt_cond
   cmp w28,OP_JmpIfTrue

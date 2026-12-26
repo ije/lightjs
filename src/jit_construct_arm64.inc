@@ -530,7 +530,7 @@ Ljit_fallback_new:
 // Load the entry of a checked constructor in one instruction.
 Ljit_construct_entry:
   mov w1,16
-  far_addr x2,Linterp_jit_construct
+  adr x2,Linterp_jit_construct
   b Ljit_lit64
 Ljit_new_generic:
   bl Ljit_new_frame

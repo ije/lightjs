@@ -196,7 +196,7 @@ Ljit_raw_text_size:
   sub x0,J,4
   str x0,[sp,8]
   mov w1,17
-  far_addr x2,Linterp_text_size
+  adr x2,Linterp_text_size
   bl Ljit_imm
   jit_emit blr x17
   ldr x0,[sp,8]
@@ -254,7 +254,7 @@ Ljit_op_GetTypedField:
 1:
   cmp w2,362
   b.EQ 11f
-  far_addr x2,Ltyped_sizes
+  adr x2,Ltyped_sizes
   sub x2,x2,Float16View
   mov w1,30
   bl Ljit_imm

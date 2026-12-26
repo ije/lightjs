@@ -1,11 +1,34 @@
 // A template literal in generated code keeps a string as it is.
 Lunary_code:
+  cmp C,TOK_ADDEND
+  hi Lunary
+  cmp C,TOK_TEXT
+  lo 1f
+  tagged D,3
+  cmp A,D
+  ls 9f
+  imm(D,StrTag)
+  xorq(D,A)
+  shrq(D,48)
+  jz(D,9f)
+  entry
+  imm(B,0)
+  cmp C,TOK_TEXT
+  ne 2f
+  imm(B,2)
+2:
+  invoke(Lto_primitive)
+  invoke(Lis_symbol)
+  eq Lthrow_symbol_string
+  leave
+1:
   cmp C,Template
   ne Lunary
   imm(D,StrTag)
   xorq(D,A)
   shrq(D,48)
   jnz(D,Lunary)
+9:
   ret
 // In: A = value, C = operator (engine.h)
 // Out: A = result
@@ -371,8 +394,13 @@ Lbox_text:
   imm(B,Tag)
   cmp A,B
   hs 1f
-  invoke(Lformat_number)
-  jump Lreturn_pooled_string
+  keep(A,A)
+  mov A,SP
+  imm(B,1)
+  imm(C,JOIN_NEW)
+  invoke(Ljoin_values)
+  plus(SP,16)
+  leave
 // B is where the scratch used to build the string starts.
 Lreturn_pooled_scratch:
   ld(C,S,HEAP)

@@ -77,6 +77,16 @@ Lgen_effect_assign:
   shrq(C,29)
   cmp C,3
   ne Lgen_expr
+  ld32(c,B,VAR_KIND)
+  cmp C,TOK_VAR
+  eq 11f
+  // Iterations copy a captured let. The read must need no check.
+  ld32(c,B,VAR_WHERE)
+  jnz(C,Lgen_expr)
+  ld32(c,B,VAR_HOME)
+  shrq(C,30)
+  jz(C,Lgen_expr)
+11:
   ld32(c,B,VAR_WHERE)
   cmp C,WHERE_CONTEXT
   hi Lgen_expr
@@ -320,6 +330,34 @@ Lgen_expr_concat:
 Lgen_expr_binary:
   cmp B,AST_BINARY
   ne Lgen_expr_assign
+  ld(C,R,AST_A)
+  cmp C,43
+  ne 20f
+  // A literal and one operand need no more than an ordinary addition.
+  .irp side,AST_B,AST_C
+    ld(A,R,\side)
+    ld32(b,A,AST_KIND)
+    cmp B,AST_STRING
+    eq 19f
+    cmp B,AST_CONCAT
+    eq 19f
+    invoke(Lgen_is_text)
+    eq 21f
+19:
+  .endr
+  jump 12f
+21:
+  ld(B,S,GEN_TEMP)
+  keep(B,B)
+  mov A,R
+  imm(B,TEXT_LEVELS)
+  invoke(Lgen_parts)
+  gen_at R
+  take(B,C)
+  imm(A,OP_Concat)
+  invoke(Lgen_join)
+  leave
+20:
   // Both operands of typeof x == "name" are strings, so == and === agree.
   ld(C,R,AST_A)
   minus(C,TOK_EQ)

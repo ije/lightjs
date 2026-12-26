@@ -570,8 +570,10 @@ Lopt_supported:
   cmp w7,Typeof
   mov w3,Template
   ccmp w7,w3,4,NE
+  sub w3,w7,TOK_TEXT
+  ccmp w3,TOK_ADDEND-TOK_TEXT,0,NE
   mov w3,OP_Unary
-  csel w4,w4,wzr,EQ
+  csel w4,w4,wzr,LS
 2:
   ret
 

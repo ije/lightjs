@@ -441,7 +441,7 @@ Ljit_call_generic:
   bl Ljit_live_at
   cbnz w0,201f
   mov w1,16
-  far_addr x2,Linterp_splice
+  adr x2,Linterp_splice
   bl Ljit_imm
   b 202f
 201:

@@ -13,6 +13,19 @@ Lopt_stub_replan:
 Lopt_stub_closure:
   mov x17,5
   b Lopt_stub_spill
+// Join the x13 & 255 values from x12 down, for JOIN_APPEND in x13 >> 8 if the
+// first one is a string. Return as Lopt_stub_concat.
+Lopt_stub_join:
+  mov A,x12
+  and B,x13,255
+  lsr C,x13,8
+  mov x16,1
+  cbz C,4f
+  ldr D,[A]
+  mov x17,StrTag>>48
+  cmp x17,D,lsr 48
+  b.EQ 4f
+  b 2f
 // Add x12 and x13 if one is a string and the other a string, number,
 // boolean, null or undefined. Return the string in x16, or zero.
 // The caller saves its live registers. Clobbers x0-x15, x17 and d0-d31.
@@ -31,13 +44,20 @@ Lopt_stub_concat:
   ccmp x13,x16,0,NE
   b.HI 2f
 3:
+  mov A,x13
+  mov B,x12
+  mov x16,0
+4:
   stp x24,x30,[sp,-48]!
   stp x26,x27,[sp,16]
   str x28,[sp,32]
-  mov A,x13
-  mov B,x12
+  cbz x16,1f
+  bl Ljoin_values
+  b 5f
+1:
   mov C,43
   bl Lbinary
+5:
   mov x16,A
   ldp x26,x27,[sp,16]
   ldr x28,[sp,32]
@@ -97,7 +117,7 @@ Lopt_stub_is_array:
   b.NE 3b
   and x9,x13,0xffffffffffff
   ldr x10,[x9,8]
-  far_addr x11,Lproxy_marker
+  adr x11,Lproxy_marker
   cmp x10,x11
   b.EQ 2f
   mov x10,ARRAY_PROTO

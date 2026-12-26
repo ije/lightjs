@@ -383,6 +383,7 @@ Linterp_ops:
   interp_case OP_SpreadGuard,Linterp_op_SpreadGuard
   interp_case OP_Require,Linterp_require
   interp_case OP_Suppress,Linterp_suppress
+  interp_case OP_Concat,Linterp_op_Concat,2
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

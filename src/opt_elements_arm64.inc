@@ -192,13 +192,51 @@ Lopt_concat:
   str xzr,[CTX,OPT_RESTART]
 1:
   bl Lopt_checkpoint
+  sub w0,w28,OP_Concat
+  cmp w0,OP_Append-OP_Concat
+  b.LS 2f
   bl Lopt_operand
   mov x1,x0
   mov x2,x24
   mov x4,0
-  mov w0,w28
+  b 4f
+2:
+  // The parts go to the outgoing area.
+  ldrh w9,[BCP,4]
+  cmp w9,24
+  b.HI Lopt_fail
+  add x0,x9,11
+  and x0,x0,-2
+  lsl x0,x0,3
+  ldr x1,[CTX,OPT_AREA]
+  cmp x0,x1
+  csel x0,x0,x1,HS
+  str x0,[CTX,OPT_AREA]
+  str x0,[CTX,OPT_SPILLS]
+  mov x10,0
+3:
+  ldrsh x0,[BCP,2]
+  sub x0,x0,x10
+  bl Lopt_slot
+  mov x1,x0
+  add x10,x10,1
+  lsl x4,x10,3
+  mov w0,SSAOP_ARG
+  bl Lopt_unary
+  cmp x10,x9
+  b.LO 3b
+  mov w1,0
+  mov w2,0
+  sub w4,w28,OP_Concat
+  orr w4,w9,w4,lsl 8
+4:
+  mov w0,OP_AddAny
   bl Lopt_binary
   str x0,[CTX,OPT_ALLOCS]
+  // An exit must not repeat an append.
+  cmp w28,OP_Append
+  b.NE Lopt_result
+  str xzr,[CTX,OPT_RESTART]
   b Lopt_result
 
 // An out-of-bounds store in a loop can be a sequential append. Do not

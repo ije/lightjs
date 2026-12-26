@@ -345,6 +345,19 @@ Lpool_string:
   mov A,C
   take(B,C)
   // In a full pool the copy can overlap the scratch.
+  cmp C,32
+  hi 1f
+#ifdef __aarch64__
+  ldp q0,q1,[B]
+  stp q0,q1,[A]
+#else
+  movdqu xmm0,[B]
+  movdqu xmm1,[B+16]
+  movdqu [A],xmm0
+  movdqu [A+16],xmm1
+#endif
+  jump 2f
+1:
   system(memmove)
 2:
   take(H,T)

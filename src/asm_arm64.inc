@@ -79,6 +79,7 @@
 .endm
 #define arg0 A
 #define addr(r,l) adr r,l
+// adr reaches 1 MiB. The JIT is further from the interpreter.
 .macro far_addr reg,label
 #ifdef __APPLE__
   adrp \reg,\label@PAGE

@@ -57,7 +57,7 @@ Ljit_type_test:
   mov w2,0
   ldr w3,[sp,16]
   jit_rrr mov x0,x0
-  far_addr x2,Linterp_jit_type
+  adr x2,Linterp_jit_type
   mov w1,17
   bl Ljit_imm
   jit_emit blr x17
@@ -163,7 +163,7 @@ Ljit_instance:
   jit_emit b.HS .+36
   jit_emit ldp x23,x30,[x16,8]
   mov w1,16
-  far_addr x2,Lproxy_marker
+  adr x2,Lproxy_marker
   bl Ljit_lit64
   jit_emit cmp x23,x16
   // A direct match skips both the proxy exit and the next iteration.
@@ -275,6 +275,46 @@ Ljit_op_Neg:
   bl Ljit_def_f
   ldr x30,[sp],16
   ret
+// A part of a text stays as it is unless it is an object or a symbol.
+Ljit_text:
+  stp x30,xzr,[sp,-32]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_isnum
+  ldr x1,[CTX,JIT_TRY]
+  cbz w0,1f
+  ldr x30,[sp],32
+  ret
+1:
+  cbz x1,2f
+  ldr x30,[sp],32
+  b Ljit_op_interp
+2:
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w3,w0
+  mov w2,0
+  mov w1,16
+  jit_rrr mov x0,x0
+  jit_emit lsr x17,x16,48
+  jit_emit add x17,x17,6
+  jit_emit cmp x17,0x10000
+  jit_emit ccmp x16,x25,0,NE
+  bl Ljit_next_stub
+  jit_ins b.HS .
+  bl Ljit_bcold
+  bl Ljit_here
+  str x0,[sp,8]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,0
+  bl Ljit_argslot
+  mov w1,2
+  ldrh w2,[BCP]
+  bl Ljit_imm
+  jit_emit ldr x16,[x22,UNARY]
+  jit_emit blr x16
+  b Ljit_text_end
 Ljit_op_Unary:
   ldrh w9,[BCP]
   cmp w9,126
@@ -303,12 +343,12 @@ Ljit_op_Unary:
   str x30,[sp,-16]!
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isnum
-  far_addr x1,Lnumber_type
+  adr x1,Lnumber_type
   cbnz w0,2f
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isbool
   cbz w0,4f
-  far_addr x1,Lbool_type
+  adr x1,Lbool_type
 2:
   mov x0,StrTag
   orr x1,x1,x0
@@ -322,7 +362,7 @@ Ljit_op_Unary:
   mov w1,16
   mov w2,0
   jit_rrr mov x0,x0
-  far_addr x2,Linterp_jit_typeof
+  adr x2,Linterp_jit_typeof
   mov w1,17
   bl Ljit_imm
   jit_emit blr x17
@@ -338,6 +378,9 @@ Ljit_op_Unary:
 1:
   cmp w9,43
   b.EQ Ljit_op_ToNumeric
+  sub w10,w9,TOK_TEXT
+  cmp w10,TOK_ADDEND-TOK_TEXT
+  b.LS Ljit_text
   cmp w9,TOK_SEAL
   b.NE Ljit_op_interp
   str x30,[sp,-16]!
