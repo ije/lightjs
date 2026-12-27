@@ -1,3 +1,30 @@
+// Call a function from JS.
+// In: x0 = instance, x1 = entry address, x29 = BP of JS. VmCaller is set.
+// Out: x0 = 0, or not zero after a trap or an exception
+wasm_entry js_wasm_call
+  sub x9, x29, #CALL_BUDGET >> 12, lsl #12
+  enter_vm
+  mov x27, x9
+  mov x21, x0
+  mov x2, x1
+  ldr x19, [x21, #VmNext]
+  ldr x23, [x21, #MemStates]
+  cbz x23, 1f
+  ldr x22, [x23, #Memory]
+  add x23, x23, #Pages
+  ldar w23, [x23]
+  add x23, x22, x23, lsl #16
+1:
+  adr x20, Lruntime
+  adr x24, Lcheck_bounds
+  add x25, x21, #VmGlobals
+  ldr x26, [x21, #AtStackLimit]
+  adr x28, Loverflow
+  mov x1, x19
+  blr x2
+  mov x0, #0
+  leave_vm
+
 wasm_entry js_wasm_invoke
   enter_vm
 Lcall_index:

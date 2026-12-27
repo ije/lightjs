@@ -188,6 +188,7 @@ Lwasm_fast_call:
   st(A,R,WASM_CONVERT)
   mov G,D
   ld32(d,H,StubHeld)
+  mask(D,1)
   ld(E,H,StubIn)
   mov H,B
   cmp D,0

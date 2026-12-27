@@ -61,11 +61,68 @@ Linterp_call_wasm:
   cmp x16,BP
   b.LO Linterp_call_generic
   interp_save
+  ldr F,[x13,32]
+  ldr E,[x14,WASM_PLAIN]
+  cbz E,3f
+  // Numbers need no root, frame or conversion routine.
+  ldr C,[x14,ARITY]
+  cmp x10,C
+  b.LO Linterp_call_generic
+  ldr H,[F,VmNext]
+  ldr x16,[F,AtStackLimit]
+  cmp H,x16
+  b.HI Linterp_call_generic
+  stp x10,x11,[sp,-32]!
+  stp F,x14,[sp,16]
+  mov G,x11
+  blr E
+  cbz A,4f
+  ldp A,x14,[sp,16]
+  ldr B,[x14,WASM_ENTRY]
+  // As VmCaller expects them
+  stp BP,J,[sp,-16]!
+  stp K,P,[sp,-16]!
+  mov C,sp
+  str C,[A,VmCaller]
+  bl ext(js_wasm_call)
+  ldp F,x14,[sp,48]
+  add sp,sp,64
+  cbnz A,5f
+  ldr B,[F,VmNext]
+  ldr x15,[x14,WASM_RESULT]
+  cbz x15,2f
+  cmp x15,0x7f
+  b.EQ 1f
+  ldr d0,[B]
+  cmp x15,0x7c
+  b.EQ 6f
+  fcvt d0,s0
+6:
+  // A NaN of the guest could look like a tagged value.
+  mov x9,NaNValue
+  fcmp d0,d0
+  fmov A,d0
+  csel A,A,x9,VC
+  b Linterp_native_result
+1:
+  ldr w9,[B]
+  scvtf d0,w9
+  fmov A,d0
+  b Linterp_native_result
+2:
+  mov A,JS_TAG
+  b Linterp_native_result
+4:
+  ldp x10,x11,[sp],32
+  b Linterp_call_generic
+5:
+  mov A,F
+  b Lwasm_thrown
+3:
   stp x10,x11,[sp,-16]!
   mov A,x10
   mov D,x11
   mov E,x14
-  ldr F,[x13,32]
   bl Lwasm_fast_call
   ldp x10,x11,[sp],16
   cbz B,Linterp_call_generic

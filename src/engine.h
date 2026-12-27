@@ -902,12 +902,24 @@
 #define AtStubs 0x480        // converters of each type, see wasm_stubs.inc
 #define AtSupers 0x488       // row of supertypes of each type
 
+// Extra fields after the descriptor of an exported Wasm function
+#define WASM_INDEX 64
+#define WASM_SIGNATURE 72
+#define WASM_ANCHOR 80
+#define WASM_OPAQUE 88 // nonzero if JS cannot call the function: v128 or exnref
+#define WASM_STUBS 96  // converters of its type, or zero
+// ARM64: a function whose parameters and only result are i32, f32 or f64
+#define WASM_PLAIN 104   // StubIn of its type, or zero for other functions
+#define WASM_ENTRY 112
+#define WASM_RESULT 120  // type of the result, or zero
+#define WASM_FN_SIZE 128
+
 // Converters of a function type, or zero, and what its calls return.
 #define StubIn 0           // parameters from JS values
 #define StubOut 8          // parameters to JS values
 #define StubResults 16     // several results to JS values
 #define StubResult 24      // type of the only result, 0 for none or 1 for several
-#define StubHeld 28        // nonzero if converted parameters need a root
+#define StubHeld 28        // 1 if converted parameters need a root, plus 2 if one is no number of JS
 #define StubSize 32
 #define StubParams 31      // most parameters that StubIn takes
 

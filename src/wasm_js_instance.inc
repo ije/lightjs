@@ -131,7 +131,7 @@ Lwasm_function:
   invoke(Llength_number_value)
   invoke(Lto_text)
   keep(A,A)
-  imm(B,104)
+  imm(B,WASM_FN_SIZE)
   invoke(Lzero_cell)
   take(B,D)
   st(B,A,FN_NAME)
@@ -159,6 +159,23 @@ Lwasm_function:
   cmp D,0
   eq 1f
   st(C,A,WASM_STUBS)
+#ifdef __aarch64__
+  // StubHeld is the upper half of x9.
+  ldr x9,[C,StubResult]
+  cbz x9,2f
+  sub x10,x9,0x7c
+  cmp x10,3
+  ccmp x10,2,4,LS
+  b.EQ 1f
+2:
+  stp D,xzr,[A,WASM_PLAIN]
+  str x9,[A,WASM_RESULT]
+  ldr D,[R,Module]
+  ldr D,[D,AtFuncs]
+  add D,D,F
+  ldr D,[D,FuncEntry]
+  str D,[A,WASM_ENTRY]
+#endif
 1:
   // JS cannot pass or receive v128, exnref and noexn.
   mov D,B

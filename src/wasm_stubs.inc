@@ -204,12 +204,15 @@ Lstub_in:
   stub_in_f32
   jump 4f
 2:
+  imm(C,2)
   cmp A,0x7e
   eq 3f
-  ld(B,SP,24)
-  imm(C,1)
-  st32(c,B,StubHeld)
+  imm(C,3)
 3:
+  ld(B,SP,24)
+  ld32(d,B,StubHeld)
+  bits(C,D)
+  st32(c,B,StubHeld)
   stub_in_other
 4:
   plus(K,1)
