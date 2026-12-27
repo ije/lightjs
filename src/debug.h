@@ -36,6 +36,7 @@ struct debug {
   uint32_t throws;       // DEBUG_THROWS
   struct source *sources;
   size_t source_count, source_capacity;
+  size_t collections;    // of all realms, when dead sources were last dropped
   const char *name;      // of the script that ljs_eval compiles
   struct site *sites;
   size_t site_count, site_capacity;

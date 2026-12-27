@@ -90,13 +90,19 @@ static void release(struct source *source) {
   free(source->lines);
 }
 
+// The last text that is_dead looked up, and the tag of its block.
+struct last { const unsigned char *text, *tag; };
+
 // Say if the collector freed the text of a source. Text outside the pool stays.
-static int is_dead(const struct source *source) {
+static int is_dead(const struct source *source, struct last *last) {
   uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START), sweep = WORD(s, POOL_SWEEP);
   if (!source->base || source->info.text || source->base < start || source->base >= WORD(s, POOL_FRESH)) return 0;
   // The text can be inside of an allocation. Only its first word has a tag.
+  // Free space has none, so stop at the last text: most follow each other.
   const unsigned char *first = (unsigned char *)WORD(s, POOL_MARK), *text = first + (source->base - start) / 8, *tag = text;
-  while (tag > first && !*tag) tag--;
+  while (tag > first && !*tag && tag != last->text) tag--;
+  if (tag == last->text) tag = last->tag;
+  *last = (struct last){text, tag};
   size_t size = *tag & 127;
   if (size == 127) size = HALF(start + (tag - first) * 8, 0);
   return (size_t)(text - tag) >= size || (sweep && (uintptr_t)tag >= sweep && !(*tag & 128));
@@ -104,8 +110,9 @@ static int is_dead(const struct source *source) {
 
 static void forget_dead(struct debug *d) {
   size_t count = 0;
+  struct last last = {0};
   for (size_t i = 0; i < d->source_count; i++) {
-    if (is_dead(d->sources + i)) release(d->sources + i);
+    if (is_dead(d->sources + i, &last)) release(d->sources + i);
     else d->sources[count++] = d->sources[i];
   }
   d->source_count = count;
@@ -158,10 +165,12 @@ ENTRY void js_debug_source(ljs_script *s) {
     if ((intptr_t)WORD(site, -16) == -3 && d->name) name = d->name;
   } else if (module) name = ((const ljs_module *)WORD(module, 8))->name;
   else if (host && text != *(const char **)(host + HOST_PRELUDE)) name = (*(const ljs_module **)host)->name;
-  if (d->source_count == d->source_capacity && !debug) forget_dead(d);
-  // Leave room, so that the next texts do not look for dead ones again.
-  size_t count = d->source_count + (debug ? 0 : d->source_count / 4);
-  struct source *list = grow(d->sources, count, &d->source_capacity, sizeof *list);
+  // Look for dead texts once after each collection, before new ones take their addresses.
+  size_t collections = 0;
+  for (ljs_script *r = ROOT(s); r; r = (ljs_script *)WORD(r, REALM_NEXT)) collections += WORD(r, GC_COUNT);
+  if (collections != d->collections && !debug) forget_dead(d);
+  d->collections = collections;
+  struct source *list = grow(d->sources, d->source_count, &d->source_capacity, sizeof *list);
   char *copy = strdup(name), *whole = debug ? strdup(text) : NULL;
   if (list) d->sources = list;
   if (!list || !copy || (debug && !whole)) {
