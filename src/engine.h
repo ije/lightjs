@@ -376,6 +376,7 @@
 #define ERROR_REST 0x2e48  // rest of a text while a part of it is printed, or 0
 #define SYNTAX_NAME 0x2e50  // raw name of the import or export that is wrong
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
+#define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric
