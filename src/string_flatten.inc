@@ -35,12 +35,6 @@ Lflatten:
 #endif
 1:
   entry
-#ifndef __aarch64__
-  // Callers may not keep the stack aligned for system calls.
-  mov R,SP
-  and SP,-16
-  keep(R,R)
-#endif
   keep(A,B)
   keep(C,D)
   keep(E,F)
@@ -165,9 +159,6 @@ Lflatten:
   take(C,D)
   ld(B,SP,8)
   plus(SP,16)
-#ifndef __aarch64__
-  pop SP
-#endif
   leave
 9:
   ret

@@ -51,7 +51,7 @@
 #define entry push R
 #define leave pop R ; ret
 #define invoke(l) call l
-#define system(l) mov rdi,rax ; call ext(l)
+#define system(l) mov rdi,rax ; call_c ext(l)
 #define indirect(r) call r
 #define goto(r) jmp r
 #define jump jmp
@@ -114,6 +114,25 @@
 #define wh r11b
 #define wk r13b
 #define wr bl
+
+// Call a C function. The engine does not keep the stack aligned, so align it
+// here. It is saved twice: one copy is at SP + 8 whatever the alignment was.
+// LAST is the seventh argument.
+.macro call_c name,last
+  push SP
+  push [SP]
+  and SP,-16
+.ifnb \last
+  push \last
+  push \last
+.endif
+  call \name
+.ifnb \last
+  mov SP,[SP+24]
+.else
+  mov SP,[SP+8]
+.endif
+.endm
 
 // Clear xmm0 first: the conversion keeps its high half, which would make
 // the result wait for the previous one.

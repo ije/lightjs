@@ -381,7 +381,7 @@ Lradix_value:
   keep(A,B)
   keep(E,F)
   keep(G,H)
-  call ext(fma)
+  call_c ext(fma)
   take(G,H)
   take(E,F)
   take(A,B)
