@@ -835,8 +835,8 @@ Lpool_probe:
   leave
 
 // Mark this pool. Dead cells of realms that opened memory since their last
-// mark would keep ours alive, and ours would keep theirs. Mark this pool,
-// then those realms, then this pool again.
+// mark would keep ours alive, and ours would keep theirs. If more than twice the
+// cells of the last time stay live, mark those realms and then this pool again.
 // In: S = realm with no pending sweep
 // Clobbers: everything else
 // Preserves: S, R
@@ -861,6 +861,20 @@ Lpool_collect:
   jump Lcollect_last
 2:
   invoke(Lpool_mark)
+  ld(A,S,POOL_LIVE)
+  mov B,S
+  plus(B,CACHE_PAGE)
+  ld(B,B,GROUP_LIVE-CACHE_PAGE)
+  shlq(B,1)
+  imm(C,GC_MAX_BUDGET)
+  plus(B,C)
+  // A pool that is almost full needs all it can get.
+  imm(C,0x20000000)
+  cmp A,C
+  hs 21f
+  cmp A,B
+  ls Lreturn_value
+21:
   invoke(Lsweep_rest)
   ld(K,S,REALM_ROOT)
   keep(S,S)
@@ -887,6 +901,10 @@ Lpool_collect:
   st(A,S,POOL_USED)
 Lcollect_last:
   invoke(Lpool_mark)
+  ld(A,S,POOL_LIVE)
+  mov B,S
+  plus(B,CACHE_PAGE)
+  st(A,B,GROUP_LIVE-CACHE_PAGE)
   leave
 
 // Finish a pending sweep so the new marks start from clean tags.

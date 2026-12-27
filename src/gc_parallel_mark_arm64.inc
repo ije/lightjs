@@ -69,7 +69,7 @@ Lpool_worker:
   ldp E,R,[T,16]
   ldr x17,[T,40]
   // Each MiB holds a range cache, an upward stack (F) and a
-  // downward stack (K) for large blocks and weak containers.
+  // downward stack (K) for what the main thread has to trace.
   mov S,POOL_BYTES/4
   add R,R,S
   add R,R,B,lsl 20
@@ -170,6 +170,21 @@ Lpool_visit:
   bl Lpool_shared
   b Lpool_trace
 Lpool_defer:
+  // Leave weak containers, and blocks with more words than this stack has
+  // room for, to the main thread.
+  sub x9,A,E
+  ldr B,[x17,x9,lsl 3]
+  tbnz B,63,1f
+  sub x10,K,F
+  sub x10,x10,1024
+  cmp x10,B,lsl 3
+  b.LT 1f
+  add A,x17,x9,lsl 3
+  add J,J,B,lsl 3
+  add B,A,B,lsl 3
+  bl Lpool_shared
+  b Lpool_trace
+1:
   str A,[K,-8]!
   b Lpool_trace
 Lpool_steal:

@@ -332,13 +332,29 @@ static void iteration(void) {
   ljs_free(s);
 }
 
+static size_t read_file(const char *name, char *source, size_t space) {
+  FILE *file = fopen(name, "rb");
+  CHECK(file);
+  size_t size = fread(source, 1, space, file);
+  fclose(file);
+  return size;
+}
+
+// Threads mark large blocks too.
+static void marks(void) {
+  static char source[1 << 16];
+  size_t size = read_file("tests/marks.js", source, sizeof source);
+  ljs_value out;
+  ljs_script *s = start("");
+  ljs_script *page = ljs_new_realm(s, NULL);
+  CHECK(page && !ljs_eval(page, "marks.js", source, size, &out) && is_text(out, "ok"));
+  ljs_free(s);
+}
+
 // The caches of a realm and its machine code notice changes by any realm.
 static void changes(void) {
   static char source[1 << 16];
-  FILE *file = fopen("tests/realms.js", "rb");
-  CHECK(file);
-  size_t size = fread(source, 1, sizeof source - 1, file);
-  fclose(file);
+  size_t size = read_file("tests/realms.js", source, sizeof source);
   ljs_value out;
   ljs_script *s;
   CHECK(!ljs_compile(&s, "0", NULL));
@@ -1984,7 +2000,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},

@@ -499,6 +499,7 @@
 #define GC_COPY_OPENED   (CACHE_PAGE + 0xf80)  // bytes that the script opened during the last one
 #define HEAP_COPY        (CACHE_PAGE + 0xf88)  // struct heap_copy while threads mark a copy of the pool, or zero
 #define FULL_LIVE        (CACHE_PAGE + 0xf90)  // POOL_LIVE after the last mark that stopped the script
+#define GROUP_LIVE       (CACHE_PAGE + 0xf58)  // POOL_LIVE after the last collection that marked other realms too
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
 #define REALM_STATE      (CACHE_PAGE + 0xfa8)  // zero, or one of these for a shadow realm
