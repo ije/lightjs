@@ -43,6 +43,13 @@ typedef void (*ljs_async_op)(ljs_script *script, uint64_t request_id,
                              const char *operation, const char *argument, void *context);
 typedef void (*ljs_print)(const char *text, int last, void *context);
 
+// Give Intl the data of all languages, from the file lightjs-intl.bin of the same build.
+// The library itself has only English, and no dictionary for the words of Chinese,
+// Japanese and Thai. Scripts that are compiled later use the data. DATA must stay valid
+// and unchanged until the process ends. Any thread can call this. LJS_INVALID for other
+// data, a second call or a library without Intl.
+int ljs_set_intl_data(const void *data, size_t length);
+
 // Source is NUL-terminated. On failure, compilation sets *script to NULL.
 // The optional error offset counts bytes in the main source, or zero if unknown.
 int ljs_compile(ljs_script **script, const char *source, size_t *error_offset);

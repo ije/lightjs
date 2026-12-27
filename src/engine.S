@@ -72,7 +72,11 @@
 #include "promise.inc"
 #include "shadow.inc"
 #include "temporal.inc"
+#ifndef LJS_NO_INTL
 #include "intl.inc"
+#else
+#include "intl_none.inc"
+#endif
 #include "async.inc"
 #include "interp_generator.inc"
 #include "disposable.inc"
@@ -106,9 +110,15 @@
 #include "opt.inc"
 #endif
 #include "embed.inc"
-Lcurrency_data:
-  .incbin "src/intl_currency_data.bin"
-#include "intl_words_data.inc"
+#ifndef LJS_NO_INTL
+.p2align 3
+.globl ext(js_intl_english)
+ext(js_intl_english):
+Lintl_file:
+#include "intl_directory.inc"
+#include "intl_english.inc"
+Lintl_file_end:
+#endif
 
 #ifdef __ELF__
 .section .note.GNU-stack,"",%progbits

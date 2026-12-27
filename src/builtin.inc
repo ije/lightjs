@@ -97,12 +97,14 @@ Lglobal_init:
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
   st(E,D,24)
+#ifndef LJS_NO_INTL
   invoke(Lintl_object)
   mov C,R
   addr(B,Lintl_key)
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
   st(E,D,24)
+#endif
   invoke(Ltemporal_object)
   mov C,R
   addr(B,Ltemporal_key)

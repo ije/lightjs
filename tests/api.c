@@ -1,5 +1,5 @@
 // Tests of the host API for long-lived scripts.
-#include "lightjs.h"
+#include "intl.h"
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -1548,7 +1548,12 @@ static void leftovers(void) {
   };
   char text[300];
   for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+#ifdef LJS_NO_INTL
+    if (strstr(forms[i], "date.") || strstr(forms[i], "relative.")) continue;
+    ljs_script *s = start("var last");
+#else
     ljs_script *s = start("var last, date = new Intl.DateTimeFormat('en'), relative = new Intl.RelativeTimeFormat('en')");
+#endif
     snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(%d); 0", forms[i], strstr(forms[i], "date.") ? 50000 : 200000);
     CHECK(!eval(s, text, NULL));
     ljs_gc(s);
@@ -1998,12 +2003,49 @@ static void snapshots(void) {
   ljs_free(s);
 }
 
+static const char *program;
+
+static void intl(void) {
+  ljs_value out;
+  ljs_script *s = start("0");
+#ifdef LJS_NO_INTL
+  CHECK(!eval(s, "typeof Intl + (1234.5).toLocaleString() + 'a'.localeCompare('b') + '\\u00e9'.localeCompare('e\\u0301')", &out));
+  CHECK(is_text(out, "undefined1234.5-10"));
+  CHECK(!eval(s, "Temporal.PlainDate.from('2024-02-29').toLocaleString()", &out) && is_text(out, "2024-02-29"));
+  CHECK(!eval(s, "try { Temporal.PlainDate.from('2024-02-29[u-ca=gregory]') } catch (e) { e.name }", &out) && is_text(out, "RangeError"));
+  CHECK(load_intl(program) != LJS_OK);
+#else
+  const char *german = "new Intl.NumberFormat('de').format(1234.5) + new Intl.DateTimeFormat('de', {month: 'long', timeZone: 'UTC'}).format(0)";
+  const char *words = "Array.from(new Intl.Segmenter('zh', {granularity: 'word'}).segment('\xe4\xbb\x8a\xe5\xa4\xa9\xe5\x8e\xbb'), s => s.segment).join('|')";
+  CHECK(!eval(s, german, &out) && is_text(out, "1,234.5January"));
+  CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a|\xe5\xa4\xa9|\xe5\x8e\xbb"));
+  // The data must be whole and of this version.
+  static const char bad[4096] = "LJSINTL0";
+  CHECK(ljs_set_intl_data(NULL, 0) == LJS_INVALID);
+  CHECK(ljs_set_intl_data(bad, sizeof bad) == LJS_INVALID);
+  CHECK(ljs_set_intl_data("LJSINTL1", 8) == LJS_INVALID);
+  CHECK(!load_intl(program));
+  CHECK(load_intl(program) == LJS_INVALID);
+  // A script and its new realms keep the tables that it began with.
+  ljs_script *realm = ljs_new_realm(s, NULL);
+  CHECK(realm);
+  CHECK(!eval(s, german, &out) && is_text(out, "1,234.5January"));
+  CHECK(!eval(realm, german, &out) && is_text(out, "1,234.5January"));
+  ljs_free(s);
+  s = start("0");
+  CHECK(!eval(s, german, &out) && is_text(out, "1.234,5Januar"));
+  CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a\xe5\xa4\xa9|\xe5\x8e\xbb"));
+#endif
+  ljs_free(s);
+}
+
 int main(int argc, char **argv) {
+  program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

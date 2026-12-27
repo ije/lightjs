@@ -13,11 +13,11 @@ Lintl_date_token:
   lo 2f
   minus(C,50)
   shlq(C,1)
-  addr(A,Lintl_date_literals)
+  intl_table(A,TABLE_DATE_LITERALS)
   plus(A,C)
   ld(A,A,0)
   mask(A,65535)
-  addr(B,Lintl_date_names)
+  intl_table(B,TABLE_DATE_NAMES)
   plus(A,B)
   addr(B,Lintl_literal)
   jump Lintl_date_word
@@ -101,7 +101,7 @@ Lintl_date_label:
   ld(A,A,0)
   mask(A,65535)
   keep(G,H)
-  addr(G,Lintl_date_names)
+  intl_table(G,TABLE_DATE_NAMES)
   plus(G,A)
 4:
   cmp C,0
@@ -354,9 +354,8 @@ Lintl_date_include:
   hs 9f
   // The locale joins date and time by the width of the month.
   ld(B,H,INTL_dateData)
+  jz(B,2f)
   imm(D,Tag)
-  cmp B,D
-  eq 2f
   plus(B,28)
   imm(E,109)
   ld(A,H,INTL_dateStyle)
@@ -381,7 +380,7 @@ Lintl_date_include:
   minus(B,2)
 6:
   ld16(b,B,0)
-  addr(A,Lintl_date_names)
+  intl_table(A,TABLE_DATE_NAMES)
   plus(A,B)
   jump 2f
 9:
@@ -404,9 +403,7 @@ Lintl_date_include:
 3:
   addr(A,Lintl_colon)
   ld(B,H,INTL_dateData)
-  imm(D,Tag)
-  cmp B,D
-  eq 2f
+  jz(B,2f)
   byte(b,B,30)
   mask(B,1)
   cmp B,0
@@ -660,9 +657,7 @@ Lintl_date_year:
   cmp D,117
   ne Lintl_date_digits
   ld(D,H,INTL_dateData)
-  imm(F,Tag)
-  cmp D,F
-  eq Lintl_date_digits
+  jz(D,Lintl_date_digits)
   byte(d,D,30)
   cmp D,2
   lo Lintl_date_digits

@@ -1,11 +1,11 @@
 // Build an ASCII case-insensitive index of IANA identifiers and their
-// primary names. Reuse the strings in Intl.supportedValuesOf("timeZone").
+// primary names. Reuse the strings in zone_list.inc.
 import {readFileSync} from "node:fs";
 
-const data = readFileSync(new URL("../src/intl_data.inc", import.meta.url), "utf8");
+const data = readFileSync(new URL("../src/zone_list.inc", import.meta.url), "utf8");
 const names = new Map();
 let offset = 0;
-for (const [, name] of data.split("Lintl_values_timeZone:")[1].split(".byte 0")[0].matchAll(/"([^"]+)"/g)) {
+for (const [, name] of data.matchAll(/"([^"]+)"/g)) {
   names.set(name, offset);
   offset += name.length + 1;
 }

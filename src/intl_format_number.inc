@@ -59,7 +59,6 @@ Lintl_narrow_symbols:
 Lintl_currency0: .asciz "BIF","CLP","DJF","GNF","ISK","JPY","KMF","KRW","PYG","RWF","UGX","VND","VUV","XAF","XOF","XPF",""
 Lintl_currency3: .asciz "BHD","IQD","JOD","KWD","LYD","OMR","TND",""
 Lintl_currency4: .asciz "CLF","UYW",""
-#include "intl_units.inc"
 #include "intl_number_data.inc"
 .p2align 2
 
@@ -68,21 +67,21 @@ Lintl_currency4: .asciz "CLF","UYW",""
 // Out: A = unit table; slots 464 and 496 of the formatter
 Lintl_unit_table:
   entry
-  addr(B,Lintl_unit_languages)
+  intl_table(B,TABLE_UNIT_LANGUAGES)
   invoke(Llocale_alias)
   cmp B,0
   ne 1f
-  addr(A,Lintl_unit_english)
+  intl_table(A,TABLE_UNIT_ENGLISH)
 1:
   byte(a,A,0)
   minus(A,48)
-  addr(B,Lintl_unit_rules)
+  intl_table(B,TABLE_UNIT_RULES)
   plus(B,A)
   byte(b,B,0)
   minus(B,1)
   st(B,R,496)
   shlq(A,1)
-  addr(B,Lintl_unit_offsets)
+  intl_table(B,TABLE_UNIT_OFFSETS)
   plus(A,B)
   ld(A,A,0)
   mask(A,65535)
@@ -103,7 +102,7 @@ Lintl_unit_pattern:
   invoke(Llocale_alias)
   cmp B,0
   ne 1f
-  addr(B,Lintl_units_en)
+  intl_table(B,TABLE_UNITS_EN)
   invoke(Llocale_alias)
 1:
   take(C,D)

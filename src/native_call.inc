@@ -210,8 +210,12 @@ Lnative_method:
   hs Lhost_timer
   cmp C,IntlEnd
   hs Lthrow_not_callable
+#ifndef LJS_NO_INTL
   invoke(Lintl_method)
   jump Ldispatch_done
+#else
+  jump Lthrow_not_callable
+#endif
 1:
   cmp C,TmDate
   lo 1f

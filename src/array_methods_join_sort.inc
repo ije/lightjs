@@ -121,6 +121,7 @@ Larray_join_throw:
   invoke(Lcallable)
   ne Lthrow_callback
   keep(A,B)
+#ifndef LJS_NO_INTL
   ld(A,R,ARRAY_METHOD_X)
   keep(A,A)
   ld(A,R,ARRAY_METHOD_Y)
@@ -129,6 +130,13 @@ Larray_join_throw:
   imm(A,2)
   invoke(Ldispatch)
   plus(SP,48)
+#else
+  // Only ECMA-402 passes the arguments on.
+  mov B,SP
+  imm(A,0)
+  invoke(Ldispatch)
+  plus(SP,16)
+#endif
 8:
   invoke(Larray_string)
   jump 5f

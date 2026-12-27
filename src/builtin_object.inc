@@ -72,8 +72,10 @@ Lnative_object:
 #endif
   cmp R,SetTimeout
   hs Lnative_globals
+#ifndef LJS_NO_INTL
   cmp R,IntlLocale
   hs Lintl_native
+#endif
   cmp R,TmDate
   hs Ltemporal_native
   cmp R,NativeRef+SharedMarker

@@ -397,6 +397,52 @@
 #define SYNTAX_NAME 0x2e50  // raw name of the import or export that is wrong
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
+#define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
+// Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
+#define INTL_VERSION "1"
+#define TABLE_SUPPORTED 0
+#define TABLE_REGION 1
+#define TABLE_LANGUAGE 2
+#define TABLE_MAXIMUM 3
+#define TABLE_UNDEFINED 4
+#define TABLE_LIKELY 5
+#define TABLE_SCRIPTS 6
+#define TABLE_REGIONS 7
+#define TABLE_DATE_LOCALES 8
+#define TABLE_DATE_ROWS 9
+#define TABLE_DATE_TABLES 10
+#define TABLE_DATE_GROUPS 11
+#define TABLE_DATE_LITERALS 12
+#define TABLE_DATE_PATTERNS 13
+#define TABLE_DATE_NAMES 14
+#define TABLE_ZONE_CODES 15
+#define TABLE_ZONE_RULES 16
+#define TABLE_ZONE_NAMES 17
+#define TABLE_DISPLAY_LANGUAGES 18
+#define TABLE_DISPLAY_TABLES 19
+#define TABLE_RELATIVE_CODES 20
+#define TABLE_RELATIVE_PLURALS 21
+#define TABLE_RELATIVE_RULES 22
+#define TABLE_RELATIVE_TEXT 23
+#define TABLE_UNIT_LANGUAGES 24
+#define TABLE_UNIT_ENGLISH 25
+#define TABLE_UNIT_RULES 26
+#define TABLE_UNIT_OFFSETS 27
+#define TABLE_UNITS_EN 28
+#define TABLE_CURRENCY_BLOCKS 29
+#define TABLE_CURRENCY_PLACES 30
+#define TABLE_CURRENCY_SCRIPTS 31
+#define TABLE_CURRENCY_LANGUAGES 32
+#define TABLE_CURRENCY_DATA 33
+#define TABLE_WORDS_CJ 34
+#define TABLE_WORDS_CJ_DATA 35
+#define TABLE_WORDS_THAI 36
+#define TABLE_WORDS_THIRD 37
+#define TABLE_WORDS_TAILS 38
+#define TABLE_WORDS_KANA 39
+#define TABLE_WORDS_VOICED 40
+#define TABLE_WORDS_KANA_COST 41
+#define INTL_TABLE_COUNT 42
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric

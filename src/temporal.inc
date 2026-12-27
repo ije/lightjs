@@ -212,8 +212,12 @@ Ltemporal_method:
   cmp B,TmToString
   lo 1f
   cmp B,TmToLocaleString
+#ifndef LJS_NO_INTL
   eq Lintl_temporal
   lo Ltemporal_format
+#else
+  ls Ltemporal_format
+#endif
 1:
   cmp B,TmNegated
   hs Ltemporal_convert
@@ -607,4 +611,6 @@ Ltemporal_with_time:
 #include "temporal_arithmetic.inc"
 #include "temporal_duration.inc"
 #include "temporal_zone.inc"
+#ifndef LJS_NO_INTL
 #include "temporal_calendar.inc"
+#endif

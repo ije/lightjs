@@ -70,7 +70,7 @@ console.log('Lintl_collation_marks:')
 print('byte', marks.map(m => markRanks.get(m) ?? 0))
 
 // Each rule gives a letter, alone or with a mark or a second letter, a weight.
-const data = readFileSync(new URL('../src/intl_data.inc', import.meta.url), 'utf8')
+const data = readFileSync(new URL('../src/intl_locale_data.inc', import.meta.url), 'utf8')
 const locales = Array.from(data.slice(data.indexOf('Lintl_supported:'), data.indexOf('Lintl_region:')).matchAll(/"([^"]+)"/g), m => m[1])
 const extras = [...'æøđħŋıðþœłǝĸŧßµ']
 const pairs = abc.flatMap(a => abc.map(b => a + b)), marked = abc.flatMap(a => marks.slice(0, 0x39).map(m => a + m))

@@ -513,8 +513,8 @@ Lmodel_match:
 // Preserves: S, R
 Lcurrency_decode:
   entry
-  addr(K,Lcurrency_data)
-  addr(B,Lcurrency_blocks)
+  intl_table(K,TABLE_CURRENCY_DATA)
+  intl_table(B,TABLE_CURRENCY_BLOCKS)
   mov C,A
 1:
   ld32(d,B,0)
@@ -661,7 +661,9 @@ Lcurrency_lines:
   eq 4f
 3:
   ld(C,G,LEVEL_BLOCK)
-  cmp C,CURRENCY_LANGUAGES
+  intl_table(E,TABLE_CURRENCY_LANGUAGES)
+  ld16(e,E,0)
+  cmp C,E
   lo 8f
   minus(G,LEVEL_SIZE)
   jump 2b
@@ -787,15 +789,16 @@ Lcurrency_block:
 2:
   minus(D,1)
   jnz(D,1b)
-  addr(C,Lcurrency_languages)
+  intl_table(C,TABLE_CURRENCY_LANGUAGES)
+  ld16(e,C,0)
   imm(A,0)
 3:
+  plus(C,2)
   ld16(d,C,0)
   cmp D,B
   eq 4f
-  plus(C,2)
   plus(A,1)
-  cmp A,CURRENCY_LANGUAGES
+  cmp A,E
   lo 3b
   imm(A,-1)
   ret
@@ -807,7 +810,7 @@ Lcurrency_block:
   untag D
   jz(D,6f)
   ld32(d,D,0)
-  addr(C,Lcurrency_scripts)
+  intl_table(C,TABLE_CURRENCY_SCRIPTS)
   imm(E,1)
 5:
   ld32(b,C,0)
@@ -833,7 +836,7 @@ Lcurrency_block:
   plus(F,C)
 7:
   plus(F,H)
-  addr(C,Lcurrency_places)
+  intl_table(C,TABLE_CURRENCY_PLACES)
 8:
   ld32(d,C,0)
   jz(D,9f)
@@ -848,7 +851,7 @@ Lcurrency_block:
 9:
   cmp F,H
   mov F,H
-  addr(C,Lcurrency_places)
+  intl_table(C,TABLE_CURRENCY_PLACES)
   ne 8b
   ret
 
@@ -866,7 +869,7 @@ Lcurrency_line:
   imm(K,0)
   cmp A,-1
   eq 5f
-  addr(B,Lcurrency_blocks)
+  intl_table(B,TABLE_CURRENCY_BLOCKS)
   mov C,A
   shlq(C,2)
   plus(B,C)

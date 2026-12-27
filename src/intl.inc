@@ -640,7 +640,7 @@ Lintl_list_item:
   keep(A,R)
   ld(A,A,LOCALE_LANG)
   untag A
-  addr(B,Lintl_supported)
+  intl_table(B,TABLE_SUPPORTED)
   invoke(Lintl_find)
   cmp A,0
   take(A,R)

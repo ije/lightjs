@@ -22,13 +22,13 @@ Llocale_data:
   // An undefined language has a table without the language in its keys.
   ld(G,R,LOCALE_LANG)
   untag G
-  addr(H,Lintl_maximum)
+  intl_table(H,TABLE_MAXIMUM)
   ld(C,G,0)
   low32 C
   calendar_const D,0x646e75
   cmp C,D
   ne 1f
-  addr(H,Lintl_undefined_language)
+  intl_table(H,TABLE_UNDEFINED)
   imm(G,0)
 1:
   ld(B,R,LOCALE_SCRIPT)
@@ -100,7 +100,7 @@ Llocale_by_language:
   keep(A,C)
   mov A,C
   shlq(A,16)
-  addr(B,Lintl_likely)
+  intl_table(B,TABLE_LIKELY)
   invoke(Lnormalize_find)
   low32 B
   mov E,B
@@ -111,12 +111,12 @@ Llocale_by_language:
   mov G,B
   mask(G,255)
   shlq(G,2)
-  addr(D,Lintl_regions)
+  intl_table(D,TABLE_REGIONS)
   plus(G,D)
   shrq(B,8)
   mask(B,255)
   calendar_mul B,5
-  addr(D,Lintl_scripts)
+  intl_table(D,TABLE_SCRIPTS)
   plus(B,D)
   invoke(Llocale_join)
   mov B,G
@@ -185,12 +185,12 @@ Llocale_by_language:
   addr(A,Llocale_world)
 5:
   keep(A,R)
-  addr(B,Lintl_region)
+  intl_table(B,TABLE_REGION)
   invoke(Llocale_find)
   cmp B,0
   ne 6f
   addr(A,Llocale_world)
-  addr(B,Lintl_region)
+  intl_table(B,TABLE_REGION)
   invoke(Llocale_find)
 6:
   st(A,R,LOCALE_REGDATA)
@@ -206,14 +206,14 @@ Llocale_by_language:
   ne 7f
 1:
   invoke(Llocale_join)
-  addr(B,Lintl_language)
+  intl_table(B,TABLE_LANGUAGE)
   invoke(Llocale_find)
   cmp B,0
   ne 8f
   ld(A,R,LOCALE_LANG)
   untag A
 7:
-  addr(B,Lintl_language)
+  intl_table(B,TABLE_LANGUAGE)
   invoke(Llocale_find)
   cmp B,0
   ne 8f

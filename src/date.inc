@@ -295,15 +295,24 @@ Ldate_single:
   cmp C,DateDayString
   lo 1f
   cmp C,DateLocale
+#ifndef LJS_NO_INTL
   hs 2f
+#else
+  // The locale methods give the text of toString, toDateString and toTimeString.
+  ls 2f
+  minus(C,DateLocale-DateDayString+1)
+2:
+#endif
   mov B,C
   invoke(Ldate_local_text)
   jump Ldate_return
+#ifndef LJS_NO_INTL
 2:
   ld(D,R,80)
   ld(F,R,88)
   invoke(Lintl_date_local)
   jump Ldate_return
+#endif
 1:
   invoke(Ldate_integer)
   st(A,R,120)

@@ -1,4 +1,3 @@
-#include "intl_date_data.inc"
 #include "intl_date_names.inc"
 
 Lintl_temporal:
@@ -555,7 +554,7 @@ Lintl_gregorian:
   eq Lintl_date_region
   ld(B,F,0)
   mask(B,65535)
-  addr(A,Lintl_date_tables)
+  intl_table(A,TABLE_DATE_TABLES)
   plus(A,B)
   mov C,D
   mask(C,3)
@@ -565,7 +564,7 @@ Lintl_gregorian:
   plus(A,D)
   ld(A,A,0)
   mask(A,65535)
-  addr(B,Lintl_date_groups)
+  intl_table(B,TABLE_DATE_GROUPS)
   plus(A,B)
   plus(A,C)
   ld(A,A,0)
@@ -575,13 +574,12 @@ Lintl_gregorian:
   imm(C,2)
 1:
   st(C,R,144)
-  addr(G,Lintl_date_patterns)
+  intl_table(G,TABLE_DATE_PATTERNS)
   plus(G,A)
   invoke(Lintl_start)
   jump Lintl_date_field
 
 #include "intl_date_fields.inc"
-#include "intl_zone_names.inc"
 
 Lintl_zone_name:
   keep(B,G)
@@ -591,7 +589,7 @@ Lintl_zone_name:
   ld(B,H,INTL_zoneRules)
   cmp B,0
   ne 2f
-  addr(B,Lintl_zone_codes)
+  intl_table(B,TABLE_ZONE_CODES)
   invoke(Llocale_alias)
   cmp B,0
   imm(B,1)
@@ -603,7 +601,7 @@ Lintl_zone_name:
   minus(A,1)
   plus(B,A)
   calendar_mul B,20
-  addr(A,Lintl_zone_rules)
+  intl_table(A,TABLE_ZONE_RULES)
   plus(B,A)
 1:
   st(B,H,INTL_zoneRules)
@@ -653,7 +651,7 @@ Lintl_zone_name:
 3:
   ld(A,B,0)
   mask(A,65535)
-  addr(B,Lintl_zone_names)
+  intl_table(B,TABLE_ZONE_NAMES)
   plus(A,B)
   take(B,G)
   jump Lintl_date_word

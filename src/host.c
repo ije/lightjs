@@ -2171,6 +2171,31 @@ ENGINE_ABI const ljs_module *js_module_load(struct module_host *host, const ljs_
   return m && m->name ? m : NULL;
 }
 
+#ifndef LJS_NO_INTL
+extern const char js_intl_english[] __attribute__((visibility("hidden")));
+static const char *english[INTL_TABLE_COUNT], *loaded[INTL_TABLE_COUNT];
+static const char **intl_tables = english;
+
+// The offsets of the tables follow a header of 16 bytes.
+static void find_tables(const char **tables, const char *data) {
+  for (int i = 0; i < INTL_TABLE_COUNT; i++) {
+    int32_t offset;
+    memcpy(&offset, data + 16 + 4*i, 4);
+    tables[i] = offset ? data + offset : NULL;
+  }
+}
+
+static void intl_init(void) {
+  find_tables(english, js_intl_english);
+}
+
+static const char **intl_begin(void) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, intl_init);
+  return __atomic_load_n(&intl_tables, __ATOMIC_ACQUIRE);
+}
+#endif
+
 static int compile(ljs_script **out, const char *source, struct module_host *host,
                    ljs_script *owner, size_t *offset) {
   if (offset) *offset = 0;
@@ -2221,6 +2246,10 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   // The marking threads need the atomic instructions of ARMv8.1.
   *(uint32_t *)((char *)s + MARK_THREADS) = getauxval(AT_HWCAP) & HWCAP_ATOMICS && cpu_count() > 1;
 #endif
+#ifndef LJS_NO_INTL
+  // All realms of a script use the same tables.
+  *(const char ***)((char *)s + INTL_TABLES) = owner ? *(const char ***)((char *)owner + INTL_TABLES) : intl_begin();
+#endif
   s->source = s->start = source;
   if (!js_debug_begin(s, owner)) {
     free_script(s);
@@ -2253,6 +2282,33 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   s->source = s->start = NULL;
   *out = s;
   return LJS_OK;
+}
+
+int ljs_set_intl_data(const void *data, size_t length) {
+#ifdef LJS_NO_INTL
+  (void)data, (void)length;
+  return LJS_INVALID;
+#else
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  uint32_t sizes[2];
+  if (!data || length < 16 + 4*INTL_TABLE_COUNT || memcmp(data, "LJSINTL" INTL_VERSION, 8)) return LJS_INVALID;
+  memcpy(sizes, (const char *)data + 8, 8);
+  if (sizes[0] != length || sizes[1] != INTL_TABLE_COUNT) return LJS_INVALID;
+  pthread_mutex_lock(&lock);
+  int status = intl_tables == loaded ? LJS_INVALID : LJS_OK;
+  // Strings of scripts can point into the tables, and values hold 47-bit addresses.
+  if (!status && ((uintptr_t)data + length) >> 47) {
+    void *copy = map_pages(length, PROT_READ | PROT_WRITE, MAP_FLAGS);
+    if (copy == MAP_FAILED) status = LJS_LIMIT;
+    else data = memcpy(copy, data, length);
+  }
+  if (!status) {
+    find_tables(loaded, data);
+    __atomic_store_n(&intl_tables, loaded, __ATOMIC_RELEASE);
+  }
+  pthread_mutex_unlock(&lock);
+  return status;
+#endif
 }
 
 int ljs_compile(ljs_script **out, const char *source, size_t *offset) {

@@ -239,6 +239,9 @@
 #endif
 .endm
 
+// r = address of a table of the Intl data, see TABLE_* in engine.h. Keeps the flags.
+#define intl_table(r,table) ld(r,S,INTL_TABLES) ; ld(r,r,8*table)
+
 // Flatten A in code without a frame.
 .macro flat_leaf
   entry

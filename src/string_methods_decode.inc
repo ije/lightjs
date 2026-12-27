@@ -202,6 +202,7 @@ Lstring_locale_compare:
   invoke(Lunary)
   take(B,R)
   take(D,F)
+#ifndef LJS_NO_INTL
   keep(B,A)
   cmp F,0
   eq 1f
@@ -213,6 +214,11 @@ Lstring_locale_compare:
   mov R,A
   untag R
   take(A,B)
+#else
+  mov C,A
+  mov A,B
+  mov B,C
+#endif
   jump Lintl_compare
 
 Lstring_integer:

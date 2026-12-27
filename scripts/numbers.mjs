@@ -1,7 +1,7 @@
 // Share the number separators and sign, percent and currency patterns.
 import { readFileSync } from 'node:fs'
 
-const data = readFileSync(new URL('../src/intl_data.inc', import.meta.url), 'utf8')
+const data = readFileSync(new URL('../src/intl_locale_data.inc', import.meta.url), 'utf8')
 const names = (from, to, pattern) => Array.from(data.split(from)[1].split(to)[0].matchAll(pattern), m => m[1]).sort()
 const languages = names('Lintl_supported:', 'Lintl_region:', /\.asciz "([^"]{2,3})"/g)
   .filter(l => Intl.getCanonicalLocales(l)[0] === l)

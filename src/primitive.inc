@@ -316,8 +316,12 @@ Lprimitive_methods:
 5:
   cmp C,NativeNumberLocale
   lo 5f
+#ifndef LJS_NO_INTL
   invoke(Lintl_number_local)
   jump Ldispatch_done
+#else
+  imm(F,0)
+#endif
 5:
   cmp C,NativeNumberText
   lo Ldispatch_done

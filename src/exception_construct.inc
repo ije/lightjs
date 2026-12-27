@@ -579,6 +579,7 @@ Lconstruct_local:
   mov D,R
   leave
 1:
+#ifndef LJS_NO_INTL
   tagged D,IntlLocale
   cmp C,D
   lo 1f
@@ -589,6 +590,7 @@ Lconstruct_local:
   minus(C,D)
   jump Lintl_ctor
 1:
+#endif
   tagged D,TmDate
   cmp C,D
   lo 1f

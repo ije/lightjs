@@ -52,7 +52,7 @@ Lwords_read:
   plus(A,C)
   ret
 3:
-  addr(C,Lwords_kana)
+  intl_table(C,TABLE_WORDS_KANA)
   byte(a,C,A)
   plus(A,0x3000)
 1:
@@ -73,7 +73,7 @@ Lwords_read:
   shlq(C,8)
   plus(C,A)
   minus(C,0x3000)
-  addr(B,Lwords_voiced)
+  intl_table(B,TABLE_WORDS_VOICED)
   byte(c,B,C)
   take(B,A)
   jz(C,5f)
@@ -172,7 +172,7 @@ Lwords_pair:
   shrq(A,17)
   mask(A,4095)
   shlq(A,1)
-  addr(D,Lwords_cj)
+  intl_table(D,TABLE_WORDS_CJ)
   plus(D,A)
   // Each 16-bit offset is relative to 48 * bucket - 0x2000.
   ld16(e,D,0)
@@ -181,7 +181,7 @@ Lwords_pair:
   shlq(A,1)
   plus(A,C)
   shlq(A,3)
-  addr(D,Lwords_cj_data-0x2000)
+  intl_table(D,TABLE_WORDS_CJ_DATA)
   plus(D,A)
   plus(G,48)
   plus(E,D)
@@ -296,7 +296,7 @@ Lwords_katakana:
   plus(H,2)
   cmp H,16
   hi Lwords_pair
-  addr(C,Lwords_kana_cost)
+  intl_table(C,TABLE_WORDS_KANA_COST)
   byte(a,C,A)
   plus(E,A)
   jump 2b
@@ -400,7 +400,7 @@ Lwords_back:
   shlq(A,4)
   plus(A,B)
   shlq(A,1)
-  addr(D,Lwords_thai)
+  intl_table(D,TABLE_WORDS_THAI)
   plus(D,A)
   ld16(e,D,0)
   ld16(g,D,2)
@@ -425,7 +425,7 @@ Lwords_back:
 1:
   read16(t,C)
   minus(T,0xe00)
-  addr(D,Lwords_third)
+  intl_table(D,TABLE_WORDS_THIRD)
   plus(D,E)
 Lwords_third_next:
   byte(b,D,2)
@@ -440,7 +440,7 @@ Lwords_third_next:
   jump Lwords_thai_save
 1:
   // Offsets are relative to each three-byte record minus 256.
-  addr(C,Lwords_tails-256)
+  intl_table(C,TABLE_WORDS_TAILS)
   plus(C,E)
   ld16(e,D,0)
   ld16(g,D,3)

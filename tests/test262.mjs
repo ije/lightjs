@@ -7,7 +7,8 @@ import { basename, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
-const engine = join(import.meta.dirname, '..', 'build', cpu, 'test262')
+const intl = !process.env.NO_INTL
+const engine = join(import.meta.dirname, '..', 'build', cpu + (intl ? '' : '-no-intl'), 'test262')
 const checkout = join(import.meta.dirname, 'TEST262')
 const root = join(checkout, 'test')
 const groups = process.argv.slice(2)
@@ -42,7 +43,7 @@ for (const group of groups.length ? groups : ['.']) {
     console.error('No tests in ' + target)
     process.exit(1)
   }
-  for (const file of selected.sort()) files.add(file)
+  for (const file of selected.sort()) if (intl || !relative(root, file).includes('intl402')) files.add(file)
 }
 
 const host = `console.log = function log() {};
