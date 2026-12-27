@@ -232,6 +232,13 @@ Lparse_scope_resolve:
   bits(E,1)
   st16(e,A,AST_D)
 31:
+  // A body compiled by its first call has no binding for its own name.
+  ld32(e,B,VAR_KIND)
+  cmp E,VAR_SELF
+  ne 311f
+  imm(E,LAZY_NEVER)
+  st(E,D,FUNC_LAZY)
+311:
   cmp C,D
   eq 4f
   invoke(Lparse_never_lazy)

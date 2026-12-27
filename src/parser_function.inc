@@ -588,6 +588,17 @@ Lparse_parameters_done:
   ld(B,R,FUNC_FLAGS)
   mask(B,FUNC_FLAG_ANONYMOUS)
   jnz(B,6f)
+  // The body of a lazy function doesn't use the name.
+  ld(B,S,EVAL_SITE)
+  jz(B,55f)
+  ld(B,B,-16)
+  cmp B,-5
+  ne 55f
+  ld(B,R,FUNC_PARENT)
+  ld(C,S,PARSE_FUNCTIONS)
+  cmp B,C
+  eq 6f
+55:
   imm(B,VAR_SELF)
   invoke(Lparse_declare)
 6:
