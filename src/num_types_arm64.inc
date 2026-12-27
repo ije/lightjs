@@ -4,6 +4,41 @@
   ldrb \dst,[x3,ND_TYPE]
 .endm
 
+// Find the last node that has to be checked before a value is known to be a
+// whole number. An exit there or before can give the value another type.
+Lnum_last_checks:
+  mov x28,1
+1:
+  num_node x9,w28
+  ldrb w10,[x9,ND_OP]
+  mov w0,0
+  cmp w10,NOP_CONST
+  ccmp w10,NOP_NOT,4,NE
+  b.EQ 3f
+  cmp w10,NOP_CMP
+  b.EQ 3f
+  sub w1,w10,NOP_OR
+  cmp w1,NOP_SHR-NOP_OR
+  b.LS 3f
+  mov w0,w28
+  cmp w10,NOP_ADD
+  ccmp w10,NOP_SUB,4,NE
+  ccmp w10,NOP_NEG,4,NE
+  b.NE 3f
+  ldp w1,w2,[x9,ND_A]
+  num_node x3,w1
+  ldr w0,[x3,ND_CHECK]
+  num_node x3,w2
+  ldr w1,[x3,ND_CHECK]
+  cmp w0,w1
+  csel w0,w0,w1,HI
+3:
+  str w0,[x9,ND_CHECK]
+  add w28,w28,1
+  ldr x0,[x24,NUM_COUNT]
+  cmp x28,x0
+  b.LS 1b
+
 // Types and exactness only grow, so repeat until neither changes.
 Lnum_types:
   str xzr,[x24,NUM_CHANGED]
@@ -259,6 +294,22 @@ Lnum_type_phi:
   str x28,[x24,NUM_CHANGED]
 987:
 .endm
+// The operand \id of a sum has to be exact if the other one, \other, is checked
+// after it: an exit there restores \id, and the other one can have a fraction.
+.macro num_before id,other
+  num_node x3,\other
+  ldr w4,[x3,ND_CHECK]
+  cmp w4,\id
+  b.LS 984f
+  num_node x3,\id
+  ldrb w4,[x3,ND_OP]
+  sub w5,w4,NOP_PHI
+  cmp w4,NOP_NEG
+  ccmp w5,NOP_MUL-NOP_PHI,0,NE
+  b.HI 984f
+  num_mark \id
+984:
+.endm
 Lnum_exact:
   ldr x28,[x24,NUM_COUNT]
 1:
@@ -280,6 +331,9 @@ Lnum_exact:
   tbnz w11,0,6f
   num_whole w1
   num_whole w2
+  cbz w2,9f
+  num_before w1,w2
+  num_before w2,w1
   b 9f
 2:
   cmp w10,NOP_CALL

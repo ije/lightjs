@@ -89,6 +89,7 @@
 #define ND_RANGES  60
 #define ND_CLASS   ND_SPILL  // while places are chosen
 #define ND_LINK    ND_USES
+#define ND_CHECK   ND_SPILL  // while types are chosen, see Lnum_last_checks
 #define ND_SHIFT   6
 #define ND_NONE    255
 #define ND_SPILLED 254
@@ -721,7 +722,7 @@ Lnum_const:
 
 // A pending arithmetic node needs its exact value if it is live at a join,
 // because a loop could add to it for ever. An exit can restore the wrapped
-// one: the uses that follow are in this graph and need only its low bits.
+// one if the uses that follow need only its low bits, see num_before.
 // x2 = position of the join.
 // Clobbers x0-x3, x6-x8 and x10.
 Lnum_commit:
