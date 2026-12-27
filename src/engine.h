@@ -289,10 +289,16 @@
 #define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x8000)
 #define STRING_CURSOR_MIN 256
 #define POOL_RANGES 0x10000  // 4096 marked allocation ranges
-#if defined(__aarch64__) && defined(__APPLE__)
+// Threads that share the mark of a large pool, and whether they can mark a copy of it.
+#if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
 #define POOL_WORKERS 6
 #else
 #define POOL_WORKERS 0
+#endif
+#if defined(__aarch64__) && defined(__APPLE__)
+#define POOL_COPY 1
+#else
+#define POOL_COPY 0
 #endif
 #if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - STRING_CURSOR_OFFSET
 #error Mark queue overlaps member caches
@@ -479,6 +485,7 @@
 #ifdef __aarch64__
 #define CACHE_PAGE       0x14000
 #define CPU_JCVT         0x3f98  // nonzero if the CPU has fjcvtzs
+#define MARK_THREADS     0x3f9c  // Linux: nonzero if Lpool_parallel can use more than one CPU
 #else
 #define CACHE_PAGE       0x3000
 #endif

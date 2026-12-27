@@ -263,8 +263,10 @@ Lpool_\name:
 pool_scan packed,1
 pool_scan words,8
 
-#if POOL_WORKERS
+#if POOL_COPY
 pool_scan copy,8,0,x17
+#endif
+#if POOL_WORKERS
 #include "gc_parallel_mark_arm64.inc"
 #endif
 
@@ -842,7 +844,7 @@ Lpool_probe:
 // Preserves: S, R
 Lpool_collect:
   entry
-#if POOL_WORKERS
+#if POOL_COPY
   bl Lpool_copied
   cbnz A,Lreturn_value
 #endif
@@ -1012,7 +1014,7 @@ Lsweep_rest:
 // Mark everything reachable and start a lazy sweep.
 Lpool_mark:
   entry
-#if POOL_WORKERS
+#if POOL_COPY
   add x9,S,CACHE_PAGE
   ldr x9,[x9,HEAP_COPY-CACHE_PAGE]
   cbz x9,1f
@@ -1059,6 +1061,10 @@ Lpool_mark:
 7:
   cmp R,F
   b.HS 1f
+#ifdef __linux__
+  ldr w9,[S,MARK_THREADS]
+  cbz w9,1f
+#endif
   mov x17,C
   bl Lpool_parallel
 #endif
@@ -1093,7 +1099,7 @@ Lpool_mark:
   ld(T,S,POOL_WEAK)
   jump 1b
 6:
-#if POOL_WORKERS
+#if POOL_COPY
   add x9,S,CACHE_PAGE
   str J,[x9,FULL_LIVE-CACHE_PAGE]
 Lpool_marked:
@@ -1390,7 +1396,7 @@ Lpool_mark_done:
   mov J,A
 4:
   st(J,S,POOL_BUDGET)
-#if POOL_WORKERS
+#if POOL_COPY
   keep(C,E)
   mov A,S
   system(js_copy_plan)

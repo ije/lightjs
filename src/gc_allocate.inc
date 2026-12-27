@@ -377,7 +377,7 @@ Lpool_refill:
   keep(P,K)
   keep(J,R)
   cmp C,0
-#if POOL_WORKERS
+#if POOL_COPY
   b.LT 9f
   add x9,S,CACHE_PAGE
   ldr x9,[x9,GC_COPY_AT-CACHE_PAGE]
@@ -435,7 +435,7 @@ Lpool_split:
   plus(E,C)
   st(E,S,POOL_USED)
   jump Lpool_open
-#if POOL_WORKERS
+#if POOL_COPY
 Lcopy_refill:
   add x9,S,CACHE_PAGE
   ldr x9,[x9,HEAP_COPY-CACHE_PAGE]

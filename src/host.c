@@ -1,3 +1,6 @@
+#if defined(__linux__) && defined(__aarch64__)
+#define _GNU_SOURCE  // sched_getaffinity
+#endif
 #include "lightjs.h"
 #include "engine.h"
 #include "threads.h"
@@ -18,6 +21,8 @@
 #include <sys/random.h>
 #endif
 #if defined(__linux__) && defined(__aarch64__)
+#include <sched.h>
+#include <signal.h>
 #include <sys/auxv.h>
 #include <asm/hwcap.h>
 #endif
@@ -1259,12 +1264,12 @@ size_t js_wasm_bytes(ljs_script *s) {
   return bytes;
 }
 
-#if POOL_WORKERS
+#if POOL_COPY
 __attribute__((visibility("hidden"))) void js_copy_drop(ljs_script *s);
 #endif
 
 static void free_code(ljs_script *s) {
-#if POOL_WORKERS
+#if POOL_COPY
   js_copy_drop(s);
 #endif
 #ifdef __aarch64__
@@ -1417,7 +1422,7 @@ REALM_CALL void js_cache_site(ljs_script *s, uintptr_t at) {
 }
 #endif
 
-#if POOL_WORKERS
+#if POOL_COPY
 // A copy-on-write copy of all realms of a group, which other threads mark for one
 // of them. The assembly in gc_copy_arm64.inc uses the first fields.
 struct copy_range { uintptr_t from, to; size_t bytes; };  // bytes: 1 for packed words
@@ -1808,6 +1813,49 @@ REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_
 }
 #endif
 
+#if POOL_WORKERS && !POOL_COPY
+// The number of CPUs that this process can use.
+static size_t cpu_count(void) {
+  cpu_set_t cpus;
+  return sched_getaffinity(0, sizeof cpus, &cpus) ? 1 : CPU_COUNT(&cpus);
+}
+
+// Like dispatch_apply_f: call WORK once for each index below COUNT, in as many threads as
+// there are CPUs. The threads end with the mark, which takes much longer than their start.
+struct apply {
+  void (*work)(void *, size_t);
+  void *data;
+  size_t count, next;
+};
+
+static void *apply_run(void *data) {
+  struct apply *a = data;
+  for (size_t i; (i = __atomic_fetch_add(&a->next, 1, __ATOMIC_RELAXED)) < a->count; ) a->work(a->data, i);
+  return NULL;
+}
+
+REALM_CALL void js_apply(size_t count, void *data, void (*work)(void *, size_t)) {
+  struct apply a = {work, data, count, 0};
+  pthread_t threads[POOL_WORKERS - 1];
+  size_t started = 0;
+  size_t most = cpu_count();
+  if (most > count) most = count;
+  pthread_attr_t attr;
+  if (most > 1 && !pthread_attr_init(&attr)) {
+    pthread_attr_setstacksize(&attr, 0x40000);
+    // The handlers of the host must not run in these threads.
+    sigset_t all, old;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    while (started < most - 1 && !pthread_create(&threads[started], &attr, apply_run, &a)) started++;
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    pthread_attr_destroy(&attr);
+  }
+  apply_run(&a);
+  while (started) pthread_join(threads[--started], NULL);
+}
+#endif
+
 static void free_script(ljs_script *s);
 
 // Start to look for dead shadow realms in the major mark of S.
@@ -2170,6 +2218,8 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
   }
 #if defined(__linux__) && defined(__aarch64__)
   *(uint32_t *)((char *)s + CPU_JCVT) = getauxval(AT_HWCAP) & HWCAP_JSCVT;
+  // The marking threads need the atomic instructions of ARMv8.1.
+  *(uint32_t *)((char *)s + MARK_THREADS) = getauxval(AT_HWCAP) & HWCAP_ATOMICS && cpu_count() > 1;
 #endif
   s->source = s->start = source;
   if (!js_debug_begin(s, owner)) {
