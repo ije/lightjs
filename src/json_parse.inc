@@ -159,7 +159,7 @@ Ljson_bucket:
   shrq(E,4)
   mov H,B
   untag H
-  hash_text
+  hash_text B
   xorq(D,E)
   calendar_const E,0x9e3779b1
   product D,E

@@ -1197,7 +1197,7 @@ Lflow_run_find:
 5:
   mov T,[C+COLLECTION_MASK]
   test T,T
-  jz 8f
+  jz 81f
   and T,D
   shl T,3
   add T,[C+COLLECTION_TABLE]
@@ -1210,11 +1210,16 @@ Lflow_run_find:
   mov T,[T+COLLECTION_CHAIN]
 7:
   test T,T
-  jz 8f
+  jz 81f
   cmp A,[T+COLLECTION_KEY]
   jne 6b
 8:
   clc
+  ret
+81:
+  // The general lookup knows the seeded hashes. The test clears CF.
+  cmp qword ptr [C+COLLECTION_SEEDED],0
+  jne 9f
   ret
 9:
   stc

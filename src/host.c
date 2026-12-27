@@ -15,6 +15,7 @@
 #else
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #endif
 #if defined(__linux__) && defined(__aarch64__)
 #include <sys/auxv.h>
@@ -1715,6 +1716,13 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
 #endif
   *(ljs_script **)((char *)s + REALM_ROOT) = owner ? owner : s;
   *(char **)((char *)s + STACK_TOP) = base + size;
+  uint64_t *seed = (void *)((char *)s + HASH_SEED);
+  if (owner) {
+    memcpy(seed, (char *)owner + HASH_SEED, 16);
+  } else if (getentropy(seed, 16)) {
+    munmap(base, size);
+    return LJS_LIMIT;
+  }
 #if defined(__linux__) && defined(__aarch64__)
   *(uint32_t *)((char *)s + CPU_JCVT) = getauxval(AT_HWCAP) & HWCAP_JSCVT;
 #endif

@@ -30,8 +30,7 @@ Lstructured_clone:
 1:
   keep(A,J)
   keep(D,F)
-  imm(B,72)
-  invoke(Lallocate_object)
+  collection_allocate
   imm(D,MapCtor)
   st(D,C,OBJ_KIND)
   collection_init

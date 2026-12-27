@@ -106,6 +106,13 @@ Lcollection_proto:
   ld(\item,\item,COLLECTION_NEXT)
 .endm
 
+.macro collection_allocate
+  imm(B,COLLECTION_BYTES)
+  invoke(Lallocate_object)
+  imm(B,0)
+  st(B,C,COLLECTION_SEEDED)
+.endm
+
 .macro collection_init
   imm(B,0)
   st(B,C,COLLECTION_SIZE)
@@ -139,7 +146,7 @@ Lcollection_create:
   invoke(Lweak_object)
   jump 3f
 2:
-  invoke(Lallocate_object)
+  collection_allocate
 3:
   take(B,R)
   st(B,C,PROTO)
@@ -447,7 +454,7 @@ Lcollection_miss:
 // Find a key. Its hash and the chain slot help to insert or unlink it.
 // In:  B = map or set, E = key
 // Out: H = entry or 0, E = canonical key, D = hash, F = link to the entry
-// Clobbers: A, T, d0, d1 and flags
+// Clobbers: A, T, d0, d1, x9 on ARM64 and flags
 // Preserves: B, C, G
 Lcollection_find:
   entry
@@ -471,7 +478,6 @@ Lcollection_find:
   imm(E,0)
 3:
 1:
-  mov D,E
   imm(H,Tag)
   cmp E,H
   hs 5f
@@ -496,17 +502,10 @@ Lcollection_find:
 #endif
   jump 2f
 6:
-  mov D,E
-  mov F,D
-  shrq(F,32)
-  xorq(D,F)
-  literal 0xff51afd7ed558ccd
-  product D,A
-  mov F,D
-  shrq(F,32)
-  xorq(D,F)
+  invoke(Lcollection_seeded)
   jump 2f
 5:
+  mov D,E
   imm(H,StrTag)
   cmp E,H
   lo 3f
@@ -526,7 +525,7 @@ Lcollection_find:
   cmp A,D
   ld(D,T,8)
   eq 4f
-  hash_text
+  hash_text_fast
   // Only sealed pooled text keeps its contents.
   ld(A,S,APPEND_OPEN)
   cmp A,E
@@ -545,39 +544,32 @@ Lcollection_find:
 3:
   big_test E,F
   ne 4f
-  // Mix the sign and all limbs. Small consecutive values stay in order.
-  mov H,D
+  // Mix the sign and all limbs.
+  hash_seed x9
+  mov H,E
   cell_ptr H
   ld(T,H,0)
-  ld(D,H,8)
+  ld(F,H,8)
   plus(H,16)
   plus(T,H)
-  literal 0xff51afd7ed558ccd
 3:
+  hash_mix F,x9,A
   cmp H,T
-  eq 4f
-  product D,A
-  mov F,D
-  shrq(F,32)
-  xorq(D,F)
+  eq 7f
   ld(F,H,0)
-  xorq(D,F)
   plus(H,8)
   jump 3b
+7:
+  hash_end x9
+  jump 2f
 4:
-  mov F,D
-  shrq(F,32)
-  xorq(D,F)
-  mov F,D
-  shrq(F,16)
-  xorq(D,F)
-  mov F,D
-  shrq(F,8)
-  xorq(D,F)
-  mov F,D
-  shrq(F,3)
-  xorq(D,F)
+  .irp bits,32,16,8,3
+    mov F,D
+    shrq(F,\bits)
+    xorq(D,F)
+  .endr
 2:
+Lcollection_probe:
   ld(H,B,COLLECTION_MASK)
   cmp H,0
   eq 9f
@@ -615,9 +607,45 @@ Lcollection_find:
   plus(F,COLLECTION_CHAIN)
   jump 1b
 9:
+  // A hit is right with any hash. After a miss, try the seeded hash if this
+  // map has them. In a weak container the word is a link, and its keys have
+  // no seeded hash.
+  ld(A,B,COLLECTION_SEEDED)
+  jz(A,7f)
+  mov T,D
+  invoke(Lcollection_seeded)
+  cmp D,T
+  ne Lcollection_probe
+7:
   imm(H,0)
 8:
   leave
+
+// In:  E = canonical key. A string is flat
+// Out: D = seeded hash of a number or a string. The same for other keys
+// Clobbers: A, F, H, x9 on ARM64 and flags
+// Preserves: B, C, E, G, T
+Lcollection_seeded:
+  imm(H,Tag)
+  cmp E,H
+  hs 1f
+  hash_seed x9
+  hash_mix E,x9,F
+  hash_end x9
+  ret
+1:
+  imm(H,StrTag)
+  cmp E,H
+  lo 2f
+  imm(H,ArrTag)
+  cmp E,H
+  hs 2f
+  mov H,E
+  untag H
+  hash_text x9
+  hash_end x9
+2:
+  ret
 
 // Recheck the key after user code, which may have changed the map.
 Lcollection_put:
@@ -638,6 +666,43 @@ Lcollection_put:
   take(A,B)
   plus(SP,32)
   leave
+
+// Put all entries into an empty table by their saved hashes.
+// In: B = map or set, D = table, E = mask
+// Clobbers: A, F, G, H, flags
+// Preserves: B, C, D, E, T, P, K, J, S, R
+Lcollection_link:
+  mov F,E
+  plus(F,1)
+  shlq(F,3)
+  plus(F,D)
+  mov G,D
+  imm(A,0)
+1:
+#ifdef __aarch64__
+  stp xzr,xzr,[G],16
+  stp xzr,xzr,[G],16
+#else
+  st(A,G,0)
+  plus(G,8)
+#endif
+  cmp G,F
+  lo 1b
+  mov H,B
+  plus(H,COLLECTION_HEAD)
+2:
+  ld(H,H,COLLECTION_NEXT)
+  jz(H,3f)
+  ld(F,H,COLLECTION_HASH)
+  mask(F,E)
+  shlq(F,3)
+  plus(F,D)
+  ld(G,F,0)
+  st(G,H,COLLECTION_CHAIN)
+  st(H,F,0)
+  jump 2b
+3:
+  ret
 
 // Buckets and a doubly linked insertion list hold the live entries.
 Lcollection_insert:
@@ -660,35 +725,7 @@ Lcollection_insert:
   record_cell D,F
   st(E,B,COLLECTION_MASK)
   st(D,B,COLLECTION_TABLE)
-  plus(F,D)
-  mov G,D
-  imm(A,0)
-1:
-#ifdef __aarch64__
-  stp xzr,xzr,[G],16
-  stp xzr,xzr,[G],16
-#else
-  st(A,G,0)
-  plus(G,8)
-#endif
-  cmp G,F
-  lo 1b
-  mov H,B
-  plus(H,COLLECTION_HEAD)
-2:
-  ld(H,H,COLLECTION_NEXT)
-  cmp H,0
-  eq 4f
-  ld(F,H,COLLECTION_HASH)
-  mask(F,E)
-  shlq(F,3)
-  plus(F,D)
-  ld(G,F,0)
-  st(G,H,COLLECTION_CHAIN)
-  st(H,F,0)
-  jump 2b
-4:
-  mov F,E
+  invoke(Lcollection_link)
   take(G,R)
   take(D,E)
 5:
@@ -728,6 +765,37 @@ Lcollection_insert:
   ld(C,B,COLLECTION_SIZE)
   plus(C,1)
   st(C,B,COLLECTION_SIZE)
+  // Only keys that were chosen to collide, or an unlucky step between
+  // integers, make a long chain. Give all keys their seeded hash then.
+  ld(A,H,COLLECTION_CHAIN)
+  imm(C,COLLECTION_LONG)
+1:
+  jz(A,Lcollection_self)
+  ld(A,A,COLLECTION_CHAIN)
+  minus(C,1)
+  cmp C,0
+  ne 1b
+  ld(A,B,OBJ_KIND)
+  cmp A,WeakSetCtor
+  hs Lcollection_self
+  ld(A,B,COLLECTION_SEEDED)
+  jnz(A,Lcollection_self)
+  imm(A,1)
+  st(A,B,COLLECTION_SEEDED)
+  mov T,B
+  plus(T,COLLECTION_HEAD)
+2:
+  ld(T,T,COLLECTION_NEXT)
+  jz(T,3f)
+  ld(E,T,COLLECTION_KEY)
+  ld(D,T,COLLECTION_HASH)
+  invoke(Lcollection_seeded)
+  st(D,T,COLLECTION_HASH)
+  jump 2b
+3:
+  ld(D,B,COLLECTION_TABLE)
+  ld(E,B,COLLECTION_MASK)
+  invoke(Lcollection_link)
 
 // Fall through to Lcollection_self.
 #include "collection_iterator.inc"

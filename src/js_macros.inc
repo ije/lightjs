@@ -53,6 +53,41 @@
   imul \dst,\src
 #endif
 .endm
+.macro hash_seed key
+  ld(D,S,HASH_SEED)
+#ifdef __aarch64__
+  ldr \key,[S,HASH_SEED+8]
+#endif
+.endm
+// Mix WORD into the hash in D: xor the halves of (D ^ WORD) * seed.
+// ARM64 has the second seed word in KEY. x64 clobbers A.
+.macro hash_mix word,key,tmp
+#ifdef __aarch64__
+  eor D,D,\word
+  mul \tmp,D,\key
+  umulh D,D,\key
+  eor D,D,\tmp
+#else
+  push C
+  hash_mix_free \word
+  pop C
+#endif
+.endm
+// One round leaves patterns of the keys in the low bits. End with another.
+.macro hash_end key
+  ld(F,S,HASH_SEED)
+  hash_mix F,\key,F
+.endm
+#ifdef __x86_64__
+// The same as hash_mix with C as scratch.
+.macro hash_mix_free word
+  xor D,\word
+  mov A,D
+  mul qword ptr [S+HASH_SEED+8]
+  xor A,C
+  mov D,A
+.endm
+#endif
 .macro untag reg
 #ifdef __aarch64__
   and \reg,\reg,0xffffffffffff

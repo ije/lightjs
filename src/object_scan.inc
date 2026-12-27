@@ -544,9 +544,124 @@ Lindex_compact:
 3:
   ret
 
-// Hash text at H into D. With start, the CRC path returns a short key
+// Hash text at H into D with the seed of the script, in words through the
+// terminator and with zeros after it. On ARM64, start returns a short key
 // in A and a mask through the NUL in H. H is zero for other reads.
-.macro hash_text start
+// Clobbers: A, F, H and on ARM64 key
+.macro hash_text key,start
+#ifdef __aarch64__
+  hash_seed \key
+985:
+  and A,H,4095
+  cmp A,4088
+  hi 987f
+  ldr A,[H]
+  // The first set high bit marks the first NUL byte.
+  mov F,0x0101010101010101
+  sub F,A,F
+  bic F,F,A
+  ands F,F,0x8080808080808080
+  b.NE 986f
+  hash_mix A,\key,F
+  add H,H,8
+  b 985b
+986:
+.ifnb \start
+  cmp H,\start
+.endif
+  sub H,F,1
+  eor H,H,F
+  and A,A,H
+.ifnb \start
+  csel H,H,xzr,EQ
+.endif
+  b 989f
+987:
+  // Read through a page boundary only when the string continues.
+  mov A,0
+  mov \key,8
+988:
+  ldrb wf,[H]
+  cmp F,0
+  cinc H,H,NE
+  orr A,A,F
+  ror A,A,8
+  subs \key,\key,1
+  ne 988b
+  ldr \key,[S,HASH_SEED+8]
+  cbz F,9881f
+  hash_mix A,\key,F
+  b 985b
+9881:
+.ifnb \start
+  mov H,0
+.endif
+989:
+  hash_mix A,\key,F
+#else
+  call Lhash_text
+#endif
+.endm
+
+#ifdef __x86_64__
+// In: H = text
+// Out: D = its hash
+// Clobbers: A, F, H, flags
+// Preserves: B, C, E, G, T, P, K, J, S, R
+Lhash_text:
+  push C
+  push E
+  mov D,[S+HASH_SEED]
+1:
+  mov eax,r11d
+  and eax,4095
+  cmp eax,4088
+  ja 3f
+  mov A,[H]
+  // The first set high bit marks the first NUL byte.
+  mov F,0x0101010101010101
+  mov C,A
+  sub C,F
+  mov E,A
+  not E
+  and C,E
+  shl F,7
+  and C,F
+  jnz 2f
+  hash_mix_free A
+  add H,8
+  jmp 1b
+2:
+  lea E,[C-1]
+  xor C,E
+  and A,C
+  jmp 5f
+3:
+  // Read through a page boundary only when the string continues.
+  xor eax,eax
+  mov F,8
+4:
+  movzx edx,byte ptr [H]
+  cmp edx,1
+  sbb H,-1
+  or A,C
+  ror A,8
+  dec F
+  jnz 4b
+  test edx,edx
+  jz 5f
+  hash_mix_free A
+  jmp 1b
+5:
+  hash_mix_free A
+  pop E
+  pop C
+  ret
+#endif
+
+// Hash text at H into D without the seed. Similar texts rarely share a
+// bucket, but input can be chosen to collide. Clobbers A, F and H.
+.macro hash_text_fast
   imm(D,0)
 #ifdef __ARM_FEATURE_CRC32
   // Hash words through the terminator, padding the final word with zeros.
@@ -565,15 +680,9 @@ Lindex_compact:
   add H,H,8
   b 985b
 986:
-.ifnb \start
-  cmp H,\start
-.endif
   sub H,F,1
   eor H,H,F
   and A,A,H
-.ifnb \start
-  csel H,H,xzr,EQ
-.endif
   crc32x wd,wd,A
   b 989f
 987:
@@ -587,9 +696,6 @@ Lindex_compact:
   ne 9871b
   b 985b
 988:
-.ifnb \start
-  mov H,0
-.endif
   crc32b wd,wd,wzr
   subs F,F,1
   ne 988b
@@ -616,8 +722,9 @@ Lindex_slot:
   cmp B,E
   hs 1f
   mov H,B
-  hash_text B
+  hash_text E,B
 1:
+  // This also ends the hash of a text. One round leaves patterns in it.
   calendar_const F,0x9e3779b1
 #ifdef __aarch64__
   umull D,wd,wf
@@ -643,7 +750,7 @@ Lindex_slot:
   hs 3f
   cmp B,E
   hs 3f
-#ifdef __ARM_FEATURE_CRC32
+#ifdef __aarch64__
   // A short key already has a masked, terminated word from hash_text.
   cbz H,5f
   and E,G,4095
@@ -661,7 +768,7 @@ Lindex_slot:
 4:
   ret
 6:
-#ifdef __ARM_FEATURE_CRC32
+#ifdef __aarch64__
   mov H,0
 #endif
 3:

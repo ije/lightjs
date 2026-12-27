@@ -221,6 +221,8 @@
 #define MERGE_BYTES (1 << (MERGE_ROW_SHIFT + MERGE_HASH_BITS))
 #define PRIVATE_NAMES 0x2128 // number of private names that a layout can have as keys
 #define MAX_PRIVATE_NAMES 4096
+// Two random words for the hashes of keys. All realms of a script share them.
+#define HASH_SEED 0x2130
 #define APPEND_END 0x2140
 // Two weak rows about memory that machine code has checked: its address and
 // bytes, then for each element kind a typed array over all of it. ObjTag
@@ -395,6 +397,11 @@
 #define COLLECTION_TAIL 48
 #define COLLECTION_TABLE 56
 #define COLLECTION_MASK 64
+// Not in weak containers. Nonzero after a chain got longer than COLLECTION_LONG.
+// Numbers and strings have a seeded hash from then on.
+#define COLLECTION_SEEDED 72
+#define COLLECTION_BYTES 80
+#define COLLECTION_LONG 16
 #define COLLECTION_NEXT 0
 #define COLLECTION_CHAIN 8
 #define COLLECTION_KEY 16

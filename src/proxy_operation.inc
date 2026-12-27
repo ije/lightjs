@@ -474,8 +474,7 @@ Lproxy_keys:
   plus(SP,16)
   // All observable reads are complete. Use a temporary intrinsic Set
   // for duplicate and membership checks without reordering the trap result.
-  imm(B,72)
-  invoke(Lallocate_object)
+  collection_allocate
   imm(B,SetCtor)
   st(B,C,8)
   collection_init
