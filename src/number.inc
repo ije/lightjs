@@ -117,7 +117,7 @@ Lparse_float:
   big_test A,B
   ne Lthrow_symbol_number
 1:
-  invoke(Lto_text)
+  invoke(Lprimitive_text)
   cmp R,ParseFloat
   eq Lparse_number
   take(B,C)

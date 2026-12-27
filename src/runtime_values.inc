@@ -232,6 +232,20 @@ Lflatten_b:
   mov B,A
   mov A,R
   leave
+// Like Lto_text for a primitive, but the collector can free the digits.
+// In: A = primitive other than a symbol
+// Out: A = raw text
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lprimitive_text:
+  imm(B,Tag)
+  cmp A,B
+  hs Lto_text
+  entry
+  invoke(Lformat_number)
+  invoke(Lpool_string)
+  leave
+
 // In: A = binary64
 // Out: A = raw decimal text on the linear heap
 // Clobbers: B, C, D, E, F, G, H, T

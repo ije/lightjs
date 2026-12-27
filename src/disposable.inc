@@ -144,7 +144,7 @@ Lresource_new:
   invoke(Lto_primitive)
   invoke(Lis_symbol)
   eq Lthrow_disposable_type
-  invoke(Lto_text)
+  invoke(Lprimitive_text)
   imm(B,StrTag)
   bits(A,B)
   mov C,R

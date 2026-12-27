@@ -1480,6 +1480,34 @@ static void neighbors(void) {
   }
 }
 
+// Text that a built-in needs for a moment must not stay in the heap.
+static void leftovers(void) {
+  static const char *const forms[] = {
+    "parseFloat(i / 3)", "parseInt(i * 1e30)", "Symbol(i / 3)", "JSON.parse(i / 4)", "new SuppressedError(1, 2, i / 3)",
+    "new Error('x').stack",
+    "/(\\d)/.exec('xyz' + i) && RegExp.$1", "/(y+)/.exec('x'.repeat(500) + 'y') && RegExp.leftContext + RegExp.$1 + RegExp.$2",
+  };
+  char text[300];
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+    ljs_script *s = start("var last");
+    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(200000); 0", forms[i]);
+    CHECK(!eval(s, text, NULL));
+    ljs_gc(s);
+    CHECK(ljs_heap_bytes(s) < 1 << 20);
+    ljs_free(s);
+  }
+  // Failed compilations are slower. The second half must add nothing.
+  ljs_script *s = start("var last");
+  size_t bytes[2];
+  for (int i = 0; i < 2; i++) {
+    CHECK(!eval(s, "for (let i = 0; i < 5000; i++) try { new Function('1+') } catch (e) { last = e.stack } 0", NULL));
+    ljs_gc(s);
+    bytes[i] = ljs_heap_bytes(s);
+  }
+  CHECK(bytes[1] < bytes[0] + 20000);
+  ljs_free(s);
+}
+
 static void *watchdog(void *script) {
   usleep(60000);
   ljs_interrupt(script);
@@ -1908,7 +1936,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

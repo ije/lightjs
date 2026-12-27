@@ -57,7 +57,7 @@ Ljson_method:
   invoke(Lto_primitive)
   invoke(Lis_symbol)
   eq Lthrow_symbol_string
-  invoke(Lto_text)
+  invoke(Lprimitive_text)
   take(B,R)
   jump Ljson_parse
 
