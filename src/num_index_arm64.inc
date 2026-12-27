@@ -80,7 +80,8 @@ Lnum_magnitude:
   and w3,w3,31
   cbz w3,9f
   cmp w5,NOP_SHR
-  cinc x1,x1,EQ
+  cset w2,EQ
+  lsl x1,x1,x2
   lsr x1,x1,x3
   ret x6
 5:

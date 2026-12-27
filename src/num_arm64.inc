@@ -864,7 +864,11 @@ Lnum_enter:
   mov STA,x0
   ldr x11,[sp,16]
   str x0,[x11,BK_MAP]
-  str w28,[x11,BK_POS]
+  // The targets belong to the caller. An inlined block has the position of the call.
+  ldr x9,[x24,NUM_CALLPOS]
+  cmp x9,0
+  csel w9,w9,w28,NE
+  str w9,[x11,BK_POS]
   ldr x9,[x24,NUM_COUNT]
   add w9,w9,1
   str w9,[x11,BK_FIRST]
@@ -1196,8 +1200,11 @@ Lnum_positive:
   num_node x3,w5
   ldrb w4,[x3,ND_OP]
   ldr d0,[x3,ND_IMM]
-  fcmp d0,0.0
-  ccmp w4,NOP_CONST,0,GE
+  // The mask is an int32: from 2^31 on it has a sign.
+  fcvtzs x5,d0
+  lsr x5,x5,31
+  cmp x5,0
+  ccmp w4,NOP_CONST,0,EQ
   cset w0,EQ
 9:
   ret

@@ -286,10 +286,6 @@ Lnum_exact:
   b.EQ 7f
   cmp w10,NOP_STORE
   b.NE 5f
-  ldr x0,[x9,ND_IMM]
-  cmp x0,2
-  ccmp x0,7,2,NE
-  b.LO 6f
   ldr w0,[x9,ND_HINT]
   num_mark w0
   b 6f

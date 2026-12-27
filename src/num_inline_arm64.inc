@@ -241,6 +241,10 @@ Lnum_outline:
 Lnum_inline_return:
   ldr x0,[x24,NUM_BRANCHED]
   cbnz x0,1f
+  // An exit in the last nodes runs the call again too.
+  stp x30,x1,[sp,-16]!
+  bl Lnum_hold
+  ldp x30,x1,[sp],16
   mov w5,w1
   bl Lnum_swap
   mov w1,w5

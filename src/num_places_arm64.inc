@@ -51,8 +51,8 @@ Lnum_ranges_join:
   add x3,x24,x0
   cbz w1,3f
   add x4,x24,x1
-  ldr w5,[x3,LIFE_START]
-  ldr w6,[x4,LIFE_START]
+  ldr w5,[x3,LIFE_END]
+  ldr w6,[x4,LIFE_END]
   cmp w5,w6
   b.HS 3f
 2:
@@ -62,7 +62,7 @@ Lnum_ranges_join:
   mov w1,w6
   add x3,x24,x0
 3:
-  // x3 starts last. w7 = start of the range before.
+  // x3 ends last. w7 = start of the range before.
   ldp w0,w5,[x3]
   ldr w6,[x3,LIFE_END]
   cmp w6,w7
@@ -77,6 +77,8 @@ Lnum_ranges_join:
   ldr w4,[x2,LIFE_END]
   cmp w4,w6
   csel w6,w4,w6,HI
+  cmp w5,w7
+  csel w5,w5,w7,LO
   stp w5,w6,[x2,LIFE_START]
   mov w7,w5
   b 1b
