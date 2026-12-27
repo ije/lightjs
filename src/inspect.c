@@ -364,6 +364,9 @@ int ljs_profile_start(ljs_script *s, uint32_t interval) {
   if (pthread_sigmask(SIG_SETMASK, NULL, &blocked) || sigismember(&blocked, SIGPROF)) return LJS_INVALID;
   if (!signal_stack()) return LJS_LIMIT;
 #endif
+#ifdef _WIN32
+  if (!js_thread_stops()) return LJS_LIMIT;
+#endif
   struct profile *p = calloc(1, sizeof *p);
   if (!p) return LJS_LIMIT;
   p->script = s;

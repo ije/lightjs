@@ -1834,7 +1834,15 @@ static void profiler(void) {
   CHECK(ljs_profile_start(s, 0) == LJS_INVALID);
   pthread_sigmask(SIG_UNBLOCK, &set, NULL);
 #endif
-  CHECK(!ljs_profile_start(s, 0) && ljs_profile_start(s, 0) == LJS_INVALID);
+  int status = ljs_profile_start(s, 0);
+#if defined(_WIN32) && defined(__x86_64__)
+  // Not possible under emulation
+  if (status == LJS_LIMIT) {
+    ljs_free(s);
+    return;
+  }
+#endif
+  CHECK(!status && ljs_profile_start(s, 0) == LJS_INVALID);
   CHECK(!ljs_call(s, "outer", NULL, 0, &out));
   usleep(20000);
   char *text = ljs_profile_stop(s, &length);

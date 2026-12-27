@@ -28,6 +28,7 @@ int js_protect(void *p, size_t size, int prot);
 int js_discard(void *p, size_t size);
 int js_commit(const void *p, size_t size);
 size_t js_page_size(void);
+int js_thread_stops(void);
 int js_thread_stop(void *thread, uintptr_t *registers);
 void js_thread_resume(void *thread);
 void *js_timer_new(void);

@@ -1,5 +1,6 @@
 // Memory, time zones and the C calls of the engine on Windows.
 #define _CRT_RAND_S
+#define _WIN32_WINNT 0x0a00
 #include "embed.h"
 #include "win32.h"
 #include <windows.h>
@@ -20,6 +21,7 @@ struct region {
 static SRWLOCK lock = SRWLOCK_INIT;
 static struct region *regions;  // by address
 static size_t region_count, region_capacity;
+static DWORD stopper;  // thread that holds the lock while it stops another
 
 // The first region that ends above ADDRESS
 static size_t region_at(uintptr_t address) {
@@ -48,11 +50,12 @@ static LONG CALLBACK on_fault(EXCEPTION_POINTERS *e) {
   const EXCEPTION_RECORD *r = e->ExceptionRecord;
   if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->ExceptionInformation[0] > 1) return EXCEPTION_CONTINUE_SEARCH;
   uintptr_t address = r->ExceptionInformation[1];
-  AcquireSRWLockShared(&lock);
+  int held = __atomic_load_n(&stopper, __ATOMIC_RELAXED) == GetCurrentThreadId();
+  if (!held) AcquireSRWLockShared(&lock);
   size_t i = region_at(address);
   int done = i < region_count && regions[i].base <= address &&
     commit_at(address, (address & ~(uintptr_t)(COMMIT_STEP - 1)) + COMMIT_STEP);
-  ReleaseSRWLockShared(&lock);
+  if (!held) ReleaseSRWLockShared(&lock);
   return done ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -133,13 +136,26 @@ size_t js_page_size(void) {
   return 0x1000;
 }
 
-// Stop the script thread and read S and K.
+// ARM64 systems emulate x64. To suspend such a thread, they overwrite memory below
+// its sp, where the engine keeps live data.
+int js_thread_stops(void) {
+#ifdef __aarch64__
+  return 1;
+#else
+  USHORT process, machine;
+  return IsWow64Process2(GetCurrentProcess(), &process, &machine) && machine == IMAGE_FILE_MACHINE_AMD64;
+#endif
+}
+
+// Stop the script thread and read S and K. It must not hold the lock, which a
+// fault of this thread needs.
 int js_thread_stop(void *thread, uintptr_t *registers) {
   CONTEXT c = {.ContextFlags = CONTEXT_INTEGER};
-  if (SuspendThread(thread) == (DWORD)-1) return 0;
+  AcquireSRWLockExclusive(&lock);
+  __atomic_store_n(&stopper, GetCurrentThreadId(), __ATOMIC_RELAXED);
   // The thread only stops for sure when its registers are read.
-  if (!GetThreadContext(thread, &c)) {
-    ResumeThread(thread);
+  if (SuspendThread(thread) == (DWORD)-1 || !GetThreadContext(thread, &c)) {
+    js_thread_resume(thread);
     return 0;
   }
 #ifdef __aarch64__
@@ -152,6 +168,8 @@ int js_thread_stop(void *thread, uintptr_t *registers) {
 
 void js_thread_resume(void *thread) {
   ResumeThread(thread);
+  __atomic_store_n(&stopper, 0, __ATOMIC_RELAXED);
+  ReleaseSRWLockExclusive(&lock);
 }
 
 // Other waits last up to 16 ms longer, the period of the system timer.

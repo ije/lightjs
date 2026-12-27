@@ -376,7 +376,8 @@ int ljs_frame_eval(ljs_script *script, size_t frame, const char *source, size_t 
 // Sample the functions of a started main script each INTERVAL microseconds, or each
 // millisecond for 0. Call this on the thread that runs the script. Running code
 // does not get slower. A function that the JIT inlined counts as its caller.
-// Linux uses SIGPROF. LJS_INVALID if this thread blocks it.
+// Linux uses SIGPROF. LJS_INVALID if this thread blocks it. LJS_LIMIT for x64 code
+// on Windows for ARM64.
 int ljs_profile_start(ljs_script *script, uint32_t interval);
 // The text of a .cpuprofile file, or NULL without a profile.
 char *ljs_profile_stop(ljs_script *script, size_t *length);

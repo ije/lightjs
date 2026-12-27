@@ -9,6 +9,9 @@ Ljson_invalid:
   ne Ljson_module
   ld(A,S,JSON_SOURCE)
   minus(SP,512)
+#ifndef __aarch64__
+  and SP,-16
+#endif
   mov B,SP
   imm(C,0)
   cmp R,JsonRaw

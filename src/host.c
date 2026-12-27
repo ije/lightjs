@@ -1942,6 +1942,7 @@ ENGINE_ABI size_t js_zone_file(int64_t *out, const char *name) {
       name += 10;
     }
 #endif
+    if (!strcmp(name, "Etc/UTC") || !strcmp(name, "Etc/GMT") || !strcmp(name, "GMT")) name = "UTC";
   }
   if (!*name || *name == '/' || strlen(name) >= 56 || strstr(name, "..") ||
       name[strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-./")])
