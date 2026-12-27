@@ -972,6 +972,7 @@ void ljs_gc(ljs_script *s) {
   // A realm that was stopped before its first script ran has no pool.
   for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT))
     if (WORD(r, POOL_START)) transfer(s, &(struct command){.body = collect, .script = r, .quiet = 1});
+  js_release_arenas(s);
 }
 
 size_t ljs_heap_bytes(ljs_script *s) {

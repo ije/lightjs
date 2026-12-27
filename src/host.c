@@ -1581,6 +1581,15 @@ void js_jit_recycle(char *p, size_t head, char *values, char *values_end, char *
   memset(arena, 0, arena_end - arena);
 }
 
+// Give the idle work areas of the compilers back to the system.
+void js_release_arenas(ljs_script *s) {
+  char **cache = (void *)(REALM_WORD(s, REALM_ROOT) + ARENA_CACHE);
+  if (*cache) munmap(*cache, ARENA_SIZE);
+  *cache = NULL;
+  void *p = js_jit_arena();
+  if (p) jit_release(p);
+}
+
 #define MODULE_WORD(m, offset) (*(char **)((m) + (offset)))
 
 static const char *module_name(char *module) {

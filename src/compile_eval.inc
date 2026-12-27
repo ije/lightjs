@@ -86,8 +86,10 @@ Lcompile_eval:
   jump 12f
 11:
   // A global source record holds its mode, parameter boundary and text.
-  // Indirect eval seals its input. Keep a large pooled string only at
-  // the start of its allocation so a suffix won't pin a large parent.
+  // Indirect eval (-1) seals its input, and a host script (-3) is a new
+  // string. Keep a large pooled string only at the start of its allocation
+  // so a suffix won't pin a large parent.
+  bits(B,2)
   cmp B,-1
   ne 111f
   ld(C,S,SOURCE)

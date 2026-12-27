@@ -10,6 +10,7 @@ void js_host_free(ljs_script *s);
 void js_host_lock(ljs_script *s);
 void js_host_unlock(ljs_script *s);
 void js_host_release(ljs_script *s, void *memory);
+void js_release_arenas(ljs_script *s);
 void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes);
 size_t js_wasm_bytes(ljs_script *s);
 enum { SHARED_BUFFER, SHARED_VIEW, SHARED_MEMORY, SHARED_MODULE };
