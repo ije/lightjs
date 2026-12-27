@@ -1,0 +1,62 @@
+// Resizable buffers, views of all types and callbacks that shrink the buffer.
+// The bits of a NaN are free, so floats don't share a buffer with other types.
+const all = ['Int8', 'Uint8', 'Uint8Clamped', 'Int16', 'Uint16', 'Int32', 'Uint32', 'Float16', 'Float32', 'Float64', 'BigInt64', 'BigUint64']
+
+export default function (r) {
+  const views = [], float = r.chance(0.4) && r.pick(['Float16', 'Float32', 'Float64'])
+  const types = float ? [float] : all.filter(t => t[0] !== 'F')
+  const number = big => big ? r.pick(['1n', '-1n', '2n ** 63n', '-5n', '255n']) : r.pick(['1', '-1', '0.1', '300', '65535.5', '-0', 'NaN', '1e10', 'Infinity', '70000', '"7"'])
+  const index = () => r.pick([0, 1, 2, 3, 5, 8, -1, -3, 30, 'undefined'])
+  const resize = () => `resize(${r.pick([0, 1, 7, 8, 16, 24, 40, 64])});`
+  function view() {
+    const type = r.pick(types), name = r.name('v')
+    const size = { 8: 1, 16: 2, 32: 4, 64: 8 }[type.match(/\d+/)[0]]
+    const v = { name, big: type[0] === 'B' }
+    const text = `var ${name} = new ${type}Array(${r.any(() => 'B', () => `B, ${size * r.int(3)}`, () => `B, ${size * r.int(3)}, ${r.int(16 / size + 1)}`, () => String(r.int(9)))});`
+    views.push(v)
+    return `resize(64);\n${text}`
+  }
+  const pre = r.times(5, view)
+  function use() {
+    const v = r.pick(views), w = r.pick(views), x = () => number(v.big), t = v.name
+    const effect = () => `{valueOf() { ${resize()} return ${v.big ? '1n' : '1'} }}`
+    const at = () => r.chance(0.15) ? `{valueOf() { ${resize()} return ${r.int(4)} }}` : index()
+    return r.any(
+      () => `[${t}.length, ${t}.byteLength, ${t}.byteOffset, B.byteLength]`,
+      () => `${t}[${r.pick([0, 1, 3, 7, 20, '-1', '"-0"', '1.5'])}] = ${r.chance(0.2) ? effect() : x()}`,
+      () => `${t}.fill(${r.chance(0.2) ? effect() : x()}, ${at()}, ${at()})`,
+      () => `${t}.set(${r.any(() => `[${x()}, ${x()}]`, () => w.name, () => `{length: 2, get 0() { ${resize()} return ${x()} }, 1: ${x()}}`)}, ${r.int(4)})`,
+      () => `${t}.subarray(${at()}, ${at()})`, () => `${t}.slice(${at()}, ${at()})`,
+      () => `${t}.copyWithin(${at()}, ${at()}, ${at()})`,
+      () => `${t}.with(${index()}, ${x()})`,
+      // V8 checks the index of with() before the resize.
+      () => `{ try { ${t}.with(${at()}, ${effect()}) } catch {} }`,
+      // V8 doesn't find negative numbers in a Float16Array.
+      () => float === 'Float16' ? '1' : `[${t}.indexOf(${x()}, ${at()}), ${t}.lastIndexOf(${x()}), ${t}.includes(${r.pick([x(), 'undefined'])}, ${at()})]`,
+      () => `${t}.${r.pick(['map', 'filter', 'some', 'find', 'findLastIndex'])}((x, i) => { if (i === ${r.int(3)}) ${resize()} return ${r.pick(['x', 'typeof x === "bigint"', 'x'])} })`,
+      () => `${t}.${r.pick(['sort', 'toSorted'])}(${r.pick(['', `(x, y) => { ${r.chance(0.3) ? resize() : ''} return (x !== x) - (y !== y) || (x < y ? 1 : x > y ? -1 : 0) }`])})`,
+      () => `${t}.${r.pick(['reverse', 'toReversed', 'join', 'toString'])}()`,
+      () => `[...${t}.${r.pick(['keys', 'values', 'entries'])}()]`,
+      () => `{ let k = []; for (const x of ${t}) { k.push(x); if (k.length === 2) ${resize()} } return k }`,
+      () => `new ${r.pick(all)}Array(${t})`, () => `Object.keys(${t})`, () => `Reflect.set(${t}, ${index()}, ${x()})`,
+      () => `Object.defineProperty(${t}, ${index()}, {value: ${x()}, ${r.pick(['', 'writable: true, configurable: true, enumerable: true', 'writable: false'])}}) && 1`,
+      () => `new ${types[0]}Array(B.slice(${8 * r.int(4)}, ${8 * r.int(9)}))`,
+      () => { const y = r.pick(types.filter(y => y !== 'Uint8Clamped')); return `{ const d = new DataView(B, ${r.int(9)}); d.set${y}(${r.int(9)}, ${number(y[0] === 'B')}, ${r.chance(0.5)}); return [d.get${r.pick(types.filter(y => y !== 'Uint8Clamped'))}(${r.int(12)}, ${r.chance(0.5)}), B.byteLength] }` },
+      () => `hot(${t})`, () => `hot(${t})`,
+      () => `new ${types[0]}Array(B.${r.pick(['transferToFixedLength', 'transfer'])}.call(B.slice(), ${r.pick(['', '3', '90'])}))`,
+      () => float ? '1' : `new Uint8Array(B).toHex()`, () => float ? '1' : `Uint8Array.fromBase64(new Uint8Array(B).toBase64({omitPadding: ${r.chance(0.5)}}))`)
+  }
+  const lines = r.times(35, () => r.any(resize, () => { const u = use(); return `test(() => ${u});` }, () => { const u = use(); return `test(() => ${u});` }, () => { const u = use(); return `test(() => ${u});` }))
+  return `const B = new ArrayBuffer(64, {maxByteLength: 64});
+const resize = n => B.resize(n);
+new Uint8Array(B).set([1, 2, 255, 128, 0, 0, ${float ? '7, 7' : '240, 127'}, 63]);
+${pre.join('\n')}
+function hot(v) {
+let s = '', t = 0;
+for (let i = 0; i < 120; i++) { const x = v[i & 7]; if (typeof x === 'number') t += x; else s = typeof x; if (i % 50 === 49) B.resize(i === 49 ? ${r.pick([8, 16, 64])} : 64) }
+return [t, s];
+}
+function test(f) { let v; try { v = f() } catch (e) { v = e.name } show(v) }
+${lines.join('\n')}
+`
+}

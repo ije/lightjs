@@ -10,28 +10,30 @@ export default function (r) {
     () => `(${one()}${r.pick(atoms)})${r.pick(['', '?', '{1,2}'])}`,
     () => `(?<n${r.int(1e6)}>${one()})`,
     () => `(?:${one()}|${one()})`,
-    () => r.pick(['$', '^', '\\b', '\\B', '(?=b)', '(?!a)', '(?<=a)', '(?<!b)', '\\1']))
+    () => r.pick(['$', '\\b', '\\B', '(?=b)', '(?!a)', '(?<=a)', '(?<!b)', '\\1']))
   const text = () => r.times(1 + r.int(12), () => r.pick(pieces).repeat(1 + r.int(5))).join('')
   const lines = r.times(12, () => {
     const lead = r.chance(0.5) ? r.pick(atoms) + r.pick(['*', '+', '{2,}', '*?', '{3,}?']) : ''
-    const source = lead + r.times(1 + r.int(3), part).join('')
+    // V8 misses matches of ^ behind other terms.
+    const source = (r.chance(0.1) ? '^' : '') + lead + r.times(1 + r.int(3), part).join('')
     const texts = r.times(8, text)
-    // Long enough for machine code
-    if (r.chance(0.3)) texts.push(r.pick(pieces).repeat(300) + text())
+    // Long enough for machine code, but not with three nested loops
+    if (r.chance(0.3) && (source.match(/[*+]|,}/g) ?? []).length < 3) texts.push(r.pick(pieces).repeat(300) + text())
     return `check(${JSON.stringify(source)}, ${JSON.stringify(r.pick(flags))}, ${JSON.stringify(texts)});`
   })
   return `function check(source, flags, texts) {
 let e;
 try { e = new RegExp(source, flags) } catch (error) { show(source, flags, error.name); return }
-for (const s of texts) {
+for (let s of texts) {
+// V8 can match inside a surrogate pair in Unicode mode.
+if ((e.unicode || e.unicodeSets) && /\\\\B|\\$/.test(source)) s = s.replace(/[\\ud800-\\udfff]/g, '');
 e.lastIndex = 0;
 const m = e.exec(s);
 show(source, flags, m && [m.index, ...m], e.lastIndex);
 e.lastIndex = 1;
-show(e.test(s), e.lastIndex, s.search(e));
-show(s.replace(e, '<$&|$1>'));
-// V8 also splits surrogate pairs in Unicode mode.
-if (!e.unicode && !e.unicodeSets) show(s.split(e, 9));
+show(e.test(s), e.lastIndex);
+// V8 splits surrogate pairs in Unicode mode.
+if (!e.unicode && !e.unicodeSets) show(s.search(e), s.replace(e, '<$&|$1>'), s.split(e, 9));
 }
 }
 ${lines.join('\n')}

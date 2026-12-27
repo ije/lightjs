@@ -23,6 +23,7 @@ const prelude = `const show = (print => {
     if (typeof v === 'function') return 'function'
     if (v === null || typeof v !== 'object') return Object.is(v, -0) ? '-0' : String(v)
     if (v instanceof Error) return v.name
+    if (v === globalThis) return 'global' // The order of its keys is free.
     if (d > 3) return '...'
     if (Array.isArray(v) || ArrayBuffer.isView(v)) {
       const items = []
@@ -119,21 +120,35 @@ async function difference(lightjs, source) {
   return { expected: a[i], actual: b[i] }
 }
 
-// Remove lines as long as the outputs differ.
+// Remove statements and blocks as long as the outputs differ.
 async function reduce(lightjs, source) {
+  const uncaught = source => runV8(prelude + source)?.endsWith('uncaught\n')
+  const allowed = uncaught(source)
   const end = Date.now() + REDUCE_TIME
-  let lines = source.split('\n')
-  for (let size = lines.length >> 1; size; size >>= 1) {
-    for (let i = 0; i < lines.length && Date.now() < end;) {
-      const rest = lines.toSpliced(i, size)
-      if (await difference(lightjs, rest.join('\n'))) lines = rest
-      else i += size
+  let parts = source.split(/(?<=[\n{};])/)
+  const keep = async rest => {
+    const text = rest.join('')
+    if (Date.now() > end || !await difference(lightjs, text) || !allowed && uncaught(text)) return false
+    parts = rest
+    return true
+  }
+  for (let last = 0; last !== parts.length && Date.now() < end;) {
+    last = parts.length
+    for (let size = last >> 1; size; size >>= 1) {
+      for (let i = 0; i < parts.length && Date.now() < end;) if (!await keep(parts.toSpliced(i, size))) i += size
+    }
+    for (let i = 0; i < parts.length && Date.now() < end; i++) {
+      if (!parts[i].endsWith('{')) continue
+      let j = i, depth = 1
+      while (depth && ++j < parts.length) depth += parts[j].endsWith('{') ? 1 : /}[;\n]?$/.test(parts[j]) ? -1 : 0
+      if (!await keep(parts.toSpliced(i, j - i + 1))) await keep(parts.toSpliced(j, 1).toSpliced(i, 1))
     }
   }
-  return lines.join('\n')
+  return parts.join('')
 }
 
 async function work({ tasks, first, step, end }) {
+  process.on('unhandledRejection', () => {}) // of the programs
   const lightjs = new Engine()
   const generators = await Promise.all(tasks.map(t => import(`./fuzz/${t.name}.mjs`)))
   let programs = 0
