@@ -10,7 +10,8 @@ const constants = ['0', '1', '2', '3', '31', '-1', '255', '65535', '0x7fffffff',
 export default function (r) {
   let names = ['x', 'y', 'z'], assigned = [], loops = 0
 
-  const atom = () => r.chance(0.75) ? r.pick(names) : r.pick(constants)
+  const constant = () => r.chance(0.8) ? r.pick(constants) : `((${r.pick(constants)} | 0) >>> 0)`
+  const atom = () => r.chance(0.75) ? r.pick(names) : constant()
   const element = d => `${r.pick(['a', 'b'])}[(${number(d)}) & 7]`
   function number(d) {
     if (d <= 0) return atom()
@@ -52,7 +53,7 @@ export default function (r) {
         return `let ${name} = ${text};`
       },
       () => `${element(1)} = ${number(2)};`,
-      () => assigned.length ? `${r.pick(assigned)} = ${number(2)}${r.pick(['', ' | 0', ' >>> 0'])};` : ';',
+      () => assigned.length ? `${r.pick(assigned)} = ${number(r.int(3))}${r.pick(['', ' | 0', ' >>> 0'])};` : ';',
       () => assigned.length ? `${r.pick(assigned)} ${r.pick(['+=', '-=', '^=', '>>>='])} ${number(1)};` : ';',
       () => d ? `if (${test(1)}) ${block(d - 1)}` : ';',
       () => {

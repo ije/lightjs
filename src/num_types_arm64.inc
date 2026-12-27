@@ -495,7 +495,8 @@ Lnum_verify:
   ldrb w0,[x9,ND_TYPE]
   cmp w0,w3
   b.EQ 8f
-  ldrb w0,[x5,ND_OP]
+  // A constant has no place to share, not even through a copy.
+  num_resolve w1,x5,w0
   cmp w3,NT_BOOL
   ccmp w0,NOP_CONST,4,LS
   b.EQ 9f
