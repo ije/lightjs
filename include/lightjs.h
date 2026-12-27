@@ -289,6 +289,9 @@ ljs_script *ljs_new_realm(ljs_script *script, const char *prelude);
 // Collect garbage in all realms, while idle or while a host call waits. The
 // current arguments and *out stay valid.
 void ljs_gc(ljs_script *script);
+// Objects of this realm hold BYTES more of host memory. The next collection starts
+// sooner, as if the script had allocated them.
+void ljs_charge(ljs_script *script, size_t bytes);
 // Take one block of LJS_EXTERNAL memory that no script can reach any more, or
 // NULL if there is none. The host can then reuse or free it. Each buffer returns
 // its memory once, after a collection or after its script detached it. transfer() without

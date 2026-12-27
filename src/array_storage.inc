@@ -243,11 +243,7 @@ Larray_densify:
   mov G,H
   jump 1b
 3:
-  ld(E,S,REALM_ROOT)
-  imm(B,0)
-  st(B,E,INDEX_OWNER)
-  st(B,E,READ_OWNER)
-  forget_members E,B,1
+  forget_descriptors B,E,1
   // Named properties can keep the backing. No index is left in it.
   ld(E,SP,24)
   imm(B,0)

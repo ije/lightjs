@@ -15,9 +15,7 @@ Lconstruct:
   ccmp F,G,0,EQ
   ne Lconstruct_cold
   ldp E,F,[x9,16]
-  ldr G,[S,REALM_NEXT]
   cmp E,A
-  ccmp G,0,0,EQ
   ne Lconstruct_cold
   ldp H,x17,[x9,32]
   ldr E,[F,16]

@@ -48,6 +48,33 @@ Lwasm_words:
 #endif
   jump 5b
 
+// Mark the guests of S that the words in [A,B) point to.
+// Clobbers: A, B, G, H, T
+Lwasm_scan:
+  entry
+  keep(K,K)
+  ld(K,S,WASM_STATE)
+1:
+  ld(H,K,MapLow)
+  ld(T,K,MapHigh)
+  minus(T,H)
+2:
+  cmp A,B
+  hs 3f
+  ld(G,A,0)
+  plus(A,8)
+  minus(G,H)
+  cmp G,T
+  hs 2b
+  keep(A,B)
+  ld(A,A,-8)
+  invoke(Lwasm_ref)
+  take(A,B)
+  jump 1b
+3:
+  take(K,A)
+  leave
+
 // Mark the guest object or mapping that the word A points to.
 // Clobbers: A, B, G, H, T
 Lwasm_ref:
@@ -154,12 +181,15 @@ Lwasm_realm:
   invoke(Lcode_roots)
   // Lpool_roots has scanned this pool, but not for guest pointers.
   jz(K,3f)
-  ld(A,P,POOL_FREE)
-  cmp A,-1
-  eq 3f
+  ld(A,K,MapCount)
+  jz(A,3f)
   ld(A,P,POOL_START)
-  ld(B,P,POOL_FRESH)
-  invoke(Lwasm_words)
+  jz(A,3f)
+  keep(K,K)
+  mov K,P
+  imm(A,1)
+  invoke(Lrealm_pool)
+  take(K,A)
 3:
   ld(B,P,WASM_STATE)
   jz(B,6f)

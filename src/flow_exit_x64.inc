@@ -1582,9 +1582,8 @@ Lflow_run_length:
   jmp Lflow_run_end
 // In: C = string, D = index as a number. Out: as above
 Lflow_run_element:
-  mov T,[S+INDEXED_PROTO]
-  or T,[S+REALM_NEXT]
-  jnz 9b
+  cmp qword ptr [S+INDEXED_PROTO],0
+  jne 9b
   movq xmm0,D
   cvttsd2si ecx,xmm0
   cvtsi2sd xmm14,ecx
@@ -1609,7 +1608,6 @@ Lflow_run_element:
 .macro run_array_free where
   mov T,[C+ARR_BACKING]
   or T,[S+INDEXED_PROTO]
-  or T,[S+REALM_NEXT]
   jnz 981f
   test dword ptr [C+ARR_CAPACITY],FROZEN_FLAG+LENGTH_LOCK+SEALED_FLAG
   jz \where

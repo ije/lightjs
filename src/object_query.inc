@@ -687,19 +687,22 @@ Lset_proto:
   invoke(Literation_inherit)
   take(A,B)
   forget_descriptors C,D
-  mov C,S
-  plus(C,STRING_PROTO)
-  cmp B,C
-  ne 7f
-  imm(C,1)
-  st(C,S,INDEXED_STRING_PROTO)
-  jump 6f
+  ld(C,S,REALM_ROOT)
 7:
-  minus(C,STRING_PROTO-ARRAY_PROTO)
-  cmp B,C
-  ne 6f
-  imm(C,1)
-  st(C,S,INDEXED_PROTO)
+  mov D,B
+  minus(D,C)
+  cmp D,STRING_PROTO
+  eq 8f
+  cmp D,ARRAY_PROTO
+  eq 9f
+  ld(C,C,REALM_NEXT)
+  jnz(C,7b)
+  jump 6f
+8:
+  flag_realms INDEXED_STRING_PROTO,D,C
+  jump 6f
+9:
+  flag_realms INDEXED_PROTO,D,C
 6:
   cmp R,RefSetProto
   eq Lreturn_true

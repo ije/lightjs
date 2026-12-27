@@ -30,10 +30,11 @@ Lreserve:
   plus(B,8)
 3:
 #ifdef __aarch64__
-  // Give large buffers their own runs. A live small object between two
-  // dead buffers would otherwise prevent the collector from joining them.
-  cmp B,4096
-  hs Lreserve_large
+  // Give larger cells their own runs. A live small object between two dead ones
+  // would otherwise prevent the collector from joining them, and a request that
+  // does not fit would waste the short gaps.
+  cmp B,POOL_SMALL_MAX
+  hi Lreserve_large
   ldr C,[S,POOL_TOP]
   ldr D,[S,POOL_END]
   add x16,C,B
@@ -118,8 +119,8 @@ Lreserve_large:
 #else
   entry
   mov R,B
-  cmp R,4096
-  hs 6f
+  cmp R,POOL_SMALL_MAX
+  hi 6f
   ld(C,S,POOL_TOP)
   ld(D,S,POOL_END)
   mov B,C
@@ -175,8 +176,9 @@ Lreserve_tag:
   imm(C,0)
   jump Lpool_refill
 6:
-  // Give large buffers their own runs. A live small object between two
-  // dead buffers would otherwise prevent the collector from joining them.
+  // Give larger cells their own runs. A live small object between two dead ones
+  // would otherwise prevent the collector from joining them, and a request that
+  // does not fit would waste the short gaps.
   ld(C,S,POOL_LARGE)
   ld(D,S,POOL_LARGE_END)
   mov B,C
@@ -672,8 +674,8 @@ Lpool_open:
   imm(E,POOL_TIGHT)
   st(E,S,POOL_STATE)
 3:
-  cmp R,4096
-  lo 4f
+  cmp R,POOL_SMALL_MAX
+  ls 4f
   st(H,S,POOL_LARGE)
   st(D,S,POOL_LARGE_END)
   jump 5f

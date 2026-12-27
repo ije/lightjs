@@ -361,12 +361,6 @@ Lpromise_default_species:
   ld(B,S,PROMISE_PROTO)
   cmp A,B
   ne 9f
-  ld(A,S,REALM_NEXT)
-  cmp A,0
-  ne 9f
-  ld(A,S,REALM_ROOT)
-  cmp A,S
-  ne 9f
   // Check the values each time. An assignment keeps the descriptor.
   ld(D,S,PROMISE_SPECIES_CACHE)
   ld(E,S,PROMISE_SPECIES_CACHE+8)

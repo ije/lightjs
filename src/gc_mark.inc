@@ -269,7 +269,7 @@ pool_scan copy,8,0,x17
 #endif
 
 .macro pool_forget
-  forget_members S,A,1
+  forget_descriptors A,B,1
   ld(A,S,GC_COUNT)
   plus(A,1)
   st(A,S,GC_COUNT)
@@ -321,15 +321,27 @@ pool_scan copy,8,0,x17
   eq \label
 .endm
 
-// Branch if REG is another realm than S and opened memory since its mark.
-.macro if_collectable reg,tmp,label
+// Branch if REG is another realm than S and opened enough memory since its mark:
+// GC_RECLAIM, or an eighth of this pool, or any if this pool has 512 MB of live cells.
+.macro if_collectable reg,tmp,limit,label
   cmp \reg,S
   eq 9f
   ld(\tmp,\reg,POOL_FREE)
   cmp \tmp,-1
   eq 9f
   ld(\tmp,\reg,POOL_USED)
-  jnz(\tmp,\label)
+  jz(\tmp,9f)
+  ld(\limit,S,POOL_LIVE)
+  shrq(\limit,29)
+  jnz(\limit,\label)
+  ld(\limit,S,POOL_LIVE)
+  shrq(\limit,3)
+  cmp \limit,GC_RECLAIM
+  lo 8f
+  imm(\limit,GC_RECLAIM)
+8:
+  cmp \tmp,\limit
+  hs \label
 9:
 .endm
 
@@ -468,10 +480,20 @@ Lrealm_roots:
   plus(A,B)
   ld(B,K,HEAP)
   invoke(Lpool_packed)
-  ld(A,K,POOL_FREE)
-  cmp A,-1
+  imm(A,0)
+  invoke(Lrealm_pool)
+  leave
+
+// Scan the live cells of realm K.
+// In: A = 0 for references to this pool, else for those to the guests of S
+// Clobbers: A, B, G, H, T
+Lrealm_pool:
+  entry
+  ld(B,K,POOL_FREE)
+  cmp B,-1
   eq Lreturn_value
   keep(P,J)
+  keep(A,A)
   ld(P,K,POOL_MARK)
   ld(A,K,POOL_FRESH)
   ld(B,K,POOL_START)
@@ -514,7 +536,12 @@ Lrealm_flush:
   eq 4f
   mov A,J
   invoke(Lrealm_address)
+  ld(J,SP,16)
+  jnz(J,3f)
   invoke(Lpool_words)
+  jump 4f
+3:
+  invoke(Lwasm_scan)
   imm(J,0)
 4:
   ld(A,SP,0)
@@ -529,6 +556,7 @@ Lrealm_flush:
   plus(P,8)
   jump Lrealm_cell
 6:
+  take(A,B)
   take(A,B)
   take(P,J)
   leave
@@ -827,7 +855,7 @@ Lpool_collect:
   cmp A,LAUNCH_SPACE
   hi Lcollect_last
 1:
-  if_collectable K,A,2f
+  if_collectable K,A,B,2f
   ld(K,K,REALM_NEXT)
   jnz(K,1b)
   jump Lcollect_last
@@ -838,7 +866,7 @@ Lpool_collect:
   keep(S,S)
 1:
   ld(S,SP,0)
-  if_collectable K,A,2f
+  if_collectable K,A,B,2f
   jump 3f
 2:
   keep(K,K)
@@ -1290,10 +1318,10 @@ Lpool_mark_done:
   mov P,J
   st(J,S,POOL_LIVE)
   mov A,J
-  plus(A,A)
+  shrq(A,1)
   imm(B,GC_GROWTH)
   plus(A,B)
-  shlq(J,3)
+  shlq(J,2)
   cmp J,A
   ls 3f
   mov J,A

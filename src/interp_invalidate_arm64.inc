@@ -13,10 +13,9 @@
   ldr \table,[\table,\t1,lsl 3]
 .endm
 
-// Out: dst = vm_cell of the raw prototype object, or 0
-.macro proto_cell dst,object,t1,t2
-  ldr \dst,[S,REALM_ROOT]
-  add \dst,\dst,CACHE_PAGE
+// Out: dst = vm_cell of the raw prototype object for the code of realm, or 0
+.macro proto_cell dst,object,t1,t2,realm=S
+  add \dst,\realm,CACHE_PAGE
   ldr \dst,[\dst,JIT_PROTO_TABLE-CACHE_PAGE]
   cbz \dst,978f
   proto_bucket \dst,\object,\t1,\t2
@@ -30,28 +29,34 @@
 978:
 .endm
 
-// Detach dependent code before a structural change or a new method. Active
-// frames see the cleared word even if another tier already replaced their entry.
+// Detach dependent code of all realms before a structural change or a new method.
+// Active frames see the cleared word even if another tier already replaced their entry.
 // In: x0 = raw object, x17 = the only key that changes, or 0
 // Clobbers: x0, x16, x17 and flags
 Linterp_invalidate:
-  stp x9,x10,[sp,-80]!
+  stp x9,x10,[sp,-96]!
   stp x11,x12,[sp,16]
   stp x13,x14,[sp,32]
   stp x15,x30,[sp,48]
-  str x1,[sp,64]
+  stp x1,x2,[sp,64]
+  stp x3,x4,[sp,80]
   mov x1,-1
   cbz x17,1f
   key_bit 1,x17,16
 1:
-  proto_cell x14,x0,x10,x11
+  // A realm can change a prototype of another one.
+  sub x11,x0,S
+  cmp x11,x24
+  b.LO 2f
+  forget_descriptors x10,x11
+2:
+  // x2 = realm, x3 = object, x4 = nonzero if it still has users
+  ldr x2,[S,REALM_ROOT]
+  mov x3,x0
+  mov x4,0
+1:
+  proto_cell x14,x3,x10,x11,x2
   cbz x14,5f
-  // A foreign realm can change a prototype in the root realm.
-  ldr x11,[S,REALM_ROOT]
-  cmp x11,S
-  b.EQ 21f
-  forget_members x11,x10
-21:
   add x13,x14,16
   mov x0,0
   // x13 = link to the next user, x0 = 1 after a match
@@ -75,17 +80,22 @@ Linterp_invalidate:
   ldr w10,[x14,PROTO_CELL_CHANGES]
   add w10,w10,w0
   str w10,[x14,PROTO_CELL_CHANGES]
-  ldp x0,x10,[x14,8]
-  cbnz x10,5f
-  ldr x10,[x0,NONEXT]
-  bic x10,x10,PROTO_CELL
-  str x10,[x0,NONEXT]
+  ldr x10,[x14,16]
+  orr x4,x4,x10
 5:
-  ldr x1,[sp,64]
+  ldr x2,[x2,REALM_NEXT]
+  cbnz x2,1b
+  cbnz x4,6f
+  ldr x10,[x3,NONEXT]
+  bic x10,x10,PROTO_CELL
+  str x10,[x3,NONEXT]
+6:
+  ldp x3,x4,[sp,80]
+  ldp x1,x2,[sp,64]
   ldp x15,x30,[sp,48]
   ldp x13,x14,[sp,32]
   ldp x11,x12,[sp,16]
-  ldp x9,x10,[sp],80
+  ldp x9,x10,[sp],96
   ret
 // x16 = valid word, w17 = counter for a restored baseline, or to wait twice
 // as long after each rebuild, 0 for a guard before the loop and 1 for one that

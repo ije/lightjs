@@ -226,9 +226,7 @@ Larray_methods:
   ne 3f
   cbnz T,3f
   ldr G,[S,INDEXED_PROTO]
-  ldr T,[S,REALM_NEXT]
-  orr T,T,G
-  cbnz T,3f
+  cbnz G,3f
   add G,H,F
   cmp G,DENSE_LIMIT
   hi 3f
@@ -271,8 +269,6 @@ Larray_methods:
   hi 3f
   ld(E,B,24)
   ld(T,S,INDEXED_PROTO)
-  bits(E,T)
-  ld(T,S,REALM_NEXT)
   bits(E,T)
   cmp E,0
   ne 3f

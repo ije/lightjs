@@ -74,18 +74,8 @@ Ldelete_property:
   eq Lreturn_false
   invalidate_prototype C
   invalidate_iteration D,E
-  ld(E,S,REALM_ROOT)
-  imm(F,0)
-  st(F,E,INDEX_OWNER)
-  st(F,E,READ_OWNER)
-  forget_members E,F
-  mov F,S
-  plus(F,REGEXP_PROTO)
-  cmp C,F
-  ne 2f
-  imm(F,0)
-  st(F,S,REGEXP_EXEC_SLOT)
-2:
+  forget_descriptors F,E
+  forget_exec C,F,E
   // Finding the previous descriptor takes a walk, so an indexed object
   // keeps dead ones until they outnumber the rest.
   ld(E,C,NONEXT)

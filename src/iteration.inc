@@ -90,9 +90,6 @@ Literation_open:
   cmp D,E
   eq 22f
 21:
-  ld(A,S,REALM_ROOT)
-  cmp A,S
-  ne 23f
   literal Tag+IteratorSymbol
   mov B,A
   mov C,S
@@ -255,9 +252,6 @@ Larray_untouched:
   cmp D,E
   eq 2f
 1:
-  ld(A,S,REALM_ROOT)
-  cmp A,S
-  ne 4f
   literal Tag+IteratorSymbol
   mov B,A
   mov C,S

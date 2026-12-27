@@ -430,8 +430,6 @@ Ljit_array_forward:
   jae 1f
   cmp qword ptr [S+INDEXED_PROTO],0
   jne 1f
-  cmp qword ptr [S+REALM_NEXT],0
-  jne 1f
   mov A,[K-8]
   mov T,Tag
   cmp A,T

@@ -478,14 +478,9 @@ Lascii_char:
 Lstring_missing:
   take(R,B)
   // Skip formatting the index and scanning both prototypes when neither
-  // can supply it. A different realm can modify those objects directly.
+  // can supply it.
   ld(A,S,INDEXED_STRING_PROTO)
   ld(C,S,INDEXED_PROTO)
-  bits(A,C)
-  ld(C,S,REALM_NEXT)
-  bits(A,C)
-  ld(C,S,REALM_ROOT)
-  xorq(C,S)
   bits(A,C)
   jz(A,Lreturn_undefined)
 Lstring_proto:

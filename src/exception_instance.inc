@@ -294,9 +294,6 @@ Linit_fresh:
   cmp x12,0
   ccmp x13,x14,0,EQ
   ne Linit_miss
-  ldr x12,[S,REALM_ROOT]
-  cmp x12,S
-  ne Linit_miss
   ldr x12,[S,MEMBER_EPOCH]
   ldr x13,[x11]
   ldr x14,[S,OBJECT_PROTO]
@@ -438,11 +435,9 @@ Linit_miss:
 // count. Preserve A and R.
 Lplan_template:
   ldr C,[R]
-  ldr x9,[S,REALM_NEXT]
   cmp A,OBJECT_TAG
   ccmp A,FUNCTION_TAG,2,HS
-  ccmp x9,0,0,LO
-  ne 9f
+  hs 9f
   mov x10,C
 1:
   eor x12,x10,FUNCTION_TAG

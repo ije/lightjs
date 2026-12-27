@@ -400,9 +400,6 @@ Ljit_op_LdaLate:
   mov w24,w0
   // A watched global dictionary lets us load the current value directly.
   // Eval can alias its slot to a declaration without replacing the key.
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 2f
   ldr x1,[sp,8]
   ldr x1,[x1,16]
   add x10,S,GLOBAL_THIS

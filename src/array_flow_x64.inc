@@ -7,7 +7,14 @@ Lflow_run_result:
   flow_save
   push A
   push C
+  // An array of another realm can have other constructors.
+  xor D,D
+  mov T,C
+  sub T,S
+  cmp T,SCRIPT_SIZE
+  jae 3f
   call Larray_default_species
+3:
   pop C
   pop B
   test D,D

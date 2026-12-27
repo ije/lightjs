@@ -432,8 +432,6 @@ Lopt_check_object:
   opt_emit tst x17,-SEALED_FLAG
   opt_guard NE
   opt_emit ldr x17,[x22,INDEXED_PROTO]
-  opt_emit ldr x15,[x22,REALM_NEXT]
-  opt_emit orr x17,x17,x15
   opt_emit cmp x17,0
   opt_guard NE
   b 4f

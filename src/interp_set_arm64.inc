@@ -444,9 +444,6 @@ Linterp_set_learn_transition:
 2:
   // Watch nonempty dictionaries above the receiver. A collection can
   // recycle their addresses, so deep chains use the full member epoch.
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE Linterp_set_learn_done
   // A shaped immediate prototype is guarded by its head and kind.
   mov x14,8
   sub x0,x2,S

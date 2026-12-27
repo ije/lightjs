@@ -92,9 +92,6 @@ Ljit_watch_shaped:
   // can be used to register every dictionary up to Object.prototype.
   ldr x0,[CTX,JIT_OPT]
   cbz x0,14f
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 14f
   ldr x2,[BCP,56]
   and x1,x2,0x7fffffffffffffff
   tbnz x2,63,10f

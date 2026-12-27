@@ -331,8 +331,6 @@ Linterp_dense_set:
   b.NE Linterp_dense_miss
   ldr x15,[S,INDEXED_PROTO]
   cbnz x15,Linterp_dense_miss
-  ldr x15,[S,REALM_NEXT]
-  cbnz x15,Linterp_dense_miss
   ldr x23,[x16,16]
   str x14,[x23,x17,lsl 3]
   add x15,x17,1
@@ -360,8 +358,6 @@ Linterp_set_hole:
   and x14,x11,-SEALED_FLAG
   orr x13,x13,x14
   ldr x14,[S,INDEXED_PROTO]
-  orr x13,x13,x14
-  ldr x14,[S,REALM_NEXT]
   orr x13,x13,x14
   cbz x13,Linterp_set_value
 Linterp_set_keyed:

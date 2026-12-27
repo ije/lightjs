@@ -473,9 +473,6 @@ Linterp_validate_this:
 22:
   // Inherited inline fields are writable. Check dictionaries for setters
   // and other descriptors that would prevent an ordinary field addition.
-  ldr x1,[S,REALM_ROOT]
-  cmp x1,S
-  b.NE Linterp_new_fallback
   ldr x1,[x9,48]
   cmp x14,x1
   b.NE Linterp_new_fallback

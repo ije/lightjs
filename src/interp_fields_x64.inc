@@ -364,8 +364,6 @@ Linterp_load_late:
   call Llate_binding
   mov R,A
   take(A,C)
-  cmp S,[S+REALM_ROOT]
-  jne Linterp_dispatch
   mov G,A
   mov B,[A+16]
   untag B
@@ -955,8 +953,6 @@ Linterp_learn_absent:
 // Clobbers: A, C, E, F, G, H, T
 // Preserves: B, P, K, J, S, R
 Linterp_watch_absent:
-  cmp S,[S+REALM_ROOT]
-  jne 5f
   push C
 1:
   // Another kind of prototype, such as an array, ends the walk.
@@ -972,8 +968,6 @@ Linterp_watch_absent:
   pop C
 // The same if all prototypes already have descriptors.
 Linterp_watch_plain:
-  cmp S,[S+REALM_ROOT]
-  jne 5f
   mov A,[C+PROTO]
 1:
   mov T,Tag+1

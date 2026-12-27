@@ -606,9 +606,6 @@ Ljit_op_GetNamedStr:
   cmp x0,JS_TAG
   b.NE 1f
   // A number lacks this key while neither dictionary changes.
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 1f
   ldr x10,[S,NUMBER_PROTO]
   cbz x10,1f
   and x10,x10,0xffffffffffff

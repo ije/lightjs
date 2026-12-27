@@ -202,7 +202,6 @@ Lweak_found\name:
   mov K,A
   ld(G,K,8)
   imm(B,56)
-.ifc \data,C
   cmp G,WasmGcMarker
   eq 1f
   cmp G,WasmModule
@@ -210,13 +209,15 @@ Lweak_found\name:
   cmp G,WasmException
   hi 2f
 1:
+.ifc \data,C
   // Lwasm_trace handles the guest pointer.
   ld(H,S,WASM_FOUND)
   st(H,K,72)
   st(K,S,WASM_FOUND)
+.endif
+  // js_copy_begin has the guests of a copy.
   jump 4f
 2:
-.endif
   ld(H,S,POOL_WEAK)
   st(H,K,72)
   st(K,S,POOL_WEAK)

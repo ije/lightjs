@@ -150,12 +150,13 @@ Lfact_changed:
   stp x0,x9,[sp,-48]!
   stp x15,x30,[sp,16]
   stp x16,x17,[sp,32]
-  ldr x10,[S,REALM_ROOT]
-  add x10,x10,CACHE_PAGE
-  ldr x10,[x10,JIT_PROTO_TABLE-CACHE_PAGE]
-  cbz x10,4f
   mov x13,SHAPE_TAG
   orr x0,x9,x13
+  ldr x13,[S,REALM_ROOT]
+5:
+  add x10,x13,CACHE_PAGE
+  ldr x10,[x10,JIT_PROTO_TABLE-CACHE_PAGE]
+  cbz x10,4f
   proto_bucket x10,x0,x11,x12
 1:
   cbz x10,4f
@@ -174,6 +175,8 @@ Lfact_changed:
   bl Linterp_retire_block
   b 3b
 4:
+  ldr x13,[x13,REALM_NEXT]
+  cbnz x13,5b
   ldp x16,x17,[sp,32]
   ldp x15,x30,[sp,16]
   ldp x0,x9,[sp],48

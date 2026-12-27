@@ -5,7 +5,6 @@
 #define Locals 92
 #define CurrentFunc 104
 #define InitCount 208
-#define GlobalShift 4
 
 // AtFuncs holds one record per function. Compilation replaces the forward
 // call chains with the slot window, register entry offset and tail entry.

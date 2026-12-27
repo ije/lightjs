@@ -51,8 +51,6 @@ Ldestructure_collect:
   jnz(A,9f)
   // A hole reads the prototypes.
   ld(A,S,INDEXED_PROTO)
-  ld(C,S,REALM_NEXT)
-  bits(A,C)
   jnz(A,9f)
   ld(B,R,16)
   untag B

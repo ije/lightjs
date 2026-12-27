@@ -32,9 +32,6 @@ Lopt_check_ctor:
   ldr x9,[STA,NODE_IMM]
   ldr x0,[x9]
   cbz x0,Lopt_check_closure
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 7f
   ldp x2,x0,[x9]
   cbz x2,7f
   ldr x1,[S,MEMBER_EPOCH]
@@ -375,9 +372,6 @@ Lopt_load_late:
 2:
   // Watch a plain global's descriptor. A bucket eviction or collection
   // alone must not retire a function after a call.
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 1f
   ldr x1,[STA,NODE_IMM]
   mov x0,StrTag
   eor x1,x1,x0
@@ -641,8 +635,6 @@ Lopt_array_call:
   b 114f
 113:
   opt_emit ldr x15,[x22,INDEXED_PROTO]
-  opt_emit ldr x17,[x22,REALM_NEXT]
-  opt_emit orr x15,x15,x17
   opt_emit cmp x15,0
   opt_guard NE
   opt_ins str x12,[x16,32]
@@ -679,8 +671,6 @@ Lopt_array_call:
   opt_guard HS
 103:
   opt_emit ldr x15,[x22,INDEXED_PROTO]
-  opt_emit ldr x17,[x22,REALM_NEXT]
-  opt_emit orr x15,x15,x17
   opt_emit cmp x15,0
   opt_guard NE
   opt_emit cmp x13,x14

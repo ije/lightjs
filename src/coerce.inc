@@ -40,9 +40,6 @@ Llearn_default_text:
   mov K,E
   stp D,E,[P]
   stp x13,xzr,[P,16]
-  ldr C,[S,REALM_ROOT]
-  cmp C,S
-  ne 9f
   mov R,D
   .irp key,Lvalue_key,Lstring_key
     adr B,\key

@@ -134,8 +134,6 @@ interp_op Argument,OP_Argument
   interp_next
 2:
   ldr x10,[S,INDEXED_PROTO]
-  ldr x11,[S,REALM_NEXT]
-  orr x10,x10,x11
   cbnz x10,Linterp_argument_miss
   mov ACC,JS_TAG
   interp_next

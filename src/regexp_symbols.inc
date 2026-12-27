@@ -195,11 +195,6 @@ Lregexp_plain_flags:
   ne 5f
   ld(D,S,REGEXP_EXEC_SLOT)
   jz(D,5f)
-  ld(D,S,REALM_ROOT)
-  cmp D,S
-  ne 5f
-  ld(D,S,REALM_NEXT)
-  jnz(D,5f)
   ld(C,B,32)
   ld(C,C,8)
   ret

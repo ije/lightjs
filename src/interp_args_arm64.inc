@@ -231,8 +231,6 @@ Linterp_jit_argument:
   add x1,x0,1
   lsr x1,x1,32
   ldr x0,[S,INDEXED_PROTO]
-  ldr x17,[S,REALM_NEXT]
-  orr x0,x0,x17
   orr x0,x0,x1
   cbnz x0,2f
   mov x16,JS_TAG

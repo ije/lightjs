@@ -658,14 +658,42 @@
 #endif
 .endm
 
-// A foreign built-in can edit an object owned by the root realm.
-.macro forget_descriptors tmp,root
-  forget_members S,\tmp
-  ld(\root,S,REALM_ROOT)
-  cmp \root,S
-  eq 986f
-  forget_members \root,\tmp
+// The code of any realm can edit an object of another one, and each realm caches
+// lookups in its own objects.
+.macro forget_descriptors tmp,realm,indexes=0
+  ld(\realm,S,REALM_ROOT)
 986:
+  forget_members \realm,\tmp,\indexes
+  imm(\tmp,0)
+  st(\tmp,\realm,INDEX_OWNER)
+  st(\tmp,\realm,READ_OWNER)
+  ld(\realm,\realm,REALM_NEXT)
+  jnz(\realm,986b)
+.endm
+
+// Set a flag that holds for the prototypes of all realms.
+.macro flag_realms field,tmp,realm
+  ld(\realm,S,REALM_ROOT)
+985:
+  imm(\tmp,1)
+  st(\tmp,\realm,\field)
+  ld(\realm,\realm,REALM_NEXT)
+  jnz(\realm,985b)
+.endm
+
+// The exec method of a changed RegExp.prototype needs a new lookup.
+.macro forget_exec object,tmp,realm
+  ld(\realm,S,REALM_ROOT)
+984:
+  mov \tmp,\object
+  minus(\tmp,\realm)
+  cmp \tmp,REGEXP_PROTO
+  ne 983f
+  imm(\tmp,0)
+  st(\tmp,\realm,REGEXP_EXEC_SLOT)
+983:
+  ld(\realm,\realm,REALM_NEXT)
+  jnz(\realm,984b)
 .endm
 
 // Branch if a raw string is the key of a private name in a layout.

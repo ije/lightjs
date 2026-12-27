@@ -89,9 +89,7 @@ Linterp_inherit_entry:
   movk x11,INHERIT_OFFSET>>16,lsl 16
   sub x13,x13,x11
   add x9,x13,x9,lsl INHERIT_SHIFT
-  // Other realms have their own epoch.
-  ldr x13,[S,REALM_ROOT]
-  cmp x13,S
+  cmp x0,x0
   ret
 8:
   cmp sp,0

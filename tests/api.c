@@ -332,6 +332,21 @@ static void iteration(void) {
   ljs_free(s);
 }
 
+// The caches of a realm and its machine code notice changes by any realm.
+static void changes(void) {
+  static char source[1 << 16];
+  FILE *file = fopen("tests/realms.js", "rb");
+  CHECK(file);
+  size_t size = fread(source, 1, sizeof source - 1, file);
+  fclose(file);
+  ljs_value out;
+  ljs_script *s;
+  CHECK(!ljs_compile(&s, "0", NULL));
+  ljs_set_realm_host(s, "globalThis");
+  CHECK(!ljs_start(s, NULL) && !ljs_eval(s, "realms.js", source, size, &out) && is_text(out, ""));
+  ljs_free(s);
+}
+
 static void arrays(void) {
   ljs_value out;
   ljs_script *s = start("");
@@ -1959,7 +1974,7 @@ static void snapshots(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},

@@ -16,9 +16,6 @@ Lprivate_new:
   hs 1f
 // The same for a description outside of the heap and without the limit.
 Lprivate_permanent:
-  ldr D,[S,REALM_ROOT]
-  cmp D,S
-  ne 1f
   // Permanent memory from the pool of the layouts.
   ldr C,[S,SHAPE_NEXT]
   ldr E,[S,SHAPE_BASE]

@@ -997,6 +997,12 @@ void ljs_gc(ljs_script *s) {
   js_release_arenas(s);
 }
 
+void ljs_charge(ljs_script *s, size_t bytes) {
+  if (!ready(s) || !WORD(s, POOL_START)) return;
+  size_t used = WORD(s, POOL_USED);
+  WORD(s, POOL_USED) = bytes < POOL_BYTES ? used + bytes : used + POOL_BYTES;
+}
+
 size_t ljs_heap_bytes(ljs_script *s) {
   size_t bytes = 0;
   for (ljs_script *r = s ? ROOT(s) : NULL; r; r = (void *)WORD(r, REALM_NEXT)) bytes += realm_bytes(r);

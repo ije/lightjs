@@ -361,9 +361,6 @@ Llookup_normal:
   cmp D,0
   eq Llookup_result
   cache_member_key Llookup_result
-  ld(G,S,REALM_ROOT)
-  cmp G,S
-  ne Llookup_result
 #ifdef __aarch64__
   bl Lcache_lookup
   eq Llookup_result

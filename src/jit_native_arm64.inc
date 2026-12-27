@@ -597,9 +597,6 @@ Ljit_call_array:
   jit_emit ldr x17,[x22,INDEXED_PROTO]
   jit_ins cbnz x17,.
   bl Ljit_bcold
-  jit_emit ldr x17,[x22,REALM_NEXT]
-  jit_ins cbnz x17,.
-  bl Ljit_bcold
   cbz w9,13f
   jit_emit ldr x17,[x16,16]
   ldrb w1,[sp,32]

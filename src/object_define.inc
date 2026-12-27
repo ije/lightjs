@@ -47,9 +47,6 @@ Lset_ordinary_index:
   lo Lset_property_receiver
   cmp G,SCRIPT_SIZE
   hs Lset_property_receiver
-  ld(G,S,REALM_ROOT)
-  cmp G,S
-  ne Lset_property_receiver
   imm(E,8)
   mov G,F
 3:
@@ -72,8 +69,6 @@ Lset_ordinary_index:
   ld(E,H,NONEXT)
   mask(E,1)
   ld(G,S,INDEXED_PROTO)
-  bits(E,G)
-  ld(G,S,REALM_NEXT)
   bits(E,G)
   cmp E,0
   ne Lset_property_receiver
@@ -386,16 +381,7 @@ Ladd_property:
   invoke(Lproperty_append)
   leave
 1:
-  // A numeric property can change an array or string index miss.
-  mov D,C
-  minus(D,S)
-  cmp D,ARRAY_PROTO
-  eq 8f
-  cmp D,STRING_PROTO
-  eq 8f
-  cmp D,OBJECT_PROTO
-  ne 9f
-8:
+  // A numeric property can change an array or string index miss in any realm.
   imm(D,Tag)
   cmp B,D
   hs 9f
@@ -403,16 +389,24 @@ Ladd_property:
   minus(D,48)
   cmp D,9
   hi 9f
-  mov D,S
-  plus(D,STRING_PROTO)
-  cmp C,D
-  ne 7f
-  imm(D,1)
-  st(D,S,INDEXED_STRING_PROTO)
+  ld(E,S,REALM_ROOT)
+8:
+  mov D,C
+  minus(D,E)
+  cmp D,ARRAY_PROTO
+  eq 7f
+  cmp D,OBJECT_PROTO
+  eq 7f
+  cmp D,STRING_PROTO
+  eq 6f
+  ld(E,E,REALM_NEXT)
+  jnz(E,8b)
+  jump 9f
+6:
+  flag_realms INDEXED_STRING_PROTO,D,E
   jump 9f
 7:
-  imm(D,1)
-  st(D,S,INDEXED_PROTO)
+  flag_realms INDEXED_PROTO,D,E
   mov D,S
   plus(D,ARRAY_PROTO)
   cmp C,D
@@ -487,8 +481,7 @@ Lproperty_init:
   eq 1f
   bic E,E,WATCHED_PROTO
   str E,[C,NONEXT]
-  ldr x16,[S,REALM_ROOT]
-  forget_members x16,E
+  forget_descriptors E,x16
 1:
   // An own @@hasInstance replaces the one that InstanceOf caches rely on.
   cmp B,JS_TAG
@@ -504,8 +497,7 @@ Lproperty_init:
   test byte ptr [C+NONEXT],WATCHED_PROTO
   jz 1f
   xor qword ptr [C+NONEXT],WATCHED_PROTO
-  mov E,[S+REALM_ROOT]
-  inc qword ptr [E+MEMBER_EPOCH]
+  forget_descriptors E,F
 1:
   // An own @@hasInstance replaces the one that Ljit_instance relies on.
   tagged E,IteratorSymbol+3

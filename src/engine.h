@@ -12,8 +12,9 @@
 #endif
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
-// Mark after opening eight times the live size since the last mark, but at
-// most twice the live size plus GC_GROWTH and at least GC_MAX_BUDGET. If this
+#define POOL_SMALL_MAX 256 // longer cells have their own runs
+// Mark after opening four times the live size since the last mark, but at
+// most half the live size plus GC_GROWTH and at least GC_MAX_BUDGET. If this
 // gives GC_MAX_BUDGET, a quick mark can lower it to what the script allocates
 // in 1 << GC_MUTATOR_SHIFT times the time of that mark, or to GC_MIN_BUDGET.
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
@@ -25,7 +26,7 @@
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
-#define GC_GROWTH 0xc000000
+#define GC_GROWTH 0x4000000
 #define GC_PROBE_BYTES 0x800000
 #define GC_PROBE_CELLS 0x4000
 #define GC_PARALLEL 0x4000000 // share the mark of a pool from this size
@@ -1042,6 +1043,14 @@
 // the kind: zero for a BigInt, SymbolCell, or SymbolCell+PrivateBase.
 #define CellBase 0x800000000000
 #define SymbolCell 1
+// References of Wasm guests, which js_copy_begin reads too.
+#define ImportGlobals 224
+#define VmAnchor 200      // JS cell that keeps the instance alive
+#define VmException 208   // JS exception being thrown into the guest
+#define TableSize 0
+#define TableData 16
+#define GLOBAL_BYTES 40
+#define GlobalShift 4      // 16 bytes for each global of an instance
 #ifdef __ASSEMBLER__
 .macro wasm_entry name
 #ifdef __APPLE__
@@ -1076,7 +1085,6 @@ _\name:
 #define MaxMemoryPages (1 << 20)
 #define MemSpecs 0x500
 #define ImportCount 28
-#define ImportGlobals 224
 #define ImportTables 228
 #define Options WASM_OPTIONS
 #define CustomFirst 240
@@ -1085,8 +1093,6 @@ _\name:
 #define VmOverflow 168
 #define VmJsTag 176
 #define GcOwner VmOwner   // the script's state record
-#define VmAnchor 200      // JS cell that keeps the instance alive
-#define VmException 208   // JS exception being thrown into the guest
 #define VmScript 64
 #define GcCursor 72
 #define GcEnd 80
@@ -1124,9 +1130,7 @@ _\name:
 #define RefField 304   // type of the accessed field or element
 #define RefObject 308  // actual type of the object operand
 #define RefForm 312    // CAST_* of a cast. RefField is the byte in the row and RefObject the id there.
-#define TableSize 0
 #define TableMax 8
-#define TableData 16
 #define TableInstance 24
 #define TableObject 32
 #define TableType 40
@@ -1148,7 +1152,6 @@ _\name:
 #define MaxBody 7654321
 // Global records: type, mutable, instance, slot address and the slot of JS globals.
 #define GlobalValue 32
-#define GLOBAL_BYTES 40
 #define Thrown 144
 #define CatchCursor 216
 // Frames hold at most MaxSlots slots.

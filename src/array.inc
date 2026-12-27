@@ -488,12 +488,7 @@ Larray_check_index:
   ld(D,C,ARR_BACKING)
   ld(E,S,INDEXED_PROTO)
   bits(D,E)
-  ld(E,S,REALM_NEXT)
-  bits(D,E)
   jnz(D,\where)
-  ld(D,S,REALM_ROOT)
-  cmp D,S
-  ne \where
 .endm
 
 // A numeric key needs no property conversion on a dense hit.

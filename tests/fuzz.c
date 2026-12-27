@@ -39,8 +39,18 @@ int main(int argc, char **argv) {
     out.length = 0;
     alarm(seconds);
     ljs_script *script;
-    int status = ljs_compile(&script, source, NULL);
-    if (!status) {
+    int realm = getenv("FUZZ_REALM") != NULL;
+    int status = ljs_compile(&script, realm ? "" : source, NULL);
+    if (!status && realm) {
+      // Pages of a host run in a realm of their own.
+      ljs_value value;
+      ljs_script *child;
+      ljs_set_print(script, print, &out);
+      if (ljs_start(script, NULL) || !(child = ljs_new_realm(script, NULL))) return 2;
+      status = ljs_eval(child, NULL, source, size, &value);
+      if (!status) status = ljs_run(script, NULL);
+      ljs_free(script);
+    } else if (!status) {
       ljs_set_print(script, print, &out);
       status = ljs_run(script, NULL);
       ljs_free(script);

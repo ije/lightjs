@@ -336,6 +336,16 @@ static void vm_mark(struct vm_block *b) {
   }
 }
 
+// Test if code of another realm depends on an object.
+static int vm_other_users(ljs_script *s, uintptr_t object) {
+  for (ljs_script *r = *(ljs_script **)((char *)s + REALM_ROOT); r; r = *(ljs_script **)((char *)r + REALM_NEXT)) {
+    struct vm_table *t = r == s ? NULL : *(struct vm_table **)((char *)r + JIT_PROTO_TABLE);
+    for (struct vm_cell *cell = t ? *vm_bucket(t, object) : NULL; cell; cell = cell->chain)
+      if (cell->object == object && cell->users) return 1;
+  }
+  return 0;
+}
+
 // At publication, return addresses (including FRAME_RETURN with bit 0 set)
 // keep invalidated code live. At run end we skip the stack and exclude
 // eval slots at or above HEAP_START.
@@ -376,7 +386,8 @@ static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
       if (b->live && (b->valid || literal)) u = &(*u)->next;
       else *u = (*u)->next;
     }
-    if (!cell->users && !literal) *(uintptr_t *)(cell->object + NONEXT) &= ~(uintptr_t)PROTO_CELL;
+    if (!cell->users && !literal && !vm_other_users(s, cell->object))
+      *(uintptr_t *)(cell->object + NONEXT) &= ~(uintptr_t)PROTO_CELL;
     // Remember a prototype that keeps changing.
     if (cell->users || (sp && !literal && cell->changes)) cp = &cell->next;
     else {
@@ -1459,6 +1470,44 @@ static void copy_code(struct heap_copy *c, uintptr_t object, uintptr_t slot) {
   c->code[c->code_count++].slot = slot;
 }
 
+static void copy_words(struct heap_copy *c, uintptr_t from, size_t count) {
+  for (; count--; from += 8) copy_code(c, REALM_WORD(from, 0), 0);
+}
+
+static void copy_table(struct heap_copy *c, uintptr_t table) {
+  copy_words(c, table, 8);
+  copy_words(c, REALM_WORD(table, TableData), REALM_WORD(table, TableSize));
+}
+
+// What a guest of Wasm refers to. A copy does not have its mapping. The same words as in Lwasm_mapping.
+static void copy_guest(struct heap_copy *c, struct wasm_map *map) {
+  uintptr_t p = (uintptr_t)map->data;
+  if (map->kind == MAP_TABLE) copy_table(c, p);
+  else if (map->kind == MAP_GLOBAL) copy_words(c, p, GLOBAL_BYTES / 8);
+  else if (map->kind == MAP_MEMORY) copy_words(c, p + MemBuffer, (MemObject + 8 - MemBuffer) / 8);
+  unsigned char *module = map->kind == MAP_INSTANCE ? (void *)REALM_WORD(p, VmModule) : NULL;
+  if (!module) return;
+  size_t imports = COUNT(module, ImportGlobals), tables = COUNT(module, ModuleTables), elements = COUNT(module, ModuleElements);
+  copy_words(c, REALM_WORD(p, AtMemories), COUNT(module, ModuleMemories));
+  copy_words(c, REALM_WORD(p, AtBindings), COUNT(module, ModuleImports) << (BindShift - 3));
+  copy_words(c, p + VmGlobals, COUNT(module, ModuleGlobals) << (GlobalShift - 3));
+  copy_words(c, REALM_WORD(p, AtGlobalObjects), COUNT(module, ModuleGlobals));
+  copy_words(c, REALM_WORD(p, AtTagObjects), COUNT(module, ModuleTags));
+  copy_words(c, REALM_WORD(p, AtFuncs), COUNT(module, ModuleFuncs) * 4);
+  copy_words(c, p + VmAnchor, (VmException + 8 - VmAnchor) / 8);
+  uintptr_t stack = REALM_WORD(p, AtStack), end = REALM_WORD(p, VmNext);
+  if (stack < end) copy_words(c, stack, (end - stack) / 8);
+  for (size_t i = 0; i < imports; i++) {
+    uintptr_t slot = REALM_WORD(p, VmGlobals + (i << GlobalShift));
+    if (slot) copy_words(c, slot, 1);
+  }
+  for (size_t i = 0; i < tables; i++) copy_table(c, REALM_WORD(p, AtTables) + i * 64);
+  for (size_t i = 0; i < elements; i++) {
+    uintptr_t element = REALM_WORD(p, AtElements) + i * 32;
+    copy_words(c, REALM_WORD(element, 0), REALM_WORD(element, 8));
+  }
+}
+
 static void copy_unmap(uintptr_t from, size_t size) {
   mach_vm_deallocate(mach_task_self(), from, size);
 }
@@ -1540,15 +1589,12 @@ static void copy_mark(void *data) {
 }
 
 // Say if the marks of a copy are enough for the pool of S: all realms are strong
-// roots, and no guest of Wasm refers to JS objects.
+// roots, and Wasm has no heap of its own.
 static int copy_allowed(ljs_script *s) {
   for (ljs_script *r = (void *)REALM_WORD(s, REALM_ROOT); r; r = (void *)REALM_WORD(r, REALM_NEXT)) {
     if (REALM_WORD(r, REALM_STATE)) return 0;
-    struct wasm_state *w = (void *)REALM_WORD(r, WASM_STATE);
-    if (!w) continue;
-    if (REALM_WORD(w, GcBase)) return 0;
-    for (size_t i = 0; i < w->count; i++)
-      if (w->maps[i]->kind != MAP_BUFFER && w->maps[i]->kind != MAP_EXTERNAL) return 0;
+    uintptr_t w = REALM_WORD(r, WASM_STATE);
+    if (w && REALM_WORD(w, GcBase)) return 0;
   }
   return REALM_WORD(s, POOL_STATE) <= POOL_MARKED;
 }
@@ -1635,6 +1681,8 @@ REALM_CALL int js_copy_begin(ljs_script *s, const char *sp, const char *top) {
     if (r != s)
       for (struct vm_chunk *chunk = m->chunks; chunk; chunk = chunk->next)
         for (struct vm_block *b = chunk->blocks; b; b = b->next) copy_code(c, (uintptr_t)b->slot, 0);
+    struct wasm_state *w = (void *)REALM_WORD(r, WASM_STATE);
+    for (size_t i = 0; w && i < w->count; i++) copy_guest(c, w->maps[i]);
   }
   // Free space must not keep the first cell in it.
   static const unsigned clear[] = {POOL_TOP, POOL_END, POOL_SMALL, POOL_LARGE, POOL_LARGE_END, POOL_COLD, POOL_GAP, POOL_FREE, POOL_WEAK};
@@ -1740,13 +1788,16 @@ REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_
         b->live = 1;
       }
     }
-  // A native function can still use the memory of a buffer that lost it.
+  // A native function can still use the memory of a buffer that lost it. Only a mark that
+  // stops the script frees guests.
   struct wasm_state *w = (void *)REALM_WORD(s, WASM_STATE);
   for (; w && w->count && sp < top; sp++) {
     if (*sp - w->low >= w->high - w->low) continue;
     struct wasm_map *map = wasm_find(w, *sp);
     if (map) map->live = 1;
   }
+  for (size_t i = 0; w && i < w->count; i++)
+    if (w->maps[i]->kind < MAP_BUFFER) w->maps[i]->live = 1;
   REALM_WORD(s, GC_CLOCK) = ticks() - c->ticks;
   REALM_WORD(s, HEAP_COPY) = 0;
   REALM_WORD(s, GC_COPY_AT) = 0;

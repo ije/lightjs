@@ -124,10 +124,8 @@ Ljit_arg_length:
   orr w0,w0,w9,lsl 15
   str w0,[J],4
   jit_emit ldr x17,[x22,INDEXED_PROTO]
-  jit_emit ldr x30,[x22,REALM_NEXT]
-  jit_emit orr x30,x30,x17
+  jit_emit cmp x17,0
   jit_emit ldr x17,[x20,FRAME_ARGC]
-  jit_emit cmp x30,0
   ldrh w9,[BCP]
   jit_ins ccmp x17,0,2,NE
   orr w0,w0,w9,lsl 16

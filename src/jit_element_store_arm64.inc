@@ -66,8 +66,6 @@ Ljit_op_SetKeyed:
   jit_emit orr x17,x17,x23
   jit_emit ldr x23,[x22,INDEXED_PROTO]
   jit_emit orr x17,x17,x23
-  jit_emit ldr x23,[x22,REALM_NEXT]
-  jit_emit orr x17,x17,x23
   jit_emit cmp x17,0
   mov w0,1
   bl Ljit_guard
@@ -177,8 +175,6 @@ Ljit_setkeyed_cold:
   bl Ljit_bcold
   jit_emit tst x23,-SEALED_FLAG
   jit_emit ldr x23,[x22,INDEXED_PROTO]
-  jit_emit ldr x30,[x22,REALM_NEXT]
-  jit_emit orr x23,x23,x30
   jit_emit ccmp x23,0,0,EQ
   jit_ins b.NE .
   bl Ljit_bcold

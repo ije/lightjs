@@ -185,6 +185,11 @@ Lrun_script:
   st(B,S,STRING_PROTO)
   st(B,S,STRING_PROTO+8)
   st(B,S,INDEXED_STRING_PROTO)
+  .irp field,INDEXED_PROTO,INDEXED_STRING_PROTO
+    ld(C,S,REALM_ROOT)
+    ld(C,C,\field)
+    st(C,S,\field)
+  .endr
   mov C,A
   plus(C,1)
   st(C,S,OBJECT_PROTO+PROTO)

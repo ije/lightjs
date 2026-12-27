@@ -812,8 +812,6 @@ Lopt_fill_hole:
   opt_emit orr x15,x15,x17
   opt_emit ldr x17,[x22,INDEXED_PROTO]
   opt_emit orr x15,x15,x17
-  opt_emit ldr x17,[x22,REALM_NEXT]
-  opt_emit orr x15,x15,x17
   opt_emit cmp x15,0
   opt_guard NE
   ldr x0,[sp,8]

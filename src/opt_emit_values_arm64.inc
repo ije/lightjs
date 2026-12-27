@@ -1167,9 +1167,6 @@ Lopt_new_known:
 Lopt_constructor:
   stp x30,x3,[sp,-32]!
   stp x12,x10,[sp,16]
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 9f
   mov x4,CTOR_CACHE
   add x4,S,x4
   ldr x5,[S,MEMBER_EPOCH]

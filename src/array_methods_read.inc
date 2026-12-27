@@ -269,11 +269,6 @@ Larray_backing_found:
 // D is nonzero if both inherited descriptors still select Array.
 Larray_default_species:
   entry
-  ld(B,S,REALM_NEXT)
-  jnz(B,6f)
-  ld(B,S,REALM_ROOT)
-  cmp B,S
-  ne 6f
   // Both slots belong to the built-ins. Recheck their values since an
   // assignment can change the constructor without replacing its slot.
   ld(D,S,ARRAY_SPECIES_CACHE)

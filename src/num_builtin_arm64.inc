@@ -33,9 +33,6 @@ Lnum_lookup:
   b.NE 8f
   ldr x2,[S,SCRIPT_BINDINGS]
   cbnz x2,8f
-  ldr x2,[S,REALM_ROOT]
-  cmp x2,S
-  b.NE 8f
   ldrh w2,[x10,4]
   cmp w2,OP_Star
   b.NE 8f

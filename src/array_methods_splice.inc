@@ -124,13 +124,8 @@ Larray_shift_tail:
   ld(E,C,16)
   ld(G,C,24)
   ld(H,S,INDEXED_PROTO)
-  ld(T,S,REALM_NEXT)
   bits(G,H)
-  bits(G,T)
   jnz(G,9f)
-  ld(T,S,REALM_ROOT)
-  cmp T,S
-  ne 9f
   ld(T,R,ARRAY_METHOD_LEN)
   cmp T,F
   ne 9f

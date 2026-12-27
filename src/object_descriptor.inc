@@ -266,13 +266,7 @@ Lapply_descriptor:
   entry
   mov R,A
   invalidate_prototype C,B
-  mov D,S
-  plus(D,REGEXP_PROTO)
-  cmp C,D
-  ne 1f
-  imm(D,0)
-  st(D,S,REGEXP_EXEC_SLOT)
-1:
+  forget_exec C,D,E
   ld(D,C,OBJ_KIND)
   cmp D,TypedMarker
   ne 8f

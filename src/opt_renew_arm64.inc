@@ -2,7 +2,7 @@
 // The baseline watches prototypes instead of the epoch, so that nothing else
 // renews the caches of functions that no longer run in the interpreter.
 
-// In:  x2 = address of an object, S = root realm
+// In:  x2 = address of an object, S = realm of the code
 // Out: EQ if it is not a live object that this pass can check
 // Clobbers: x3-x5 and flags
 Lopt_alive:
@@ -32,9 +32,6 @@ Lopt_renew:
   ldur w0,[BCP,6]
   cmp w0,w8
   b.EQ 9f
-  ldr x0,[S,REALM_ROOT]
-  cmp x0,S
-  b.NE 9f
   str x30,[sp,-16]!
   ldr x0,[CTX,OPT_DESC]
   ldr x0,[x0,FNDESC_CONSTS]

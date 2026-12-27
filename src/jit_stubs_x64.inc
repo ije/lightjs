@@ -560,8 +560,7 @@ Largument_absent:
   jnz 1f
   inc eax
   jz 2f
-  mov A,[S+INDEXED_PROTO]
-  or A,[S+REALM_NEXT]
+  cmp qword ptr [S+INDEXED_PROTO],0
 1:
   ret
 2:

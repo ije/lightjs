@@ -202,8 +202,6 @@ Lflow_build:
 Lflow_start:
   mov [R+FT_H],D             // 1 on the second try, without calls
   mov [R+FL_SP],SP
-  cmp S,[S+REALM_ROOT]
-  jne Lflow_give_up
   lea T,[R+0x100]
   mov ecx,(FL_VALUES-0x100)/8
   mov C,[R+FT_H]

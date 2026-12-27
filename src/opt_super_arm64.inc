@@ -261,9 +261,6 @@ Lopt_known_closure:
   eor x1,x1,0xffff
   cbnz x1,1f
   and x0,x0,0xffffffffffff
-  ldr x1,[S,REALM_ROOT]
-  cmp x1,S
-  b.NE 1f
   ldr x4,[x0,8]
 1:
   ret
@@ -330,9 +327,6 @@ Lopt_super_bound:
 // stays the same. Any other write stays in the baseline.
 Lopt_super_setter:
   bl Lopt_operand
-  ldr x10,[S,REALM_ROOT]
-  cmp x10,S
-  b.NE Lopt_fail
   opt_node x5,x0
   ldrb w1,[x5,NODE_OP]
   ldr x10,[x5,NODE_IMM]

@@ -224,9 +224,6 @@ Lset_property_receiver:
   cmp x16,C
   ne 4f
   cache_member_key 4f
-  ldr G,[S,REALM_ROOT]
-  cmp G,S
-  ne 4f
   mov x16,R
   bl Lcache_lookup
 4:
@@ -273,9 +270,6 @@ Lset_property_receiver:
   cbnz G,Lstored_property
 4:
   cache_member_key Lstored_property
-  ldr G,[S,REALM_ROOT]
-  cmp G,S
-  ne Lstored_property
   ldr G,[D,PROP_FLAGS]
   orr G,G,ENUMERABLE+CONFIG
   cmp G,WRITABLE+ENUMERABLE+CONFIG
@@ -482,9 +476,6 @@ Lshape_lookup:
   ldp x10,x11,[x9]
   prototype_state x10,x11,7f
   ldr x12,[x9,PROTO]
-  ldr x11,[S,REALM_ROOT]
-  cmp x11,S
-  ne 7f
   mov x11,StrTag
   orr x11,x11,B
   member_bucket T,x9,x11,E,H

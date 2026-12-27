@@ -554,9 +554,7 @@ Larray_move:
   ld(G,D,16)
   ld(H,D,24)
   ld(F,S,INDEXED_PROTO)
-  ld(T,S,REALM_NEXT)
   bits(H,F)
-  bits(H,T)
   jnz(H,8f)
   mov H,B
   cmp B,C

@@ -207,11 +207,7 @@ Ltrim_indexes:
   st(A,SP,8)
   jump 6f
 5:
-  ld(E,S,REALM_ROOT)
-  imm(B,0)
-  st(B,E,INDEX_OWNER)
-  st(B,E,READ_OWNER)
-  forget_members E,B,1
+  forget_descriptors B,E,1
   ld(E,H,PROP_NEXT)
   st(E,G,PROP_NEXT)
   dead_key E,B

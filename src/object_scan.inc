@@ -157,9 +157,6 @@ Lscan_unsynced:
 // head and deletion epoch agree. F = cache entry on a miss.
 .macro scan_cached list,miss
 #ifdef __aarch64__
-  ldr E,[S,REALM_ROOT]
-  cmp E,S
-  ne \list
   // Reject new names without walking Object.prototype. A new head or
   // forget_members forces a rebuild. Collisions use the normal lookup.
   sub D,C,S
@@ -211,9 +208,6 @@ Lscan_unsynced:
   cbnz D,Lscan_found
   ret
 #else
-  ld(E,S,REALM_ROOT)
-  cmp E,S
-  ne \list
   ld(E,S,MEMBER_TABLE)
   cmp E,0
   eq \list

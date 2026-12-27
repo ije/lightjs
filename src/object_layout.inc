@@ -254,9 +254,6 @@ Lshape_find:
 #ifdef __aarch64__
   // Shapes never change. Remember hits and misses for compiled keys
   // until an epoch change, since a failed eval can rewind its names.
-  ldr E,[S,REALM_ROOT]
-  cmp E,S
-  ne Lshape_find_keys
   ldr E,[S,MEMBER_TABLE]
   cbz E,Lshape_find_keys
   sub F,B,S
@@ -288,8 +285,6 @@ Lshape_find:
   stp B,E,[F]
   stp D,H,[F,16]
 #else
-  cmp S,[S+REALM_ROOT]
-  jne Lshape_find_keys
   mov E,[S+MEMBER_TABLE]
   test E,E
   jz Lshape_find_keys
