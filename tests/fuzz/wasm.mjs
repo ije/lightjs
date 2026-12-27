@@ -186,8 +186,11 @@ export default function (r) {
     return r.pick(list)()
   }
 
-  // A trap ends programs that run for too long.
-  const fuel = n => [0x23, FUEL, 0x41, n, 0x6b, 0x24, FUEL, 0x23, FUEL, 0x41, 0, 0x48, 0x04, 0x40, 0x00, 0x0b]
+  // Loops and functions return early after too many steps. The reducer must not remove
+  // this alone: V8 can't stop endless tail calls.
+  const fuel = n => [0x23, FUEL, 0x41, n, 0x6b, 0x24, FUEL]
+  const empty = [0x23, FUEL, 0x41, 0, 0x48]
+  const more = [empty, 0x45, 0x71]
   const line = code => JSON.stringify(code.flat(Infinity)) + ','
   const nest = (type, open, body, close) => {
     labels.unshift(type)
@@ -222,11 +225,11 @@ export default function (r) {
       () => nest(null, [0x02, 0x40], () => block(d - 1), [0x0b]),
       () => { const c = e(I32); return nest(null, [c, 0x04, 0x40], () => block(d - 1), [0x0b]) },
       () => { const c = e(I32); return nest(null, [c, 0x04, 0x40], () => `${block(d - 1)}\n5,\n${block(d - 1)}`, [0x0b]) },
-      () => nest(undefined, [0x03, 0x40, fuel(1)], () => { const text = block(d - 1); return `${text}\n${line([e(I32), 0x0d, 0])}` }, [0x0b]),
+      () => nest(undefined, [0x03, 0x40, fuel(1)], () => { const text = block(d - 1); return `${text}\n${line([e(I32), more, 0x0d, 0])}` }, [0x0b]),
       // A loop that counts, as compilers emit it
       () => {
         const i = local(I32)
-        return nest(undefined, [0x41, 0, 0x21, i, 0x03, 0x40, fuel(1)], () => block(d - 1), [0x20, i, 0x41, 1 + r.int(3), 0x6a, 0x22, i, 0x41, 1 + r.int(60), 0x48, 0x0d, 0, 0x0b])
+        return nest(undefined, [0x41, 0, 0x21, i, 0x03, 0x40, fuel(1)], () => block(d - 1), [0x20, i, 0x41, 1 + r.int(3), 0x6a, 0x22, i, 0x41, 1 + r.int(60), 0x48, more, 0x0d, 0, 0x0b])
       },
       () => nest(null, [0x02, 0x40], () => nest(null, [0x02, 0x40], () => {
         const targets = labels.flatMap((t, i) => t === null ? [i] : [])
@@ -255,8 +258,7 @@ export default function (r) {
     budget = 500
     const own = [...types, ...r.times(r.int(8), () => r.pick(types)), F32, F64, V]
     locals = [...g.params, ...own]
-    const text = `body(${JSON.stringify(own.map(t => [1, ...valtype(t)]))}, [
-${line([fuel(20), own.flatMap((t, i) => isRef(t) ? [object(t), 0x21, g.params.length + i] : [])])}
+    const text = `body(${JSON.stringify(own.map(t => [1, ...valtype(t)]))}, [${line([fuel(20), empty, 0x04, 0x40, g.results.map(constant), 0x0f, 0x0b, own.flatMap((t, i) => isRef(t) ? [object(t), 0x21, g.params.length + i] : [])])}
 ${r.times(3 + r.int(6), () => statement(3)).join('\n')}
 ${g.results.map(t => line(expression(t, 3))).join('\n')}
 ])`
@@ -274,7 +276,7 @@ ${g.results.map(t => line(expression(t, 3))).join('\n')}
 const section = (id, list) => { const b = [leb(list.length), list].flat(Infinity); return [id, leb(b.length), b] };
 const body = (locals, code) => { const b = [leb(locals.length), locals, code, 11].flat(Infinity); return [leb(b.length), b] };
 const name = s => [s.length, [...s].map(c => c.charCodeAt())];
-const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
+const head = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
 section(1, ${JSON.stringify(typeList)}),
 section(2, [${host.map((_, i) => `[name('m'), name('h${i}'), 0, ${FIRST + i}]`).join(', ')}]),
 section(3, ${JSON.stringify(functions.slice(host.length).map((_, i) => FIRST + host.length + i))}),
@@ -284,12 +286,14 @@ section(13, [[0, ${tagType}], [0, ${tagType + 1}]]),
 section(6, ${JSON.stringify(globals.map((t, i) => [t, 1, i === FUEL ? [0x41, 0] : t === V ? [simd(12), Array(16).fill(i)] : constant(t), 0x0b].flat(Infinity)))}),
 section(7, [${[...exported.map(i => `[name('f${i}'), 0, ${i}]`), ...range(0, memories - 1).map(i => `[name('m${i}'), 2, ${i}]`), ...range(0, 4).map(i => `[name('g${i}'), 3, ${i}]`)].join(', ')}]),
 section(9, [[0, 0x41, 0, 0x0b, ${functions.length}, ${range(0, functions.length - 1)}]]),
-[12, 1, 2],
+[12, 1, 2]
+].flat(Infinity)), start = head.length;
+const bytes = new Uint8Array([...head, ...[
 section(10, [
 ${bodies.join(',\n')}
 ]),
 section(11, [[0, 0x41, 8, 0x0b, 16, ${r.times(16, () => r.int(256))}], [1, 32, ${r.times(32, () => r.int(256))}]])
-].flat(Infinity));
+].flat(Infinity)]);
 let calls = 0, instance;
 const kind = e => e instanceof WebAssembly.Exception ? 'exception' : e.name;
 const m = {
@@ -309,7 +313,10 @@ try { instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m}) } 
 if (instance) {
 ${r.times(exported.length && 12, () => { const i = r.pick(exported); return `run(${[`'f${i}'`, ...functions[i].params.map(js)].join(', ')});` }).join('\n')}
 }
-const damage = (at, value) => { const b = bytes.slice(); at = Math.floor(at * b.length); b[at] = value; show(at, value, WebAssembly.validate(b)) };
+// V8 accepts wrong operands of ref.eq, br_on_null and the like in unreachable code,
+// and the old exceptions: 6, 7, 9, 24 and 25.
+const lax = [0, 6, 7, 8, 9, 10, 12, 14, 15, 18, 19, 21, 24, 25, 0xd3, 0xd4, 0xd5, 0xd6];
+const damage = (at, value) => { const b = bytes.slice(); at = Math.floor(at * b.length); if (at >= start && lax.includes(value)) return; b[at] = value; show(at, value, WebAssembly.validate(b)) };
 ${r.times(30, () => `damage(${r.next()}, ${r.pick([0, 1, 0x0b, 0x1a, 0x40, 0x7f, 0x20, r.int(256)])});`).join('\n')}
 `
 }
