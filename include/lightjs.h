@@ -281,7 +281,8 @@ void ljs_set_wake(ljs_script *script, void (*wake)(void *context), void *context
 // Add a realm with its own globals to a started script while it is idle or a
 // host call waits. It shares the thread and event loop, and each entry above
 // except ljs_start takes it. PRELUDE is optional and runs first. To let it use the host
-// function, pass NULL, then use ljs_set_host and ljs_eval. NULL on failure.
+// function or stop in the debugger, pass NULL, then use ljs_set_host and ljs_eval.
+// NULL on failure.
 // op() works only in the main realm.
 ljs_script *ljs_new_realm(ljs_script *script, const char *prelude);
 

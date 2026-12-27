@@ -28,6 +28,7 @@ struct frame {
   const ljs_value *args;
   size_t count;
   int paused;  // by the debugger
+  struct block *blocks;  // of the arguments
 };
 
 // What an entry does. The host fills it, then the engine stack keeps a copy.
@@ -39,6 +40,7 @@ struct command {
   const ljs_value *args;
   uint64_t value;  // of ljs_hold, the function of ljs_call_ref, or the frame of ljs_frame_eval
   uint64_t *record;  // of ljs_frame_eval
+  struct command *outer;  // the ljs_frame_eval around it
   const struct names *locals;
   size_t mode;  // of the event loop
   int quiet;    // no result and no microtasks
@@ -48,6 +50,7 @@ struct command {
 struct host {
   void *outside, *inside;  // saved stack pointers
   struct frame *top;       // innermost suspended host call
+  struct command *evals;   // innermost ljs_frame_eval that runs
   const struct command *command;
   const ljs_value *result;
   ljs_value *out;
@@ -418,6 +421,9 @@ static long run_frame(ljs_script *s, void *data) {
 static long eval_frame(ljs_script *s, void *data) {
   struct command c = *(struct command *)data;
   uintptr_t *context = &WORD(c.value, FRAME_CONTEXT), before = *context;
+  struct host *h = host_of(s);
+  c.outer = h->evals;
+  h->evals = &c;
   debug_of(s)->muted++;
   long status = js_enter(s, run_frame, &c);
   debug_of(s)->muted--;
@@ -425,6 +431,7 @@ static long eval_frame(ljs_script *s, void *data) {
     js_debug_locals(c.locals, c.value, (uint64_t *)*context, 1);
     *context = before;
   }
+  h->evals = c.outer;
   free((char *)c.record - SITE_HEAD);
   return status;
 }
@@ -606,15 +613,14 @@ static void suspend(struct host *h, struct frame *frame, int status) {
 void js_host_pause(ljs_script *s, const uint64_t *error) {
   struct host *h = host_of(s);
   if (!h || !h->started) return;
-  struct block *blocks = NULL;
   size_t budget = MAX_VALUES;
   ljs_value value;
-  if (error) value = to_host(s, *error, &blocks, &budget, 0);
-  struct frame frame = {h->top, s, error ? &value : NULL, error != NULL, 1};
+  struct frame frame = {h->top, s, error ? &value : NULL, error != NULL, 1, NULL};
+  if (error) value = to_host(s, *error, &frame.blocks, &budget, 0);
   const ljs_value *result = h->result;
   suspend(h, &frame, LJS_PAUSED);
   h->result = result;
-  free_blocks(&blocks);
+  free_blocks(&frame.blocks);
   if (stopped(s)) ENGINE(s, stop, 0, 0);
 }
 
@@ -627,19 +633,19 @@ __attribute__((force_align_arg_pointer))
 __attribute__((visibility("hidden")))
 uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t count, uintptr_t environment) {
   struct host *h = host_of(s);
-  struct block *blocks = NULL;
+  struct frame frame = {h->top, s, NULL, count, 0, NULL};
   ljs_value few[8], *args = few;
   if (count > sizeof few / sizeof *few) {
-    struct block *b = new_block(&blocks, count);
+    struct block *b = new_block(&frame.blocks, count);
     if (!b) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
     args = b->values;
   }
   size_t budget = MAX_VALUES;
-  for (size_t i = 0; i < count; i++) args[i] = to_host(s, pair[-2 * (ptrdiff_t)i - 2], &blocks, &budget, 0);
-  struct frame frame = {h->top, s, args, count, 0};
+  for (size_t i = 0; i < count; i++) args[i] = to_host(s, pair[-2 * (ptrdiff_t)i - 2], &frame.blocks, &budget, 0);
+  frame.args = args;
   suspend(h, &frame, LJS_HOST);
   // The result can point into the arguments.
-  move_blocks(&h->spent, &blocks);
+  move_blocks(&h->spent, &frame.blocks);
   const ljs_value *result = h->result;
   if (stopped(s)) {
     if (result) give_back(s, result, 1, 0);
@@ -781,6 +787,9 @@ void js_host_cancel(ljs_script *s) {
 void js_host_free(ljs_script *s) {
   struct host *h = host_of(s);
   if (!h) return;
+  // What still waits is on the engine stack.
+  for (struct frame *f = h->top; f; f = f->up) free_blocks(&f->blocks);
+  for (struct command *c = h->evals; c; c = c->outer) free((char *)c->record - SITE_HEAD);
   free_blocks(&h->blocks);
   free_blocks(&h->spent);
   pthread_mutex_destroy(&h->realms);
@@ -960,7 +969,11 @@ ljs_script *ljs_new_realm(ljs_script *s, const char *prelude) {
   if (!realm) return NULL;
   struct host *h = host_of(s);
   h->out = NULL;
+  // The caller could not see a pause of the prelude.
+  struct debug *d = debug_of(s);
+  if (d) d->muted++;
   int status = transfer(s, &(struct command){.body = begin, .script = realm});
+  if (d) d->muted--;
   if (!status) return realm;
   ljs_free(realm);
   return NULL;
