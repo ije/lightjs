@@ -611,7 +611,7 @@ Lconcat_start:
   copy_text A,D,E,2f
 #else
   cmp D,C
-  hs Lthrow_string_length
+  hs Lconcat_overflow
   mov E,C
   minus(E,D)
   cmp E,8
@@ -646,7 +646,7 @@ Lconcat_start:
 #endif
 4:
   cmp D,C
-  hs Lthrow_string_length
+  hs Lconcat_overflow
   byte(e,A,0)
   put(e,D,0)
   cmp E,0
@@ -667,3 +667,16 @@ Lconcat_start:
 3:
   plus(D,1)
   leave
+
+// Drop the partial result at B so its scratch space is free again.
+Lconcat_overflow:
+  mov A,S
+  plus(A,SCRIPT_SIZE)
+  cmp B,A
+  lo 1f
+  ld(A,S,CONCAT_TOP)
+  cmp B,A
+  hs 1f
+  st(B,S,CONCAT_TOP)
+1:
+  jump Lthrow_string_length
