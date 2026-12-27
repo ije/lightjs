@@ -854,6 +854,16 @@ static void context(void) {
     && is_text(out, "true,true,true,true,true,true,true,true0"));
   CHECK(!eval(s, "{ let deep = []; for (let i = 0; i < 1e6; i++) deep = [deep]; let name; try { __ljsClone(deep) } catch (e) { name = e.name } name + __ljsClone([[7]])[0][0] }", &out)
     && is_text(out, "RangeError7"));
+  // UTF-8 without a host call.
+  CHECK(!eval(s, "{ let bytes = new Uint8Array(40), bad = []; for (let t of ['', 'a', 'abcdefghijklm', 'a\\0b', '\\0', '\\u00e9\\u20ac\\u{1f600}x', '\\ud7ff\\ue000', 'long' + 'er text'.repeat(3) + String(Math.E).slice(0, 4)]) {"
+    "bytes.fill(255); let n = __ljsEncode(t, bytes), back = __ljsDecode(bytes.subarray(0, n), true); if (back !== t || back.length !== t.length || bytes[n] !== 255) bad.push(t) } bad.length }", &out)
+    && is_number(out, 0));
+  CHECK(!eval(s, "{ let b = new Uint8Array(9), n = __ljsEncode('\\udc00a\\ud800\\0', b); [n, ...b].join() }", &out) && is_text(out, "8,239,191,189,97,239,191,189,0,0"));
+  CHECK(!eval(s, "{ let b = new Uint8Array([97, 0xff, 0xe2, 0x82, 0, 98]), v = new DataView(b.buffer, 4); [__ljsDecode(b), __ljsDecode(b, false) === 'a\\ufffd\\ufffd\\0b', __ljsDecode(b, true), __ljsDecode(b.buffer, 1).length, __ljsDecode(v, true) === '\\0b', __ljsDecode()].join('|') }", &out)
+    && is_text(out, "|true||5|true|"));
+  CHECK(!eval(s, "{ let b = new Uint8Array(3), shared = new Uint8Array(new SharedArrayBuffer(4)), gone = new Uint8Array(4); gone.buffer.transfer();"
+    "[__ljsEncode('abcd', b), b[0], __ljsEncode(1, b), __ljsEncode('a', gone), __ljsEncode('', gone), __ljsEncode('ab', shared), __ljsDecode(shared), __ljsDecode(shared.buffer, true), __ljsDecode(gone, true), __ljsDecode({}, true), __ljsEncode('a', [])].map(String).join() }", &out)
+    && is_text(out, "undefined,0,undefined,undefined,0,2,undefined,undefined,,undefined,undefined"));
   // A realm has layouts of its own, and gets objects of others.
   {
     ljs_script *page = ljs_new_realm(s, "function make(i) { let o = {name: 'n' + i}; o.hash = {name: i}; o.list = [i]; return o }");

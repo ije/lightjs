@@ -35,7 +35,7 @@ struct threads {
 };
 
 struct threads *js_threads(ljs_script *s, int create);
-size_t js_text_copy(char *out, const char *data, size_t length);
+size_t js_text_copy(char *out, const char *data, size_t length, int *invalid);
 void js_threads_close(ljs_script *s, int destroy);
 void js_threads_wake(ljs_script *s);
 double js_threads_due(ljs_script *s);

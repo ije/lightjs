@@ -457,6 +457,12 @@ Lhost_install:
   addr(B,Lhost_clone_key)
   tagged A,HostClone
   invoke(Lhost_define)
+  addr(B,Lhost_decode_key)
+  tagged A,HostDecode
+  invoke(Lhost_define)
+  addr(B,Lhost_encode_key)
+  tagged A,HostEncode
+  invoke(Lhost_define)
 1:
   leave
 
@@ -473,6 +479,8 @@ Lhost_context_key: .asciz "__ljsAsyncContext"
 Lhost_proxy_key: .asciz "__ljsIsProxy"
 Lhost_stack_key: .asciz "__ljsStack"
 Lhost_clone_key: .asciz "__ljsClone"
+Lhost_decode_key: .asciz "__ljsDecode"
+Lhost_encode_key: .asciz "__ljsEncode"
 .p2align 2
 
 // Return the async context, and replace it if there is an argument.
@@ -518,6 +526,21 @@ Lhost_clone:
   ne Ldispatch_done
   imm(A,Tag)
   jump Ldispatch_done
+
+// D points at the function, F counts the arguments before it.
+.macro host_text name
+  literal Tag
+  cmp F,2
+  lo Ldispatch_done
+  mov A,S
+  mov B,D
+  system(\name)
+  jump Ldispatch_done
+.endm
+Lhost_decode:
+  host_text js_host_decode
+Lhost_encode:
+  host_text js_host_encode
 
 // D points at the function, F counts the arguments before it.
 Lhost_call:

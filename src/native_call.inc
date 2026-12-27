@@ -187,6 +187,10 @@ Lnative_method:
   eq Lhost_is_proxy
   cmp C,HostClone
   eq Lhost_clone
+  cmp C,HostDecode
+  eq Lhost_decode
+  cmp C,HostEncode
+  eq Lhost_encode
   .irp id,HostStack,StackGet,StackSet
     cmp C,\id
     eq Lstack_native

@@ -2278,6 +2278,8 @@ _\name:
 #define StackGet 4060  // of the own stack of an error, see stack.inc
 #define StackSet 4061
 #define HostClone 4062
+#define HostDecode 4063
+#define HostEncode 4064
 #define HostLast StackSet
 #define NativeBind 768
 #define NativeApply 769

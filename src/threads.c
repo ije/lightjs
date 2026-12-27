@@ -311,9 +311,10 @@ ENGINE_ABI int js_async_request(ljs_script *s, const char *operation, const char
 }
 
 // Copy host text into the internal form: U+0000 takes two bytes and each
-// invalid sequence becomes U+FFFD. Without OUT, only return the size.
+// invalid sequence becomes U+FFFD and sets INVALID if that is not NULL. Without
+// OUT, only return the size.
 __attribute__((visibility("hidden")))
-size_t js_text_copy(char *out, const char *data, size_t length) {
+size_t js_text_copy(char *out, const char *data, size_t length, int *invalid) {
   const unsigned char *p = (const void *)data, *end = p + length;
   size_t size = 0;
   while (p < end) {
@@ -331,7 +332,10 @@ size_t js_text_copy(char *out, const char *data, size_t length) {
       n = tail + 1;
       for (; tail && p < end && *p >= low && *p <= high; tail--, p++) low = 0x80, high = 0xbf;
       if (!c) from = "\xc0\x80", n = 2;
-      else if (tail || n == 1) from = "\xef\xbf\xbd", n = 3;
+      else if (tail || n == 1) {
+        from = "\xef\xbf\xbd", n = 3;
+        if (invalid) *invalid = 1;
+      }
     }
     if (out) memcpy(out + size, from, n);
     size += n;
@@ -343,11 +347,11 @@ static int complete(ljs_script *s, uint64_t id, const char *data, size_t length,
   if (!s || !id || (!data && length)) return LJS_INVALID;
   struct threads *g = *(struct threads **)((char *)s + THREAD_GROUP);
   if (!g) return LJS_INVALID;
-  size_t size = length >= SCRIPT_BYTES - POOL_SPACE ? length : js_text_copy(NULL, data, length);
+  size_t size = length >= SCRIPT_BYTES - POOL_SPACE ? length : js_text_copy(NULL, data, length, NULL);
   if (size >= SCRIPT_BYTES - POOL_SPACE) return LJS_LIMIT;
   struct response *value = malloc(sizeof *value + size + 1);
   if (!value) return LJS_LIMIT;
-  js_text_copy(value->text, data, length);
+  js_text_copy(value->text, data, length, NULL);
   value->text[size] = 0;
   value->size = size + 1;
 
