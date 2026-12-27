@@ -34,8 +34,9 @@
 .macro stub_guard name,at
   mov rax,[rsp+16]
   sub rax,r15
-  .set Lstub_after,\name\()_end-\name\at
-  lea rax,[rax+Lstub_after]
+  .att_syntax
+  leaq \name\()_end-\name\at(%rax),%rax
+  .intel_syntax noprefix
   stub_field \name\()_end-\name\at
 .endm
 

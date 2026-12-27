@@ -99,8 +99,9 @@ Lemit_type_test:
   mov eax,[r14+RefObject]
   stub_field LTtest_row_end-LTtest_id
   mov eax,[r14+RefField]
-  .set Lstub_at,LTtest_row-LTtest_row_end+2
-  mov [r15+Lstub_at],al
+  .att_syntax
+  movb %al,LTtest_row-LTtest_row_end+2(%r15)
+  .intel_syntax noprefix
   jmp 4f
 3:
   emit LTtest_i31,LTtest_i31_end

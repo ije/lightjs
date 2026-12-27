@@ -76,9 +76,11 @@
 .endm
 
 // Store eax in the 32-bit field that ends AFTER bytes before the code cursor.
+// Clang 18 drops labels further down from an Intel displacement.
 .macro stub_field after
-  .set Lstub_at,-4-(\after)
-  mov [r15+Lstub_at],eax
+  .att_syntax
+  movl %eax,-4-(\after)(%r15)
+  .intel_syntax noprefix
 .endm
 
 // Check the size of a template between two labels.
