@@ -669,6 +669,36 @@ Lindex_slot:
   jump 1b
 
 #ifdef __aarch64__
+// Read a symbol of the object itself or from the shared cache.
+// In: A = key, B = receiver
+// Out: A = value and EQ, or NE
+// Clobbers: C, D, E, F, G, H, x9, x12-x17
+// Preserves: B, T, P, K, J, S, R. A on a miss.
+Lsymbol_get:
+  first_symbol A,B
+  ne 2f
+  ldp E,F,[D,PROP_VALUE]
+  mov G,ACCESSOR+GLOBAL_ALIAS+MODULE_ALIAS
+  tst F,G
+  add G,JS_TAG,ArrayHole
+  ccmp E,G,4,EQ
+  eq 3f
+  mov A,E
+  cmp A,A
+  ret
+2:
+  mov x9,A
+  mov C,StrTag
+  orr A,A,C
+  member_load 1f
+  cmp A,A
+  ret
+1:
+  mov A,x9
+3:
+  cmp S,0
+  ret
+
 // Read a text key from plain objects and layouts without any allocation.
 // In: A = key, B = receiver
 // Out: A = value and EQ, or NE and T = object that needs an index, or 0

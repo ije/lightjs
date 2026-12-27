@@ -189,6 +189,7 @@ Linterp_get_mega:
   cmp x9,x24
   b.HS 3f
   ldr x3,[x2,8]
+  cbz x3,6f
   lsr x9,x3,48
   compare_shape x9
   b.NE 3f
@@ -204,6 +205,24 @@ Linterp_get_mega:
 1:
   ldr x0,[x2,x3]
   leave
+6:
+  // Many small objects do not fit in the shared cache.
+  ldr D,[x2]
+  and x9,x0,0xffffffffffff
+  first_property x9
+  b.NE 3f
+  ldp x9,x10,[D,PROP_VALUE]
+  mov x11,ACCESSOR+GLOBAL_ALIAS+MODULE_ALIAS
+  tst x10,x11
+  add x11,JS_TAG,ArrayHole
+  ccmp x9,x11,4,EQ
+  b.EQ 7f
+  mov x0,x9
+  leave
+7:
+  tbz x10,0,3f
+  cmp x9,FUNCTION_TAG
+  b.HS 5b
 3:
   // x0 = tagged key, x1 = receiver
   mov R,x0

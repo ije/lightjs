@@ -62,6 +62,7 @@ Linterp_jit_setter:
   ret
 1:
   bl Linterp_set_learn
+  tbnz w15,0,Linterp_jit_setter
   bl Linterp_exit_any
   ldp PC,x30,[sp],16
   ret
@@ -71,10 +72,21 @@ Linterp_set_miss:
   ldr x2,[K,x9,lsl 3]
   mov x0,ACC
   bl Linterp_set_learn
+  tbnz w15,0,1f
   bl Linterp_code_stale
   add PC,PC,IC_SET
   interp_next
-// Write once. A new case sets bit 31 in w15 for Linterp_exit_any.
+1:
+  stp x11,x2,[sp,-16]!
+  stp x0,x0,[sp,-16]!
+  mov x0,1
+  mov x1,sp
+  bl Ldispatch
+  add sp,sp,32
+  add PC,PC,IC_SET
+  interp_next
+// Write once, or give the setter x11 for the caller to call if w15 is 1.
+// A new case sets bit 31 in w15 for Linterp_exit_any.
 Linterp_set_learn:
   ldrh w10,[PC,2]
   ldr x11,[K,FRAME_CONSTS]
@@ -96,8 +108,10 @@ Linterp_set_learn:
   b.NE 1f
   ldr x11,[S,MEMBER_TABLE]
   cbz x11,1f
-  own_member 1f
+  own_member 7f
+8:
   ldr x11,[x4,24]
+  tbnz x11,0,4f
   orr x11,x11,ENUMERABLE+CONFIG
   cmp x11,WRITABLE+ENUMERABLE+CONFIG
   b.NE 1f
@@ -113,24 +127,52 @@ Linterp_set_record:
   tbnz x11,63,2f
   mov w15,0x80000000
   ret
-3:
-  stp x30,xzr,[sp,-16]!
-  bl Linterp_cached_setter
-  b.LO 30f
-  stp x11,x2,[sp,-16]!
-  stp x0,x0,[sp,-16]!
-  mov x0,1
-  mov x1,sp
-  bl Ldispatch
-  ldr x0,[sp],16
-  ldr x30,[sp,16]
-  add sp,sp,32
-  mov w15,0
-  ret
-30:
-  ldr x30,[sp],16
-  cmp x12,RegExpCtor
+7:
+  // Search a small object if the cache holds another property in its place.
+  ldr x9,[x8,24]
+  ldr x11,[S,MEMBER_EPOCH]
+  cmp x9,x11
   b.NE 1f
+  ldr x3,[x10]
+  and x9,x1,0xffffffffffff
+  first_property x9
+  mov x4,x3
+  b.EQ 8b
+  b 1f
+4:
+  ldr x11,[x4,PROP_SETTER]
+  cmp x11,FUNCTION_TAG
+  b.LO 1f
+  mov w15,1
+  ret
+3:
+  cmp x12,RegExpCtor
+  b.EQ 3f
+  ldurh w11,[PC,-2]
+  cmp w11,OP_SetNamed
+  b.NE 1f
+  mov x9,x0
+  mov x10,x2
+  mov x11,x1
+  mov x0,x1
+  mov x1,x2
+  member_slot 5f
+  mov x4,x3
+  ldr x13,[x4,PROP_FLAGS]
+  mov x0,x9
+  mov x1,x11
+  mov x2,x10
+  tbnz x13,0,4b
+  b 6f
+5:
+  mov x0,x9
+  mov x1,x11
+  mov x2,x10
+6:
+  eor x10,x2,OBJECT_TAG
+  ldr x12,[x10,8]
+  b 1f
+3:
   // lastIndex is an own data property for the lifetime of the RegExp.
   and x11,x1,0xffffffffffff
   adr x13,Lregexp_last_key

@@ -316,6 +316,13 @@ Lindex_slow:
 // A name made at run time. No cache holds it. Index a long list once, then
 // use the general path for anything that Ltext_get cannot read.
 Lget_text:
+  asr C,A,47
+  cmn C,CELL_SIGN
+  ne 1f
+  bl Lsymbol_get
+  ne 7b
+  leave
+1:
   bl Ltext_get
   eq 2f
   cbz T,7b

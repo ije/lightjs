@@ -1,6 +1,6 @@
 // Property reads and writes through chains of prototypes at hot sites, with changes
 // of the objects between the runs.
-const keys = ['m', 'k', 'x', 'y', '0', 'toString', 'constructor']
+const keys = ["'m'", "'k'", "'x'", "'y'", "'0'", "'toString'", "'constructor'", 'A', 'A', 'B']
 
 export default function (r) {
   const depth = 1 + r.int(9)
@@ -18,10 +18,10 @@ show(C${depth - 1}.s());` :
     `o.push({m() { return 'm' + this.x }, get k() { return this.x }, set k(v) { this.y = v }, x: 1});
 ${r.times(depth, i => make === 'create' ? `o.push(Object.create(o[${i}]));` : `o.push({__proto__: o[${i}]${r.chance(0.4) ? `, ${r.pick(['y', 'z', 'w' + i])}: ${i}` : ''}});`).join('\n')}`
   const change = () => r.any(
-    () => `${object()}[${JSON.stringify(key())}] = ${value()};`,
-    () => `${object()}[${JSON.stringify(key())}] = ${value()};`,
-    () => `delete ${object()}[${JSON.stringify(key())}];`,
-    () => `Object.defineProperty(${object()}, ${JSON.stringify(key())}, {${r.pick(['value: 9', 'get() { return this.y }', 'value: 8, writable: true'])}, configurable: ${r.chance(0.8)}, enumerable: ${r.chance(0.5)}});`,
+    () => `${object()}[${key()}] = ${value()};`,
+    () => `${object()}[${key()}] = ${value()};`,
+    () => `delete ${object()}[${key()}];`,
+    () => `Object.defineProperty(${object()}, ${key()}, {${r.pick(['value: 9', 'get() { return this.y }', 'set(v) { this.y = v }', 'set: undefined', 'value: 8, writable: true'])}, configurable: ${r.chance(0.8)}, enumerable: ${r.chance(0.5)}});`,
     () => `Object.setPrototypeOf(${object()}, ${r.pick(['null', '{m: 5, z: 6}', 'Array.prototype', object()])});`,
     () => `Object.${r.pick(['freeze', 'seal', 'preventExtensions'])}(${object()});`,
     () => `${object()}.w${r.int(5)} = ${value()};`,
@@ -31,9 +31,12 @@ ${r.times(depth, i => make === 'create' ? `o.push(Object.create(o[${i}]));` : `o
     () => `r += typeof x.${r.pick(['m', 'constructor', 'toString'])};`,
     () => `if (typeof x.m === 'function') r += x.m();`,
     () => `x.${r.pick(['x', 'y', 'k'])} = i;`,
-    () => `r += '${key()}' in x;`,
-    () => `r += Object.hasOwn(x, '${key()}');`))
-  return `const o = [];
+    () => `r += ${key()} in x;`,
+    () => `r += Object.hasOwn(x, ${key()});`,
+    () => `r += x.hasOwnProperty(${key()});`,
+    () => `r += typeof x[${key()}];`,
+    () => `x[${r.pick(['A', 'B'])}] = i;`))
+  return `const o = [], A = Symbol('a'), B = Symbol.iterator;
 ${chain}
 function hot(x) { let r = ''; for (let i = 0; i < ${r.pick([5, 300])}; i++) {
 r = '';

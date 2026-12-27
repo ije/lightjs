@@ -131,6 +131,21 @@ Ljoin_pair:
   leave
 #endif
 Lcoerce_remainder:
+#ifdef __aarch64__
+  cmp R,InOp
+  ne 1f
+  own_key A,B,1f
+  cbnz D,Lreturn_true
+  // Go on with a plain prototype.
+  ldr C,[C,PROTO]
+  eor D,C,OBJECT_TAG
+  sub E,D,S
+  cmp E,SCRIPT_SIZE
+  hs 1f
+  ldr E,[D,OBJ_KIND]
+  cbz E,Lhas_property_chain
+1:
+#endif
   // Two strings need no primitive conversion for equality or ordering.
   mov G,R
   minus(G,Equal)

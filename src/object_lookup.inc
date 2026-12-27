@@ -152,8 +152,13 @@ Lchain_done:
   mov C,R
   leave
 
-// Cache only immutable names from bytecode or the decimal table.
+// Cache only immutable names from bytecode or the decimal table, and symbols.
 .macro cache_member_key miss
+#ifdef __aarch64__
+  asr G,B,47
+  cmn G,CELL_SIGN
+  eq 976f
+#endif
   ld(G,S,HEAP_START)
   cmp B,G
   hs 975f
@@ -176,6 +181,121 @@ Lchain_done:
 #endif
 976:
 .endm
+
+#ifdef __aarch64__
+// Remember where a lookup found a property.
+// In: B = key that passed cache_member_key, C = raw object where the lookup
+//     started, x16 = the same with its tag, D = property, E = raw holder
+// Out: EQ if the cache holds it
+// Clobbers: F, G, H, T, x9-x12, x17
+// Preserves: A, B, C, D, E, P, K, J, S, R
+Lcache_lookup:
+  mov x10,0
+  mov x11,0
+  sub G,E,S
+  cmp G,ARRAY_PROTO
+  eq 7f
+  cmp G,STRING_PROTO
+  ne 9f
+7:
+  ldr G,[D,PROP_FLAGS]
+  cmp G,WRITABLE+CONFIG
+  ne 8f
+  mov G,E
+  mov H,0
+  b 6f
+9:
+  mov F,ObjTag
+  cmp x16,F
+  lo 8f
+  and G,x16,0xffffffffffff
+  cmp C,G
+  ne 8f
+  sub G,C,S
+  cmp G,SCRIPT_SIZE
+  hs 8f
+  sub G,E,S
+  cmp G,SCRIPT_SIZE
+  hs 8f
+  // A read also accepts read-only data. Writers check WRITABLE on use.
+  ldr G,[D,PROP_FLAGS]
+  bic G,G,ACCESSOR+WRITABLE+ENUMERABLE+CONFIG
+  cbnz G,8f
+  ldr G,[D,PROP_VALUE]
+  mov H,Tag
+  add H,H,ArrayHole
+  cmp G,H
+  eq 8f
+  ldp G,H,[C,OBJ_KIND]
+  lsr T,G,48
+  compare_shape T
+  eq 4f
+  cmp T,SHAPE_KIND+1
+  ne 5f
+  ldr T,[C,OBJ_HEAD]
+  cbnz T,5f
+4:
+  orr F,E,F
+  cmp H,F
+  eq 6f
+  mov T,ObjTag
+  eor T,T,H
+  sub x9,T,S
+  cmp x9,SCRIPT_SIZE
+  hs 8f
+  ldp x11,x9,[T]
+  prototype_state x11,x9,8f
+  and x11,x11,0xffffffffffff
+  ldr x10,[T,PROTO]
+  cmp x10,F
+  eq 6f
+  mov x12,x10
+  mov x10,F
+  mov F,StrTag
+  orr F,F,B
+  member_bucket T,x9,F,G,H
+  cache_parents x10,x11,8f
+  b 9f
+5:
+  cmp C,E
+  eq 5f
+  // On a plain receiver the list head guards against a new own key.
+  cbz G,1f
+  mov G,FnTag
+  cmp x16,G
+  lo 8f
+1:
+  orr x10,E,F
+  ldr x11,[C,OBJ_HEAD]
+  cmp H,x10
+  eq 5f
+  mov x12,H
+  mov G,x16
+  mov H,0
+  mov F,StrTag
+  orr F,F,B
+  member_bucket T,x9,F,G,H
+  cache_parents x10,x11,8f
+  b 9f
+5:
+  mov G,x16
+  mov H,0
+6:
+  mov F,StrTag
+  orr F,F,B
+  member_bucket T,x9,F,G,H
+9:
+  ldr x9,[S,MEMBER_EPOCH]
+  stp F,G,[T]
+  stp H,x9,[T,16]
+  stp D,x10,[T,32]
+  str x11,[T,48]
+  cmp S,S
+  ret
+8:
+  cmp S,0
+  ret
+#endif
 
 // B = key, C = receiver. Llookup_receiver takes a separate receiver in A.
 // Return the value in A. A missing property produces undefined.
@@ -245,108 +365,8 @@ Llookup_normal:
   cmp G,S
   ne Llookup_result
 #ifdef __aarch64__
-  mov x10,0
-  mov x11,0
-  sub G,E,S
-  cmp G,ARRAY_PROTO
-  eq 8f
-  cmp G,STRING_PROTO
-  ne 9f
-8:
-  ldr G,[D,PROP_FLAGS]
-  cmp G,WRITABLE+CONFIG
-  ne Llookup_read_cache
-  mov G,E
-  mov H,0
-  b Llookup_bucket
-9:
-  mov F,ObjTag
-  cmp x16,F
-  lo Llookup_read_cache
-  and G,x16,0xffffffffffff
-  cmp C,G
-  ne Llookup_read_cache
-  sub G,C,S
-  cmp G,SCRIPT_SIZE
-  hs Llookup_read_cache
-  sub G,E,S
-  cmp G,SCRIPT_SIZE
-  hs Llookup_read_cache
-  // A read also accepts read-only data. Writers check WRITABLE on use.
-  ldr G,[D,PROP_FLAGS]
-  bic G,G,ACCESSOR+WRITABLE+ENUMERABLE+CONFIG
-  cbnz G,Llookup_read_cache
-  ldr G,[D,PROP_VALUE]
-  mov H,Tag
-  add H,H,ArrayHole
-  cmp G,H
-  eq Llookup_read_cache
-  ldp G,H,[C,OBJ_KIND]
-  lsr T,G,48
-  compare_shape T
-  eq 4f
-  cmp T,SHAPE_KIND+1
-  ne 5f
-  ldr T,[C,OBJ_HEAD]
-  cbnz T,5f
-4:
-  orr F,E,F
-  cmp H,F
-  eq Llookup_bucket
-  mov T,ObjTag
-  eor T,T,H
-  sub x9,T,S
-  cmp x9,SCRIPT_SIZE
-  hs Llookup_read_cache
-  ldp x11,x9,[T]
-  prototype_state x11,x9,Llookup_read_cache
-  and x11,x11,0xffffffffffff
-  ldr x10,[T,PROTO]
-  cmp x10,F
-  eq Llookup_bucket
-  mov x12,x10
-  mov x10,F
-  mov F,StrTag
-  orr F,F,B
-  member_bucket T,x9,F,G,H
-  cache_parents x10,x11,Llookup_read_cache
-  b 9f
-5:
-  cmp C,E
-  eq 5f
-  // On a plain receiver the list head guards against a new own key.
-  cbz G,1f
-  mov G,FnTag
-  cmp x16,G
-  lo Llookup_read_cache
-1:
-  orr x10,E,F
-  ldr x11,[C,OBJ_HEAD]
-  cmp H,x10
-  eq 5f
-  mov x12,H
-  mov G,x16
-  mov H,0
-  mov F,StrTag
-  orr F,F,B
-  member_bucket T,x9,F,G,H
-  cache_parents x10,x11,Llookup_read_cache
-  b 9f
-5:
-  mov G,x16
-  mov H,0
-Llookup_bucket:
-  mov F,StrTag
-  orr F,F,B
-  member_bucket T,x9,F,G,H
-9:
-  ldr x9,[S,MEMBER_EPOCH]
-  stp F,G,[T]
-  stp H,x9,[T,16]
-  stp D,x10,[T,32]
-  str x11,[T,48]
-  b Llookup_result
-Llookup_read_cache:
+  bl Lcache_lookup
+  eq Llookup_result
 #endif
   mov G,S
   plus(G,ARRAY_PROTO)

@@ -129,6 +129,8 @@ Linterp_call_generic:
   cmp x13,CollectionNext-CollectionMethods
   b.LO Linterp_collection
   ldur A,[x11,-8]
+  cmp C,NativeOwn
+  b.EQ Linterp_has_own
   cmp C,NativeRef+RegExpExec
   b.EQ Linterp_regexp_exec
   cmp C,NativeRef+ParseInt
@@ -159,6 +161,23 @@ Linterp_call_generic:
 1:
   bl Lmath_number
   b Linterp_native_result
+// In: A = key, x11 = callee frame
+Linterp_has_own:
+  mov B,A
+  ldr A,[x11,FRAME_THIS]
+// In: A = object, B = key, x10 = argc, x11 = callee frame
+Linterp_has_key:
+  stp x10,x11,[sp,-16]!
+  own_key A,B,1f
+  add sp,sp,16
+  cmp D,0
+  cset A,NE
+  add A,A,2
+  add A,A,JS_TAG
+  b Linterp_native_result
+1:
+  ldp x10,x11,[sp],16
+  b Linterp_call_slow
 // A string converts to itself.
 Linterp_string_value:
   mov x16,StrTag>>48
@@ -363,6 +382,8 @@ Linterp_binary_math:
   b.NE Linterp_call_slow
   cmp C,NativeRef+ParseInt
   b.EQ Linterp_parse_radix
+  cmp C,NativeRef+HasOwn
+  b.EQ Linterp_object_has_own
   sub C,C,NativeRef+Pow
   cmp C,Max-Pow
   b.LS 4f
@@ -393,6 +414,9 @@ Linterp_binary_math:
   adr x30,Linterp_native_result
   entry
   b Lbinary_power
+Linterp_object_has_own:
+  ldp B,A,[x11,-16]
+  b Linterp_has_key
 5:
   bl Lto_int32
   mov w9,w0

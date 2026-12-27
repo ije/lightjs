@@ -81,6 +81,11 @@
   ccmp \key,\tmp,2,HS
 .endm
 
+// A primitive cell as a key, like a symbol: the sign bits of Tag+CellBase,
+// negated. The cache keeps a symbol with the bits of StrTag too, as this is
+// how it makes its keys from raw names.
+#define CELL_SIGN 13
+
 .macro member_bucket dst,tmp,key,owner,proto
   eor \dst,\key,\owner,lsr 3
   eor \dst,\dst,\proto,lsr 1
@@ -150,6 +155,75 @@
   ne \miss
   check_parents E,H,F,x12,\miss
 983:
+.endm
+
+// Look for the same key in the first properties of a list.
+// In: \key = symbol or address of a name, D = first property
+// Out: D = property and EQ, or NE
+// Clobbers: E, F
+.macro first_property key
+  mov F,4
+974:
+  cbz D,975f
+  ldr E,[D,PROP_KEY]
+  cmp E,\key
+  eq 976f
+  ldr D,[D,PROP_NEXT]
+  subs F,F,1
+  ne 974b
+975:
+  cmp S,0
+976:
+.endm
+
+// Look for a symbol in the first properties of a local plain object.
+// In: \key = symbol, \object = tagged object
+// Out: D = property and EQ, or NE
+// Clobbers: C, E, F
+.macro first_symbol key,object
+  eor C,\object,OBJECT_TAG
+  sub D,C,S
+  cmp D,SCRIPT_SIZE
+  hs 977f
+  ldp D,E,[C]
+  cbnz E,977f
+  first_property \key
+  b 978f
+977:
+  cmp S,0
+978:
+.endm
+
+// Look for a key in a local object with a layout, or for a symbol in the
+// first properties of a plain one. Can branch to \miss after changing D.
+// In: \object = value, \key = value, not in B, C, D, E, F or G except \key in B
+// Out: D = nonzero if present, 0 if absent
+// Clobbers: C, E, F, G, H, T
+.macro own_key object,key,miss
+  asr E,\key,47
+  cmn E,CELL_SIGN
+  ne 971f
+  first_symbol \key,\object
+  ne \miss
+  b 972f
+971:
+  mov F,StrTag
+  eor F,F,\key
+  lsr E,F,47
+  cbnz E,\miss
+  eor C,\object,OBJECT_TAG
+  sub D,C,S
+  cmp D,SCRIPT_SIZE
+  hs \miss
+  ldr D,[C,OBJ_KIND]
+  lsr E,D,48
+  compare_shape E
+  ne \miss
+  stp \object,\key,[sp,-16]!
+  mov B,F
+  bl Lshape_find
+  ldp \object,\key,[sp],16
+972:
 .endm
 
 // Load the data property of B with key A into A.

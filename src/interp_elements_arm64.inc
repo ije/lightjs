@@ -238,7 +238,11 @@ Linterp_text_get:
   stp x12,x30,[sp,96]
   mov A,x14
   mov B,x13
+  asr x15,x14,47
+  cmn x15,CELL_SIGN
+  b.EQ 1f
   bl Ltext_get
+2:
   mov x23,A
   ldp x2,x3,[sp,16]
   ldp x4,x5,[sp,32]
@@ -248,6 +252,11 @@ Linterp_text_get:
   ldp x12,x30,[sp,96]
   ldp x0,x1,[sp],112
   ret
+1:
+  stp x13,x14,[sp,-16]!
+  bl Lsymbol_get
+  ldp x13,x14,[sp],16
+  b 2b
 // Store to a property of the function that Linterp_set_static recorded.
 // In: x12 = address of the record, x13 = receiver, x14 = value
 // Out: EQ if the value is stored, or NE

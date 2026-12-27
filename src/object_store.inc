@@ -165,7 +165,19 @@ Lset_plain:
 Lset_member:
   ldr E,[S,MEMBER_TABLE]
   cbz E,Lset_property_receiver
+  asr E,B,47
+  cmn E,CELL_SIGN
+  ne 2f
+  mov x9,C
+  first_symbol B,x9
+  mov C,x9
+  ne Lset_property_receiver
+  mov E,D
+  and D,C,0xffffffffffff
+  b 3f
+2:
   own_member Lset_property_receiver
+3:
   ldr G,[E,24]
   orr G,G,ENUMERABLE+CONFIG
   cmp G,WRITABLE+ENUMERABLE+CONFIG
@@ -207,6 +219,18 @@ Lset_property_receiver:
   mask(F,ACCESSOR+WRITABLE)
   cmp F,ACCESSOR
   ne 1f
+#ifdef __aarch64__
+  and x16,R,0xffffffffffff
+  cmp x16,C
+  ne 4f
+  cache_member_key 4f
+  ldr G,[S,REALM_ROOT]
+  cmp G,S
+  ne 4f
+  mov x16,R
+  bl Lcache_lookup
+4:
+#endif
   ld(F,D,PROP_SETTER)
   imm(B,Tag)
   cmp F,B
