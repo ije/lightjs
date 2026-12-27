@@ -1,25 +1,27 @@
 // Trace the work list. Weak containers have a flagged size word. Their
 // weak fields are handled after tracing and they link through [72].
-Lpool_drain:
+// The copied pool is at DATA. The addresses in it are those of the pool.
+.macro pool_drain words,data=C,name=
+Lpool_drain\name:
 #ifdef __aarch64__
   entry
 #endif
   keep(P,K)
-Lpool_drain_next:
+Lpool_drain_next\name:
   cmp R,F
-  hs Lpool_drain_done
+  hs Lpool_drain_done\name
   // Visit children before siblings to keep nearby allocations hot.
 #ifdef __aarch64__
   ldr A,[F,-8]!
   ldrb wb,[A]
   and B,B,127
   sub A,A,E
-  add A,C,A,lsl 3
-Lpool_drain_ready:
+  add A,\data,A,lsl 3
+Lpool_drain_ready\name:
   cmp B,127
   ne 3f
   ldr B,[A]
-  tbnz B,63,Lweak_found
+  tbnz B,63,Lweak_found\name
 3:
   add J,J,B,lsl 3
   // Skip a four-word header only if it has no other pool references.
@@ -38,12 +40,19 @@ Lpool_drain_ready:
   b.LO 41f
   add x9,A,32
   and x11,x11,0x7fffffffffff
+.ifnc \data,C
+  sub x13,x9,\data
+  add x13,x13,C
+  cmp x9,B
+  ccmp x11,x13,0,LO
+.else
   cmp x9,B
   ccmp x11,x9,0,LO
+.endif
   ccmp x11,C,0,NE
   b.HS 41f
   cmp x9,B
-  b.EQ Lpool_drain_next
+  b.EQ Lpool_drain_next\name
   mov A,x9
 41:
   // Trace field pairs together. Queue the second and descend into the
@@ -67,20 +76,21 @@ Lpool_drain_ready:
   str x10,[F],8
   // Fetch the queued child while tracing its sibling.
   sub x10,x10,E
-  prfm pldl1keep,[C,x10,lsl 3]
+  prfm pldl1keep,[\data,x10,lsl 3]
 42:
   cmp x9,D
-  hs Lpool_drain_next
+  hs Lpool_drain_next\name
   add x9,E,x9,lsr 3
   ldrb w11,[x9]
   cbz x11,43f
-  tbnz x11,7,Lpool_drain_next
+  tbnz x11,7,Lpool_drain_next\name
   orr x12,x11,128
   strb w12,[x9]
   // The first child already has a decoded address and size.
   and A,x13,-8
+  in_copy A,\data
   mov B,x11
-  b Lpool_drain_ready
+  b Lpool_drain_ready\name
 43:
 #else
   minus(F,8)
@@ -90,12 +100,12 @@ Lpool_drain_ready:
   minus(A,E)
   shlq(A,3)
   plus(A,C)
-Lpool_drain_ready:
+Lpool_drain_ready\name:
   cmp B,127
   ne 3f
   ld(B,A,0)
   cmp B,0
-  negv Lweak_found
+  negv Lweak_found\name
 3:
   shlq(B,3)
   plus(J,B)
@@ -124,7 +134,7 @@ Lpool_drain_ready:
 40:
   add A,32
   cmp A,B
-  je Lpool_drain_next
+  je Lpool_drain_next\name
   // For field pairs, queue the second child and trace the first directly.
   lea G,[A+16]
   cmp G,B
@@ -152,23 +162,23 @@ Lpool_drain_ready:
   shr G,17
   sub G,C
   cmp G,D
-  jae Lpool_drain_next
+  jae Lpool_drain_next\name
   shr G,3
   lea H,[E+G]
   movzx dp,byte ptr [H]
   test P,P
   jz 41f
   cmp P,128
-  jae Lpool_drain_next
+  jae Lpool_drain_next\name
   or byte ptr [H],128
   mov B,P
   lea A,[C+G*8]
-  jmp Lpool_drain_ready
+  jmp Lpool_drain_ready\name
 41:
 #endif
-  invoke(Lpool_words)
-  jump Lpool_drain_next
-Lpool_drain_done:
+  invoke(Lpool_\words)
+  jump Lpool_drain_next\name
+Lpool_drain_done\name:
   take(P,K)
 #ifdef __aarch64__
   leave
@@ -176,22 +186,23 @@ Lpool_drain_done:
   ret
 #endif
 // B = flagged size word of the block at A.
-Lweak_found:
+Lweak_found\name:
   mov G,B
   shrq(G,61)
   cmp G,WEAK_WAITING
-  eq Lweak_waiting
+  eq Lweak_waiting\name
   // Weak records are opaque. Containers trace their strong fields.
   mov G,B
   shlq(G,1)
   shlq(B,3)
   cmp G,0
-  negv Lpool_drain_next
+  negv Lpool_drain_next\name
   plus(J,B)
   plus(A,8)
   mov K,A
   ld(G,K,8)
   imm(B,56)
+.ifc \data,C
   cmp G,WasmGcMarker
   eq 1f
   cmp G,WasmModule
@@ -205,6 +216,7 @@ Lweak_found:
   st(K,S,WASM_FOUND)
   jump 4f
 2:
+.endif
   ld(H,S,POOL_WEAK)
   st(H,K,72)
   st(K,S,POOL_WEAK)
@@ -218,22 +230,27 @@ Lweak_found:
   // A WeakRef created or read in the current job keeps its target.
   imm(B,32)
   ld(G,K,40)
+.ifc \data,C
   ld(H,S,REALM_ROOT)
   ld(H,H,WEAK_EPOCH)
+.else
+  // js_copy_begin stored that of the root realm.
+  ld(H,S,WEAK_EPOCH)
+.endif
   cmp G,H
   ne 4f
   imm(B,40)
 4:
   plus(B,K)
-  invoke(Lpool_words)
+  invoke(Lpool_\words)
   ld(G,K,8)
   cmp G,FinalCtor
-  ne Lpool_drain_next
+  ne Lpool_drain_next\name
   // Registry cells are kept with their held values.
   ld(P,K,40)
 5:
   cmp P,0
-  eq Lpool_drain_next
+  eq Lpool_drain_next\name
   plus(J,48)
   mov G,P
   invoke(Lweak_block)
@@ -242,22 +259,23 @@ Lweak_found:
   eq 6f
   put(h,G,0)
 6:
+  in_copy P,\data
   mov A,P
   plus(A,16)
   mov B,A
   plus(B,8)
-  invoke(Lpool_words)
+  invoke(Lpool_\words)
   ld(P,P,0)
   jump 5b
 
 // Weak map entries wait for the key at A. Restore its first word and tag,
 // queue the values, then trace the key itself.
-Lweak_waiting:
+Lweak_waiting\name:
   mov K,B
   shlq(K,3)
   shrq(K,35)
   shlq(K,3)
-  plus(K,C)
+  plus(K,\data)
   ld(G,K,COLLECTION_SAVED)
   st(G,A,0)
   shlq(B,32)
@@ -269,7 +287,7 @@ Lweak_waiting:
   imm(B,127)
 1:
   mov G,A
-  minus(G,C)
+  minus(G,\data)
   shrq(G,3)
   plus(G,E)
   mov H,B
@@ -283,11 +301,13 @@ Lweak_waiting:
   plus(A,COLLECTION_VALUE)
   mov B,A
   plus(B,8)
-  invoke(Lpool_words)
+  invoke(Lpool_\words)
   mov K,P
   jnz(K,2b)
   take(A,B)
-  jump Lpool_drain_ready
+  jump Lpool_drain_ready\name
+.endm
+pool_drain words
 
 // G is a value or address. Return the tag address of its pool allocation
 // in G and the tag in H. Outside the pool G is 0 and H is 128.

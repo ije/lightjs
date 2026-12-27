@@ -33,3 +33,6 @@ Lcollect:
 #include "gc_drain.inc"
 #include "gc_sweep.inc"
 #include "gc_trim.inc"
+#if POOL_WORKERS
+#include "gc_copy_arm64.inc"
+#endif

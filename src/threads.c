@@ -382,6 +382,7 @@ int ljs_reject(ljs_script *s, uint64_t id, const char *error) {
 static double idle_time(ljs_script *s, double now) {
   size_t used = *(size_t *)((char *)s + POOL_USED), *seen = (void *)((char *)s + IDLE_USED);
   double *since = (void *)((char *)s + IDLE_SINCE);
+  if (*(size_t *)((char *)s + HEAP_COPY)) used += *(size_t *)((char *)s + GC_OPENED);
   if (used < *seen || used - *seen > GC_IDLE_BYTES || !*since) {
     *seen = used;
     *since = now;

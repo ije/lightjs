@@ -1,14 +1,16 @@
 // The mutator stays stopped. Workers claim roots from the main mark
 // stack and publish one branch each for other workers to take.
-pool_scan shared,8,1
+pool_scan shared,8,1,x17
 
+// In: x17 = pool or its copy. C, D, E, R, F and J are as in Lpool_drain.
+// Clobbers: A, B, G, H, T
 Lpool_parallel:
   entry
   // Pool span and root cursor, then a separate cache line per worker.
   sub sp,sp,128*(POOL_WORKERS+1)
   stp C,D,[sp]
   stp E,R,[sp,16]
-  str F,[sp,32]
+  stp F,x17,[sp,32]
   add x9,sp,128
   add x10,x9,128*POOL_WORKERS
 1:
@@ -24,7 +26,7 @@ Lpool_parallel:
   // remaining stack and its deferred blocks into the main stack.
   ldp C,D,[sp]
   ldp E,R,[sp,16]
-  ldr F,[sp,32]
+  ldp F,x17,[sp,32]
   cmp F,R
   csel F,F,R,HS
   add x9,sp,128
@@ -65,6 +67,7 @@ Lpool_worker:
   add P,P,B,lsl 7
   ldp C,D,[T]
   ldp E,R,[T,16]
+  ldr x17,[T,40]
   // Each MiB holds a range cache, an upward stack (F) and a
   // downward stack (K) for large blocks and weak containers.
   mov S,POOL_BYTES/4
@@ -107,7 +110,7 @@ Lpool_visit:
   cmp B,127
   b.EQ Lpool_defer
   sub A,A,E
-  add A,C,A,lsl 3
+  add A,x17,A,lsl 3
   add J,J,B,lsl 3
   add B,A,B,lsl 3
   // Skip four words only when all are below the pool.
@@ -136,8 +139,8 @@ Lpool_visit:
   ccmp x10,D,2,LO
   b.HS 2f
   // Fetch both children while claiming their mark bytes.
-  prfm pldl1keep,[C,x9]
-  prfm pldl1keep,[C,x10]
+  prfm pldl1keep,[x17,x9]
+  prfm pldl1keep,[x17,x10]
   add x9,E,x9,lsr 3
   add x10,E,x10,lsr 3
   ldrb w11,[x9]

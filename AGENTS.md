@@ -119,6 +119,9 @@ region checks, exits and representation choices.
 - GC allocates in `gc_allocate`. Marking follows `gc_mark` (roots) →
   `gc_drain` (references) → `gc_sweep` (reuse). `gc_trim` gives pages back
   after a spike and while the event loop is idle.
+- On macOS arm64, `gc_copy_arm64` marks a copy-on-write copy of the pool in
+  other threads while the script runs, if that costs little (`copy_pays` in
+  `host.c`). Otherwise the script stops for the mark.
 
 ## Follow a Wasm function
 

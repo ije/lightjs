@@ -784,6 +784,7 @@ double ljs_next_event(ljs_script *s) {
 static size_t realm_bytes(ljs_script *s) {
   uintptr_t linear = WORD(s, POOL_START) + POOL_SPACE;
   size_t bytes = WORD(s, POOL_LIVE) + WORD(s, POOL_USED) + js_wasm_bytes(s);
+  if (WORD(s, HEAP_COPY)) bytes += WORD(s, GC_OPENED);
   return WORD(s, POOL_START) && WORD(s, HEAP) > linear ? bytes + WORD(s, HEAP) - linear : bytes;
 }
 

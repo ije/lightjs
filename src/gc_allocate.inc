@@ -375,8 +375,36 @@ Lpool_refill:
   keep(P,K)
   keep(J,R)
   cmp C,0
+#if POOL_WORKERS
+  b.LT 9f
+  add x9,S,CACHE_PAGE
+  ldr x9,[x9,GC_COPY_AT-CACHE_PAGE]
+  ldr x10,[S,POOL_USED]
+  sub x9,x9,1
+  cmp x9,x10
+  b.LO Lcopy_refill
+Lcopy_opened:
+  cbz C,Lpool_fresh
+  // The next copy needs a complete sweep. js_copy_plan spreads its parts.
+  add x10,S,CACHE_PAGE
+  ldr x9,[x10,GC_SWEEP_AT-CACHE_PAGE]
+  ldr x10,[x10,GC_SWEEP_STEP-CACHE_PAGE]
+  ldr x11,[S,POOL_USED]
+  cbz x10,Lpool_split
+  cmp x11,x9
+  b.LO Lpool_split
+  ldr x11,[S,POOL_SWEEP]
+  cbz x11,Lpool_split
+  add x9,x9,x10
+  add x10,S,CACHE_PAGE
+  str x9,[x10,GC_SWEEP_AT-CACHE_PAGE]
+  stp C,D,[sp,-16]!
+  bl Lsweep_ahead
+  ldp C,D,[sp],16
+#else
   eq 1f
   negv 9f
+#endif
 Lpool_split:
   // Clear reclaimed space on demand. Leave the tail linked so a
   // later large allocation can still take the whole remaining run.
@@ -405,6 +433,34 @@ Lpool_split:
   plus(E,C)
   st(E,S,POOL_USED)
   jump Lpool_open
+#if POOL_WORKERS
+Lcopy_refill:
+  add x9,S,CACHE_PAGE
+  ldr x9,[x9,HEAP_COPY-CACHE_PAGE]
+  cbz x9,1f
+  stp C,D,[sp,-16]!
+  mov A,S
+  system(js_copy_pace)
+  ldp C,D,[sp],16
+  cbz A,Lcopy_opened
+1:
+  cbz C,2f
+  // Link the run again. A mark can move it to another list.
+  ldr x9,[S,POOL_FREE]
+  stp x9,D,[C]
+  str C,[S,POOL_FREE]
+2:
+  ldr x9,[S,POOL_SWEEP]
+  cbz x9,3f
+  bl Lsweep_ahead
+  b 2b
+3:
+  add x9,S,CACHE_PAGE
+  ldr x9,[x9,HEAP_COPY-CACHE_PAGE]
+  cbnz x9,81f
+  bl Lpool_copied
+  b 82f
+#endif
 9:
   imm(A,0)
   st(A,S,POOL_FREE)
@@ -419,6 +475,7 @@ Lpool_split:
   ld(A,S,POOL_START)
   st(A,S,POOL_FRESH)
 1:
+Lpool_fresh:
   ld(A,S,POOL_SWEEP)
   cmp A,0
   ne 6f

@@ -30,6 +30,17 @@
 #define GC_PROBE_CELLS 0x4000
 #define GC_PARALLEL 0x4000000 // share the mark of a pool from this size
 #define GC_RECLAIM 0x800000
+// macOS on ARM64: mark a copy of the pool in other threads from this live size (gc_copy_arm64.inc).
+#define GC_COPY 0x800000
+// struct heap_copy
+#define COPY_SCRIPT 0   // copy of the realm
+#define COPY_START 8    // POOL_START, bytes and tags to mark
+#define COPY_TAGS 24
+#define COPY_DATA 32    // copy of the pool
+#define COPY_ROOTS 40   // from, to and step of each range, then their number
+#define COPY_CODE 56    // word and slot of machine code that keeps the word, then their number
+#define COPY_LIVE 72    // bytes found
+#define COPY_WEAK 80    // weak containers whose entries were traced
 // Release the pages of free runs from this size, and use them again in chunks.
 #define GC_RELEASE 0x10000
 #define GC_CHUNK 0x800000
@@ -480,6 +491,12 @@
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
 #define INTERRUPTED      2       // in the root realm once code has stopped
+#define GC_SWEEP_AT      (CACHE_PAGE + 0xf68)  // POOL_USED at which to sweep the next part ahead
+#define GC_SWEEP_STEP    (CACHE_PAGE + 0xf70)  // bytes between two parts, or zero
+#define GC_COPY_AT       (CACHE_PAGE + 0xf78)  // POOL_USED at which to start or finish the mark of a copy, or zero
+#define GC_COPY_OPENED   (CACHE_PAGE + 0xf80)  // bytes that the script opened during the last one
+#define HEAP_COPY        (CACHE_PAGE + 0xf88)  // struct heap_copy while threads mark a copy of the pool, or zero
+#define FULL_LIVE        (CACHE_PAGE + 0xf90)  // POOL_LIVE after the last mark that stopped the script
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
 #define REALM_STATE      (CACHE_PAGE + 0xfa8)  // zero, or one of these for a shadow realm
@@ -965,6 +982,7 @@
 // guest heap, and heads the instance list. The interned type groups of all
 // realms are in the record of the root realm.
 #define WASM_STATE_SIZE (TypeBuckets + TypeBucketBytes)
+#define GcBase 112         // guest heap, or zero
 #define MapItems 0      // mappings sorted by address
 #define MapCount 8
 #define MapLow 24       // bounds of all mappings
@@ -1074,7 +1092,6 @@ _\name:
 #define GcLimit 88         // heap size that calls for a full collection
 #define GcFound 96         // marked objects and mappings to trace
 #define MapFound 104
-#define GcBase 112
 #define GcMarks 120
 #define GcLive 128         // bytes of guest objects marked by the JS collector
 #define GcPinned 136

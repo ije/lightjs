@@ -1,6 +1,7 @@
 // Accept raw, tagged and interior pointers. Only the first word of an
 // allocation has a size byte. The work list has one entry per live block.
-.macro pool_scan name,step,shared=0
+// DATA is the address of the pool or of its copy. C is always that of the pool.
+.macro pool_scan name,step,shared=0,data=C
 Lpool_\name:
 #ifdef __aarch64__
 .if \step == 1
@@ -72,7 +73,7 @@ Lpool_\name:
   // Aligned scans are outside this pool or inside one live block.
   // Its own interior links (such as inline array data) are already live.
   sub x12,G,E
-  add x12,C,x12,lsl 3
+  add x12,\data,x12,lsl 3
   cmp x12,A
   ccmp x12,x16,2,HS
   lo 1b
@@ -111,7 +112,7 @@ Lpool_\name:
   cmp x12,127
   ne 8f
   sub x12,G,E
-  ldr x12,[C,x12,lsl 3]
+  ldr x12,[\data,x12,lsl 3]
   mov w12,w12
 8:
   sub H,x9,G
@@ -263,6 +264,7 @@ pool_scan packed,1
 pool_scan words,8
 
 #if POOL_WORKERS
+pool_scan copy,8,0,x17
 #include "gc_parallel_mark_arm64.inc"
 #endif
 
@@ -282,6 +284,28 @@ pool_scan words,8
   ld(C,S,REALM_ROOT)
   st(A,C,FORIN_CLEAN)
   st(A,C,FORIN_CLEAN+8)
+.endm
+
+// Forget the free space. The sweep finds it again. Sets A to zero.
+.macro pool_close
+  pool_forget
+  st(A,S,POOL_SMALL)
+  st(A,S,POOL_LARGE)
+  st(A,S,POOL_LARGE_END)
+  st(A,S,POOL_TOP)
+  st(A,S,POOL_END)
+  st(A,S,POOL_FREE)
+  st(A,S,POOL_COLD)
+  // The header is a root. An old gap would keep the first new cell alive.
+  st(A,S,POOL_GAP)
+#ifdef __aarch64__
+  clear_instance_runs
+#endif
+#ifdef YOUNG_BYTES
+  st(A,S,YOUNG_START)
+  st(A,S,YOUNG_TOP)
+  st(A,S,YOUNG_END)
+#endif
 .endm
 
 // Branch if the current mark has not reached the shadow realm REG.
@@ -786,6 +810,10 @@ Lpool_probe:
 // Preserves: S, R
 Lpool_collect:
   entry
+#if POOL_WORKERS
+  bl Lpool_copied
+  cbnz A,Lreturn_value
+#endif
   ld(K,S,REALM_ROOT)
   ld(A,K,REALM_NEXT)
   jz(A,Lcollect_last)
@@ -839,9 +867,109 @@ Lsweep_rest:
   invoke(Lpool_sweep)
   jump 1b
 
+// Make the address REG point into the copy at DATA.
+.macro in_copy reg,data
+.ifnc \data,C
+  add \reg,\reg,\data
+  sub \reg,\reg,C
+.endif
+.endm
+
+// A weak map entry with a live key keeps its value. Other entries wait on
+// their key: its block gets a size word that names the entry, and the
+// drain traces the value when it reaches the key. Each entry is visited
+// once, so chains cost linear time.
+// In: K = first container, T = first one that was visited before
+// Out: T = K
+// Clobbers: A, B, G, H, P, K
+.macro pool_ephemerons words,data=C
+  keep(K,T)
+2:
+  ld(G,K,8)
+  cmp G,WeakMapCtor
+  ne 5f
+  mov P,K
+  plus(P,COLLECTION_HEAD)
+3:
+  ld(P,P,COLLECTION_NEXT)
+  cmp P,0
+  eq 5f
+  in_copy P,\data
+  ld(G,P,COLLECTION_KEY)
+  invoke(Lweak_block)
+  cmp H,128
+  lo 4f
+  mov A,P
+  plus(A,COLLECTION_VALUE)
+  mov B,A
+  plus(B,8)
+  invoke(Lpool_\words)
+  jump 3b
+4:
+  mov A,G
+  minus(A,E)
+  shlq(A,3)
+  plus(A,\data)
+  ld(B,A,0)
+  imm(T,0)
+  cmp H,127
+  ne 41f
+  mov T,B
+  shrq(T,61)
+  cmp T,WEAK_WAITING
+  eq 42f
+  mov H,B
+  shlq(H,32)
+  shrq(H,32)
+  imm(T,1)
+41:
+  st(B,P,COLLECTION_SAVED)
+  st(T,P,COLLECTION_PREV)
+  // Bits 32 to 60 hold the entry offset in words.
+  mov B,P
+  minus(B,\data)
+  shlq(B,29)
+  bits(H,B)
+  imm(B,WEAK_WAITING)
+  shlq(B,61)
+  bits(H,B)
+  st(H,A,0)
+  imm(A,127)
+  put(a,G,0)
+  jump 3b
+42:
+  // Another entry already waits for this key.
+  shlq(B,3)
+  shrq(B,35)
+  shlq(B,3)
+  plus(B,\data)
+  ld(A,B,COLLECTION_PREV)
+  mov T,A
+  mask(T,1)
+  minus(A,T)
+  st(A,P,COLLECTION_PREV)
+  bits(T,P)
+  st(T,B,COLLECTION_PREV)
+  jump 3b
+5:
+  ld(K,K,72)
+  ld(T,SP,8)
+  cmp K,T
+  ne 2b
+  take(T,K)
+.endm
+
 // Mark everything reachable and start a lazy sweep.
 Lpool_mark:
   entry
+#if POOL_WORKERS
+  add x9,S,CACHE_PAGE
+  ldr x9,[x9,HEAP_COPY-CACHE_PAGE]
+  cbz x9,1f
+  mov A,S
+  system(js_copy_drop)
+1:
+#endif
   mark_ticks A
   ld(B,S,GC_CLOCK)
   st(A,S,GC_CLOCK)
@@ -849,25 +977,8 @@ Lpool_mark:
   st(A,S,GC_TICKS)
   ld(A,S,POOL_USED)
   st(A,S,GC_OPENED)
-  pool_forget
-  st(A,S,POOL_SMALL)
-  st(A,S,POOL_LARGE)
-  st(A,S,POOL_LARGE_END)
-  st(A,S,POOL_TOP)
-  st(A,S,POOL_END)
-  st(A,S,POOL_FREE)
-  st(A,S,POOL_COLD)
+  pool_close
   st(A,S,POOL_USED)
-  // The header is a root. An old gap would keep the first new cell alive.
-  st(A,S,POOL_GAP)
-#ifdef __aarch64__
-  clear_instance_runs
-#endif
-#ifdef YOUNG_BYTES
-  st(A,S,YOUNG_START)
-  st(A,S,YOUNG_TOP)
-  st(A,S,YOUNG_END)
-#endif
   ld(A,S,REALM_ROOT)
   ld(A,A,REALM_NEXT)
   jz(A,1f)
@@ -898,14 +1009,11 @@ Lpool_mark:
 7:
   cmp R,F
   b.HS 1f
+  mov x17,C
   bl Lpool_parallel
 #endif
 1:
   imm(T,0)
-  // A weak map entry with a live key keeps its value. Other entries wait on
-  // their key: its block gets a size word that names the entry, and the
-  // drain traces the value when it reaches the key. Each entry is visited
-  // once, so chains cost linear time.
 1:
   keep(T,T)
 11:
@@ -919,79 +1027,7 @@ Lpool_mark:
   ld(K,S,POOL_WEAK)
   cmp K,T
   eq 6f
-  keep(K,T)
-2:
-  ld(G,K,8)
-  cmp G,WeakMapCtor
-  ne 5f
-  mov P,K
-  plus(P,COLLECTION_HEAD)
-3:
-  ld(P,P,COLLECTION_NEXT)
-  cmp P,0
-  eq 5f
-  ld(G,P,COLLECTION_KEY)
-  invoke(Lweak_block)
-  cmp H,128
-  lo 4f
-  mov A,P
-  plus(A,COLLECTION_VALUE)
-  mov B,A
-  plus(B,8)
-  invoke(Lpool_words)
-  jump 3b
-4:
-  mov A,G
-  minus(A,E)
-  shlq(A,3)
-  plus(A,C)
-  ld(B,A,0)
-  imm(T,0)
-  cmp H,127
-  ne 41f
-  mov T,B
-  shrq(T,61)
-  cmp T,WEAK_WAITING
-  eq 42f
-  mov H,B
-  shlq(H,32)
-  shrq(H,32)
-  imm(T,1)
-41:
-  st(B,P,COLLECTION_SAVED)
-  st(T,P,COLLECTION_PREV)
-  // Bits 32 to 60 hold the entry offset in words.
-  mov B,P
-  minus(B,C)
-  shlq(B,29)
-  bits(H,B)
-  imm(B,WEAK_WAITING)
-  shlq(B,61)
-  bits(H,B)
-  st(H,A,0)
-  imm(A,127)
-  put(a,G,0)
-  jump 3b
-42:
-  // Another entry already waits for this key.
-  shlq(B,3)
-  shrq(B,35)
-  shlq(B,3)
-  plus(B,C)
-  ld(A,B,COLLECTION_PREV)
-  mov T,A
-  mask(T,1)
-  minus(A,T)
-  st(A,P,COLLECTION_PREV)
-  bits(T,P)
-  st(T,B,COLLECTION_PREV)
-  jump 3b
-5:
-  ld(K,K,72)
-  ld(T,SP,8)
-  cmp K,T
-  ne 2b
-  take(T,K)
+  pool_ephemerons words
   jump 1b
 6:
   // This pool is marked. Continue with a shadow realm that it refers to.
@@ -1007,6 +1043,11 @@ Lpool_mark:
   ld(T,S,POOL_WEAK)
   jump 1b
 6:
+#if POOL_WORKERS
+  add x9,S,CACHE_PAGE
+  str J,[x9,FULL_LIVE-CACHE_PAGE]
+Lpool_marked:
+#endif
   // Drop dead weak entries, targets and tokens. Keep live entries.
   ld(K,S,POOL_WEAK)
 Lpool_weak_list:
@@ -1299,6 +1340,12 @@ Lpool_mark_done:
   mov J,A
 4:
   st(J,S,POOL_BUDGET)
+#if POOL_WORKERS
+  keep(C,E)
+  mov A,S
+  system(js_copy_plan)
+  take(C,E)
+#endif
   // Keep the stack pointer until the handler has cleared the stack.
   ld(A,S,POOL_STATE)
   cmp A,POOL_TIGHT
