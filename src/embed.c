@@ -969,8 +969,9 @@ ljs_script *ljs_new_realm(ljs_script *s, const char *prelude) {
 void ljs_gc(ljs_script *s) {
   if (!ready(s)) return;
   // A collection can free other realms, so read the link after it.
+  // A realm that was stopped before its first script ran has no pool.
   for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT))
-    transfer(s, &(struct command){.body = collect, .script = r, .quiet = 1});
+    if (WORD(r, POOL_START)) transfer(s, &(struct command){.body = collect, .script = r, .quiet = 1});
 }
 
 size_t ljs_heap_bytes(ljs_script *s) {

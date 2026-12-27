@@ -1548,6 +1548,9 @@ static void interrupts(void) {
   // Another realm, and a call into it.
   ljs_script *page = ljs_new_realm(s, "function sum(n) { let t = 0; for (let i = 0; i < n; i++) t += i; return t }");
   endless(s, page, "for (;;);");
+  char near[200];
+  snprintf(near, sizeof near, "var near = Array.from({length: 4096}, (_, i) => (%zu + (i - 2048) * 2 ** 26) * 5e-324)", (size_t)s);
+  CHECK(!eval(s, near, NULL));
   // A nested entry stops the outer one too, even if the host resumes it.
   CHECK(eval(s, "try { host(1); ran = 1 } catch { ran = 2 } finally { ran = 3 }", &out) == LJS_HOST);
   CHECK(ljs_call(page, "sum", &NUMBER(3), 1, &out) == LJS_OK);
@@ -1555,6 +1558,7 @@ static void interrupts(void) {
   CHECK(!pthread_create(&t, NULL, watchdog, s));
   CHECK(eval(page, "for (;;);", &out) == LJS_INTERRUPTED);
   pthread_join(t, NULL);
+  // Numbers with the bits of addresses keep the realm that did not start, which has no pool to collect.
   CHECK(ljs_call(page, "sum", &NUMBER(3), 1, &out) == LJS_INTERRUPTED && !ljs_new_realm(s, "1"));
   ljs_gc(s);
   CHECK(ljs_resume(s, &NUMBER(1), &out) == LJS_INTERRUPTED && ljs_resume(s, NULL, &out) == LJS_INVALID);
