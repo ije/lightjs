@@ -2399,11 +2399,11 @@ _\name:
 #define AsyncFnCtor 1833
 #define AsyncGenFnCtor 1834
 #define NativeHasInstance 1835
-#define FinalCtor 812
+#define FinalCtor 828
 #define FinalRegister 1837
 #define FinalUnregister 1838
-#define FnPrototype 1839
-#define ShadowCtor 816
+#define FnPrototype 1840
+#define ShadowCtor 815
 #define ShadowEvaluate 1841
 #define ShadowImport 1842
 #define ShadowSyntax 1843
@@ -2415,7 +2415,7 @@ _\name:
 #define AsyncIterDispose 1849
 #define AbstractModuleCtor 1850
 #define AbstractModuleTag 1851
-#define SyncIteratorStep 1852
+#define SyncIteratorStep 1836
 #define WasmInstance 1854
 #define WasmTable 1856
 #define WasmGlobal 1857

@@ -171,7 +171,7 @@ async function run() {
       for (const mode of modes) {
         const body = mode === 'strict' ?
           Buffer.concat([source.subarray(0, hashbang), strict, source.subarray(hashbang)]) : source
-        if (Math.max(body.length, prefix.length) > 8 * 1024 * 1024) {
+        if (Math.max(body.length, prefix.length) > 32 * 1024 * 1024) {
           report(mode, phase, 'unsupported input')
           continue
         }

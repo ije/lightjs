@@ -26,7 +26,9 @@ enum {
 typedef struct ljs_script ljs_script;
 typedef struct ljs_shared ljs_shared;
 
-#define LJS_MAX_SOURCE (8 * 1024 * 1024)
+// Bytes of source in one script. The code of a script can reach the limit
+// of the memory first, so a smaller one can give LJS_LIMIT too.
+#define LJS_MAX_SOURCE (32 * 1024 * 1024)
 
 typedef struct {
   // A loader may return a named record with NULL source for an opaque

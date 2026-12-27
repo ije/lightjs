@@ -1100,6 +1100,18 @@ static void scripts(void) {
   }
   ljs_value script = {LJS_SCRIPT, 0, 0, "1", 1};
   CHECK(ljs_call(s, "run", &script, 1, &out) == LJS_INVALID);
+  // A script larger than most bundles, and one over the limit.
+  size_t size = 0, room = 12 << 20;
+  char *big = malloc(LJS_MAX_SOURCE + 1);
+  for (int i = 0; size < room; i++)
+    size += sprintf(big + size, "function f%d(a) { return {a, b: [a * %d], text: 'value %d'} }\n", i, i, i);
+  size += sprintf(big + size, "f1000(2).b[0]");
+  CHECK(!ljs_eval(s, "app:big", big, size, &out) && is_number(out, 2000));
+  CHECK(ljs_eval(s, "app:big", big, LJS_MAX_SOURCE + 1, &out) == LJS_LIMIT);
+  free(big);
+  // Methods that share the range of their ids with constructors have only their own properties.
+  static const char own[] = "[Map.prototype.set, Set.prototype.isSubsetOf, ShadowRealm.prototype.evaluate].every(f => Reflect.ownKeys(f).length == 2)";
+  CHECK(!ljs_eval(s, "app:own", own, sizeof own - 1, &out) && out.type == LJS_BOOLEAN && out.number == 1);
   ljs_free(s);
 }
 
