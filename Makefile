@@ -24,7 +24,7 @@ endif
 BUILD = $(CC) $(TARGET) $(CPPFLAGS)
 COMPILE = $(BUILD) -MMD -MP -c $< -o $@
 
-.PHONY: all test262 bench api
+.PHONY: all test262 bench api fuzz
 all: $(LIB)
 
 $(OUT):
@@ -59,10 +59,13 @@ $(OUT)/bench: tests/bench.c $(LIB)
 $(OUT)/api: tests/api.c $(LIB)
 	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(OUT)/fuzz: tests/fuzz.c $(LIB)
+	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(OUT)/test262: tests/test262.c $(OUT)/engine_test262.o $(HOST)
 	$(BUILD) -DLJS_TEST262 $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-bench test262: %: $(OUT)/%
+bench fuzz test262: %: $(OUT)/%
 	@$(NODE) tests/$@.mjs
 
 api: $(OUT)/api

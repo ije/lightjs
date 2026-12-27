@@ -150,6 +150,9 @@ On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
   With `TEST262_DEBUG=1` it runs debug code. Do this after a change of the parser, codegen or `debug.c`.
 - After a change of object layouts, property records or frames, check `inspect.c` with `make api`.
 - `make api` tests the host API for long-lived scripts.
+- `make fuzz` compares random programs with V8 in Node.js for `FUZZ_SECONDS` (30) in `FUZZ_JOBS` (4).
+  It writes reduced failures to `build/fuzz`. Repeat one with `node tests/fuzz.mjs numbers:1234`.
+  Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code.
 - Run `make bench` before and after performance changes on the same CPU.
   After building, run the V8 subset with `node tests/bench.mjs v8-v7`.
 - Verify generated tables manually. Make does not rebuild them.
