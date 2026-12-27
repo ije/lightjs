@@ -1,0 +1,79 @@
+name: CI
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos, arch: arm64, runner: macos-26 }
+          - { os: macos, arch: x64, runner: macos-26-intel }
+          - { os: linux, arch: arm64, runner: ubuntu-26.04-arm }
+          - { os: linux, arch: x64, runner: ubuntu-26.04 }
+          - os: windows
+            arch: arm64
+            runner: windows-11-arm
+            llvm: aarch64
+            sha256: 229e7ee3a76c1a8a1814691508bbd1671976262f7b63b9c260aeac3bad047bc6
+          - os: windows
+            arch: x64
+            runner: windows-2025
+            llvm: x86_64
+            sha256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      MAKE: ${{ matrix.os == 'windows' && 'mingw32-make' || 'make' }}
+      EXE: ${{ matrix.os == 'windows' && '.exe' || '' }}
+      TEST262_JOBS: 3
+    steps:
+      # Test262 depends on the line endings of its files.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: tc39/test262
+          ref: 3bdf15a6e251c469fea90cc613486b84272785a7
+          path: tests/TEST262
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Test262 uses old names of time zones.
+      - name: Install time zones
+        if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y tzdata-legacy
+
+      - name: Install llvm-mingw
+        if: matrix.os == 'windows'
+        env:
+          NAME: llvm-mingw-20261215-ucrt-${{ matrix.llvm }}
+        run: |
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          curl -fsSLO --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$NAME.zip"
+          echo "${{ matrix.sha256 }} *$NAME.zip" | sha256sum -c
+          unzip -q "$NAME.zip"
+          cygpath -w "$PWD/$NAME/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: $MAKE -j3 all "build/$ARCH/api$EXE" "build/$ARCH/test262$EXE"
+      - name: Test the host API
+        run: $MAKE api
+      # Windows has old time zones and an inexact expm1, which intl402 and staging test.
+      - name: Test262
+        if: ${{ !cancelled() }}
+        run: node tests/test262.mjs ${{ matrix.os == 'windows' && 'annexB built-ins harness language' || '' }}

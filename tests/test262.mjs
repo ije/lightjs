@@ -13,7 +13,7 @@ const root = join(checkout, 'test')
 const groups = process.argv.slice(2)
 
 if (!existsSync(root)) {
-  execFileSync('git', ['clone', '--depth', '1', 'https://github.com/tc39/test262.git', checkout], { stdio: 'inherit' })
+  execFileSync('git', ['clone', '--depth', '1', '-c', 'core.autocrlf=false', 'https://github.com/tc39/test262.git', checkout], { stdio: 'inherit' })
 }
 
 const files = new Set()
