@@ -107,7 +107,7 @@ Lflow_target:
   push A
   mov B,LB_SIZE
   call Lflow_reserve
-  pop [C+LB_PC]
+  pop qword ptr [C+LB_PC]
   pop D
   mov [D+LB_NEXT],C
   mov qword ptr [C+LB_PREDS],2
@@ -192,7 +192,7 @@ Lflow_arrive:
   dec G
   jns 3b
   mov A,[R+FL_FRAME]
-  pop [A+FR_AFTER]
+  pop qword ptr [A+FR_AFTER]
   cmp qword ptr [E+LB_PREDS],1
   jne 9f
   cmp qword ptr [E+LB_HEADER],0

@@ -621,7 +621,7 @@ Lflow_op_forward:
   call Lflow_push
   mov K,[R+FT_C]
   mov G,[R+FT_E]
-  pop [G+FR_ARGC]
+  pop qword ptr [G+FR_ARGC]
   mov H,[G+FR_DESC]
   mov qword ptr [G+FR_KIND],FRAME_CALL
   mov A,[R+FT_F]

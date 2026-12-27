@@ -491,7 +491,7 @@ Lflow_empty:
   push D
   reserve_cell 3f
 2:
-  pop [C+OBJ_KIND]
+  pop qword ptr [C+OBJ_KIND]
   pop B
   mov qword ptr [C+OBJ_HEAD],0
   mov [C+PROTO],A
