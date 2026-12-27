@@ -1486,11 +1486,12 @@ static void leftovers(void) {
     "parseFloat(i / 3)", "parseInt(i * 1e30)", "Symbol(i / 3)", "JSON.parse(i / 4)", "new SuppressedError(1, 2, i / 3)",
     "new Error('x').stack",
     "/(\\d)/.exec('xyz' + i) && RegExp.$1", "/(y+)/.exec('x'.repeat(500) + 'y') && RegExp.leftContext + RegExp.$1 + RegExp.$2",
+    "date.formatToParts(i * 1e8)", "date.formatRange(i * 1e8, i * 1e8 + 5e9)", "relative.format(i % 99, 'day')",
   };
   char text[300];
   for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
-    ljs_script *s = start("var last");
-    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(200000); 0", forms[i]);
+    ljs_script *s = start("var last, date = new Intl.DateTimeFormat('en'), relative = new Intl.RelativeTimeFormat('en')");
+    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(%d); 0", forms[i], strstr(forms[i], "date.") ? 50000 : 200000);
     CHECK(!eval(s, text, NULL));
     ljs_gc(s);
     CHECK(ljs_heap_bytes(s) < 1 << 20);
