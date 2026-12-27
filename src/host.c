@@ -38,10 +38,10 @@
 
 // Values hold addresses in 47 bits. Linux on ARM64 maps from the top of a
 // larger space unless the hint names a free range, so walk hints below the limit.
-// macOS on x64 maps at low addresses. The collector takes small numbers for those
-// and keeps dead realms.
+// x64 maps at low addresses on macOS and at 0x7fff00000000 on Linux. The collector
+// takes small numbers for those and keeps what is dead.
 static void *map_pages(size_t size, int prot, int flags) {
-#if (defined(__linux__) && defined(__aarch64__)) || (defined(__APPLE__) && defined(__x86_64__))
+#if defined(__linux__) || (defined(__APPLE__) && defined(__x86_64__))
   static uintptr_t cursor;
   // Start at an address that follows the layout of the process.
   const uintptr_t low = ((uintptr_t)1 << 44) + (((uintptr_t)&cursor >> 12 & 0xfff) << 32);
@@ -1261,6 +1261,11 @@ static void free_code(ljs_script *s) {
   js_free_records(*records);
   *records = NULL;
 #endif
+#ifdef __x86_64__
+  void **sites = (void *)((char *)s + CACHE_SITES);
+  free(*sites);
+  *sites = NULL;
+#endif
   void **workspace = (void *)((char *)s + ARENA_CACHE);
   if (*workspace) {
     munmap(*workspace, ARENA_SIZE);
@@ -1373,6 +1378,32 @@ static void realm_blocks(struct realm_trace *t, ljs_script *s) {
 #define REALM_CALL ENGINE_ABI __attribute__((visibility("hidden"), force_align_arg_pointer))
 #else
 #define REALM_CALL ENGINE_ABI __attribute__((visibility("hidden")))
+#endif
+
+#ifdef __x86_64__
+// Caches in bytecode that hold the property list of one object.
+struct cache_sites {
+  size_t count;
+  uintptr_t at[0x10000];
+};
+
+// Clear these caches in all realms of the group. A mark of one frees the code of others.
+REALM_CALL void js_forget_sites(ljs_script *s) {
+  for (s = *(ljs_script **)((char *)s + REALM_ROOT); s; s = *(ljs_script **)((char *)s + REALM_NEXT)) {
+    struct cache_sites *sites = *(void **)((char *)s + CACHE_SITES);
+    if (!sites) continue;
+    for (size_t i = 0; i < sites->count; i++) memset((char *)sites->at[i] + 16, 0, 32);
+    sites->count = 0;
+  }
+}
+
+REALM_CALL void js_cache_site(ljs_script *s, uintptr_t at) {
+  struct cache_sites **sites = (void *)((char *)s + CACHE_SITES);
+  if (!*sites && !(*sites = calloc(1, sizeof **sites))) return;
+  // The caller still uses the entry at AT.
+  if ((*sites)->count == sizeof (*sites)->at / sizeof *(*sites)->at) js_forget_sites(s);
+  (*sites)->at[(*sites)->count++] = at;
+}
 #endif
 
 #if POOL_WORKERS

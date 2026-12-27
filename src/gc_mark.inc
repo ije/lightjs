@@ -288,6 +288,10 @@ pool_scan copy,8,0,x17
 
 // Forget the free space. The sweep finds it again. Sets A to zero.
 .macro pool_close
+#ifdef __x86_64__
+  mov A,S
+  system(js_forget_sites)
+#endif
   pool_forget
   st(A,S,POOL_SMALL)
   st(A,S,POOL_LARGE)

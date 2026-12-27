@@ -545,6 +545,24 @@ Linterp_learn_field:
   add J,IC_SET
   jmp Linterp_dispatch
 
+// End to fill the cache at J. The next collection clears a cache with the
+// properties of one object, which would keep that object alive.
+// Clobbers: all but D, P, K, J, S and R
+.macro cache_epoch
+  mov T,[S+MEMBER_EPOCH]
+  cmp T,[J+40]
+  je 980f
+  mov [J+40],T
+  cmp qword ptr [J+16],0
+  je 980f
+  keep(D,D)
+  mov B,J
+  mov A,S
+  system(js_cache_site)
+  take(D,D)
+980:
+.endm
+
 // A store learns only an own property. The first write is generic.
 Linterp_own_descriptor:
   call Lscan_prototype
@@ -556,8 +574,7 @@ Linterp_own_descriptor:
   mov [J+16],H
   mov qword ptr [J+24],0
   mov [J+32],D
-  mov T,[S+MEMBER_EPOCH]
-  mov [J+40],T
+  cache_epoch
   jmp Linterp_set_named
 Linterp_dictionary:
   cmp word ptr [J-2],OP_GetNamed
@@ -793,8 +810,7 @@ Linterp_cache_data:
   mov [J+16],H
   mov [J+24],T
   mov [J+32],D
-  mov T,[S+MEMBER_EPOCH]
-  mov [J+40],T
+  cache_epoch
 Linterp_data:
   interp_data Linterp_get_slot
   add J,IC_GET

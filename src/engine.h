@@ -491,6 +491,7 @@
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
 #define INTERRUPTED      2       // in the root realm once code has stopped
+#define CACHE_SITES      (CACHE_PAGE + 0xf60)  // x64: struct cache_sites, or zero
 #define GC_SWEEP_AT      (CACHE_PAGE + 0xf68)  // POOL_USED at which to sweep the next part ahead
 #define GC_SWEEP_STEP    (CACHE_PAGE + 0xf70)  // bytes between two parts, or zero
 #define GC_COPY_AT       (CACHE_PAGE + 0xf78)  // POOL_USED at which to start or finish the mark of a copy, or zero
