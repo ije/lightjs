@@ -502,6 +502,7 @@ Lbuffer_move:
   st(D,C,TB_MAX)
   ld(D,SP,8)
   st(C,D,0)
+  st(D,C,TB_BYTES)
   ld(D,D,8)
   st(D,C,TB_DATA)
   keep(A,C)

@@ -275,10 +275,10 @@ Larray_search:
   // dense storage directly. Strict equality runs no user code.
   ld(C,R,ARRAY_METHOD_OBJ)
   invoke(Larray_plain)
-  ne 4f
+  ne Larray_scan_sparse
   ld(B,R,ARRAY_METHOD_X)
   big_test B,D
-  eq 4f
+  eq Larray_scan_generic
   // Equal numbers share bits except for zeros and NaN.
   imm(D,Tag)
   cmp B,D
@@ -359,8 +359,8 @@ Larray_search:
   cmp B,D
   hs 7f
   // Views and ropes are not the address of their bytes.
-  if_rope E,4f
-  if_rope B,4f
+  if_rope E,Larray_scan_generic
+  if_rope B,Larray_scan_generic
   mov D,B
   untag D
   untag E
@@ -383,12 +383,24 @@ Larray_scan_found:
 8:
   st(A,R,ARRAY_METHOD_I)
   jump 9f
+// Indexes from ARRAY_METHOD_POS on are only in the backing, if it is known.
+Larray_scan_sparse:
+  keep(A,A)
+  invoke(Larray_sparse_end)
+  st(A,R,ARRAY_METHOD_POS)
+  take(A,B)
+  jump Larray_scan_step
 Larray_scan_generic:
-4:
+  imm(B,-1)
+  st(B,R,ARRAY_METHOD_POS)
+Larray_scan_step:
   st(A,R,ARRAY_METHOD_I)
   ld(B,R,ARRAY_METHOD_STOP)
   cmp A,B
   eq Larray_not_found
+  ld(C,R,ARRAY_METHOD_POS)
+  cmp A,C
+  hs Larray_search_backing
   invoke(Larray_read)
   ld(C,R,ARRAY_METHOD_ID)
   cmp C,ARRAY_METHOD_includes
@@ -430,9 +442,138 @@ Larray_scan_generic:
   ld(A,R,ARRAY_METHOD_I)
   ld(B,R,ARRAY_METHOD_STEP)
   plus(A,B)
-  jump 4b
+  jump Larray_scan_step
 Larray_not_found:
   ld(C,R,ARRAY_METHOD_ID)
   cmp C,ARRAY_METHOD_includes
   eq Larray_false
   jump Larray_minus_one
+
+// Search the indexes of a sparse array that are not in its dense part. No
+// step of this runs user code.
+// In: A = first index to visit, C = ARRAY_METHOD_POS
+Larray_search_backing:
+  ld(B,R,ARRAY_METHOD_STEP)
+  cmp B,1
+  eq 1f
+  // Downward the range is [C, A], upward it is [A, stop).
+  mov D,A
+  plus(D,1)
+  mov A,C
+  jump 2f
+1:
+  ld(D,R,ARRAY_METHOD_STOP)
+2:
+  st(A,R,ARRAY_METHOD_START)
+  st(D,R,ARRAY_METHOD_COUNT)
+  imm(A,-1)
+  st(A,R,ARRAY_METHOD_I)
+  ld(C,R,ARRAY_METHOD_OBJ)
+  imm(D,ArrTag)
+  xorq(C,D)
+  ld(C,C,ARR_BACKING)
+  untag C
+3:
+  ld(C,C,PROP_NEXT)
+  jz(C,6f)
+  ld(B,C,PROP_KEY)
+  keep(C,C)
+  invoke(Ldescriptor_rank)
+  hs 5f
+  ld(D,R,ARRAY_METHOD_START)
+  cmp A,D
+  lo 5f
+  ld(D,R,ARRAY_METHOD_COUNT)
+  cmp A,D
+  hs 5f
+  st(A,SP,8)
+  ld(C,SP,0)
+  ld(A,C,PROP_VALUE)
+  ld(B,R,ARRAY_METHOD_X)
+  imm(C,StrictEq)
+  invoke(Lbinary)
+  tagged B,3
+  cmp A,B
+  ne 5f
+  // Narrow the range to the indexes before the one found.
+  ld(A,SP,8)
+  st(A,R,ARRAY_METHOD_I)
+  ld(B,R,ARRAY_METHOD_STEP)
+  cmp B,1
+  eq 4f
+  plus(A,1)
+  st(A,R,ARRAY_METHOD_START)
+  jump 5f
+4:
+  st(A,R,ARRAY_METHOD_COUNT)
+5:
+  take(C,D)
+  jump 3b
+6:
+  ld(A,R,ARRAY_METHOD_I)
+  cmp A,-1
+  ne 7f
+  ld(B,R,ARRAY_METHOD_STEP)
+  cmp B,1
+  eq Larray_not_found
+  // Go on below, in the dense part.
+  ld(A,R,ARRAY_METHOD_POS)
+  minus(A,1)
+  jump Larray_scan_step
+7:
+  ld(C,R,ARRAY_METHOD_ID)
+  cmp C,ARRAY_METHOD_includes
+  eq Larray_true
+  jump Larray_found
+
+// In: R = state of a search
+// Out: A = length of the dense part if ARRAY_METHOD_OBJ is an array of this
+//   realm whose other indexes are plain data in its backing, else -1
+// Clobbers: B-E, T
+Larray_sparse_end:
+  ld(A,S,INDEXED_PROTO)
+  jnz(A,9f)
+  // Only includes finds a hole or NaN.
+  ld(A,R,ARRAY_METHOD_ID)
+  cmp A,ARRAY_METHOD_includes
+  ne 1f
+  ld(A,R,ARRAY_METHOD_X)
+  imm(B,Tag)
+  cmp A,B
+  eq 9f
+  hs 1f
+  shlq(A,1)
+  imm(B,0xffe0000000000000)
+  cmp A,B
+  hi 9f
+1:
+  ld(C,R,ARRAY_METHOD_OBJ)
+  imm(T,ArrTag)
+  xorq(C,T)
+  mov T,C
+  minus(T,S)
+  cmp T,SCRIPT_SIZE
+  hs 9f
+  ld(E,C,ARR_BACKING)
+  jz(E,9f)
+  untag E
+  ld(B,E,PROTO)
+  mov D,S
+  plus(D,ARRAY_PROTO)
+  imm(T,ObjTag)
+  bits(D,T)
+  cmp B,D
+  ne 9f
+2:
+  ld(E,E,PROP_NEXT)
+  jz(E,3f)
+  ld(B,E,PROP_FLAGS)
+  mask(B,ACCESSOR)
+  cmp B,0
+  eq 2b
+9:
+  imm(A,-1)
+  ret
+3:
+  ld(A,C,ARR_LENGTH)
+  ret

@@ -230,8 +230,8 @@ static uint64_t to_script(ljs_script *s, const ljs_value *v) {
         uintptr_t *map = v->length > BUFFER_MAX ? NULL : js_wasm_alloc(s, 16, MAP_EXTERNAL, v->length);
         if (!map) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
         host_of(s)->taken++;
-        map[0] = (uintptr_t)buffer;
-        map[1] = WORD(buffer, TB_DATA) = (uintptr_t)v->data;
+        map[1] = (uintptr_t)v->data;
+        js_buffer_lend(buffer, map);
       }
       WORD(buffer, TB_SIZE) = WORD(buffer, TB_MAX) = v->length;
       return value;

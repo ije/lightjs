@@ -1307,6 +1307,76 @@ Lrxj_match:
   invoke(Lrxo_return)
   jump Lrxj_work
 
+// In: P = first instruction
+// Out: flags = eq if it repeats a unit without a limit. Clobbers: A, C
+Lrxj_leading_run:
+  ld(A,K,8)
+  mask(A,REGEXP_U+REGEXP_V)
+  cmp A,0
+  ne 2f
+  ld(A,P,0)
+  addr(C,Lrx_greedy)
+  cmp A,C
+  eq 1f
+  addr(C,Lrx_lazy)
+  cmp A,C
+  ne 2f
+1:
+  ld(A,P,40)
+  imm(C,0x7fffffff)
+  cmp A,C
+2:
+  ret
+
+// If the pattern starts with any number of one unit, an attempt fails for each
+// end of the run at its start. Later starts in this run have no other ends, so
+// the next attempt is behind it. An empty run says nothing about other starts.
+Lrxj_none_run:
+  imm(C,0)
+  invoke(Lrxo_load)
+  mov A,P
+  plus(A,16)
+  invoke(Lrxj_shape)
+  rxj_out compare,RR_A,128
+  rxj_ahead RXC_HS
+  invoke(Lrxj_test_shape)
+  xorq(C,1)
+  imm(A,0)
+  cmp C,RXC_NEVER
+  eq 1f
+  invoke(Lrxo_branch)
+  mov A,J
+1:
+  keep(A,J)
+  rxj_move 2
+  rxj_check_end
+  mov B,P
+  minus(B,16)
+  rxj_to RXC_HS,1,B
+  imm(C,0)
+  invoke(Lrxo_load)
+  mov A,P
+  plus(A,16)
+  invoke(Lrxj_shape)
+  imm(A,1)
+  mov B,P
+  minus(B,16)
+  invoke(Lrxj_ascii_to)
+  invoke(Lrxj_test_shape)
+  ld(B,SP,8)
+  invoke(Lrxj_back)
+  mov B,P
+  minus(B,16)
+  rxj_to RXC_ALWAYS,1,B
+  take(A,B)
+  jz(A,1f)
+  mov B,J
+  invoke(Lrxo_patch)
+1:
+  rxj_here
+  rxj_move 2
+  jump Lrxj_none_next
+
 // The attempt has failed and P is its start again. Step to the next start.
 Lrxj_none:
   ld(A,K,8)
@@ -1324,25 +1394,34 @@ Lrxj_none:
   eq 1f
   // The caller searches for literals.
   cmp A,-2
+  eq 1f
+  invoke(Lrxj_leading_run)
   ne 8f
 1:
   rxj_check_end
   rxj_rare RXC_HS,lost
+  invoke(Lrxj_leading_run)
+  eq Lrxj_none_run
   rxj_move 2
   ld(A,K,8)
   mask(A,REGEXP_U+REGEXP_V)
   cmp A,0
-  eq 1f
+  eq Lrxj_none_next
   imm(C,-2)
   invoke(Lrxo_load)
   rxj_out compare,RR_A,0xd800
   rxj_ahead RXC_LO
   rxj_call step,P
   rxj_here
-1:
+Lrxj_none_next:
   ld(A,K,40)
   cmp A,0
   eq 7f
+  cmp A,-2
+  eq 1f
+  rxj_move -2
+  jump 8f
+1:
   // Skip units that cannot start a match.
 #ifdef __aarch64__
   imm(B,RXJ_SCALAR)

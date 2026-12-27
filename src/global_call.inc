@@ -2,6 +2,14 @@
 
 // First-class built-ins take the same arguments as a direct call.
 Lglobal_call:
+  // Most calls are of functions that only take a number.
+  mov T,C
+  minus(T,NativeRef+Abs)
+  cmp T,GlobalFinite-Abs
+  hi 1f
+  minus(C,NativeRef)
+  jump Lnative_argument
+1:
   cmp C,WasmModule
   lo 1f
   cmp C,WasmExports

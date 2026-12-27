@@ -1,5 +1,10 @@
 // Turn a GetNamed miss into inline cache feedback.
 
+// The end of the frame of Linterp_get_learn
+#define LEARN_GUARDS    112  // of the chain that it builds
+#define LEARN_ACCESSOR  (LEARN_GUARDS+24*IC_CHAIN_GUARDS)
+#define LEARN_FRAME     (LEARN_ACCESSOR+16)
+
 // Another kind of case replaces the chain at \ic. Its new epoch or offset
 // must not revive machine code that holds a copy of the chain record.
 .macro interp_retire_chain ic
@@ -284,7 +289,7 @@ Linterp_get_generation:
 // x0 = receiver, PC = the operands of a named load. Reads the property,
 // teaches the cache of the instruction and returns the value.
 Linterp_get_learn:
-  sub sp,sp,224
+  sub sp,sp,LEARN_FRAME
   stp x0,x30,[sp]
   ldrh w10,[PC,2]
   ldr x11,[K,FRAME_CONSTS]
@@ -490,7 +495,7 @@ Linterp_get_commit:
 Linterp_get_learn_done:
   ldr x30,[sp,8]
   ldr x0,[sp,16]
-  add sp,sp,224
+  add sp,sp,LEARN_FRAME
   ret
 Linterp_get_learn_dictionary:
   // An own data property of a dictionary or a function: the cache holds
@@ -819,7 +824,7 @@ Linterp_get_learn_proto:
   ldr x9,[x2,PROTO]
 Linterp_get_build_chain:
   // Build the chain on the stack. Allocate its record only on success.
-  add x10,sp,112
+  add x10,sp,LEARN_GUARDS
   mov x11,0
 Linterp_get_chain_next:
   eor x9,x9,OBJECT_TAG
@@ -904,7 +909,7 @@ Linterp_get_learn_accessor:
   ldurh w14,[PC,-2]
   cmp w14,OP_GetNamed
   b.NE Linterp_get_learn_done
-  stp x12,x13,[sp,208]
+  stp x12,x13,[sp,LEARN_ACCESSOR]
   str x16,[sp,88]
   add x16,x16,16
   mov x10,x9
@@ -912,7 +917,7 @@ Linterp_get_learn_accessor:
   bl Linterp_fill_chain
   ldr w14,[S,MEMBER_EPOCH]
   str w14,[PC,4]
-  ldp x12,x13,[sp,208]
+  ldp x12,x13,[sp,LEARN_ACCESSOR]
   ldr x16,[sp,88]
   stp x12,x13,[PC,8]
   str x16,[PC,24]
@@ -933,7 +938,7 @@ Linterp_get_learn_accessor:
   sub x3,x3,x15
   add x3,x3,24
   add x16,x9,x3
-  cmp x11,4
+  cmp x11,IC_CHAIN_GUARDS
   b.HS Linterp_get_learn_done
   ldp x13,x14,[x9]
   str x9,[x10]
@@ -941,7 +946,7 @@ Linterp_get_learn_accessor:
   add x11,x11,1
   b Linterp_get_chain_value
 5:
-  cmp x11,4
+  cmp x11,IC_CHAIN_GUARDS
   b.HS Linterp_get_learn_done
   ldp x13,x14,[x9]
   str x9,[x10],24
@@ -978,7 +983,7 @@ Linterp_get_chain_value:
   b Linterp_get_commit
 // Store the guards of Linterp_get_learn in the chain record of a case. A new
 // record comes from the pool, or the lookup ends without one.
-// In:  x10 = owner or 0, x11 = number of guards at sp+112, x13 = case,
+// In:  x10 = owner or 0, x11 = number of guards at sp+LEARN_GUARDS, x13 = case,
 //      x16 = slot
 // Out: the record at x13+32
 // Clobbers: x9-x15, sp+56, sp+96 and sp+104

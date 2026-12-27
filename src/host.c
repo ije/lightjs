@@ -970,29 +970,42 @@ void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes) {
   return map ? wasm_own(w, map, kind, bytes + 0x10000) : NULL;
 }
 
+// The last mapping of W that starts below ADDRESS, or NULL.
+static struct wasm_map *wasm_find(const struct wasm_state *w, uintptr_t address) {
+  size_t low = 0, high = w ? w->count : 0;
+  while (low < high) {
+    size_t middle = (low + high) / 2;
+    if ((uintptr_t)w->maps[middle] < address) low = middle + 1;
+    else high = middle;
+  }
+  return low ? w->maps[low - 1] : NULL;
+}
+
 // Return the first word of the mapping that BUFFER owns, or NULL if its bytes
 // are in its cell, belong to the host or came from another realm.
 __attribute__((visibility("hidden")))
 void *js_buffer_map(ljs_script *s, char *buffer) {
-  struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
-  char *data = *(char **)(buffer + TB_DATA);
-  size_t low = 0, high = w ? w->count : 0;
-  while (low < high) {
-    size_t middle = (low + high) / 2;
-    if ((char *)w->maps[middle] < data) low = middle + 1;
-    else high = middle;
-  }
-  struct wasm_map *map = low ? w->maps[low - 1] : NULL;
+  struct wasm_map *map = wasm_find(*(struct wasm_state **)((char *)s + WASM_STATE), REALM_WORD(buffer, TB_DATA));
   return map && map->kind == MAP_BUFFER && *(char **)map->data == buffer ? map->data : NULL;
 }
 
-// The same for a buffer over memory of the host.
+// Let MAP, which has the address of host memory, belong to BUFFER. The cell of the
+// buffer has room for one word of data that it does not use.
+__attribute__((visibility("hidden")))
+void js_buffer_lend(char *buffer, uintptr_t *map) {
+  map[0] = (uintptr_t)buffer;
+  REALM_WORD(buffer, TB_DATA) = map[1];
+  REALM_WORD(buffer, TB_BYTES) = (uintptr_t)map;
+}
+
+// The same as js_buffer_map for a buffer over memory of the host. The word can be data
+// of any other buffer, so it only counts if it is the address of a mapping.
 __attribute__((visibility("hidden")))
 void *js_buffer_external(ljs_script *s, char *buffer) {
-  struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
-  for (size_t i = 0; w && i < w->count; i++)
-    if (w->maps[i]->kind == MAP_EXTERNAL && *(char **)w->maps[i]->data == buffer) return w->maps[i]->data;
-  return NULL;
+  uintptr_t word = REALM_WORD(buffer, TB_BYTES);
+  struct wasm_map *map = wasm_find(*(struct wasm_state **)((char *)s + WASM_STATE), word);
+  return map && (uintptr_t)map->data == word && map->kind == MAP_EXTERNAL && *(char **)map->data == buffer ?
+    map->data : NULL;
 }
 
 __attribute__((visibility("hidden")))

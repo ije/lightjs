@@ -1179,10 +1179,11 @@ _\name:
 #define JIT_BACKOFF       6        // the exits before new code double this many times at most
 #define ACCESSOR_HOME     2       // like ACCESSOR_ONE for a read of super
 #define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
-#define IC_CHAIN_SIZE     128     // slot, count, 4 x {object, head, kind}, version, flags and owner
-#define IC_CHAIN_VERSION  112  // counts the times the record got other contents: machine code holds a copy
-#define IC_CHAIN_TRACKED  116  // the epoch guards all intermediate dictionaries
-#define IC_CHAIN_OWNER    120    // raw prototype holding the descriptor, or 0
+#define IC_CHAIN_GUARDS   6       // objects below the owner that a chain record can guard
+#define IC_CHAIN_VERSION  (16+24*IC_CHAIN_GUARDS)  // counts the times the record got other contents: machine code holds a copy
+#define IC_CHAIN_TRACKED  (IC_CHAIN_VERSION+4)  // the epoch guards all intermediate dictionaries
+#define IC_CHAIN_OWNER    (IC_CHAIN_VERSION+8)  // raw prototype holding the descriptor, or 0
+#define IC_CHAIN_SIZE     (IC_CHAIN_VERSION+16)  // slot, count, guards {object, head, kind}, version, flags and owner
 #define GC_COUNT          0x1818  // collections: they move MEMBER_EPOCH but no shape
 // Reference record of an unbound name: 0, 0, name, 0, flags. On x64 the
 // interpreter adds the property of the global object and the epoch.

@@ -141,6 +141,21 @@ Lopt_known_test:
   opt_node x1,x0
   ldrb w2,[x1,NODE_OP]
   ldrb w3,[x1,NODE_FLAGS]
+  cmp w2,SSAOP_CONST
+  b.NE 73f
+  // A missing argument is undefined. Constants of these kinds are equal if
+  // their bits are.
+  ldr x2,[x1,NODE_IMM]
+  opt_node x3,x24
+  ldr x3,[x3,NODE_IMM]
+  cmp x2,x3
+  cset w0,EQ
+  and w1,w28,1
+  eor w0,w0,w1
+  add x4,JS_TAG,2
+  add x4,x4,x0
+  b Lopt_known_test
+73:
   cmp w2,SSAOP_SLOT
   b.NE 72f
   tbnz w3,1,8f

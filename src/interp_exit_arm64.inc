@@ -87,6 +87,12 @@ Linterp_inline_frames:
   ldr x10,[x9,32]
   str x10,[x11,FRAME_CONTEXT]
   ldr x9,[x9,8]
+  // Missing arguments count too, as in Linterp_call_adjust.
+  ldr x10,[x9,FNDESC_NPARAMS]
+  ldr x12,[x11,FRAME_ARGC]
+  cmp x12,x10
+  csel x10,x12,x10,HI
+  str x10,[x11,FRAME_ARGC]
   ldp x10,x12,[x9,FNDESC_CONSTS]
   sub x12,x11,x12
   stp x12,x10,[x11,FRAME_SP]

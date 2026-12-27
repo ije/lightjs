@@ -322,7 +322,7 @@ Lopt_inline_scan:
   b.EQ 2f
   // A sum of other values needs a graph without hoisted fields.
   sub w1,w0,OP_AddAny
-  cmp w1,OP_TestGeAny-OP_AddAny
+  cmp w1,OP_TestSneAny-OP_AddAny
   b.LS 141f
   sub w1,w0,OP_BitOrAny
   cmp w1,OP_ShrAny-OP_BitOrAny
@@ -382,6 +382,10 @@ Lopt_inline_scan:
   cbz x14,Lopt_mutate
   b 2f
 142:
+  // An untyped operator has no form in the first graph either.
+  sub w1,w0,OP_AddAny
+  cmp w1,OP_TestSneAny-OP_AddAny
+  b.LS 141b
   cmp w0,OP_LdaLate
   b.EQ 2f
   sub w1,w0,OP_Jmp
@@ -606,7 +610,15 @@ Lopt_inline:
   ldr w0,[CTX,OPT_FRESH]
   cbnz w0,4f
   cmp x13,x12
-  b.LO Lopt_fail
+  b.HS 4f
+  // A missing argument is undefined. An exit finds it in its home.
+  cbnz w14,Lopt_fail
+  stp x4,x11,[sp,-32]!
+  stp x12,x13,[sp,16]
+  bl Lopt_no_argument
+  ldp x12,x13,[sp,16]
+  ldp x4,x11,[sp],32
+  mov w14,0
 4:
   ldr BCP,[x4,FNDESC_CODE]
   mov x9,x11
@@ -792,6 +804,55 @@ Lopt_forward_receiver:
   ccmp \id,\tmp,4,NE
 .endm
 
+// Set EQ for the tests of one number that Lopt_number_test builds.
+.macro opt_number_test id,tmp
+  mov \tmp,NativeRef+IsInteger
+  cmp \id,\tmp
+  .irp name,IsNaN,IsFinite,GlobalNaN,GlobalFinite
+  mov \tmp,NativeRef+\name
+  ccmp \id,\tmp,4,NE
+  .endr
+.endm
+
+// Express a test of the number at x9 with arithmetic. The difference of an
+// infinity and itself is NaN.
+// In: x4 = id, x9 = arguments
+Lopt_number_test:
+  ldr w10,[x9]
+  cbz w10,Lopt_fail
+  opt_mark x10,NODE_NUM
+  mov w2,w10
+  mov w11,OP_TestSne-OP_TestLt
+  cmp w4,NativeRef+IsNaN
+  mov w0,NativeRef+GlobalNaN
+  ccmp w4,w0,4,NE
+  b.EQ 3f
+  mov w0,NativeRef+IsInteger
+  cmp w4,w0
+  b.NE 2f
+  mov w1,w10
+  mov x4,NativeRef+Trunc
+  mov w0,SSAOP_INTRINSIC
+  bl Lopt_unary
+  mov w2,w0
+2:
+  mov w1,w10
+  mov x4,0
+  mov w0,OP_Sub
+  bl Lopt_binary
+  mov w10,w0
+  opt_mark x10,NODE_NUM
+  mov x4,0
+  bl Lopt_new_constant
+  mov w2,w0
+  mov w11,OP_TestSeq-OP_TestLt
+3:
+  mov w1,w10
+  mov w4,w11
+  mov w0,SSAOP_BOOL
+  bl Lopt_binary
+  b Lopt_result
+
 Lopt_native:
   sub x4,x4,JS_TAG
   ldrh w8,[BCP,4]
@@ -805,6 +866,8 @@ Lopt_native:
   b.NE 1f
   opt_lookup w4,w9
   b.EQ Lopt_lookup
+  opt_number_test w4,w9
+  b.EQ Lopt_native_target
 1:
   jit_native w4,w8,w9,Lopt_native_target,Lopt_invoke
 Lopt_native_target:
@@ -834,6 +897,8 @@ Lopt_native_target:
   ldrsh x9,[BCP,2]
   neg x9,x9
   add x9,STA,x9,lsl 2
+  opt_number_test w4,w0
+  b.EQ Lopt_number_test
   cmp w4,ArrayMethods+11
   b.LS 4f
   ldr w1,[x9]

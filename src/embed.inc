@@ -327,7 +327,7 @@ wasm_entry js_op_buffer
   // The host waits for its external memory, so that counts too.
   invoke(Lwasm_collect)
   imm(A,0)
-  imm(B,0)
+  imm(B,8)
   imm(C,0)
   invoke(Lbuffer_create)
   leave

@@ -361,6 +361,34 @@ Lstring_char:
   bits(A,B)
   jump Lstring_return
 
+// Find the units that a slice takes.
+// In: B = length, R = method, SP = frame with the arguments
+// Out: D = start, C = end. Clobbers: E. Preserves: all others
+.macro slice_range
+  ld(C,SP,16)
+  invoke(Lstring_clamp)
+  mov D,C
+  ld(C,SP,24)
+  cmp R,STRING_METHOD_substr
+  ne 991f
+  cmp C,0
+  negv 993f
+  plus(C,D)
+991:
+  invoke(Lstring_clamp)
+  cmp D,C
+  ls 992f
+  cmp R,STRING_METHOD_substring
+  ne 993f
+  mov E,D
+  mov D,C
+  mov C,E
+  jump 992f
+993:
+  mov C,D
+992:
+.endm
+
 // Clamp C to [0,B], counting negative slice offsets from the end.
 Lstring_clamp:
   cmp C,0
@@ -419,6 +447,57 @@ Lstring_grown:
   // The rope has no units that a view could refer to.
   imm(G,3)
   jump Lstring_slice_with
+8:
+  // A child that holds the whole slice stands for the rope.
+  cmp R,STRING_METHOD_slice
+  lo 8f
+  cmp R,STRING_METHOD_repeat
+  hs 8f
+  ld(A,E,24)
+  jnz(A,8f)
+  mov F,D
+  mov H,E
+  ld(B,H,16)
+  shlq(B,3)
+  shrq(B,35)
+  slice_range
+  mov T,C
+  // Count the units of the first child.
+  ld(A,H,0)
+  mov B,A
+  if_rope A,83f
+  keep(D,T)
+  keep(F,H)
+  imm(D,0)
+  invoke(Lunits_of)
+  mov B,D
+  shrq(B,32)
+  take(F,H)
+  take(D,T)
+  ld(A,H,0)
+  jump 84f
+83:
+  rope_node B
+  ld(B,B,16)
+  shlq(B,3)
+  shrq(B,35)
+84:
+  cmp T,B
+  ls 81f
+  cmp D,B
+  lo 82f
+  minus(D,B)
+  minus(T,B)
+  ld(A,H,8)
+81:
+  st(A,SP,32)
+  st(D,SP,16)
+  st(T,SP,24)
+  imm(R,STRING_METHOD_slice)
+  jump Lstring_decode_units
+82:
+  mov D,F
+  mov E,H
 8:
   mov A,D
   invoke(Lflatten)
@@ -543,28 +622,7 @@ Lstring_slice:
 // WTF-8 text at A with F bytes. B is the length. Text slices come from
 // flat text at T with H bytes.
 Lstring_slice_with:
-  ld(C,SP,16)
-  invoke(Lstring_clamp)
-  mov D,C
-  ld(C,SP,24)
-  cmp R,STRING_METHOD_substr
-  ne 1f
-  cmp C,0
-  negv 3f
-  plus(C,D)
-1:
-  invoke(Lstring_clamp)
-  cmp D,C
-  ls 2f
-  cmp R,STRING_METHOD_substring
-  ne 3f
-  mov E,D
-  mov D,C
-  mov C,E
-  jump 2f
-3:
-  mov C,D
-2:
+  slice_range
   minus(C,D)
   cmp G,0
   eq 4f
@@ -644,15 +702,37 @@ Lstring_slice_with:
   lo 1f
   mov E,D
   invoke(Lstring_advance)
+  cmp E,0
+  eq 2f
+  minus(A,4)
   jump 2f
 1:
   mov A,F
   invoke(Lstring_retreat)
 2:
+  // B is the low surrogate if the start splits the character at D, or 0.
   mov D,A
   take(F,G)
+  imm(B,0)
   cmp E,0
-  ne Lstring_slice_flat
+  eq Lstring_slice_end
+  cmp C,0
+  eq Lstring_slice_end
+  byte(b,D,2)
+  mask(B,15)
+  shlq(B,6)
+  byte(e,D,3)
+  mask(E,63)
+  bits(B,E)
+  imm(E,0xdc00)
+  plus(B,E)
+  plus(D,4)
+  minus(C,1)
+  // A view of a node starts one unit later too.
+  ld(E,SP,24)
+  plus(E,1)
+  st(E,SP,24)
+Lstring_slice_end:
   cmp G,C
   hi 1f
   mov E,G
@@ -663,9 +743,14 @@ Lstring_slice_with:
   mov E,C
   mov A,D
   invoke(Lstring_advance)
+  cmp E,0
+  eq 2f
+  minus(A,4)
 2:
   cmp E,0
-  ne Lstring_slice_flat
+  ne Lstring_slice_split
+  cmp B,0
+  ne Lstring_slice_split
   shlq(C,32)
   mov F,C
   mov C,A
@@ -677,6 +762,76 @@ Lstring_slice_with:
   minus(D,T)
   mov F,C
   shlq(F,32)
+  jump Lstring_cut
+// Join the halves of split characters to the text between them.
+// In: B = low surrogate before D or 0, E = nonzero if the end splits the
+//   character at A, C = units from D on, T, H and SP as in Lstring_cut
+Lstring_slice_split:
+  imm(F,0)
+  cmp E,0
+  eq 1f
+  byte(f,A,0)
+  mask(F,7)
+  shlq(F,6)
+  byte(e,A,1)
+  mask(E,63)
+  bits(F,E)
+  shlq(F,2)
+  byte(e,A,2)
+  shrq(E,4)
+  mask(E,3)
+  bits(F,E)
+  imm(E,0xd7c0)
+  plus(F,E)
+  minus(C,1)
+1:
+  keep(B,F)
+  mov F,C
+  shlq(F,32)
+  mov C,A
+  minus(C,D)
+  minus(D,T)
+  mov E,SP
+  invoke(Lstring_cut_inner)
+  ld(B,SP,0)
+  jz(B,1f)
+  st(A,SP,0)
+  invoke(Lstring_unit)
+  mov B,A
+  ld(A,SP,0)
+  invoke(Lstring_pair)
+1:
+  ld(B,SP,8)
+  jz(B,2f)
+  st(A,SP,0)
+  invoke(Lstring_unit)
+  ld(B,SP,0)
+  invoke(Lstring_pair)
+2:
+  plus(SP,16)
+  jump Lstring_keep
+// Return the string B followed by the string A.
+Lstring_pair:
+  entry
+  jump Lconcat
+// Return the string of the unit B.
+Lstring_unit:
+  entry
+  keep(B,B)
+  mov A,SP
+  imm(B,1)
+  invoke(Lstring_text)
+  plus(SP,16)
+  leave
+// Run Lstring_cut with a copy of the frame at E + 16.
+Lstring_cut_inner:
+  entry
+  minus(SP,48)
+  .irp slot,0,8,16,24,32
+  ld(A,E,\slot+16)
+  st(A,SP,\slot)
+  .endr
+  jump Lstring_cut
 // Slice C bytes at offset D of flat text T with H bytes. F holds the
 // UTF-16 count above bit 32. A long result that keeps at least a quarter
 // of the text refers to it. The linear heap is scratch and is copied.

@@ -140,6 +140,14 @@ Linterp_call_generic:
   b.HS Linterp_call_slow
   cmp C,IsInteger
   b.EQ Linterp_is_integer
+  cmp C,IsNaN
+  mov x13,GlobalNaN
+  ccmp C,x13,4,NE
+  b.EQ Linterp_is_nan
+  cmp C,IsFinite
+  mov x13,GlobalFinite
+  ccmp C,x13,4,NE
+  b.EQ Linterp_is_finite
   cmp C,FromChar
   b.EQ Linterp_from_char
   sub x13,C,Abs
@@ -161,13 +169,24 @@ Linterp_string_value:
   interp_save
   bl Lpool_text
   b Linterp_native_result
+// Tests of the number A. The difference is NaN for an infinity.
+Linterp_is_nan:
+  fmov d0,A
+  fcmp d0,d0
+  cset A,VS
+  b 1f
+Linterp_is_finite:
+  fmov d0,A
+  fsub d1,d0,d0
+  b 2f
 Linterp_is_integer:
   fmov d0,A
   frintz d1,d0
   fsub d1,d0,d1
-  // An infinity gives NaN here.
+2:
   fcmp d1,0.0
   cset A,EQ
+1:
   add A,A,2
   add A,A,JS_TAG
   b Linterp_native_result
