@@ -332,8 +332,9 @@ Lappend_general:
   ld(H,S,APPEND_RETRY)
   minus(E,S)
   plus(E,1)
-  cmp E,H
-  ne 9f
+  minus(E,H)
+  cmp E,G
+  hs 9f
 81:
   imm(E,0)
   st(E,S,APPEND_OPEN)
