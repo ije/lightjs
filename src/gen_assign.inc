@@ -35,6 +35,17 @@ Lgen_invalid_call:
   invoke(Lgen_op_u16)
   leave
 
+// The right-hand side never runs, but its syntax must be checked.
+Lgen_invalid_assign:
+  invoke(Lgen_expr)
+  gen_at R
+  imm(A,OP_Unary)
+  imm(B,Name)
+  invoke(Lgen_op_u16)
+  ld(A,R,AST_C)
+  invoke(Lgen_expr)
+  leave
+
 // The errors of a store to a variable are at the assignment.
 // In: R = assignment or update
 // Clobbers: A
@@ -56,7 +67,7 @@ Lgen_assign:
   ld(A,R,AST_B)
   ld32(b,A,AST_KIND)
   cmp B,AST_CALL
-  eq Lgen_invalid_call
+  eq Lgen_invalid_assign
   imm(A,0)
   keep(A,A)
   ld(A,S,GEN_TEMP)

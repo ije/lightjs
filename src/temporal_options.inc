@@ -498,7 +498,43 @@ Ltemporal_round_time:
   ld(G,H,TEMPORAL_OPT_MODE)
   cmp B,0
   eq Lthrow_temporal_range
+  // Halves round to an even count since the epoch for an instant and since
+  // the start of the next larger unit for a time.
+  ld(D,R,8)
+  cmp D,TmInstantCtor
+  ne 3f
+  imm(C,0)
+  mov D,F
+  mask(D,1)
+  cmp D,0
+  eq 5f
+  addr(D,Ltemporal_unit_ns)
+  ld(D,D,24)
+  minus(C,D)
+  jump 5f
+3:
+  addr(D,Ltemporal_unit_ns)
+  plus(D,72)
+4:
+  ld(C,D,0)
+  minus(D,8)
+  cmp C,B
+  ls 4b
+  keep(A,B)
+  mov B,C
+  mov D,G
+  keep(D,D)
+  imm(G,0)
   invoke(Ltemporal_round_integer)
+  mov C,A
+  take(G,D)
+  take(A,B)
+5:
+  keep(C,C)
+  minus(A,C)
+  invoke(Ltemporal_round_integer)
+  take(C,D)
+  plus(A,C)
   calendar_div 1000
   st(C,R,TEMPORAL_NS)
   calendar_div 1000

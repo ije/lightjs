@@ -443,13 +443,8 @@ Lthrow_proxy_value:
   ld(C,R,32)
   cmp C,RefSet
   eq Lthrow_set_value
-  mov B,P
-  ld(C,R,0)
-  invoke(Ltext_find)
   ld(A,R,40)
-  imm(B,Tag)
-  jz(D,Lthrow_get_value)
-  ld(B,D,PROP_VALUE)
+  ld(B,R,0)
   jump Lthrow_get_value
 Lthrow_proxy_extensible_result:
   cmp C,RefPrevent

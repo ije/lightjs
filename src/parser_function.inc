@@ -350,7 +350,7 @@ Lparse_function:
   // Annex B only allows duplicates for ordinary block functions.
   imm(B,TOK_LET)
 44:
-  invoke(Lparse_declare)
+  invoke(Lparse_declare_function)
   st(A,SP,8)
 2:
   invoke(Llex_next)

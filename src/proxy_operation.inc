@@ -115,7 +115,15 @@ Lproxy_op:
   cmp C,RefGet
   eq 1f
   cmp C,RefDescriptor
+  ne 3f
+  // Reject a wrong result before the target is read.
+  imm(B,Tag)
+  cmp A,B
   eq 1f
+  invoke(Lis_object)
+  hs 1f
+  jump Lthrow_descriptor
+3:
   cmp C,RefGetProto
   eq Lproxy_proto
   invoke(Lis_truthy)
@@ -238,7 +246,9 @@ Lproxy_op:
   eq 4f
   ld(A,R,24)
 4:
+  // The error message shows the value.
   ld(B,D,16)
+  st(B,R,0)
   imm(C,Is)
   invoke(Lbinary)
   tagged B,3
@@ -512,13 +522,10 @@ Lproxy_keys:
   lo Lproxy_keys_exotic
   if_proxy A,D,H,Lproxy_keys_exotic
   untag A
-  ld(B,A,8)
-  cmp B,TypedMarker
-  eq Lproxy_keys_exotic
-  cmp B,DeferredMarker
-  eq Lproxy_keys_exotic
-  cmp B,GlobalThis
-  eq Lproxy_keys_exotic
+  // Other kinds can have properties that are not in the list yet.
+  ld(B,A,OBJ_KIND)
+  cmp B,0
+  ne Lproxy_keys_exotic
   ld(E,A,NONEXT)
   mask(E,1)
   ld(D,A,0)
@@ -619,7 +626,10 @@ Lproxy_keys_exotic:
   mask(A,1)
   cmp A,0
   ne 3f
-  st(R,R,16)
+  ld(B,R,16)
+  jnz(B,4f)
+  ld(E,SP,0)
+  st(E,R,16)
   jump 4f
 3:
   ld(C,R,8)

@@ -726,6 +726,9 @@ Lparse_declare:
   ld32(d,A,NAME_TOKEN)
   cmp D,TOK_LET
   eq Lreject_let_name
+// The same for the name of a function, which can be let in sloppy code.
+Lparse_declare_function:
+  ld(T,S,PARSE_SCOPE)
 9:
   cmp B,VAR_CATCH
   eq 2f

@@ -1,7 +1,8 @@
 // The record in F lists eval objects by context depth and slot. Counts
 // -1 and -2 identify a with reference and a global declaration list.
 // Mode 0 loads, 1 stores, 2 deletes, 3 declares a var and 4 a function.
-// Mode 5 saves the owner in register r. Mode 6+r stores through it.
+// Mode 5 saves the owner in register r. Mode 6+r stores through it and
+// mode 6+r+32768 loads.
 Linterp_eval_var:
   st(J,S,INTERP_PC)
   ld16(t,J,2)
@@ -116,6 +117,9 @@ Linterp_eval_record:
   interp_next
 10:
   minus(T,6)
+  mov H,T
+  shrq(H,15)
+  mask(T,32767)
   shlq(T,3)
   mov D,K
   minus(D,T)
@@ -124,6 +128,7 @@ Linterp_eval_record:
   cmp E,B
   eq 9b
   imm(T,1)
+  minus(T,H)
   jump 72b
 11:
   ld32(t,J,4)
@@ -143,6 +148,7 @@ Linterp_eval_global_ref:
   jump 11b
 1:
   minus(T,6)
+  mask(T,32767)
   shlq(T,3)
   mov D,K
   minus(D,T)

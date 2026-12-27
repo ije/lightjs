@@ -29,6 +29,15 @@ Lgen_check_parameters:
   ld(B,R,FUNC_DEFAULTS)
   jnz(B,Lreject_parameter_names)
 10:
+  // A return can ask for new.target after the slot of an arrow's super is fixed.
+  mov B,A
+  imm32 C,(FUNC_FLAG_DERIVED+FUNC_FLAG_SUPER_ARROW)
+  mask(B,C)
+  cmp B,C
+  ne 101f
+  bits(A,FUNC_FLAG_TARGET)
+  st(A,R,FUNC_FLAGS)
+101:
   ld(B,R,FUNC_BODY)
   cmp B,-1
   ne 102f
