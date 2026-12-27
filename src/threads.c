@@ -101,7 +101,7 @@ struct threads *js_threads(ljs_script *s, int create) {
     struct threads *g = calloc(1, sizeof *g);
     if (!g) return NULL;
     pthread_mutex_init(&g->lock, NULL);
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     pthread_cond_init(&g->signal, NULL);
 #else
     // Deadlines must not move when the wall clock is set.
@@ -123,9 +123,9 @@ struct threads *js_threads(ljs_script *s, int create) {
 
 // The collector can call these from any stack depth.
 #ifdef __x86_64__
-#define ANY_STACK __attribute__((force_align_arg_pointer))
+#define ANY_STACK ENGINE_ABI __attribute__((force_align_arg_pointer))
 #else
-#define ANY_STACK
+#define ANY_STACK ENGINE_ABI
 #endif
 
 ANY_STACK void js_shared_lock(ljs_script *s) {
@@ -138,7 +138,7 @@ ANY_STACK void js_shared_unlock(ljs_script *s) {
   if (g) pthread_mutex_unlock(&g->lock);
 }
 
-double js_monotonic_now(void) {
+ENGINE_ABI double js_monotonic_now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return t.tv_sec * 1000.0 + t.tv_nsec * 1e-6;
@@ -194,7 +194,7 @@ static void suspend(struct threads *g, double until) {
     nanosleep(&delta, NULL);
     return;
   }
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
   pthread_cond_timedwait_relative_np(&g->signal, &g->lock, &delta);
 #else
   struct timespec t;
@@ -208,7 +208,7 @@ static void suspend(struct threads *g, double until) {
 
 // Compare and enqueue under the same lock used by notify. A null address
 // means sleep. A null target blocks the caller.
-int js_thread_wait(ljs_script *s, void *address, size_t width, uint64_t expected,
+ENGINE_ABI int js_thread_wait(ljs_script *s, void *address, size_t width, uint64_t expected,
                    uint64_t target, double timeout) {
   struct threads *g = js_threads(s, 1);
   if (!g) return 0;
@@ -273,7 +273,7 @@ static size_t notify(struct threads *g, void *address, size_t count) {
 }
 
 // Waiters of this script come first.
-size_t js_thread_notify(ljs_script *s, void *address, size_t count) {
+ENGINE_ABI size_t js_thread_notify(ljs_script *s, void *address, size_t count) {
   struct threads *own = js_threads(s, 0);
   size_t n = own && count ? notify(own, address, count) : 0;
   pthread_mutex_lock(&groups_lock);
@@ -285,12 +285,12 @@ size_t js_thread_notify(ljs_script *s, void *address, size_t count) {
 
 // Wasm uses signed nanoseconds and different wait result codes from Atomics.
 __attribute__((visibility("hidden")))
-int js_wasm_wait(ljs_script *s, void *address, size_t width, uint64_t expected, int64_t ns) {
+ENGINE_ABI int js_wasm_wait(ljs_script *s, void *address, size_t width, uint64_t expected, int64_t ns) {
   int status = js_thread_wait(s, address, width, expected, 0, ns < 0 ? INFINITY : ns / 1e6);
   return status == 1 ? 0 : status == 3 ? 1 : 2;
 }
 
-int js_async_request(ljs_script *s, const char *operation, const char *argument, uint64_t target) {
+ENGINE_ABI int js_async_request(ljs_script *s, const char *operation, const char *argument, uint64_t target) {
   ljs_async_op callback = *(ljs_async_op *)((char *)s + ASYNC_HANDLER);
   if (!callback || strstr(operation, "\xc0\x80") || strstr(argument, "\xc0\x80")) return 2;
   struct threads *g = js_threads(s, 1);
@@ -390,7 +390,7 @@ static double idle_time(ljs_script *s, double now) {
 }
 
 // Wait for a host completion, async notification or the next JS timer.
-int js_thread_event(ljs_script *s, uint64_t *target, double deadline) {
+ENGINE_ABI int js_thread_event(ljs_script *s, uint64_t *target, double deadline) {
   size_t *slot = (void *)((char *)s + RUN_MODE);
   size_t mode = *slot;
   // After one event, only check whether another poll is needed.

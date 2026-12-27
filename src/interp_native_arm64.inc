@@ -180,7 +180,7 @@ Linterp_has_key:
   b Linterp_call_slow
 // A string converts to itself.
 Linterp_string_value:
-  mov x16,StrTag>>48
+  mov x16,StrTag>>48&65535
   cmp x16,A,lsr 48
   b.EQ Linterp_native_result
   cmp A,JS_TAG
@@ -226,7 +226,7 @@ Linterp_string_method:
   eor T,T,x16
   lsr x16,T,47
   cbnz x16,Linterp_call_slow
-  mov x16,StrTag>>48
+  mov x16,StrTag>>48&65535
   cmp x16,A,lsr 48
   b.NE Linterp_call_slow
   ascii_text T,F,E,Linterp_call_slow
@@ -300,7 +300,7 @@ Linterp_string_method:
   b Linterp_native_result
 1:
   ldr T,[x11,FRAME_THIS]
-  mov x16,StrTag>>48
+  mov x16,StrTag>>48&65535
   cmp x16,T,lsr 48
   b.NE Linterp_call_slow
   cmp x13,28 // toLowerCase

@@ -295,7 +295,7 @@ Linterp_jit_type:
   b.LO 2f
   stp x0,x1,[sp,-32]!
   lsr x0,x16,48
-  mov x1,StrTag>>48
+  mov x1,StrTag>>48&65535
   sub x0,x0,x1
   adr x1,Linterp_tag_types
   cmp x0,(FnTag-StrTag)>>48

@@ -74,7 +74,9 @@ globalThis.$262;
 `
 
 const harness = realpathSync.native(resolve(checkout, 'harness'))
-const directory = realpathSync.native(root)
+// The host compares paths with slashes.
+const native = path => realpathSync.native(path).replaceAll(sep, '/')
+const directory = native(root)
 const helpers = new Map()
 const setup = Buffer.from(host)
 const base = Buffer.concat([setup, helper('assert.js'), helper('sta.js')])
@@ -164,7 +166,7 @@ async function run() {
       }
       const modes = module ? ['module'] : flags.includes('onlyStrict') ? ['strict'] :
         flags.includes('raw') || flags.includes('noStrict') ? ['default'] : ['default', 'strict']
-      const name = Buffer.from(realpathSync.native(file))
+      const name = Buffer.from(native(file))
       let check = phase === 'parse' || phase === 'resolution' ? 1 : asyncTest ? 2 : 0
       if (module) check |= 4
       if (flags.includes('CanBlockIsFalse')) check |= 8
@@ -195,7 +197,7 @@ async function run() {
         if (done) {
           const [code, signal] = await worker.exit
           worker = null
-          report(mode, phase, signal === 'SIGALRM' ? 'timeout' : 'exit ' + (signal ? -constants.signals[signal] : code))
+          report(mode, phase, signal === 'SIGALRM' || code === 142 ? 'timeout' : 'exit ' + (signal ? -constants.signals[signal] : code))
           continue
         }
         const unhandled = /^unhandled (\d+) /.exec(reply)

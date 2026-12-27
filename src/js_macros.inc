@@ -250,7 +250,36 @@
 .endm
 #endif
 
+// System libraries compare sp with the stack limits of the thread on Windows.
+// Save them in front of the other registers. Lexit_registers restores them.
+#ifdef _WIN32
+.macro stack_save
+#ifdef __aarch64__
+  ldp x16,x17,[x18,8]
+  stp x16,x17,[sp,-16]!
+#else
+  push qword ptr gs:[8]
+  push qword ptr gs:[16]
+#endif
+.endm
+
+// In: TOP = end of an engine stack. Clobbers TMP.
+.macro stack_limits top,tmp
+#ifdef __aarch64__
+  sub \tmp,\top,STACK_SPACE
+  stp \top,\tmp,[x18,8]
+#else
+  mov gs:[8],\top
+  lea \tmp,[\top-STACK_SPACE]
+  mov gs:[16],\tmp
+#endif
+.endm
+#endif
+
 .macro start_engine resume=0,nested=0
+#ifdef _WIN32
+  stack_save
+#endif
 #ifdef __aarch64__
   stp x29,x30,[sp,-160]!
   stp x19,x20,[sp,16]
@@ -277,6 +306,9 @@
   mov T,SP
 .if !\nested
   ld(J,S,STACK_TOP)
+#ifdef _WIN32
+  stack_limits J,A
+#endif
   mov SP,J
 .endif
   keep(T,T)

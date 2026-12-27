@@ -22,18 +22,18 @@
 Linterp_inherit_entry:
   lsr x11,x0,48
   and x12,x0,0xffffffffffff
-  mov w13,ObjTag>>48
+  mov w13,ObjTag>>48&65535
   cmp w11,w13
   b.EQ 1f
   cmp x0,JS_TAG
   b.LO 2f
-  mov w13,StrTag>>48
+  mov w13,StrTag>>48&65535
   cmp w11,w13
   b.EQ 3f
-  mov w13,ArrTag>>48
+  mov w13,ArrTag>>48&65535
   cmp w11,w13
   b.EQ 4f
-  mov w13,FnTag>>48
+  mov w13,FnTag>>48&65535
   cmp w11,w13
   b.EQ 5f
   // The booleans.
@@ -302,7 +302,7 @@ Linterp_inherit_done:
 Linterp_get_shared:
   ldurh w9,[PC,-2]
   lsr x10,x0,48
-  mov w11,ObjTag>>48
+  mov w11,ObjTag>>48&65535
   cmp w10,w11
   b.EQ 8f
   ldrh w12,[PC,2]
@@ -313,11 +313,11 @@ Linterp_get_shared:
   b.LO 3f
   cmp w9,OP_GetNamed
   b.EQ 4f
-  mov w11,StrTag>>48
+  mov w11,StrTag>>48&65535
   cmp w10,w11
   mov w12,OP_GetNamedStr
   b.EQ 1f
-  mov w11,ArrTag>>48
+  mov w11,ArrTag>>48&65535
   cmp w10,w11
   mov w12,OP_GetNamedArray
   b.EQ 1f
@@ -340,7 +340,7 @@ Linterp_get_shared:
   cmp x11,x12
   b.NE Linterp_inherited
   and x1,x0,0xffffffffffff
-  mov w11,StrTag>>48
+  mov w11,StrTag>>48&65535
   cmp w10,w11
   b.NE 2f
   str x30,[sp,-16]!

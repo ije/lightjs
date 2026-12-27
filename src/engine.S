@@ -110,6 +110,6 @@ Lcurrency_data:
   .incbin "src/intl_currency_data.bin"
 #include "intl_words_data.inc"
 
-#ifndef __APPLE__
+#ifdef __ELF__
 .section .note.GNU-stack,"",%progbits
 #endif

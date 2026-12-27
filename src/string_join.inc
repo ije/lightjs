@@ -143,7 +143,7 @@ Ljoin_values:
   ccmp H,E,0,EQ
   ldp G,H,[T,16]
   ccmp H,F,0,EQ
-  mov H,StrTag>>48
+  mov H,StrTag>>48&65535
   lsr T,F,48
   ccmp H,T,0,EQ
   ne 1f
@@ -449,7 +449,7 @@ Ljoin_copy:
   ld(B,SP,JOIN_FIRST)
   ldp F,E,[B,-16]
   ldr D,[B]
-  mov H,StrTag>>48
+  mov H,StrTag>>48&65535
   cmp H,F,lsr 48
   lsr T,E,48
   ccmp H,T,0,EQ

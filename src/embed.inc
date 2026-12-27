@@ -100,9 +100,13 @@ ext(js_engine):
 
 // void js_switch(void **save, void *stack, void (*start)(void *), void *data)
 // Leave the current stack. Continue on the other one where it called
-// js_switch, or call START, which never returns.
+// js_switch, or call START, which never returns. A new STACK is 64 bytes below
+// the end of its area.
 .globl ext(js_switch)
 ext(js_switch):
+#ifdef _WIN32
+  stack_save
+#endif
 #ifdef __aarch64__
   stp x29,x30,[sp,-160]!
   stp x19,x20,[sp,16]
@@ -118,6 +122,10 @@ ext(js_switch):
   str x9,[x0]
   mov sp,x1
   cbz x2,1f
+#ifdef _WIN32
+  add x1,x1,64
+  stack_limits x1,x9
+#endif
   mov x0,x3
   mov x29,0
   mov x30,0
@@ -136,6 +144,10 @@ ext(js_switch):
   mov rsp,rsi
   test rdx,rdx
   jz Lexit_registers
+#ifdef _WIN32
+  add rsi,64
+  stack_limits rsi,rax
+#endif
   mov rdi,rcx
   xor ebp,ebp
   push 0

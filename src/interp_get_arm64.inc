@@ -349,7 +349,7 @@ Linterp_get_teach:
   // Objects with a layout use the shared entries once a site has too many.
   ldr x1,[sp,8]
   lsr x9,x1,48
-  mov w10,ObjTag>>48
+  mov w10,ObjTag>>48&65535
   cmp w9,w10
   b.EQ 1f
   ldrh w9,[PC,2]

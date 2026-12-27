@@ -5,7 +5,12 @@
 #include "debug.h"
 #include "threads.h"
 #include <math.h>
+#ifdef _WIN32
+#include "win32.h"
+#include <malloc.h>
+#else
 #include <alloca.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +37,7 @@ struct frame {
 
 // What an entry does. The host fills it, then the engine stack keeps a copy.
 struct command {
-  long (*body)(ljs_script *, void *);
+  long (ENGINE_ABI *body)(ljs_script *, void *);
   ljs_script *script;
   const char *text, *name;
   size_t length;
@@ -67,10 +72,10 @@ struct refs {
   struct { uint32_t generation, next; } slots[];
 };
 
-extern long js_enter(ljs_script *, long (*)(ljs_script *, void *), void *);
-extern long js_begin(ljs_script *);
-extern uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
-extern void js_switch(void **, void *, void (*)(void *), void *);
+extern ENGINE_ABI long js_enter(ljs_script *, long (ENGINE_ABI *)(ljs_script *, void *), void *);
+extern ENGINE_ABI long js_begin(ljs_script *);
+extern ENGINE_ABI uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
+extern ENGINE_ABI void js_switch(void **, void *, void (ENGINE_ABI *)(void *), void *);
 
 #define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
 ROUTINE(flat);
@@ -256,7 +261,7 @@ struct conversion {
   uint64_t *slots;
 };
 
-static long convert_all(ljs_script *s, void *data) {
+static ENGINE_ABI long convert_all(ljs_script *s, void *data) {
   struct conversion *c = data;
   for (size_t i = 0; i < c->count; i++) c->slots[-2 * (ptrdiff_t)i] = to_script(s, c->values + i);
   return LJS_OK;
@@ -322,18 +327,21 @@ static ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_
         out.length = WORD(p, TYPED_COUNT) * sizes[WORD(p, TYPED_KIND) - Float16View];
       }
     }
+#ifdef _WIN32
+    if (out.type == LJS_BYTES) js_commit(out.data, out.length);
+#endif
   }
   return out;
 }
 
 // The bodies of js_enter.
 
-static long run_routine(ljs_script *s, void *routine) {
+static ENGINE_ABI long run_routine(ljs_script *s, void *routine) {
   js_engine(s, *(void (**)(void))routine, 0, 0, 0);
   return LJS_OK;
 }
 
-static long describe(ljs_script *s, void *error) {
+static ENGINE_ABI long describe(ljs_script *s, void *error) {
   uint64_t value = *(uint64_t *)error;
   uint64_t message = ENGINE(s, flat, ENGINE(s, string, value, 0), 0);
   WORD(s, HOST_VALUE) = message;
@@ -355,7 +363,7 @@ static long describe(ljs_script *s, void *error) {
   return LJS_OK;
 }
 
-static long call(ljs_script *s, void *data) {
+static ENGINE_ABI long call(ljs_script *s, void *data) {
   struct command *c = data;
   uint64_t *slots = alloca((c->length + 1) * 16), *pair = slots + 2 * c->length;
   memset(slots, 0, (c->length + 1) * 16);
@@ -388,19 +396,19 @@ static long call(ljs_script *s, void *data) {
 }
 
 // Add the value to HOST_HELD.
-static long hold(ljs_script *s, void *data) {
+static ENGINE_ABI long hold(ljs_script *s, void *data) {
   if (!WORD(s, HOST_HELD)) WORD(s, HOST_HELD) = ENGINE(s, array, 0, 0);
   ENGINE(s, push, ((struct command *)data)->value, WORD(s, HOST_HELD));
   return LJS_OK;
 }
 
-static long eval(ljs_script *s, void *data) {
+static ENGINE_ABI long eval(ljs_script *s, void *data) {
   struct command *c = data;
   WORD(s, HOST_VALUE) = evaluate(s, c->name, c->text, c->length);
   return LJS_OK;
 }
 
-static long run_frame(ljs_script *s, void *data) {
+static ENGINE_ABI long run_frame(ljs_script *s, void *data) {
   struct command *c = data;
   const char *source = POINTER(text(s, c->text, c->length));
   if (c->locals) {
@@ -415,7 +423,7 @@ static long run_frame(ljs_script *s, void *data) {
 }
 
 // Code of the debugger does not stop.
-static long eval_frame(ljs_script *s, void *data) {
+static ENGINE_ABI long eval_frame(ljs_script *s, void *data) {
   struct command c = *(struct command *)data;
   uintptr_t *context = &WORD(c.value, FRAME_CONTEXT), before = *context;
   debug_of(s)->muted++;
@@ -429,47 +437,47 @@ static long eval_frame(ljs_script *s, void *data) {
   return status;
 }
 
-static long poll_event(ljs_script *s, void *data) {
+static ENGINE_ABI long poll_event(ljs_script *s, void *data) {
   (void)data;
   return ENGINE(s, event, 0, 0) ? AGAIN : stopped(s) ? LJS_INTERRUPTED : LJS_OK;
 }
 
 // ljs_drain has no work of its own: `execute` settles after it, also inside a host call.
-static long drain(ljs_script *s, void *data) {
+static ENGINE_ABI long drain(ljs_script *s, void *data) {
   (void)s, (void)data;
   return LJS_OK;
 }
 
-static long check_module(ljs_script *s, void *data) {
+static ENGINE_ABI long check_module(ljs_script *s, void *data) {
   (void)data;
   return ENGINE(s, module, 0, 0) ? LJS_PENDING : LJS_OK;
 }
 
-static long collect(ljs_script *s, void *data) {
+static ENGINE_ABI long collect(ljs_script *s, void *data) {
   (void)data;
   ENGINE(s, collect, 0, 0);
   return LJS_OK;
 }
 
-static long install(ljs_script *s, void *data) {
+static ENGINE_ABI long install(ljs_script *s, void *data) {
   (void)data;
   ENGINE(s, install, 0, 0);
   return LJS_OK;
 }
 
-static long cancel(ljs_script *s, void *data) {
+static ENGINE_ABI long cancel(ljs_script *s, void *data) {
   struct command *c = data;
   ENGINE(s, cancel, (uintptr_t)c->text, c->length);
   return LJS_OK;
 }
 
-static long begin(ljs_script *s, void *data) {
+static ENGINE_ABI long begin(ljs_script *s, void *data) {
   (void)data;
   WORD(s, HOST_VALUE) = Tag;
   return js_begin(s);
 }
 
-static long reject(ljs_script *s, void *promise) {
+static ENGINE_ABI long reject(ljs_script *s, void *promise) {
   uint64_t slots[6] = {0};
   uintptr_t p = *(uintptr_t *)promise;
   slots[4] = ENGINE(s, get, StrTag | (uintptr_t)"__ljsUnhandledRejection", ObjTag | ((uintptr_t)s + GLOBAL_THIS));
@@ -530,7 +538,7 @@ struct outcome {
   long status;
 };
 
-static long execute(ljs_script *s, void *data) {
+static ENGINE_ABI long execute(ljs_script *s, void *data) {
   struct outcome *o = data;
   struct command *c = o->command;
   ljs_script *root = ROOT(s);
@@ -585,7 +593,7 @@ static int perform(struct host *h) {
   return failed ? LJS_LIMIT : c.quiet ? LJS_OK : (int)o.status;
 }
 
-static void launch(void *data) {
+static ENGINE_ABI void launch(void *data) {
   struct host *h = data;
   h->status = perform(h);
   js_switch(&h->inside, h->outside, NULL, NULL);
@@ -625,7 +633,7 @@ void js_host_pause(ljs_script *s, const uint64_t *error) {
 __attribute__((force_align_arg_pointer))
 #endif
 __attribute__((visibility("hidden")))
-uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t count, uintptr_t environment) {
+ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t count, uintptr_t environment) {
   struct host *h = host_of(s);
   struct block *blocks = NULL;
   ljs_value few[8], *args = few;

@@ -1010,7 +1010,9 @@
 _\name:
 #else
   .globl \name
+#ifdef __ELF__
   .hidden \name
+#endif
 \name:
 #endif
 .endm

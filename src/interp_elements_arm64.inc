@@ -188,7 +188,7 @@ Lquick_to_number:
   ret
 Lquick_to_string:
   mov x23,x14
-  mov x16,StrTag>>48
+  mov x16,StrTag>>48&65535
   cmp x16,x14,lsr 48
   ret
 Lquick_text:

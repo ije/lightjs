@@ -1,7 +1,7 @@
 #ifndef LIGHTJS_DEBUG_H
 #define LIGHTJS_DEBUG_H
 
-#include "lightjs.h"
+#include "embed.h"
 #include "engine.h"
 
 #define WORD(p, offset) (*(uintptr_t *)((char *)(p) + (offset)))
@@ -11,9 +11,9 @@
 
 // The engine calls C with any stack alignment on x64.
 #ifdef __x86_64__
-#define ENTRY __attribute__((visibility("hidden"), force_align_arg_pointer))
+#define ENTRY ENGINE_ABI __attribute__((visibility("hidden"), force_align_arg_pointer))
 #else
-#define ENTRY __attribute__((visibility("hidden")))
+#define ENTRY ENGINE_ABI __attribute__((visibility("hidden")))
 #endif
 
 #define HOST_PRELUDE 80  // struct module_host

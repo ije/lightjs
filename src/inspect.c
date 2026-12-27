@@ -8,11 +8,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <time.h>
+#ifdef _WIN32
+#include "win32.h"
+#else
+#include <sys/mman.h>
+#endif
 #ifdef __APPLE__
 #include <mach/mach.h>
-#else
+#elif !defined(_WIN32)
 #include <errno.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -116,6 +120,10 @@ struct sample {
 struct profile {
   ljs_script *script;
   pthread_t thread, target;
+#ifdef _WIN32
+  void *thread_handle;
+  uintptr_t registers[2];  // S and K
+#endif
   uint32_t interval;
   int stop, failed;
   struct function *functions;
@@ -188,6 +196,13 @@ static void sample(struct profile *p) {
   if (!thread_get_state(thread, x86_THREAD_STATE64, (thread_state_t)&t, &size)) capture(p, t.__r15, t.__r13);
 #endif
   thread_resume(thread);
+}
+#elif defined(_WIN32)
+static void sample(struct profile *p) {
+  p->count = p->fresh = 0;
+  if (!js_thread_stop(p->thread_handle, p->registers)) return;
+  capture(p, p->registers[0], p->registers[1]);
+  js_thread_resume(p->thread_handle);
 }
 #else
 // One sample at a time in the process, taken in a signal handler.
@@ -303,9 +318,17 @@ static void *run_profile(void *data) {
 #ifdef __APPLE__
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
+#ifdef _WIN32
+  void *timer = js_timer_new();
+#else
   struct timespec pause = {p->interval / 1000000, p->interval % 1000000 * 1000};
+#endif
   while (!p->failed) {
+#ifdef _WIN32
+    js_timer_wait(timer, p->interval);
+#else
     nanosleep(&pause, NULL);
+#endif
     if (__atomic_load_n(&p->stop, __ATOMIC_ACQUIRE)) break;
     int64_t time = now();
     uint32_t at = IDLE_NODE;
@@ -328,12 +351,15 @@ static void *run_profile(void *data) {
     list[p->sample_count++] = (struct sample){at, time - p->last};
     p->last = time;
   }
+#ifdef _WIN32
+  js_timer_free(timer);
+#endif
   return NULL;
 }
 
 int ljs_profile_start(ljs_script *s, uint32_t interval) {
   if (!s || s != ROOT(s) || !js_host_started(s) || debug_of(s)->profile) return LJS_INVALID;
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
   sigset_t blocked;
   if (pthread_sigmask(SIG_SETMASK, NULL, &blocked) || sigismember(&blocked, SIGPROF)) return LJS_INVALID;
   if (!signal_stack()) return LJS_LIMIT;
@@ -342,6 +368,9 @@ int ljs_profile_start(ljs_script *s, uint32_t interval) {
   if (!p) return LJS_LIMIT;
   p->script = s;
   p->target = pthread_self();
+#ifdef _WIN32
+  p->thread_handle = pthread_gethandle(p->target);
+#endif
   p->interval = interval ? interval : 1000;
   p->table_size = 2048;
   p->table = calloc(p->table_size, sizeof *p->table);

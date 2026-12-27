@@ -32,6 +32,10 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 - Label prefixes follow the files: `Llex_`, `Lparse_`, `Lcompile_`, `Lgen_`,
   `Linterp_`, `Ljit_`, `Lopt_`, `Lregexp_`, `Lintl_`, `Ltemporal_`. Macros use
   the same prefix without `L`. The two CPUs can share a name.
+- On Windows `win32.c` replaces POSIX. Pages are committed by an exception handler, which
+  overwrites memory below sp. The stack is committed first. On x64 mark each C function that
+  assembly calls, or that calls it, with `ENGINE_ABI`, and add calls of libc to `asm_x64.inc`.
+  Write `Tag>>48&65535`, as `>>` keeps the sign there.
 - `Lthrow_*` and `Lraise` never return. Branch to `Lreturn_*` only with an
   `entry` frame open.
 - Core routines list `In`, `Out`, `Clobbers` and `Preserves`. The conventions
@@ -143,6 +147,7 @@ follow `Lref_compile` in `wasm_ref` → `Lref_emit` in `wasm_jit` →
 Use trusted inputs. There is no execution timeout. `make` builds
 `build/<arm64|x64>/liblightjs.a`. Test shared changes on both CPUs.
 On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
+On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 systems also run `ARCH=x64`.
 
 - `make test262` clones Test262 into `tests/TEST262` if needed. Set
   `TEST262_JOBS` for workers or `TEST262_REJECTIONS=1` for unhandled rejections.

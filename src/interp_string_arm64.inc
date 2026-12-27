@@ -113,7 +113,7 @@ Linterp_text_at:
   b.HS 1f
   adr x17,Lbyte_strings
   add x16,x17,x16,lsl 2
-  movk x16,StrTag>>48,lsl 48
+  movk x16,StrTag>>48&65535,lsl 48
 1:
   ret
 4:

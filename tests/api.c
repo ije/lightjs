@@ -1826,7 +1826,7 @@ static void profiler(void) {
   ljs_value out;
   ljs_script *s = start("");
   CHECK(!ljs_profile_stop(s, &length) && !ljs_eval(s, "a \"b\".js", code, strlen(code), &out));
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
   sigset_t set;
   sigemptyset(&set);
   sigaddset(&set, SIGPROF);

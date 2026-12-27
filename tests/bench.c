@@ -1,3 +1,4 @@
+#include "win32.h"
 #include "lightjs.h"
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,7 @@ static int run(const char *source) {
 }
 
 int main(int argc, char **argv) {
+  binary_streams();
   int eval = argc > 1 && !strcmp(argv[1], "-e");
   if (eval && argc == 3) return run(argv[2]);
   if (eval || argc > 2) {

@@ -92,6 +92,10 @@ Lexit_registers:
   ldp x21,x22,[sp,32]
   ldp x19,x20,[sp,16]
   ldp x29,x30,[sp],160
+#ifdef _WIN32
+  ldp x16,x17,[sp],16
+  stp x16,x17,[x18,8]
+#endif
 #else
   add rsp,8
   pop r15
@@ -100,5 +104,9 @@ Lexit_registers:
   pop r12
   pop rbx
   pop rbp
+#ifdef _WIN32
+  pop qword ptr gs:[16]
+  pop qword ptr gs:[8]
+#endif
 #endif
   ret

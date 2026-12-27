@@ -578,7 +578,7 @@ Lopt_is_text:
   b.NE 1f
   ldr x3,[x1,NODE_IMM]
   lsr x3,x3,48
-  mov x2,StrTag>>48
+  mov x2,StrTag>>48&65535
   cmp x3,x2
 1:
   ret

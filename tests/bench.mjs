@@ -36,12 +36,14 @@ if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats % 2 === 0) throw ne
 const engines = { lightjs: join(build, cpu, 'bench'), d8: process.env.D8 }
 const options = { encoding: 'utf8', timeout: 180000 }
 const isMac = process.platform === 'darwin'
+const isWindows = process.platform === 'win32'
 
 if (!engines.d8) {
-  const target = (isMac ? 'mac' : 'linux') + (process.arch === 'arm64' ? '-arm64' : '64')
+  // There is no build for Windows on ARM64. The one for x64 runs in emulation.
+  const target = isWindows ? 'win64' : (isMac ? 'mac' : 'linux') + (process.arch === 'arm64' ? '-arm64' : '64')
   const url = `https://storage.googleapis.com/chromium-v8/official/canary/v8-${target}-rel-`
   const cache = join(build, 'v8', target)
-  engines.d8 = join(cache, 'd8')
+  engines.d8 = join(cache, isWindows ? 'd8.exe' : 'd8')
   const cached = spawnSync(engines.d8, ['-e', 'print(version())'], options).stdout?.trim()
   let version = cached
   try {

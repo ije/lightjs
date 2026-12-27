@@ -19,7 +19,7 @@
 
 // Turn a hidden key into its private name.
 .macro private_name key,tmp
-  movz \tmp,Tag>>48,lsl 48
+  movz \tmp,Tag>>48&65535,lsl 48
   movk \tmp,CellBase>>32,lsl 32
   sub \key,\key,PRIVATE_TEXT-(SymbolCell+PrivateBase)
   orr \key,\key,\tmp

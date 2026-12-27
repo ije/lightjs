@@ -2,7 +2,7 @@ CC = clang
 OBJCOPY ?= objcopy
 NODE ?= node
 ARCH ?= $(shell uname -m)
-OS := $(shell uname -s)
+OS := $(if $(filter Windows_NT,$(OS)),Windows,$(shell uname -s))
 CPU := $(if $(filter x64 x86_64,$(ARCH)),x64,arm64)
 OUT := build/$(CPU)
 
@@ -15,6 +15,14 @@ HOST := $(addprefix $(OUT)/,host.o embed.o debug.o inspect.o json_error.o stack.
 
 ifeq ($(OS),Darwin)
   TARGET := -arch $(CPU:x64=x86_64)
+else ifeq ($(OS),Windows)
+  # Use the clang of llvm-mingw in a POSIX shell, such as the one of Git.
+  TRIPLE := $(if $(filter x64,$(CPU)),x86_64,aarch64)-w64-mingw32
+  TARGET := --target=$(TRIPLE)
+  $(OUT)/wasm_engine.o: TARGET += $(if $(filter arm64,$(CPU)),-march=armv8.2-a+dotprod)
+  HOST += $(OUT)/win32.o
+  LDFLAGS += -static
+  EXE := .exe
 else ifeq ($(CPU),arm64)
   $(OUT)/wasm_engine.o: TARGET := -march=armv8.2-a+dotprod
   # Values hold 47-bit addresses. Linux loads position-independent code above them.
@@ -44,6 +52,13 @@ $(OUT)/engine_test262.o: src/engine.S | $(OUT)
 $(OUT)/engine.o $(OUT)/engine_test262.o: src/intl_words_data.bin src/intl_currency_data.bin
 
 # Resolve private Wasm symbols before indexing the static archive.
+ifeq ($(OS),Windows)
+# Its linker has no relocatable output.
+$(LIB): $(OUT)/engine.o $(HOST)
+	llvm-strip -x $^
+	llvm-ar rcs $@.tmp $^
+	mv $@.tmp $@
+else
 $(LIB): $(OUT)/engine.o $(HOST)
 	$(CC) $(TARGET) -nostdlib -r $^ -o $(OUT)/lightjs.o
 ifneq ($(OS),Darwin)
@@ -52,23 +67,24 @@ endif
 	strip -x $(OUT)/lightjs.o
 	$(AR) rcs $@.tmp $(OUT)/lightjs.o
 	mv $@.tmp $@
+endif
 
-$(OUT)/bench: tests/bench.c $(LIB)
+$(OUT)/bench$(EXE): tests/bench.c $(LIB)
 	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(OUT)/api: tests/api.c $(LIB)
+$(OUT)/api$(EXE): tests/api.c $(LIB)
 	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(OUT)/fuzz: tests/fuzz.c $(LIB)
+$(OUT)/fuzz$(EXE): tests/fuzz.c $(LIB)
 	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(OUT)/test262: tests/test262.c $(OUT)/engine_test262.o $(HOST)
+$(OUT)/test262$(EXE): tests/test262.c $(OUT)/engine_test262.o $(HOST)
 	$(BUILD) -DLJS_TEST262 $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-bench fuzz test262: %: $(OUT)/%
+bench fuzz test262: %: $(OUT)/%$(EXE)
 	@$(NODE) tests/$@.mjs
 
-api: $(OUT)/api
+api: $(OUT)/api$(EXE)
 	@$<
 
 -include $(wildcard $(OUT)/*.d)

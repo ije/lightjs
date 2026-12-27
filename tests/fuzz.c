@@ -1,3 +1,4 @@
+#include "win32.h"
 #include "lightjs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@ static void print(const char *text, int last, void *context) {
 // process, and the runner reports its signal.
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
+  binary_streams();
   unsigned seconds = (unsigned)atoi(argv[1]);
   ljs_set_debug(getenv("FUZZ_DEBUG") != NULL);
   static char source[LJS_MAX_SOURCE + 1];

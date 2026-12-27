@@ -21,7 +21,7 @@ Lopt_operator:
   cmp x2,x4
   b.HS 2f
   lsr x3,x3,48
-  mov x2,ArrTag>>48
+  mov x2,ArrTag>>48&65535
   cmp x3,x2
   b.NE Lopt_invoke
 2:

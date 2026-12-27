@@ -1,3 +1,4 @@
+#include "win32.h"
 #include "lightjs.h"
 #include "../src/engine.h"
 #include "../src/threads.h"
@@ -9,7 +10,7 @@
 
 #define FIELD(base, offset, type) (*(type *)((char *)(base) + (offset)))
 
-extern int js_run(ljs_script *, const char **);
+extern ENGINE_ABI int js_run(ljs_script *, const char **);
 
 // The main agent receives text reports. Workers receive shared buffers.
 struct message {
@@ -61,7 +62,7 @@ static void join_workers(ljs_script *s) {
   }
 }
 
-void js_agent_leave(ljs_script *s) {
+ENGINE_ABI void js_agent_leave(ljs_script *s) {
   struct agent *a = current(s);
   if (!a) return;
   struct threads *g = a->group;
@@ -79,7 +80,7 @@ static void *worker(void *arg) {
   return NULL;
 }
 
-int js_agent_start(ljs_script *s, const char *body) {
+ENGINE_ABI int js_agent_start(ljs_script *s, const char *body) {
   struct agent *main = current(s);
   if (!main) {
     struct threads *g = js_threads(s, 1);
@@ -124,7 +125,7 @@ int js_agent_start(ljs_script *s, const char *body) {
   return 1;
 }
 
-int js_agent_broadcast(ljs_script *s, void *buffer, uint64_t id) {
+ENGINE_ABI int js_agent_broadcast(ljs_script *s, void *buffer, uint64_t id) {
   struct agent *main = current(s);
   if (!main) return 1;
   struct threads *g = main->group;
@@ -147,7 +148,7 @@ int js_agent_broadcast(ljs_script *s, void *buffer, uint64_t id) {
   return ok;
 }
 
-void *js_agent_receive(ljs_script *s, uint64_t *id) {
+ENGINE_ABI void *js_agent_receive(ljs_script *s, uint64_t *id) {
   struct agent *a = current(s);
   if (!a || a->script == a->group->main) return NULL;
   struct threads *g = a->group;
@@ -162,7 +163,7 @@ void *js_agent_receive(ljs_script *s, uint64_t *id) {
   return buffer;
 }
 
-int js_agent_report(ljs_script *s, const char *text) {
+ENGINE_ABI int js_agent_report(ljs_script *s, const char *text) {
   struct agent *a = current(s);
   if (!a) return 0;
   size_t n = strlen(text) + 1;
@@ -176,7 +177,7 @@ int js_agent_report(ljs_script *s, const char *text) {
   return 1;
 }
 
-size_t js_agent_get(ljs_script *s, char *out, size_t capacity) {
+ENGINE_ABI size_t js_agent_get(ljs_script *s, char *out, size_t capacity) {
   struct agent *a = current(s);
   if (!a) return 0;
   struct threads *g = a->group;
@@ -258,6 +259,7 @@ static int read_text(char *data, size_t size, size_t capacity) {
 int main(int argc, char **argv) {
   enum { COMPILE_ONLY = 1, ASYNC = 2, MODULE = 4, NO_BLOCK = 8 };
   if (argc != 3) return 2;
+  binary_streams();
   ljs_set_debug(getenv("TEST262_DEBUG") != NULL);
   static char source[LJS_MAX_SOURCE + 1], prelude[LJS_MAX_SOURCE + 1], path[PATH_MAX];
   size_t size, prefix, path_length;

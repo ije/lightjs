@@ -88,7 +88,7 @@ class Engine {
       if (done) {
         const [code, signal] = await this.exit
         this.child = null
-        return signal === 'SIGALRM' ? 'timeout\n' : 'exit ' + (signal ?? code) + '\n'
+        return signal === 'SIGALRM' || code === 142 ? 'timeout\n' : 'exit ' + (signal ?? code) + '\n'
       }
       data = Buffer.concat([data, value])
       const line = end < 0 ? data.indexOf(10) : -1

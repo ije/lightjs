@@ -279,6 +279,6 @@ Lreturn:
 #include "wasm_cast_runtime.inc"
 #include "wasm_gc.inc"
 #include "wasm_instance.inc"
-#ifndef __APPLE__
+#ifdef __ELF__
 .section .note.GNU-stack,"",%progbits
 #endif

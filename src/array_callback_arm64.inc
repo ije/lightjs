@@ -18,7 +18,7 @@ Larray_prepare:
   cbnz A,9f
   ldr A,[R,ARRAY_METHOD_OBJ]
   lsr A,A,48
-  mov B,ArrTag>>48
+  mov B,ArrTag>>48&65535
   cmp A,B
   b.NE 9f
   ldr A,[R,ARRAY_METHOD_X]

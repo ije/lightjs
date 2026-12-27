@@ -12,7 +12,7 @@ Linterp_call_eval:
   cbz x10,9f
   ldr ACC,[x11,-8]
   lsr x9,ACC,48
-  mov x10,StrTag>>48
+  mov x10,StrTag>>48&65535
   cmp x9,x10
   b.NE 9f
   interp_save

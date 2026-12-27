@@ -10,8 +10,12 @@
 #include <time.h>
 #include <stdint.h>
 #include <stddef.h>
+#ifdef _WIN32
+#include "win32.h"
+#else
 #include <unistd.h>
 #include <sys/mman.h>
+#endif
 #if defined(__linux__) && defined(__aarch64__)
 #include <sys/auxv.h>
 #include <asm/hwcap.h>
@@ -57,11 +61,11 @@ struct ljs_script {
 };
 _Static_assert(offsetof(ljs_script, source) == SOURCE && offsetof(ljs_script, start) == START, "script layout");
 
-extern int js_compile(ljs_script *);
-extern int js_compile_import(ljs_script *, const ljs_module *);
-extern int js_run(ljs_script *, const char **);
-extern int js_resume(ljs_script *, const char **);
-extern int js_wasm_parse(void *, const void *, size_t, const void *);
+extern ENGINE_ABI int js_compile(ljs_script *);
+extern ENGINE_ABI int js_compile_import(ljs_script *, const ljs_module *);
+extern ENGINE_ABI int js_run(ljs_script *, const char **);
+extern ENGINE_ABI int js_resume(ljs_script *, const char **);
+extern ENGINE_ABI int js_wasm_parse(void *, const void *, size_t, const void *);
 
 #ifdef JIT_THREAD_PROTECTION
 static inline void jit_write_begin(void) {
@@ -141,7 +145,7 @@ struct regexp_code {
 #ifdef __x86_64__
 __attribute__((force_align_arg_pointer))
 #endif
-uint64_t js_publish_regexp(ljs_script *s, const char *bytes, size_t size) {
+ENGINE_ABI uint64_t js_publish_regexp(ljs_script *s, const char *bytes, size_t size) {
   static uint32_t generation;
   struct regexp_code *m = (void *)((char *)s + REGEXP_CODE);
   char *page = m->base;
@@ -299,7 +303,7 @@ struct function_record {
   char data[];
 };
 
-void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
+ENGINE_ABI void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
   struct function_record **head = (void *)((char *)s + FUNCTION_RECORDS), *r = calloc(1, sizeof *r + size);
   if (!r) return NULL;
   r->next = *head;
@@ -308,7 +312,7 @@ void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
   return r->data;
 }
 
-void js_free_records(struct function_record *r) {
+ENGINE_ABI void js_free_records(struct function_record *r) {
   while (r) {
     struct function_record *next = r->next;
     free(r);
@@ -416,7 +420,7 @@ static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
   m->published = 0;
 }
 
-char *js_vm_publish(ljs_script *s, const char *bytes, size_t size, char *slot, const uintptr_t *sp,
+ENGINE_ABI char *js_vm_publish(ljs_script *s, const char *bytes, size_t size, char *slot, const uintptr_t *sp,
                     const struct vm_plan *plan, char *counter) {
   if (!size || size > JIT_CHUNK_SIZE || plan->count > JIT_MAX_DEPS ||
       (plan->count && !plan->valid) || plan->valid > size || size - plan->valid < sizeof(void *)) return NULL;
@@ -658,21 +662,21 @@ size_t js_vm_locate(ljs_script *s, uintptr_t address, uintptr_t function, intptr
 }
 
 #ifdef LJS_VM_OPT_DEBUG
-int js_vm_opt_allow(void) {
+ENGINE_ABI int js_vm_opt_allow(void) {
   static unsigned count;
   const char *max = getenv("LJS_JIT_MAX");
   return !max || ++count <= strtoul(max, NULL, 10);
 }
 
-void js_vm_opt_exit(unsigned id, unsigned pc, size_t offset, unsigned op) {
+ENGINE_ABI void js_vm_opt_exit(unsigned id, unsigned pc, size_t offset, unsigned op) {
   fprintf(stderr, "tier 2 exit pc=%u op=%u node=%u source=%zu\n", pc, op, id, offset);
 }
 
-void js_vm_try_code(size_t offset, size_t optimized) {
+ENGINE_ABI void js_vm_try_code(size_t offset, size_t optimized) {
   fprintf(stderr, "%s try %s\n", optimized ? "tier 2" : "baseline", offset ? "loop" : "function");
 }
 
-void js_vm_opt_fail(unsigned pc, unsigned op, unsigned count,
+ENGINE_ABI void js_vm_opt_fail(unsigned pc, unsigned op, unsigned count,
     const uint16_t *code, const uint16_t *end, const uint8_t *sizes, size_t inner, size_t offset) {
   fprintf(stderr, "tier 2 skipped pc=%u op=%u nodes=%u source=%zu", pc, op, count, offset);
   if (inner) fprintf(stderr, " callee=%zu", inner - 1);
@@ -686,7 +690,7 @@ void js_vm_opt_fail(unsigned pc, unsigned op, unsigned count,
   }
 }
 
-void js_vm_opt_dump(const uint32_t *nodes, unsigned id, const uint32_t *intervals, int loop,
+ENGINE_ABI void js_vm_opt_dump(const uint32_t *nodes, unsigned id, const uint32_t *intervals, int loop,
     const uint32_t *code, const uint32_t *end, size_t offset) {
   fprintf(stderr, "tier 2 %s source=%zu\n", loop ? "loop" : "function", offset);
   if (getenv("LJS_JIT_CODE")) {
@@ -703,7 +707,7 @@ void js_vm_opt_dump(const uint32_t *nodes, unsigned id, const uint32_t *interval
 
 static void module_forget(ljs_script *s);
 
-intptr_t js_import_code(ljs_script *s, const ljs_module *module) {
+ENGINE_ABI intptr_t js_import_code(ljs_script *s, const ljs_module *module) {
   if (strlen(module->source) > LJS_MAX_SOURCE) return LJS_LIMIT;
   int status = js_compile_import(s, module);
   // The caller drops the new modules.
@@ -919,7 +923,7 @@ static size_t wasm_instance_layout(unsigned char *p, const unsigned char *m) {
 }
 
 __attribute__((visibility("hidden")))
-int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out, const struct wasm_source *options) {
+ENGINE_ABI int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out, const struct wasm_source *options) {
   if (length < 8) return LJS_INVALID;
   // Guest references can cross realms, so all realms share one type table.
   struct wasm_state *w = wasm_state(s), *types = wasm_state(*(ljs_script **)((char *)s + REALM_ROOT));
@@ -964,7 +968,7 @@ int js_wasm_compile(ljs_script *s, const void *bytes, size_t length, void **out,
 }
 
 __attribute__((visibility("hidden")))
-void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes) {
+ENGINE_ABI void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes) {
   struct wasm_state *w = wasm_state(s);
   struct wasm_map *map = w ? wasm_map(size, 0) : NULL;
   return map ? wasm_own(w, map, kind, bytes + 0x10000) : NULL;
@@ -984,7 +988,7 @@ static struct wasm_map *wasm_find(const struct wasm_state *w, uintptr_t address)
 // Return the first word of the mapping that BUFFER owns, or NULL if its bytes
 // are in its cell, belong to the host or came from another realm.
 __attribute__((visibility("hidden")))
-void *js_buffer_map(ljs_script *s, char *buffer) {
+ENGINE_ABI void *js_buffer_map(ljs_script *s, char *buffer) {
   struct wasm_map *map = wasm_find(*(struct wasm_state **)((char *)s + WASM_STATE), REALM_WORD(buffer, TB_DATA));
   return map && map->kind == MAP_BUFFER && *(char **)map->data == buffer ? map->data : NULL;
 }
@@ -1001,7 +1005,7 @@ void js_buffer_lend(char *buffer, uintptr_t *map) {
 // The same as js_buffer_map for a buffer over memory of the host. The word can be data
 // of any other buffer, so it only counts if it is the address of a mapping.
 __attribute__((visibility("hidden")))
-void *js_buffer_external(ljs_script *s, char *buffer) {
+ENGINE_ABI void *js_buffer_external(ljs_script *s, char *buffer) {
   uintptr_t word = REALM_WORD(buffer, TB_BYTES);
   struct wasm_map *map = wasm_find(*(struct wasm_state **)((char *)s + WASM_STATE), word);
   return map && (uintptr_t)map->data == word && map->kind == MAP_EXTERNAL && *(char **)map->data == buffer ?
@@ -1009,7 +1013,7 @@ void *js_buffer_external(ljs_script *s, char *buffer) {
 }
 
 __attribute__((visibility("hidden")))
-void *js_wasm_instance(ljs_script *s, unsigned char *module) {
+ENGINE_ABI void *js_wasm_instance(ljs_script *s, unsigned char *module) {
   size_t used = wasm_instance_layout(NULL, module);
   unsigned char *p = js_wasm_alloc(s, used + WASM_STACK + WASM_STACK_MARGIN, MAP_INSTANCE, used);
   if (!p) return NULL;
@@ -1055,7 +1059,7 @@ int js_shared_kind(const ljs_shared *m) {
 }
 
 // Zeroed memory for the new BUFFER. The second word of the result is its address.
-void *js_shared_alloc(ljs_script *s, size_t max, char *buffer) {
+ENGINE_ABI void *js_shared_alloc(ljs_script *s, size_t max, char *buffer) {
   uintptr_t *map = js_wasm_alloc(s, 24, MAP_COMMON, max);
   if (!map) return NULL;
   // An empty map is not live, so the next collection frees it.
@@ -1089,7 +1093,7 @@ void js_shared_adopt(ljs_script *s, char *buffer, ljs_shared *shared) {
 
 // A handle for the record in SHARED, or for a new shared memory with this descriptor.
 __attribute__((visibility("hidden")))
-void *js_shared_memory(ljs_script *s, const char *spec, ljs_shared *shared) {
+ENGINE_ABI void *js_shared_memory(ljs_script *s, const char *spec, ljs_shared *shared) {
   if (shared) ljs_reshare(shared);
   else {
     size_t size = SHARED_HEAD + MemBytes + ((size_t)*(const uint32_t *)(spec + MaxPages) << 16);
@@ -1113,7 +1117,7 @@ void *js_shared_memory(ljs_script *s, const char *spec, ljs_shared *shared) {
 
 // Compile the module again. Its code has type ids and addresses of one script.
 __attribute__((visibility("hidden")))
-void *js_shared_module(ljs_script *s, ljs_shared *shared) {
+ENGINE_ABI void *js_shared_module(ljs_script *s, ljs_shared *shared) {
   const struct wasm_source *source = (void *)SHARED_DATA(shared);
   void *module;
   return js_wasm_compile(s, source->bytes, source->length, &module, source) ? NULL : module;
@@ -1122,7 +1126,7 @@ void *js_shared_module(ljs_script *s, ljs_shared *shared) {
 #ifdef __x86_64__
 __attribute__((force_align_arg_pointer))
 #endif
-int js_shared_grow(void *data, size_t size) {
+ENGINE_ABI int js_shared_grow(void *data, size_t size) {
   ljs_shared *m = SHARED_OF(data);
   size_t now = __atomic_load_n(&m->size, __ATOMIC_ACQUIRE);
   while (now <= size)
@@ -1205,7 +1209,7 @@ static void wasm_drop(ljs_script *s, struct wasm_map *map) {
 __attribute__((force_align_arg_pointer))
 #endif
 __attribute__((visibility("hidden")))
-void js_wasm_release(struct wasm_state *w) {
+ENGINE_ABI void js_wasm_release(struct wasm_state *w) {
   char **at = (void *)((char *)w + VmPrevious);
   while (*at) {
     struct wasm_map *map = (void *)(*at - WASM_MAP_DATA);
@@ -1351,9 +1355,9 @@ static void realm_blocks(struct realm_trace *t, ljs_script *s) {
 }
 
 #ifdef __x86_64__
-#define REALM_CALL __attribute__((visibility("hidden"), force_align_arg_pointer))
+#define REALM_CALL ENGINE_ABI __attribute__((visibility("hidden"), force_align_arg_pointer))
 #else
-#define REALM_CALL __attribute__((visibility("hidden")))
+#define REALM_CALL ENGINE_ABI __attribute__((visibility("hidden")))
 #endif
 
 static void free_script(ljs_script *s);
@@ -1435,7 +1439,7 @@ REALM_CALL size_t js_realm_end(ljs_script *s) {
   return live;
 }
 
-void *js_vm_arena(size_t size);
+ENGINE_ABI void *js_vm_arena(size_t size);
 
 static int realm_tracer(ljs_script *root) {
   uintptr_t *trace = &REALM_WORD(root, REALM_TRACER);
@@ -1511,12 +1515,12 @@ struct module_host {
 _Static_assert(offsetof(struct module_host, prelude) == HOST_PRELUDE, "module host layout");
 
 // The compile arena of the bytecode pipeline. Pages are committed on use.
-void *js_vm_arena(size_t size) {
+ENGINE_ABI void *js_vm_arena(size_t size) {
   void *p = map_pages(size, PROT_READ | PROT_WRITE, MAP_FLAGS);
   return p == MAP_FAILED ? NULL : p;
 }
 
-void js_vm_release(void *p, size_t size) {
+ENGINE_ABI void js_vm_release(void *p, size_t size) {
   munmap(p, size);
 }
 
@@ -1525,7 +1529,7 @@ void js_vm_release(void *p, size_t size) {
 #ifdef __x86_64__
 __attribute__((force_align_arg_pointer))
 #endif
-void js_release_pages(ljs_script *s, char *from, char *to) {
+ENGINE_ABI void js_release_pages(ljs_script *s, char *from, char *to) {
   (void)s;
   uintptr_t page = sysconf(_SC_PAGESIZE);
   char *start = (char *)(((uintptr_t)from + page - 1) & ~(page - 1));
@@ -1546,7 +1550,7 @@ void js_release_pages(ljs_script *s, char *from, char *to) {
 #define ARENA_KEEP (4 << 20)
 
 // Only names, AST nodes and bytecode rely on zeroed storage.
-void js_vm_recycle(ljs_script *s, char *p, char *end) {
+ENGINE_ABI void js_vm_recycle(ljs_script *s, char *p, char *end) {
   char **cache = (void *)(REALM_WORD(s, REALM_ROOT) + ARENA_CACHE);
   if (*cache || end - p > ARENA_KEEP) {
     munmap(p, ARENA_SIZE);
@@ -1575,7 +1579,7 @@ static void jit_init(void) {
   jit_key_error = pthread_key_create(&jit_key, jit_release);
 }
 
-void *js_jit_arena(void) {
+ENGINE_ABI void *js_jit_arena(void) {
   static pthread_once_t once = PTHREAD_ONCE_INIT;
   pthread_once(&once, jit_init);
   void *p = jit_key_error ? NULL : pthread_getspecific(jit_key);
@@ -1583,7 +1587,7 @@ void *js_jit_arena(void) {
   return js_vm_arena(JIT_ARENA_SIZE);
 }
 
-void js_jit_recycle(char *p, size_t head, char *values, char *values_end, char *arena, char *arena_end) {
+ENGINE_ABI void js_jit_recycle(char *p, size_t head, char *values, char *values_end, char *arena, char *arena_end) {
   if (values_end - values + (arena_end - arena) > ARENA_KEEP || jit_key_error ||
       pthread_getspecific(jit_key) || pthread_setspecific(jit_key, p)) {
     jit_release(p);
@@ -1652,7 +1656,7 @@ static int module_index(ljs_script *s, struct module_host *host) {
 }
 
 // Return the module record with this name and type, or NULL.
-void *js_module_find(ljs_script *s, const char *name, size_t type) {
+ENGINE_ABI void *js_module_find(ljs_script *s, const char *name, size_t type) {
   struct module_host *host = *(struct module_host **)((char *)s + MODULE_HOST);
   if (!module_index(s, host)) {
     char *m = MODULE_WORD((char *)s, MODULE_ROOT);
@@ -1666,7 +1670,7 @@ void *js_module_find(ljs_script *s, const char *name, size_t type) {
   }
 }
 
-const ljs_module *js_module_load(struct module_host *host, const ljs_module *from, const char *specifier) {
+ENGINE_ABI const ljs_module *js_module_load(struct module_host *host, const ljs_module *from, const char *specifier) {
   const ljs_module *m = host->load ? host->load(from->name, specifier, host->context) : NULL;
   return m && m->name ? m : NULL;
 }
@@ -1700,6 +1704,13 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
     munmap(base, size);
     return LJS_LIMIT;
   }
+#ifdef _WIN32
+  // Windows reports a fault on the current stack, so that one cannot fault itself.
+  if (!js_commit(base + size - STACK_SPACE, STACK_SPACE)) {
+    munmap(base, size);
+    return LJS_LIMIT;
+  }
+#endif
   *(ljs_script **)((char *)s + REALM_ROOT) = owner ? owner : s;
   *(char **)((char *)s + STACK_TOP) = base + size;
 #if defined(__linux__) && defined(__aarch64__)
@@ -1802,7 +1813,7 @@ ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
   return child;
 }
 
-ljs_script *js_new_realm(ljs_script *s, int shadow) {
+ENGINE_ABI ljs_script *js_new_realm(ljs_script *s, int shadow) {
   ljs_script *owner = *(ljs_script **)((char *)s + REALM_ROOT);
   const char *setup = *(const char **)((char *)s + REALM_SETUP);
   if (shadow && !realm_tracer(owner)) return NULL;
@@ -1862,7 +1873,7 @@ void ljs_set_print(ljs_script *s, ljs_print print, void *context) {
   *(void **)((char *)s + PRINT_CONTEXT) = context;
 }
 
-void js_print(const char *text, int last, ljs_script *s) {
+ENGINE_ABI void js_print(const char *text, int last, ljs_script *s) {
   char *root = *(char **)((char *)s + REALM_ROOT);
   ljs_print print = *(ljs_print *)(root + PRINT_HANDLER);
   if (print) {
@@ -1877,12 +1888,13 @@ void js_print(const char *text, int last, ljs_script *s) {
   putchar(last ? '\n' : ' ');
 }
 
-long long js_now(void) {
+ENGINE_ABI long long js_now(void) {
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
 }
 
+#ifndef _WIN32
 static uint32_t zone_word(const unsigned char *p) {
   return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
@@ -1902,16 +1914,22 @@ static int64_t zone_time(char **p) {
   }
   return sign * ms;
 }
+#endif
 
 // Decode the system TZif table into millisecond transition/offset pairs.
-size_t js_zone_file(int64_t *out, const char *name) {
+ENGINE_ABI size_t js_zone_file(int64_t *out, const char *name) {
   char path[256];
   if (!name) {
     // As in libc, a colon may come first and an empty TZ means UTC.
     name = getenv("TZ");
+#ifdef _WIN32
+    if (!name) name = js_zone_default(path, sizeof path) ? path : "UTC";
+#else
     if (!name) name = "/etc/localtime";
+#endif
     if (*name == ':') name++;
     if (!*name) name = "UTC";
+#ifndef _WIN32
     if (*name == '/') {
       if (!strstr(name, "/zoneinfo/")) {
         ssize_t n = readlink(name, path, sizeof(path) - 1);
@@ -1923,12 +1941,23 @@ size_t js_zone_file(int64_t *out, const char *name) {
       if (!name) return 0;
       name += 10;
     }
+#endif
   }
   if (!*name || *name == '/' || strlen(name) >= 56 || strstr(name, "..") ||
       name[strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-./")])
     return 0;
   char *id = (char *)(out + 2);
   strcpy(id, name);
+#ifdef _WIN32
+  size_t changes = js_zone_changes(id, out + 1, out + 10, ZONE_TRANSITIONS, out + 10 + 2*ZONE_TRANSITIONS);
+  if (changes == SIZE_MAX) return 0;
+  int64_t offset = changes ? out[9 + 2*changes] : out[1], *rules = out + 10 + 2*changes;
+  out[0] = changes;
+  out[9] = INT64_MAX;
+  memmove(rules, out + 10 + 2*ZONE_TRANSITIONS, 10 * sizeof *rules);
+  size_t size = 80 + 16*changes;
+  if (!rules[0]) return size;
+#else
   snprintf(path, sizeof path, "/usr/share/zoneinfo/%s", id);
   FILE *fp = fopen(path, "rb");
   if (!fp) return 0;
@@ -2011,6 +2040,7 @@ size_t js_zone_file(int64_t *out, const char *name) {
     rule[3] = time - offsets[i];
     rule[4] = offsets[1-i];
   }
+#endif
   out[9] = changes ? out[8 + 2*changes] : INT64_MIN;
   int64_t *window = rules + 10;
   window[1] = offset;
@@ -2020,25 +2050,26 @@ size_t js_zone_file(int64_t *out, const char *name) {
   return size + ZONE_RULE_BYTES;
 }
 
-// For wall times, use the earlier offset in a repeated or skipped hour.
-long long js_timezone(long long ms, int wall) {
-  time_t t = ms / 1000 - (ms % 1000 < 0);
+static int local_offset(time_t t, long *offset) {
   struct tm local;
+#ifdef _WIN32
+  if (localtime_s(&local, &t)) return 0;
+  *offset = (long)(_mkgmtime(&local) - t);
+#else
   if (!localtime_r(&t, &local)) return 0;
-  long offset = local.tm_gmtoff;
-  if (wall) {
-    time_t prior = t - 86400;
-    if (localtime_r(&prior, &local)) {
-      long first = local.tm_gmtoff;
-      time_t candidate = t - first;
-      if (localtime_r(&candidate, &local)) {
-        offset = local.tm_gmtoff;
-        if (first < offset) {
-          candidate = t - offset;
-          if (localtime_r(&candidate, &local) && local.tm_gmtoff == first) offset = first;
-        }
-      }
-    }
+  *offset = local.tm_gmtoff;
+#endif
+  return 1;
+}
+
+// For wall times, use the earlier offset in a repeated or skipped hour.
+ENGINE_ABI long long js_timezone(long long ms, int wall) {
+  time_t t = ms / 1000 - (ms % 1000 < 0);
+  long offset, first, second;
+  if (!local_offset(t, &offset)) return 0;
+  if (wall && local_offset(t - 86400, &first) && local_offset(t - first, &second)) {
+    offset = second;
+    if (first < offset && local_offset(t - offset, &second) && second == first) offset = first;
   }
   return offset * 1000LL;
 }

@@ -501,7 +501,7 @@ Lgen_literal_names:
   ld(D,A,AST_A)
   mov B,D
   shrq(B,48)
-  imm(C,StrTag>>48)
+  imm(C,StrTag>>48&65535)
   cmp B,C
   ne 2f
   ld(B,A,AST_B)
@@ -554,7 +554,7 @@ Lgen_count_names:
   ld(B,D,AST_A)
   mov G,B
   shrq(G,48)
-  imm(H,StrTag>>48)
+  imm(H,StrTag>>48&65535)
   cmp G,H
   ne 5f
   untag B

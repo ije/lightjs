@@ -92,6 +92,8 @@ Ldecimal_exact:
 #ifdef __aarch64__
 #ifdef __APPLE__
   keep(A,A)
+#elif defined(_WIN32)
+  mov D,A
 #endif
   mov A,R
   plus(A,32)

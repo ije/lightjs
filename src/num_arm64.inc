@@ -1501,7 +1501,7 @@ Lnum_op_Call:
   b.NE 13f
   ldr x0,[x3,ND_IMM]
   lsr x0,x0,48
-  mov w1,ObjTag>>48
+  mov w1,ObjTag>>48&65535
   cmp w0,w1
   b.NE 13f
   mov x0,x8

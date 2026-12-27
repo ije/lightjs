@@ -22,7 +22,7 @@ Lopt_stub_join:
   mov x16,1
   cbz C,4f
   ldr D,[A]
-  mov x17,StrTag>>48
+  mov x17,StrTag>>48&65535
   cmp x17,D,lsr 48
   b.EQ 4f
   b 2f
@@ -30,7 +30,7 @@ Lopt_stub_join:
 // boolean, null or undefined. Return the string in x16, or zero.
 // The caller saves its live registers. Clobbers x0-x15, x17 and d0-d31.
 Lopt_stub_concat:
-  mov x17,StrTag>>48
+  mov x17,StrTag>>48&65535
   add x16,x25,3
   cmp x17,x12,lsr 48
   b.EQ 1f
@@ -105,14 +105,14 @@ Lopt_stub_lookup:
 Lopt_stub_is_array:
   add x16,x25,2
   lsr x9,x13,48
-  mov x10,ArrTag>>48
+  mov x10,ArrTag>>48&65535
   cmp x9,x10
   b.LO 3b
-  mov x10,ErrorTag>>48
+  mov x10,ErrorTag>>48&65535
   cmp x9,x10
   b.LO 1f
   orr x10,x9,2
-  mov x11,FnTag>>48
+  mov x11,FnTag>>48&65535
   cmp x10,x11
   b.NE 3b
   and x9,x13,0xffffffffffff

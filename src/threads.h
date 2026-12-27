@@ -1,7 +1,7 @@
 #ifndef LIGHTJS_THREADS_H
 #define LIGHTJS_THREADS_H
 
-#include "lightjs.h"
+#include "embed.h"
 #include <pthread.h>
 
 // Hash tables of rings. Each bucket keeps insertion order.
@@ -39,8 +39,8 @@ size_t js_text_copy(char *out, const char *data, size_t length);
 void js_threads_close(ljs_script *s, int destroy);
 void js_threads_wake(ljs_script *s);
 double js_threads_due(ljs_script *s);
-double js_monotonic_now(void);
-void js_shared_lock(ljs_script *s);
-void js_shared_unlock(ljs_script *s);
+ENGINE_ABI double js_monotonic_now(void);
+ENGINE_ABI void js_shared_lock(ljs_script *s);
+ENGINE_ABI void js_shared_unlock(ljs_script *s);
 
 #endif

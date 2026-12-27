@@ -1,4 +1,5 @@
 // Finds out why JSON.parse rejected a text. The parser only knows that it did.
+#include "embed.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -124,7 +125,7 @@ static text_t json_step(text_t p, int way) {
 
 // Write the message of V8 for a text that is not JSON.
 // Returns its length. out has room for 512 bytes.
-__attribute__((visibility("hidden"))) int js_json_error(const char *source, char *out, int raw) {
+__attribute__((visibility("hidden"))) ENGINE_ABI int js_json_error(const char *source, char *out, int raw) {
   char open[1024];
   text_t text = (text_t)source, p;
   json_scan s = {text, NULL};
