@@ -51,6 +51,9 @@ const vectorFloats = [...[...range(103, 106), 227, 250, 251, 94].map(o => [o, 1,
 const lanes = { [I32]: [[21, 16], [22, 16], [24, 8], [25, 8], [27, 4]], [I64]: [[29, 2]], [F32]: [[31, 4]], [F64]: [[33, 2]] }
 const replaces = [[23, 16, I32], [26, 8, I32], [28, 4, I32], [30, 2, I64], [32, 4, F32], [34, 2, F64]]
 const splats = [[15, I32], [16, I32], [17, I32], [18, I64], [19, F32], [20, F64]]
+// Integers as floats: without NaN, -0 and rounding, relaxed operations have one result.
+const small = (code, bits) => [code, 0x41, 32 - bits, simd(172), simd(bits === 24 ? 254 : 250)]
+const vector = byte => [simd(12), Array(16).fill(byte)]
 const fields = [I32, I64, F64, F32] // of a BOX
 const items = { [BYTES]: I32, [WORDS]: I64 }
 
@@ -64,6 +67,7 @@ export default function (r) {
   }))]
   const tags = [[I32], [I64, F64]]
   const FIRST = 3 // type of the first function
+  const signature = ({ params, results }) => [0x60, params.length, params.map(valtype), results.length, results.map(valtype)].flat(Infinity)
   let f, labels, locals, budget
 
   // Most programs end at the first trap, so traps must be rare.
@@ -93,9 +97,22 @@ export default function (r) {
     return memories > 1 && r.chance(0.4) ? [align | 64, 1, offset] : [align, offset]
   }
   const length = d => [expression(I32, d), 0x41, 31, 0x71]
+  const same = i => r.pick(functions.flatMap((g, j) => signature(g).join() === signature(functions[i]).join() ? [j] : []))
+  // A reference to a function with the type of function i
+  const reference = (i, d) => rare() ? [0xd0, FIRST + i] : r.any(
+    () => [0xd2, same(i)],
+    () => [0x41, i, 0x25, 0, 0xfb, r.pick([22, 23]), FIRST + i],
+    () => d > 0 ? [reference(i, d - 1), reference(i, d - 1), expression(I32, d - 1), 0x1c, 1, 0x63, FIRST + i] : [0xd2, i])
+  const slot = () => rare() ? length(0) : [0x41, r.int(8)]
   const call = (i, d) => {
     const args = functions[i].params.map(t => expression(t, d))
-    return r.chance(0.6) ? [args, 0x10, i] : [args, rare() ? length(0) : [0x41, i], 0x11, FIRST + i, 0]
+    const k = r.int(8)
+    return r.pick([
+      [args, 0x10, i], [args, 0x10, i],
+      [args, rare() ? length(0) : [0x41, i], 0x11, FIRST + i, 0],
+      [0x41, k, reference(i, 1), 0x26, 2, args, 0x41, k, 0x11, FIRST + i, 2],
+      [args, reference(i, 1), 0x14, FIRST + i]
+    ])
   }
 
   function expression(t, d) {
@@ -114,7 +131,8 @@ export default function (r) {
     if (isRef(t)) {
       list.push(...t === BOX ? [
         () => [fields.map(a), 0xfb, 0, t],
-        () => [0xfb, 1, t]
+        () => [0xfb, 1, t],
+        () => { const get = [slot(), 0x25, 1]; return [object(t), get, get, 0xd1, 0x1c, 1, valtype(t)] }
       ] : [
         () => [a(items[t]), 0x41, 32, 0xfb, 6, t],
         () => object(t),
@@ -162,6 +180,11 @@ export default function (r) {
         () => [a(V), simd(r.pick(vectorTests))],
         () => [0x3f, r.int(memories)],
         () => [a(I32), 0x41, 1, 0x71, 0x40, r.int(memories)],
+        () => [0xfc, 16, r.int(3)],
+        () => [a(BOX), r.chance(0.1) ? a(I32) : [0x41, r.int(4)], 0xfc, 15, 1],
+        () => { const i = r.int(functions.length); return [reference(i, 1), [0x41, r.int(4)], 0xfc, 15, r.pick([0, 2])] },
+        () => [slot(), 0x25, r.int(3), 0xd1],
+        () => [slot(), 0x25, 2, 0xfb, r.pick([20, 21]), FIRST + r.int(functions.length)],
         () => [a(BYTES), length(0), 0xfb, r.pick([12, 13]), BYTES],
         () => [a(r.pick([BYTES, WORDS])), 0xfb, 15],
         () => [a(ref()), 0xd1],
@@ -171,7 +194,18 @@ export default function (r) {
     }
     if (t === V) {
       const operation = () => [a(V), a(V), simd(r.pick(vectorBinary))]
-      list.push(operation, operation, operation,
+      const relaxed = () => {
+        const k = r.int(4), float = k < 2 ? 10 : 24
+        return r.any(
+          () => [a(V), a(V), vector(0x8f), simd(78), simd(0x100)],
+          () => [a(V), [[0x41, 8, simd(172), simd(250)], [0x41, 8, simd(173), simd(251)], simd(254), simd(255)][k], simd(0x101 + k)],
+          () => [small(a(V), float), small(a(V), float), small(a(V), float), simd(0x105 + k)],
+          () => [a(V), a(V), a(V), a(V), simd(r.pick([range(35, 44), range(45, 54), range(55, 64), range(214, 219)][k])), simd(0x109 + k)],
+          () => [small(a(V), float), small(a(V), float), simd(0x10d + k)],
+          () => [a(V), a(V), 0x41, 1, simd(140), simd(0x111)],
+          () => [a(V), a(V), vector(0x7f), simd(78), k < 2 ? simd(0x112) : [a(V), simd(0x113)]])
+      }
+      list.push(operation, operation, operation, relaxed, relaxed,
         () => [a(V), simd(r.pick(vectorUnary))], () => [a(V), simd(r.pick(vectorUnary))],
         () => [a(V), a(I32), simd(r.pick(vectorShifts))],
         () => { const [op, n, x] = r.pick(vectorFloats); return fixedVector(x, [r.times(n, () => a(V)), simd(op)]) },
@@ -220,7 +254,13 @@ export default function (r) {
       () => line([address(0), address(0), length(0), 0xfc, 10, r.int(memories), r.int(memories)]),
       () => line([address(0), rare() ? length(0) : [0x41, r.int(9)], [0x41, r.int(rare() ? 40 : 20)], 0xfc, 8, 1, r.int(memories)]),
       () => line([rare() ? length(0) : [0x41, 8], [0x41, r.int(9)], [0x41, r.int(3)], 0xfc, 14, 0, 0]),
-      () => rare() ? line([0xfc, 9, 1]) : set()]
+      () => rare() ? line([0xfc, r.pick([9, 13]), 1]) : set(),
+      () => line([slot(), e(BOX), 0x26, 1]),
+      // Table 0 keeps the types of its functions.
+      () => { const i = r.int(functions.length); return line(r.chance(0.5) ? [0x41, i, reference(i, 2), 0x26, 0] : [slot(), reference(i, 2), 0x26, 2]) },
+      () => r.chance(0.5) ? line([slot(), e(BOX), 0x41, r.int(4), 0xfc, 17, 1]) : line([slot(), reference(r.int(functions.length), 1), 0x41, r.int(4), 0xfc, 17, 2]),
+      () => line([slot(), slot(), 0x41, r.int(4), 0xfc, 14, r.pick([[1, 1], [2, 2], [2, 0]])]),
+      () => line([slot(), 0x41, r.int(3), 0x41, r.int(3), 0xfc, 12, 1, 2])]
     if (d > 0) list.push(...r.times(2, () => [
       () => nest(null, [0x02, 0x40], () => block(d - 1), [0x0b]),
       () => { const c = e(I32); return nest(null, [c, 0x04, 0x40], () => block(d - 1), [0x0b]) },
@@ -243,9 +283,9 @@ export default function (r) {
       () => nest(null, [0x02, 0x40], () => nest(null, [0x1f, 0x40, 1, 2, 0], () => block(d - 1), [0x0b]), [0x0b]),
       () => { const t = r.int(2); return line([e(I32), 0x04, 0x40, tags[t].map(x => expression(x, 1)), 0x08, t, 0x0b]) },
       () => {
-        const same = functions.flatMap((g, i) => i >= host.length && g.results.join() === f.results.join() ? [i] : [])
-        const i = r.pick(same), args = functions[i].params.map(t => expression(t, 1))
-        return line([e(I32), 0x04, 0x40, r.chance(0.5) ? [args, 0x12, i] : [args, f.results.map(t => []), 0x41, i, 0x13, FIRST + i, 0], 0x0b])
+        const targets = functions.flatMap((g, i) => i >= host.length && g.results.join() === f.results.join() ? [i] : [])
+        const i = r.pick(targets), args = functions[i].params.map(t => expression(t, 1))
+        return line([e(I32), 0x04, 0x40, args, r.pick([[0x12, i], [0x41, i, 0x13, FIRST + i, 0], [reference(i, 1), 0x15, FIRST + i]]), 0x0b])
       },
       () => line([e(I32), 0x04, 0x40, f.results.map(t => expression(t, 1)), 0x0f, 0x0b])
     ]).flat())
@@ -264,10 +304,9 @@ ${g.results.map(t => line(expression(t, 3))).join('\n')}
 ])`
     return text
   })
-  const signature = (params, results) => [0x60, params.length, params.map(valtype), results.length, results.map(valtype)].flat(Infinity)
   const typeList = [
     [0x5f, fields.length, fields.map(t => [t, 1])], [0x5e, 0x78, 1], [0x5e, I64, 1],
-    ...functions.map(g => signature(g.params, g.results)), signature(tags[0], []), signature(tags[1], []), signature([], tags[1])
+    ...functions.map(signature), ...tags.map(params => signature({ params, results: [] })), signature({ params: [], results: tags[1] })
   ].map(t => t.flat(Infinity))
   const tagType = FIRST + functions.length
   const exported = functions.flatMap((g, i) => i >= host.length && ![...g.params, ...g.results].some(t => !numbers.includes(t)) ? [i] : [])
@@ -280,12 +319,12 @@ const head = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
 section(1, ${JSON.stringify(typeList)}),
 section(2, [${host.map((_, i) => `[name('m'), name('h${i}'), 0, ${FIRST + i}]`).join(', ')}]),
 section(3, ${JSON.stringify(functions.slice(host.length).map((_, i) => FIRST + host.length + i))}),
-section(4, [[0x70, 0, 10]]),
+section(4, [[0x70, 1, 10, 40], [0x40, 0, 0x63, ${BOX}, 1, 10, 40, 0xfb, 1, ${BOX}, 0x0b], [0x70, 1, 10, 40]]),
 section(5, ${JSON.stringify(r.times(memories, () => [1, 1, 3]))}),
 section(13, [[0, ${tagType}], [0, ${tagType + 1}]]),
 section(6, ${JSON.stringify(globals.map((t, i) => [t, 1, i === FUEL ? [0x41, 0] : t === V ? [simd(12), Array(16).fill(i)] : constant(t), 0x0b].flat(Infinity)))}),
-section(7, [${[...exported.map(i => `[name('f${i}'), 0, ${i}]`), ...range(0, memories - 1).map(i => `[name('m${i}'), 2, ${i}]`), ...range(0, 4).map(i => `[name('g${i}'), 3, ${i}]`)].join(', ')}]),
-section(9, [[0, 0x41, 0, 0x0b, ${functions.length}, ${range(0, functions.length - 1)}]]),
+section(7, [${[...exported.map(i => `[name('f${i}'), 0, ${i}]`), ...range(0, memories - 1).map(i => `[name('m${i}'), 2, ${i}]`), ...range(0, 4).map(i => `[name('g${i}'), 3, ${i}]`), ...range(0, 2).map(i => `[name('t${i}'), 1, ${i}]`)].join(', ')}]),
+section(9, [[0, 0x41, 0, 0x0b, ${functions.length}, ${range(0, functions.length - 1)}], [1, 0, 4, ${r.times(4, () => r.int(functions.length))}]]),
 [12, 1, 2]
 ].flat(Infinity)), start = head.length;
 const bytes = new Uint8Array([...head, ...[
@@ -299,15 +338,17 @@ const kind = e => e instanceof WebAssembly.Exception ? 'exception' : e.name;
 const m = {
 h0(a, b) { if (calls++ < 20) show('h0', a, b); return a + b },
 h1(a) { if (calls++ < 20) show('h1', a); return a ^ 5n },
-h2(a) { if (calls++ < 20) show('h2', a); if ((a & 15) === 3) throw new RangeError; if ((a & 15) === 4) try { instance.exports.m0.grow(1) } catch {} }
+h2(a) { if (calls++ < 20) show('h2', a); if ((a & 15) === 3) throw new RangeError; const { m0, t0, t1, t2 } = instance.exports;
+try { [() => m0.grow(1), () => t2.grow(1), () => t0.grow(2, t0.get(3)), () => t1.set(1, t1.get(2)), () => t2.set(a >> 4 & 7, t0.get(a >> 7 & 7)), () => t1.grow(1, t1.get(0))][(a & 15) - 4]?.() } catch (e) { show(e.name) } }
 };
 const sum = memory => { const v = new Uint32Array(memory.buffer); let h = v.length; for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v[i], 16777619); return h };
+const names = t => Array.from({ length: t.length }, (_, i) => t.get(i)?.name).join();
 const run = (name, ...args) => {
 const x = instance.exports;
 x.g0.value = 3000;
 let v;
 try { v = x[name](...args) } catch (e) { v = kind(e) }
-show(name, v, x.g0.value, x.g1.value, x.g2.value, x.g3.value, x.g4.value, sum(x.m0)${memories > 1 ? ', sum(x.m1)' : ''});
+show(name, v, x.g0.value, x.g1.value, x.g2.value, x.g3.value, x.g4.value, sum(x.m0), names(x.t0), names(x.t2), x.t1.length, x.t1.get(1) === null${memories > 1 ? ', sum(x.m1)' : ''});
 };
 try { instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m}) } catch (e) { show(kind(e)) }
 if (instance) {
