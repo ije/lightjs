@@ -240,7 +240,12 @@
 .endm
 
 // r = address of a table of the Intl data, see TABLE_* in engine.h. Keeps the flags.
-#define intl_table(r,table) ld(r,S,INTL_TABLES) ; ld(r,r,8*table)
+// A semicolon starts a comment on Apple ARM64, so this needs two lines.
+.macro intl_load reg,offset
+  ld(\reg,S,INTL_TABLES)
+  ld(\reg,\reg,\offset)
+.endm
+#define intl_table(r,table) intl_load r,8*table
 
 // Flatten A in code without a frame.
 .macro flat_leaf
