@@ -352,7 +352,7 @@ Ljit_compile:
   keep(D,H)
   mov P,E
   mov K,J
-  call ext(js_jit_arena)
+  call_c ext(js_jit_arena)
   test A,A
   jz Ljit_restore
   mov R,A
@@ -496,11 +496,8 @@ Ljit_publish:
   mov D,[R+JIT_SLOT]
   mov E,SP
   lea F,[R+JIT_PLAN]
-  sub SP,16
   mov A,[R+JIT_COUNTER]
-  mov [SP],A
-  call ext(js_vm_publish)
-  add SP,16
+  call_c ext(js_vm_publish),A
 #ifndef LJS_VM_NOOPT
   cmp qword ptr [R+JIT_FLOW],0
   je 1f
@@ -560,7 +557,7 @@ Ljit_publish:
   lea B,[R+JIT_LOG]
   mov C,A
   mov D,JIT_CHUNK_SIZE
-  call ext(js_vm_places)
+  call_c ext(js_vm_places)
   pop A
   pop A
   jmp Ljit_done
@@ -581,7 +578,7 @@ Ljit_done:
   mov D,R
   mov E,R
   mov F,R
-  call ext(js_jit_recycle)
+  call_c ext(js_jit_recycle)
   mov A,[SP]
 Ljit_restore:
   add SP,16

@@ -117,7 +117,7 @@ Lparse_float:
   big_test A,B
   ne Lthrow_symbol_number
 1:
-  invoke(Lto_text)
+  invoke(Lprimitive_text)
   cmp R,ParseFloat
   eq Lparse_number
   take(B,C)
@@ -381,7 +381,7 @@ Lradix_value:
   keep(A,B)
   keep(E,F)
   keep(G,H)
-  call ext(fma)
+  call_c ext(fma)
   take(G,H)
   take(E,F)
   take(A,B)

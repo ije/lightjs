@@ -217,9 +217,13 @@ Lregexp_legacy:
   ld(A,R,0)
   cmp A,0
   eq Lregexp_legacy_empty
+  // Lstring_result expects the frame of a string method.
+  minus(SP,48)
+  ld(B,S,HEAP)
+  st(B,SP,0)
   keep(C,R)
   invoke(Lflatten)
-  invoke(Lstring_units)
+  invoke(Lstring_shared)
   take(C,R)
   cmp C,3
   ne 1f
@@ -239,7 +243,7 @@ Lregexp_legacy:
   cmp C,2
   ne 3f
   cmp D,0
-  eq Lregexp_legacy_empty
+  eq 6f
   mov C,D
   cmp C,9
   ls 4f
@@ -253,7 +257,7 @@ Lregexp_legacy:
 3:
   minus(C,4)
   cmp C,D
-  hi Lregexp_legacy_empty
+  hi 6f
 4:
   shlq(C,4)
   plus(C,R)
@@ -263,8 +267,10 @@ Lregexp_legacy:
   shrq(B,1)
   plus(A,D)
 5:
-  invoke(Lstring_text)
-  leave
+  jump Lstring_result
+6:
+  imm(B,0)
+  jump Lstring_result
 Lregexp_legacy_empty:
   addr(A,Lempty)
   jump Lreturn_string

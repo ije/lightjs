@@ -493,8 +493,9 @@ static void nesting(void) {
   CHECK(ljs_resume(s, &NUMBER(6), &out) == LJS_THROWN && !strncmp(out.data, "Error: job", 10));
   CHECK(ljs_host_args(s, &w) == 1 && is_text(w[0], "drain"));
   CHECK(!ljs_resume(s, NULL, &out) && is_text(out, "6,last,after") && !ljs_drain(s, &out));
-  // Free a script while two calls wait.
-  CHECK(ljs_call(s, "outer", &a, 1, &out) == LJS_HOST && ljs_call(s, "outer", &a, 1, &out) == LJS_HOST);
+  // Free a script while calls wait, with arrays and many arguments.
+  CHECK(ljs_call(s, "outer", &a, 1, &out) == LJS_HOST && eval(s, "host([1, [2, 'three']], [4])", &out) == LJS_HOST);
+  CHECK(eval(s, "host(...Array(20).fill([5]))", &out) == LJS_HOST && ljs_host_args(s, &w) == 20);
   ljs_free(s);
 }
 
@@ -1268,8 +1269,24 @@ static void debugger(void) {
   ljs_interrupt(s);
   CHECK(ljs_continue(s, 0, &out) == LJS_INTERRUPTED && !eval(s, "1", &out));
 
-  // Free a script while it is paused.
-  CHECK(eval(s, "debugger", &out) == LJS_PAUSED);
+  // The prelude of a realm does not stop, but its functions do.
+  for (int throws = 0; throws < 2; throws++) {
+    ljs_pause_on_throw(s, throws ? LJS_THROWS_ALL : LJS_THROWS_NONE);
+    ljs_script *realm = ljs_new_realm(s, "var n = 1; function f() { debugger; return ++n } debugger;\n"
+      "try { throw 1 } catch { n++ } Promise.resolve().then(() => { debugger; n++ })");
+    CHECK(realm && !ljs_pause_reason(s) && !ljs_poll(s, NULL));
+    CHECK(ljs_call(realm, "f", NULL, 0, &out) == LJS_PAUSED && ljs_pause_reason(s) == LJS_PAUSE_STATEMENT);
+    // Also while the main script is paused.
+    CHECK(ljs_new_realm(s, "debugger") && !ljs_new_realm(s, "debugger; throw 1") && ljs_host_realm(s) == realm);
+    CHECK(!ljs_continue(s, 0, &out) && is_number(out, 4));
+    ljs_free(realm);
+  }
+  ljs_pause_on_throw(s, LJS_THROWS_NONE);
+
+  // Free a script while it is paused by an exception and code of the debugger waits.
+  ljs_pause_on_throw(s, LJS_THROWS_ALL);
+  CHECK(eval(s, "(() => { let list = [1, [2]]; throw list })()", &out) == LJS_PAUSED);
+  CHECK(ljs_frame_eval(s, 0, "host(list)", 10, &out) == LJS_HOST);
   ljs_free(s);
 
   // Machine code leaves for the debugger with the variables of its frame.
@@ -1478,6 +1495,35 @@ static void neighbors(void) {
     CHECK(ljs_heap_bytes(s) < 1 << 20);
     ljs_free(s);
   }
+}
+
+// Text that a built-in needs for a moment must not stay in the heap.
+static void leftovers(void) {
+  static const char *const forms[] = {
+    "parseFloat(i / 3)", "parseInt(i * 1e30)", "Symbol(i / 3)", "JSON.parse(i / 4)", "new SuppressedError(1, 2, i / 3)",
+    "new Error('x').stack",
+    "/(\\d)/.exec('xyz' + i) && RegExp.$1", "/(y+)/.exec('x'.repeat(500) + 'y') && RegExp.leftContext + RegExp.$1 + RegExp.$2",
+    "date.formatToParts(i * 1e8)", "date.formatRange(i * 1e8, i * 1e8 + 5e9)", "relative.format(i % 99, 'day')",
+  };
+  char text[300];
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+    ljs_script *s = start("var last, date = new Intl.DateTimeFormat('en'), relative = new Intl.RelativeTimeFormat('en')");
+    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(%d); 0", forms[i], strstr(forms[i], "date.") ? 50000 : 200000);
+    CHECK(!eval(s, text, NULL));
+    ljs_gc(s);
+    CHECK(ljs_heap_bytes(s) < 1 << 20);
+    ljs_free(s);
+  }
+  // Failed compilations are slower. The second half must add nothing.
+  ljs_script *s = start("var last");
+  size_t bytes[2];
+  for (int i = 0; i < 2; i++) {
+    CHECK(!eval(s, "for (let i = 0; i < 5000; i++) try { new Function('1+') } catch (e) { last = e.stack } 0", NULL));
+    ljs_gc(s);
+    bytes[i] = ljs_heap_bytes(s);
+  }
+  CHECK(bytes[1] < bytes[0] + 20000);
+  ljs_free(s);
 }
 
 static void *watchdog(void *script) {
@@ -1916,7 +1962,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

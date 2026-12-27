@@ -1,13 +1,6 @@
 #include "wasm_layout.inc"
 #include "wasm_opcodes.inc"
 
-// Extra fields after the JS function descriptor.
-#define WASM_INDEX 64
-#define WASM_SIGNATURE 72
-#define WASM_ANCHOR 80
-#define WASM_OPAQUE 88 // nonzero if JS cannot call the function: v128 or exnref
-#define WASM_STUBS 96  // converters of its type, or zero
-
 Lwasm_key: .asciz "WebAssembly"
 Lwasm_js_tag: .asciz "JSTag"
 Lwasm_module_key: .asciz "module"

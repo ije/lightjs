@@ -104,7 +104,7 @@ Ldecimal_exact:
 #else
   lea rdi,[R+32]
   mov eax,1
-  call ext(snprintf)
+  call_c ext(snprintf)
 #endif
 7:
   mov A,R

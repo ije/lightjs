@@ -232,6 +232,11 @@ Lstack_lines:
   mov R,A
   mov B,A
   plus(B,1)
+  // A smaller block would stay in the linear heap for good.
+  cmp B,32
+  hs 1f
+  imm(B,32)
+1:
   invoke(Lreserve)
   mov D,R
   plus(D,1)
@@ -528,6 +533,11 @@ Lstack_file:
   plus(A,1)
   keep(A,A)
   mov B,A
+  // A smaller block would stay in the linear heap for good.
+  cmp B,32
+  hs 1f
+  imm(B,32)
+1:
   invoke(Lreserve)
   mov A,C
   take(C,D)

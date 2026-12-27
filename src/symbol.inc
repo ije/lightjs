@@ -54,7 +54,7 @@ Lsymbol_make:
   invoke(Lto_primitive)
   invoke(Lis_symbol)
   eq Lthrow_symbol_string
-  invoke(Lto_text)
+  invoke(Lprimitive_text)
   imm(B,StrTag)
   bits(A,B)
   mov D,S

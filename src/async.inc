@@ -44,6 +44,60 @@ Lasync_create:
   mov C,R
   leave
 
+// Run the async function of the frame K up to its first await or its end.
+// Out: A = its promise
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lasync_start:
+  entry
+  imm(A,0)
+  keep(A,A)
+  mov R,SP
+  invoke(Lasync_first)
+  take(A,B)
+  leave
+Lasync_first:
+  entry
+  keep(R,R)
+  addr(A,Lasync_first_threw)
+  protect
+  imm(C,NativeNext)
+  invoke(Linterp_gen_first)
+  ld(B,S,ASYNC_OWNER)
+  jz(B,1f)
+  imm(C,0)
+  st(C,S,ASYNC_OWNER)
+  // Go on like Lasync_continue. R is the object now, also for the handler.
+  ld(C,B,GENERATOR_PROMISE)
+  st(C,R,0)
+  mov R,B
+  st(R,SP,24)
+  addr(C,Lasync_threw)
+  st(C,SP,8)
+  jump Lasync_suspended
+1:
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,32)
+  keep(A,A)
+  invoke(Lpromise_new)
+  st(A,R,0)
+  mov C,A
+  take(A,B)
+  invoke(Lpromise_resolve)
+  plus(SP,16)
+  leave
+Lasync_first_threw:
+  plus(SP,16)
+  keep(A,A)
+  invoke(Lpromise_new)
+  st(A,R,0)
+  mov C,A
+  take(A,B)
+  imm(B,2)
+  invoke(Lpromise_settle)
+  leave
+
 // Run an async function immediately. An async generator waits for next.
 Lasync_begin:
   ld(D,C,8)
@@ -109,6 +163,20 @@ Lasync_continue:
   imm(C,NativeReturn)
 1:
   ld(A,SP,48)
+  ld(D,R,OBJ_KIND)
+  addr(E,Lasync_gen_name)
+  cmp D,E
+  eq 1f
+  // An async function needs neither the checks nor the result of next.
+  mov B,R
+  invoke(Linterp_gen_resume)
+  ld(E,R,GENERATOR_STATE)
+  cmp E,GENERATOR_SUSPENDED
+  eq Lasync_suspended
+  imm(E,GENERATOR_CLOSED)
+  st(E,R,GENERATOR_STATE)
+  jump 3f
+1:
   keep(A,A)
   mov D,SP
   plus(D,16)
@@ -147,6 +215,7 @@ Lasync_continue:
   tagged B,3
   cmp D,B
   eq 3f
+Lasync_suspended:
   // A fulfilled promise for a non-thenable would only queue this job.
   imm(B,ArrTag)
   cmp A,B
@@ -195,6 +264,8 @@ Lasync_await_error:
   jump Lasync_continue
 Lasync_threw:
   plus(SP,16)
+  imm(B,GENERATOR_CLOSED)
+  st(B,R,GENERATOR_STATE)
   ld(C,R,GENERATOR_PROMISE)
   imm(B,2)
   invoke(Lpromise_settle)

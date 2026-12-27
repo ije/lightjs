@@ -144,7 +144,7 @@ Lresource_new:
   invoke(Lto_primitive)
   invoke(Lis_symbol)
   eq Lthrow_disposable_type
-  invoke(Lto_text)
+  invoke(Lprimitive_text)
   imm(B,StrTag)
   bits(A,B)
   mov C,R
@@ -625,10 +625,10 @@ Linterp_resource_resume:
   take(C,D)
   jz(B,4f)
   // Stay on the operands while suspended.
-  ld(B,K,FRAME_CALLER)
+  mov R,A
+  invoke(Linterp_gen_owner)
   imm(D,GENERATOR_DISPOSING)
   st(D,B,GENERATOR_DELEGATED)
-  mov R,A
   jump Linterp_gen_yield
 4:
   plus(J,4)

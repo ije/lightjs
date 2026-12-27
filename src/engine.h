@@ -376,6 +376,7 @@
 #define ERROR_REST 0x2e48  // rest of a text while a part of it is printed, or 0
 #define SYNTAX_NAME 0x2e50  // raw name of the import or export that is wrong
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
+#define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric
@@ -901,12 +902,24 @@
 #define AtStubs 0x480        // converters of each type, see wasm_stubs.inc
 #define AtSupers 0x488       // row of supertypes of each type
 
+// Extra fields after the descriptor of an exported Wasm function
+#define WASM_INDEX 64
+#define WASM_SIGNATURE 72
+#define WASM_ANCHOR 80
+#define WASM_OPAQUE 88 // nonzero if JS cannot call the function: v128 or exnref
+#define WASM_STUBS 96  // converters of its type, or zero
+// ARM64: a function whose parameters and only result are i32, f32 or f64
+#define WASM_PLAIN 104   // StubIn of its type, or zero for other functions
+#define WASM_ENTRY 112
+#define WASM_RESULT 120  // type of the result, or zero
+#define WASM_FN_SIZE 128
+
 // Converters of a function type, or zero, and what its calls return.
 #define StubIn 0           // parameters from JS values
 #define StubOut 8          // parameters to JS values
 #define StubResults 16     // several results to JS values
 #define StubResult 24      // type of the only result, 0 for none or 1 for several
-#define StubHeld 28        // nonzero if converted parameters need a root
+#define StubHeld 28        // 1 if converted parameters need a root, plus 2 if one is no number of JS
 #define StubSize 32
 #define StubParams 31      // most parameters that StubIn takes
 
