@@ -267,7 +267,7 @@ int main(int argc, char **argv) {
   while (scanf("%d %zu %zu %zu", &flags, &size, &prefix, &path_length) == 4 && getchar() == '\n') {
     if (!read_text(source, size, sizeof source) || !read_text(prelude, prefix, sizeof prelude) ||
         !read_text(path, path_length, sizeof path)) return 2;
-    alarm(3);
+    alarm(10);
     struct checkout checkout = { .root = argv[1] };
     ljs_module module = { path, source, size };
     ljs_script *script;

@@ -32,8 +32,10 @@
 
 // Values hold addresses in 47 bits. Linux on ARM64 maps from the top of a
 // larger space unless the hint names a free range, so walk hints below the limit.
+// macOS on x64 maps at low addresses. The collector takes small numbers for those
+// and keeps dead realms.
 static void *map_pages(size_t size, int prot, int flags) {
-#if defined(__linux__) && defined(__aarch64__)
+#if (defined(__linux__) && defined(__aarch64__)) || (defined(__APPLE__) && defined(__x86_64__))
   static uintptr_t cursor;
   // Start at an address that follows the layout of the process.
   const uintptr_t low = ((uintptr_t)1 << 44) + (((uintptr_t)&cursor >> 12 & 0xfff) << 32);

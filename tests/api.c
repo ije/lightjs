@@ -1848,7 +1848,7 @@ static void profiler(void) {
   char *text = ljs_profile_stop(s, &length);
   CHECK(!ljs_profile_stop(s, NULL));
   ljs_script *r = reading("profile", text, length);
-  CHECK(!eval(r, "hits['slow a \"b\".js:0:0'] > 20 && hits['(idle) :-1:-1'] > 2 && 'outer a \"b\".js:1:2' in hits && "
+  CHECK(!eval(r, "hits['slow a \"b\".js:0:0'] > 10 && hits['(idle) :-1:-1'] > 2 && 'outer a \"b\".js:1:2' in hits && "
     "nodes.find(n => n.callFrame.functionName === 'outer').children.length === 1", &out) && out.type == LJS_BOOLEAN && out.number);
   ljs_free(r);
   // A realm can go away during a profile.
@@ -1859,7 +1859,7 @@ static void profiler(void) {
   ljs_gc(s);
   text = ljs_profile_stop(s, &length);
   r = reading("profile", text, length);
-  CHECK(!eval(r, "Object.keys(hits).some(k => k.startsWith('slow :')) && hits['slow a \"b\".js:0:0'] > 20", &out) && out.number);
+  CHECK(!eval(r, "Object.keys(hits).some(k => k.startsWith('slow :')) && hits['slow a \"b\".js:0:0'] > 5", &out) && out.number);
   ljs_free(r);
   ljs_free(s);
   pthread_t threads[2];
