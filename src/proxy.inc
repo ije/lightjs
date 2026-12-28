@@ -64,7 +64,6 @@ Lproxy_create:
   imm(B,0)
   st(B,A,ARITY)
   st(B,A,FRAME_SIZE)
-  st(B,A,FAST_ONE)
   st(B,A,FN_SIZE)
   addr(B,Lempty)
   st(B,A,FN_NAME)

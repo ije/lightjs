@@ -321,7 +321,7 @@
   jne 986f
   mov T,[K+FRAME_CONSTS]
   mov T,[T+CODE_HDR_DESC]
-  cmp qword ptr [T+FNDESC_STRICT],0
+  test qword ptr [T+FLAGS],STRICT_FN
   je 987f
 986:
 .endif
@@ -1315,7 +1315,7 @@ Linterp_op_SetKeyed:
   je 1f
   mov B,[K+FRAME_CONSTS]
   mov B,[B+CODE_HDR_DESC]
-  cmp qword ptr [B+FNDESC_STRICT],0
+  test qword ptr [B+FLAGS],STRICT_FN
   je Linterp_dispatch
 1:
   sub J,4

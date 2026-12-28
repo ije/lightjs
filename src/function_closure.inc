@@ -42,7 +42,7 @@ Lclosure_lazy: .quad 0,Tag|CellBase|(SymbolCell+PrivateBase),Tag,0,FIRST_OWN
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lclosure:
-  imm(B,48)
+  imm(B,40)
   ld(E,A,FLAGS)
   mov F,E
   mask(E,IS_CLASS)
@@ -52,7 +52,7 @@ Lclosure:
   jump 2f
 1:
   jz(F,2f)
-  imm(B,56)
+  imm(B,48)
 2:
   entry
   invoke(Lreserve)
@@ -91,8 +91,6 @@ Lclosure:
   st(C,B,PROTO)
   st(A,B,8)
   st(K,B,32)
-  ld(C,A,FAST_ONE)
-  st(C,B,40)
   ld(C,A,FLAGS)
   imm(A,FnTag)
   bits(A,B)

@@ -199,9 +199,11 @@ Linterp_super_store:
   call Lsuper_set
   mov A,[K+FRAME_CONSTS]
   mov A,[A+CODE_HDR_DESC]
-  mov eax,[A+FNDESC_STRICT]
-  test D,A
+  test qword ptr [A+FLAGS],STRICT_FN
+  jz 1f
+  test D,1
   jnz Lthrow_denied_super
+1:
   mov R,Tag
   add J,IC_SETTER
   jmp Linterp_dispatch

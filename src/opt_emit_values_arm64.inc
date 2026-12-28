@@ -604,8 +604,9 @@ Lopt_emit_access:
   opt_emit blr x16
   add x0,CTX,OPT_KEYS
   ldr x0,[x0,BCP,lsl 3]
-  ldr x0,[x0,FNDESC_STRICT]
-  cbz x0,7f
+  ldr x0,[x0,FLAGS]
+  tst x0,STRICT_FN
+  b.EQ 7f
   opt_emit cmn x3,1
   opt_emit b.NE .+16
   opt_emit mov x2,Const

@@ -74,9 +74,6 @@ Lgen_function_metadata:
   mov A,B
 5:
   st(A,R,FRAME_SIZE)
-  ld(A,C,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_STRICT)
-  st(A,R,FNDESC_STRICT)
   addr(A,Linterp_enter)
   ld(B,C,FUNC_BODY)
   cmp B,-1

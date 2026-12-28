@@ -128,7 +128,7 @@ Ljit_make_closure:
   mov w24,-1
 // w24 = register of the context, or -1 for the one of the frame
 Ljit_closure_in:
-  mov x9,48
+  mov x9,40
   tst x11,METHOD
   b.EQ 1f
   add x9,x9,8
@@ -162,8 +162,7 @@ Ljit_closure_in:
   sub x9,x9,1
   cbnz x9,1b
 2:
-  jit_emit ldr x30,[x16,FAST_ONE]
-  jit_ins stp x17,x30,[x23,32]
+  jit_ins str x17,[x23,32]
   bl Ljit_heap_store
   tst x11,METHOD
   b.EQ 3f

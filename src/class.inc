@@ -288,7 +288,7 @@ Lclass_record:
   plus(E,INSTANCE_LIST)
   cmp R,8
   lo 1f
-  plus(E,16)
+  plus(E,STATIC_LIST-INSTANCE_LIST)
 1:
   record_cell C,FIELD_RECORD
   imm(D,0)

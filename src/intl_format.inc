@@ -347,7 +347,6 @@ Lintl_bound:
   invoke(Lallocate_object)
   imm(B,0)
   st(B,C,FRAME_SIZE)
-  st(B,C,FAST_ONE)
   st(B,C,FN_START)
   st(B,C,FN_SIZE)
   st(B,C,80)

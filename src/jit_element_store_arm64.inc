@@ -218,8 +218,9 @@ Ljit_setkeyed_cold:
   jit_emit blr x16
   // The key may have run user code. Never repeat a failed write.
   ldr x9,[CTX,JIT_DESC]
-  ldr x9,[x9,FNDESC_STRICT]
-  cbz x9,1f
+  ldr x9,[x9,FLAGS]
+  tst x9,STRICT_FN
+  b.EQ 1f
   jit_emit cmn x3,1
   jit_emit b.NE .+16
   jit_emit mov x2,Const

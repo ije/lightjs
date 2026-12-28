@@ -23,7 +23,6 @@ Lfunction_bind:
   st(F,B,80)
   imm(C,0)
   st(C,B,FRAME_SIZE)
-  st(C,B,FAST_ONE)
   st(C,B,FN_START)
   st(C,B,FN_SIZE)
   st(C,B,ARITY)

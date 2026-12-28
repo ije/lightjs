@@ -89,7 +89,6 @@ Lpromise_single:
   addr(A,Lempty)
   st(A,C,FN_NAME)
   imm(A,0)
-  st(A,C,FAST_ONE)
   st(A,C,FN_SIZE)
   st(A,C,FN_START)
 1:
