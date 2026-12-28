@@ -51,6 +51,84 @@ Ltyped_alloc:
 983:
 .endm
 
+// Add a view to the array of a private buffer that has another view already.
+// In: B = raw buffer, C = raw view that is not on the list yet
+// Out: nothing
+// Clobbers: A, D, E, F, G
+// Preserves: B, C, H, T, P, K, J, S, R
+Lviews_add:
+  ld(D,B,TB_VIEWS)
+  jz(D,2f)
+  ld(E,D,VIEWS_COUNT)
+  ld(F,D,VIEWS_ROOM)
+  cmp E,F
+  hs 2f
+1:
+  mov F,E
+  shlq(F,3)
+  plus(F,D)
+  st(C,F,VIEWS_START)
+  plus(E,1)
+  st(E,D,VIEWS_COUNT)
+  ret
+2:
+  entry
+  mov R,B
+  keep(C,C)
+  jnz(D,4f)
+  imm(E,0)
+  ld(A,R,TB_HEAD)
+3:
+  view_link A,G
+  jz(A,4f)
+  plus(E,1)
+  ld(A,A,TYPED_NEXT)
+  jump 3b
+4:
+  // The allocation can collect, which drops the old array and dead views.
+  shlq(E,1)
+  plus(E,2)
+  mov F,E
+  shlq(E,3)
+  plus(E,VIEWS_START)
+  imm(C,0)
+  minus(C,E)
+  invoke(Lweak_cell)
+  st(F,C,VIEWS_ROOM)
+  mov G,C
+  plus(G,VIEWS_START)
+  imm(E,0)
+  ld(D,R,TB_VIEWS)
+  jz(D,6f)
+  ld(E,D,VIEWS_COUNT)
+  mov F,E
+  plus(D,VIEWS_START)
+5:
+  jz(F,8f)
+  ld(A,D,0)
+  st(A,G,0)
+  plus(D,8)
+  plus(G,8)
+  minus(F,1)
+  jump 5b
+6:
+  ld(A,R,TB_HEAD)
+7:
+  view_link A,F
+  jz(A,8f)
+  st(A,G,0)
+  plus(G,8)
+  plus(E,1)
+  ld(A,A,TYPED_NEXT)
+  jump 7b
+8:
+  mov D,C
+  st(D,R,TB_VIEWS)
+  take(C,A)
+  mov B,R
+  invoke(1b)
+  leave
+
 .macro tv_getter name,id
   literal Tag+NativeRef+\id
   addr(B,\name)
@@ -194,7 +272,29 @@ Ltyped_proto:
   take(C,G)
   leave
 
+// In: A = constructor ID
+// Out: A = its prototype object, which never changes
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Ltyped_prototype:
+  mov B,A
+  minus(B,Float16View)
+  cmp B,TYPED_KINDS
+  hs 2f
+  shlq(B,3)
+  plus(B,S)
+  plus(B,CACHE_PAGE)
+  ld(C,B,TYPED_PROTOS-CACHE_PAGE)
+  jz(C,1f)
+  mov A,C
+  ret
+1:
+  entry
+  mov R,B
+  invoke(2f)
+  st(A,R,TYPED_PROTOS-CACHE_PAGE)
+  leave
+2:
   tagged C,NativeRef
   plus(C,A)
   string_key Lproto_key
@@ -517,6 +617,12 @@ Ltyped_init:
   take(A,C)
   jump 3f
 2:
+  ld(D,B,TB_HEAD)
+  jz(D,1f)
+  keep(A,C)
+  invoke(Lviews_add)
+  take(A,C)
+1:
   add_view
 3:
   st(A,R,8)

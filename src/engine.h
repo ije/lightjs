@@ -547,6 +547,21 @@
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
 #define INTERRUPTED      2       // in the root realm once code has stopped
+// The caches of a run start with these.
+#define RUN_CACHES       (CACHE_PAGE + 0x600)
+#define NATIVE_TABLE     RUN_CACHES            // objects of NATIVE_CACHE by the low bits of their function
+#define NATIVE_SLOTS     256
+#define TYPED_PROTOS     (NATIVE_TABLE + NATIVE_SLOTS * 8)  // prototypes from Float16View on
+#define TYPED_KINDS      13
+#define TYPED_SPECIES    (TYPED_PROTOS + TYPED_KINDS * 8)  // see Ltyped_default_species
+#define SPECIES_KEY      0       // tagged constructor
+#define SPECIES_EPOCH    8       // MEMBER_EPOCH when the rest was found
+#define SPECIES_PROTO    16      // its prototype object
+#define SPECIES_NATIVE   24      // raw property object of the constructor
+#define SPECIES_HEAD     32      // OBJ_HEAD of that
+#define SPECIES_CTOR     40      // descriptor of `constructor`
+#define SPECIES_GETTER   48      // descriptor of %TypedArray%[@@species]
+#define RUN_CACHES_END   (TYPED_SPECIES + 56)
 #define CACHE_SITES      (CACHE_PAGE + 0xf60)  // x64: struct cache_sites, or zero
 #define GC_SWEEP_AT      (CACHE_PAGE + 0xf68)  // POOL_USED at which to sweep the next part ahead
 #define GC_SWEEP_STEP    (CACHE_PAGE + 0xf70)  // bytes between two parts, or zero
@@ -600,6 +615,9 @@
 #endif
 #if KEY_CACHE < THREAD_GROUP + 8 && KEY_CACHE + KEY_SLOTS * 8 > CACHE_PAGE
 #error Key cache overlaps script state
+#endif
+#if RUN_CACHES_END > GROUP_LIVE
+#error Run caches overlap script state
 #endif
 #if GLOBALS + MAX_GLOBALS * 8 > SYMBOLS || SYMBOLS_END > NAME_HEADS || \
     NAME_HEADS + NAME_BUCKETS * 4 > NAME_CHAIN || NAME_CHAIN + MAX_GLOBALS * 4 > KEY_MORE || KEY_MORE + KEY_MORE_SLOTS * 8 > COMPILED_START
@@ -868,7 +886,13 @@
 #define TB_LINK 72
 #define TB_OWNER 80
 #define TB_NEXT 88
-#define TB_BYTES 80
+// A private buffer on that list also has a weak array of its views, so that a
+// collection does not read the dead ones. Each collection drops the array.
+#define TB_VIEWS 80
+#define VIEWS_COUNT 0
+#define VIEWS_ROOM 8
+#define VIEWS_START 16
+#define TB_BYTES 88
 #define TB_IMMUTABLE 4
 #define TB_WASM 8
 #define BUFFER_MAX 0x100000000

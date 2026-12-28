@@ -1,5 +1,13 @@
 // Materialize the property object of a built-in function.
 
+// reg = slot of native function REG in NATIVE_TABLE, below its offset.
+.macro native_slot reg
+  mask(\reg,NATIVE_SLOTS-1)
+  shlq(\reg,3)
+  plus(\reg,S)
+  plus(\reg,CACHE_PAGE)
+.endm
+
 // C is a native function or the Math namespace. Preserve the key and value.
 // In: C = native function or Math
 // Out: C = tagged property object
@@ -9,7 +17,15 @@ Lnative_object:
   entry
   keep(A,B)
   mov R,C
-  mov A,C
+  mov D,C
+  native_slot D
+  ld(C,D,NATIVE_TABLE-CACHE_PAGE)
+  jz(C,1f)
+  ld(A,C,OBJ_KIND)
+  cmp A,R
+  eq Lnative_tagged
+1:
+  mov A,R
   invoke(Lcallable)
   eq 1f
   literal Tag+MathObject
@@ -493,6 +509,10 @@ Lnative_fields:
   ld(D,D,0)
   st(E,D,24)
 Lnative_ready:
+  ld(D,C,OBJ_KIND)
+  native_slot D
+  st(C,D,NATIVE_TABLE-CACHE_PAGE)
+Lnative_tagged:
   imm(A,ObjTag)
   bits(C,A)
   take(A,B)

@@ -199,6 +199,16 @@ Lrun_script:
   st(B,S,UNCAUGHT)
   st(B,S,NATIVE_CACHE)
   st(B,S,ARRAY_NATIVE)
+  mov D,S
+  plus(D,CACHE_PAGE)
+  imm(C,RUN_CACHES-CACHE_PAGE)
+  plus(D,C)
+  imm(C,(RUN_CACHES_END-RUN_CACHES)/8)
+1:
+  st(B,D,0)
+  plus(D,8)
+  minus(C,1)
+  jnz(C,1b)
   st(B,S,MODULE_SOURCE_PROTO)
   st(B,S,LAZY_CACHE)
   st(B,S,HOSTED_METHODS)

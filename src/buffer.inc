@@ -357,6 +357,7 @@ Lbuffer_target:
   st(D,C,TB_FLAGS)
   imm(D,0)
   st(D,C,TB_HEAD)
+  st(D,C,TB_VIEWS)
   mov D,C
   ld(E,C,8)
   cmp E,SharedMarker

@@ -259,10 +259,123 @@ Ltyped_result_check:
 2:
   ret
 
+// In: R = raw view
+// Out: EQ if `constructor` and @@species select the built-in constructor of its kind
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltyped_default_species:
+  entry
+  ld(A,R,OBJ_HEAD)
+  cmp A,0
+  ne 9f
+  mov G,S
+  plus(G,CACHE_PAGE)
+  ld(A,R,TYPED_KIND)
+  tagged F,NativeRef
+  plus(F,A)
+  ld(A,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_KEY)
+  cmp A,F
+  ne 1f
+  ld(A,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_EPOCH)
+  ld(B,S,MEMBER_EPOCH)
+  cmp A,B
+  eq 2f
+1:
+  invoke(Ltyped_learn_species)
+  ne 9f
+  mov G,S
+  plus(G,CACHE_PAGE)
+  ld(F,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_KEY)
+2:
+  // Scripts can change all of these without a new epoch.
+  ld(A,R,PROTO)
+  ld(B,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_PROTO)
+  cmp A,B
+  ne 9f
+  ld(C,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_NATIVE)
+  ld(A,C,OBJ_HEAD)
+  ld(B,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_HEAD)
+  cmp A,B
+  ne 9f
+  ld(A,C,PROTO)
+  tagged B,NativeRef+TypedBase
+  cmp A,B
+  ne 9f
+  ld(D,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_CTOR)
+  ld(A,D,PROP_VALUE)
+  cmp A,F
+  ne 9f
+  ld(A,D,PROP_FLAGS)
+  cmp A,WRITABLE+CONFIG
+  ne 9f
+  ld(E,G,TYPED_SPECIES-CACHE_PAGE+SPECIES_GETTER)
+  ld(A,E,PROP_FLAGS)
+  cmp A,ACCESSOR+CONFIG
+  ne 9f
+  ld(A,E,PROP_VALUE)
+  tagged B,CollectionSpecies
+  cmp A,B
+9:
+  leave
+
+// In: F = tagged constructor of typed arrays
+// Out: EQ if TYPED_SPECIES describes it
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltyped_learn_species:
+  entry
+  mov R,S
+  plus(R,CACHE_PAGE)
+  plus(R,TYPED_SPECIES-CACHE_PAGE)
+  imm(A,0)
+  st(A,R,SPECIES_KEY)
+  keep(F,F)
+  mov C,F
+  invoke(Lnative_object)
+  untag C
+  tagged B,IteratorSymbol+2
+  invoke(Lscan_own)
+  cmp D,0
+  ne 9f
+  st(C,R,SPECIES_NATIVE)
+  ld(A,C,OBJ_HEAD)
+  st(A,R,SPECIES_HEAD)
+  tagged C,NativeRef+TypedBase
+  invoke(Lnative_object)
+  untag C
+  tagged B,IteratorSymbol+2
+  invoke(Lscan_own)
+  jz(D,8f)
+  st(D,R,SPECIES_GETTER)
+  ld(A,SP,0)
+  tagged B,NativeRef
+  minus(A,B)
+  invoke(Ltyped_prototype)
+  st(A,R,SPECIES_PROTO)
+  mov C,A
+  untag C
+  addr(B,Lconstructor_key)
+  invoke(Lscan_own)
+  jz(D,8f)
+  st(D,R,SPECIES_CTOR)
+  ld(A,S,MEMBER_EPOCH)
+  st(A,R,SPECIES_EPOCH)
+  ld(A,SP,0)
+  st(A,R,SPECIES_KEY)
+  cmp S,S
+  jump 9f
+8:
+  cmp S,0
+9:
+  take(F,C)
+  leave
+
 // Return the selected built-in ID or a user constructor.
 Ltyped_species:
   entry
   mov R,E
+  invoke(Ltyped_default_species)
+  eq 3f
   tag_object C,R
   string_key Lconstructor_key
   invoke(Llookup)

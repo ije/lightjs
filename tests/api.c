@@ -417,6 +417,42 @@ static void long_texts(void) {
   ljs_free(s);
 }
 
+// Collections drop the dead views of a buffer. Detaching and resizing it reach all others.
+static void many_views(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ let keep = [], all = [], ab = new ArrayBuffer(4096), root = new Uint8Array(ab), bad = 0;"
+    "for (let i = 0; i < 1500000; i++) { let v = root.subarray(i & 1023, 2048); if (i % 1000 === 0) keep.push(v); if (i % 400000 === 0) keep.length >>= 1 }"
+    "root[1500] = 77; for (let v of keep) if (v[1500 - v.byteOffset] !== 77) bad++;"
+    "ab.transfer(); for (let v of keep) if (v.length) bad++; if (root.length) bad++;"
+    "let r = new ArrayBuffer(100, { maxByteLength: 1000 });"
+    "for (let i = 0; i < 500000; i++) { let v = new Uint8Array(r); if (i % 100 === 0) all.push(v) } r.resize(500);"
+    "for (let v of all) if (v.length !== 500) bad++; [keep.length > 500, all.length, bad].join() }", &out) && is_text(out, "true,5000,0"));
+  ljs_free(s);
+}
+
+// A view of a view takes the built-in constructor only while nothing selects another one.
+static void view_species(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ let sp = Symbol.species, own = { configurable: true, get: () => Big }, T = Object.getPrototypeOf(Uint8Array), P = Uint8Array.prototype, r = [];"
+    "class Big extends Uint8Array {} let u = new Uint8Array([1, 2, 3, 4]), now = () => u.subarray(1, 3).constructor.name + (u.subarray(1, 3) instanceof Big);"
+    "let test = (on, off) => { r.push(now()); on(); r.push(now()); off(); r.push(now()) }, getter = Object.getOwnPropertyDescriptor(T, sp);"
+    "test(() => Object.defineProperty(Uint8Array, sp, own), () => delete Uint8Array[sp]);"
+    "test(() => Object.defineProperty(T, sp, own), () => Object.defineProperty(T, sp, getter));"
+    "test(() => P.constructor = Big, () => P.constructor = Uint8Array);"
+    "test(() => Object.defineProperty(u, 'constructor', { value: Big, configurable: true }), () => delete u.constructor);"
+    "test(() => Object.setPrototypeOf(u, Big.prototype), () => Object.setPrototypeOf(u, P));"
+    "test(() => Object.setPrototypeOf(Uint8Array, { get [sp]() { return Big } }), () => Object.setPrototypeOf(Uint8Array, T));"
+    "r.push([...u.subarray(1, 3)].join('')); r.join() }", &out));
+  char want[1024] = "";
+  for (int i = 0; i < 6; i++) strcat(want, "Uint8Arrayfalse,Bigtrue,Uint8Arrayfalse,");
+  strcat(want, "23");
+  if (!is_text(out, want)) printf("%.*s\n", (int)out.length, (const char *)out.data);
+  CHECK(is_text(out, want));
+  ljs_free(s);
+}
+
 // Objects of many literals in runtime code can add fields.
 static void literals(void) {
   ljs_value out;
@@ -2110,7 +2146,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

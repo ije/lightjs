@@ -1321,7 +1321,7 @@ Lpool_mark_done:
   system(js_shared_lock)
   take(E,F)
   take(C,D)
-1:
+Lview_buffers:
   ld(K,P,0)
   view_link K,A
   cmp K,0
@@ -1332,7 +1332,39 @@ Lpool_mark_done:
   hs 2f
   ld(A,K,TB_LINK)
   st(A,P,0)
-  jump 1b
+  jump Lview_buffers
+2:
+  ld(A,K,OBJ_KIND)
+  cmp A,BufferMarker
+  ne 2f
+  ld(A,K,TB_VIEWS)
+  cmp A,0
+  eq 2f
+  // Link the live views again without a look at the dead ones.
+  ld(B,A,VIEWS_COUNT)
+  plus(A,VIEWS_START)
+  shlq(B,3)
+  plus(B,A)
+  imm(F,-1)
+8:
+  cmp A,B
+  hs 9f
+  ld(G,A,0)
+  invoke(Lweak_block)
+  cmp H,128
+  lo 1f
+  ld(G,A,0)
+  st(F,G,TYPED_NEXT)
+  imm(F,-1)
+  xorq(F,G)
+1:
+  plus(A,8)
+  jump 8b
+9:
+  st(F,K,TB_HEAD)
+  imm(G,0)
+  st(G,K,TB_VIEWS)
+  jump 4f
 2:
   mov B,K
   plus(B,TB_HEAD)
@@ -1355,7 +1387,7 @@ Lpool_mark_done:
 4:
   mov P,K
   plus(P,TB_LINK)
-  jump 1b
+  jump Lview_buffers
 5:
   keep(C,D)
   keep(E,E)
