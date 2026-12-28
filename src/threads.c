@@ -319,6 +319,12 @@ size_t js_text_copy(char *out, const char *data, size_t length, int *invalid) {
   size_t size = 0;
   while (p < end) {
     const unsigned char *start = p;
+    for (uint64_t w[8]; end - p >= 64; p += 64) {
+      uint64_t bits = 0;
+      memcpy(w, p, 64);
+      for (int i = 0; i < 8; i++) bits |= w[i] | (w[i] - 0x0101010101010101);
+      if (bits & 0x8080808080808080) break;
+    }
     for (uint64_t w; end - p >= 8; p += 8) {
       memcpy(&w, p, 8);
       if ((w | (w - 0x0101010101010101)) & 0x8080808080808080) break;

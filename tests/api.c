@@ -441,6 +441,25 @@ static void typed_methods(void) {
 
 // Objects that differ only in their symbols share the cache of an inherited
 // getter, until one of them gets a string with that name.
+// Slices of long texts count units in blocks of bytes. Compare them with an array of the units.
+static void unit_blocks(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "let seed = 7, bad = 0, rnd = n => (seed = Math.imul(seed, 1103515245) + 12345 & 0x7fffffff, (seed >> 8) % n);"
+    "let pool = ['a', '\\n', '\\0', '\\xe9', '\\xff', '\\u07ff', '\\u0800', '\\uffff', '\\u{1f600}', '\\u{10ffff}', '\\ud800', '\\udc00'];"
+    "for (let round = 0; round < 40; round++) { let ascii = [1, 2, 9, 40, 300][round % 5], length = [20, 90, 700, 5000][round % 4], parts = [], units = [];"
+    "  while (units.length < length) { let c = rnd(ascii) ? 'q' : pool[rnd(pool.length - round % 2 * 2)]; parts.push(c); for (let i = 0; i < c.length; i++) units.push(c.charCodeAt(i)) }"
+    "  let s = parts.join(''), n = s.length, check = (t, from, to) => { let ok = t.length == to - from; for (let i = from; ok && i < to; i++) ok = t.charCodeAt(i - from) == units[i]; if (!ok) bad++ };"
+    "  for (let i = 0; i < 99; i++) { let from = i % 2 ? rnd(n) : i * n / 99 | 0, to = Math.min(n, from + rnd(i % 3 ? 60 : n)), t = s.slice(from, to); check(t, from, to);"
+    "    if (t.length > 20) { let a = rnd(t.length), b = a + rnd(t.length - a); check(t.slice(a, b), from + a, from + b); check(t.substring(b), from + b, to) }"
+    "    if (t.length > 4 && s.indexOf(t.slice(0, 5), from) != from) bad++ } } print(bad, seed)", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strncmp(text, "0 ", 2));
+  ljs_free(s);
+}
+
 static void shared_getters(void) {
   static char text[256];
   ljs_script *s;
@@ -2212,7 +2231,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

@@ -1,6 +1,41 @@
 // Move A over E UTF-16 units of WTF-8 text. E stays nonzero when the last
 // step would split a surrogate pair.
+// Clobbers: G and five vector registers
 Lstring_advance:
+  unit_masks
+1:
+  // A block never has more units than bytes.
+  cmp E,16
+  lo 4f
+  mov G,A
+  mask(G,4095)
+  cmp G,4080
+  hi 4f
+#ifdef __aarch64__
+  ldr q0,[A]
+  uminv b1,v0.16b
+  fmov wg,s1
+  cbz G,4f
+#else
+  movdqu xmm0,[A]
+  pxor xmm1,xmm1
+  pcmpeqb xmm1,xmm0
+  pmovmskb dg,xmm1
+  test dg,dg
+  jnz 4f
+#endif
+  count_units G
+  minus(E,G)
+  plus(A,16)
+5:
+  // The block can end inside a character that it already counts.
+  byte(g,A,0)
+  mask(G,0xc0)
+  cmp G,0x80
+  ne 1b
+  plus(A,1)
+  jump 5b
+4:
   cmp E,0
   eq 2f
   byte(g,A,0)
@@ -9,18 +44,18 @@ Lstring_advance:
   plus(A,1)
   minus(E,1)
   cmp G,128
-  lo Lstring_advance
+  lo 1b
   plus(A,1)
   cmp G,224
-  lo Lstring_advance
+  lo 1b
   plus(A,1)
   cmp G,240
-  lo Lstring_advance
+  lo 1b
   plus(A,1)
   cmp E,0
   eq 3f
   minus(E,1)
-  jump Lstring_advance
+  jump 1b
 3:
   imm(E,1)
 2:

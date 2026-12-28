@@ -473,6 +473,51 @@ Lshare_units:
 1:
   ret
 
+// Set OUT to the UTF-16 units that start in the 16 bytes of WTF-8 text
+// in the first vector register. unit_masks sets up two others.
+.macro unit_masks
+#ifdef __aarch64__
+  movi v2.16b,0xbf
+  movi v3.16b,0xf0
+#else
+  pcmpeqb xmm2,xmm2
+  movdqa xmm3,xmm2
+  movdqa xmm1,xmm2
+  psrlw xmm2,15
+  psllw xmm2,6
+  packuswb xmm2,xmm2
+  pxor xmm2,xmm1
+  psrlw xmm3,12
+  packuswb xmm3,xmm3
+  pxor xmm3,xmm1
+#endif
+.endm
+.macro count_units out
+#ifdef __aarch64__
+  // Each match is -1.
+  cmgt v1.16b,v0.16b,v2.16b
+  cmhs v0.16b,v0.16b,v3.16b
+  add v0.16b,v0.16b,v1.16b
+  neg v0.16b,v0.16b
+  addv b0,v0.16b
+  fmov \out,d0
+#else
+  movdqa xmm1,xmm0
+  pcmpgtb xmm1,xmm2
+  movdqa xmm4,xmm0
+  pmaxub xmm4,xmm3
+  pcmpeqb xmm4,xmm0
+  paddb xmm1,xmm4
+  pxor xmm4,xmm4
+  psubb xmm4,xmm1
+  pxor xmm1,xmm1
+  psadbw xmm4,xmm1
+  pshufd xmm1,xmm4,0x4e
+  paddd xmm1,xmm4
+  movq \out,xmm1
+#endif
+.endm
+
 // Find text in the decoded strings. The end of a decoded string, such as
 // the rest of the input in a lexer, shares its units.
 // In: A = raw flat text
@@ -535,6 +580,21 @@ Lshared_units:
   cmp F,C
   hi 4b
   // Count the first bytes, and those of surrogate pairs twice.
+  unit_masks
+50:
+  mov F,T
+  minus(F,G)
+  cmp F,16
+  lo 51f
+#ifdef __aarch64__
+  ldr q0,[G],16
+#else
+  movdqu xmm0,[G]
+  add G,16
+#endif
+  count_units F
+  plus(H,F)
+  jump 50b
 51:
   cmp G,T
   hs 52f

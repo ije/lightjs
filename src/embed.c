@@ -167,13 +167,16 @@ static void free_blocks(struct block **list) {
   }
 }
 
-// With INVALID, return undefined for a text with invalid sequences.
-static uint64_t text(ljs_script *s, const char *data, size_t length, int *invalid) {
-  size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length, invalid) : length;
-  if (invalid && *invalid) return Tag;
+// With STRICT, return undefined for a text with invalid sequences.
+static uint64_t text(ljs_script *s, const char *data, size_t length, int strict) {
+  int broken = 0;
+  size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length, &broken) : length;
+  if (strict && broken) return Tag;
   if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
   char *out = (char *)ENGINE(s, alloc, size + 1, 0);
-  js_text_copy(out, data, length, NULL);
+  // Each U+0000 makes the text longer.
+  if (size == length && !broken) memcpy(out, data, length);
+  else js_text_copy(out, data, length, NULL);
   out[size] = 0;
   return StrTag | (uintptr_t)out;
 }
@@ -215,7 +218,7 @@ static int valid(ljs_script *s, const ljs_value *v, size_t count, int depth) {
 // Run a later script.
 static uint64_t evaluate(ljs_script *s, const char *name, const char *data, size_t length) {
   debug_of(s)->name = name;
-  return ENGINE(s, eval, (uintptr_t)POINTER(text(s, data, length, NULL)), 0);
+  return ENGINE(s, eval, (uintptr_t)POINTER(text(s, data, length, 0)), 0);
 }
 
 // These run below an entry, so they can throw through this frame. The
@@ -225,9 +228,9 @@ static uint64_t to_script(ljs_script *s, const ljs_value *v) {
     case LJS_NULL: return Tag + 1;
     case LJS_BOOLEAN: return Tag + 2 + (v->number != 0);
     case LJS_NUMBER: return number(v->number);
-    case LJS_STRING: return text(s, v->data, v->length, NULL);
-    case LJS_JSON: return ENGINE(s, json, (uintptr_t)POINTER(text(s, v->data, v->length, NULL)), 0);
-    case LJS_ERROR: return ENGINE(s, raise, text(s, v->data, v->length, NULL), Error);
+    case LJS_STRING: return text(s, v->data, v->length, 0);
+    case LJS_JSON: return ENGINE(s, json, (uintptr_t)POINTER(text(s, v->data, v->length, 0)), 0);
+    case LJS_ERROR: return ENGINE(s, raise, text(s, v->data, v->length, 0), Error);
     case LJS_BYTES: {
       uint64_t array = ENGINE(s, bytes, number(v->length), 0);
       if (v->length) memcpy((void *)WORD(POINTER(array), TYPED_DATA), v->data, v->length);
@@ -387,12 +390,12 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
     return LJS_OK;
   }
   // A getter on the path can suspend, and then the text of the host is gone.
-  const char *path = POINTER(text(s, c->text, strlen(c->text), NULL)), *name = path, *end;
+  const char *path = POINTER(text(s, c->text, strlen(c->text), 0)), *name = path, *end;
   uint64_t f = ObjTag | ((uintptr_t)s + GLOBAL_THIS), receiver;
   do {
     receiver = f;
     end = strchr(name, '.');
-    f = ENGINE(s, get, text(s, name, end ? (size_t)(end - name) : strlen(name), NULL), receiver);
+    f = ENGINE(s, get, text(s, name, end ? (size_t)(end - name) : strlen(name), 0), receiver);
     if (end) name = end + 1;
   } while (end && f != Tag && f != Tag + 1);
   if (end || !ENGINE(s, callable, f, 0)) {
@@ -421,7 +424,7 @@ static ENGINE_ABI long eval(ljs_script *s, void *data) {
 
 static ENGINE_ABI long run_frame(ljs_script *s, void *data) {
   struct command *c = data;
-  const char *source = POINTER(text(s, c->text, c->length, NULL));
+  const char *source = POINTER(text(s, c->text, c->length, 0));
   if (c->locals) {
     // The registers of the frame are in a context of their own meanwhile.
     uint64_t *context = (uint64_t *)ENGINE(s, alloc, js_debug_locals(c->locals, 0, NULL, 0), 0);
@@ -669,7 +672,7 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   }
   if (!result) return Tag;
   if (result->type == LJS_ERROR)
-    js_engine(s, js_op_raise, text(s, result->data, result->length, NULL), Error, environment);
+    js_engine(s, js_op_raise, text(s, result->data, result->length, 0), Error, environment);
   if (result->type == LJS_SCRIPT) return evaluate(s, NULL, result->data, result->length);
   uint64_t value = Tag;
   convert(s, result, 1, &value);
@@ -680,11 +683,10 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
 __attribute__((visibility("hidden")))
 ENGINE_ABI uint64_t js_host_decode(ljs_script *s, const uint64_t *pair) {
   size_t budget = 0;
-  int invalid = 0;
   ljs_value bytes = to_host(s, pair[-2], NULL, &budget, MAX_DEPTH);
   // Another thread can change shared memory between the two passes of text.
   if (bytes.type != LJS_BYTES || is_shared(pair[-2])) return Tag;
-  return text(s, bytes.data, bytes.length, pair[-4] == Tag + 3 ? &invalid : NULL);
+  return text(s, bytes.data, bytes.length, pair[-4] == Tag + 3);
 }
 
 __attribute__((visibility("hidden")))
