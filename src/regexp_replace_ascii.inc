@@ -359,8 +359,8 @@ Lregexp_remove_edges:
   orr D,B,B,lsl 32
   mov C,32
   bl Lallocate_cell
-  stp xzr,xzr,[C]
-  stp D,A,[C,16]
+  stp D,A,[C],STR_HEAD
+  stp xzr,xzr,[C,STR_LEFT]
   orr A,C,0x800000000000
 7:
   mov B,StrTag

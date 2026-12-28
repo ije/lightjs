@@ -233,7 +233,7 @@ Linterp_from_char:
   b.NE \slow
   tbz x13,47,991f
   and x13,x13,0x7fffffffffff
-  ldr x13,[x13,24]
+  ldr x13,[x13,STR_DATA]
   cbz x13,\slow
   mov \value,StrTag
   orr \value,\value,x13

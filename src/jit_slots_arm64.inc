@@ -119,7 +119,7 @@ Ljit_op_LdaConst:
   jit_emit b.EQ .
   // A literal of at most 31 bytes has at most 31 UTF-16 units.
   jit_emit and x16,x16,0x7fffffffffff
-  jit_emit ldr x17,[x16,16]
+  jit_emit ldr x17,[x16,STR_COUNTS]
   jit_emit ubfx x17,x17,32,29
   jit_emit cmp x17,31
   str J,[sp,64]

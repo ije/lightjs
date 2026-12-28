@@ -416,7 +416,7 @@ Lstring_clamp:
 Lstring_slice_view:
   mov E,A
   rope_node E
-  ld(T,E,0)
+  ld(T,E,STR_LEFT)
   cmp T,0
   negv 8f
   ne 9f
@@ -453,17 +453,17 @@ Lstring_grown:
   lo 8f
   cmp R,STRING_METHOD_repeat
   hs 8f
-  ld(A,E,24)
+  ld(A,E,STR_DATA)
   jnz(A,8f)
   mov F,D
   mov H,E
-  ld(B,H,16)
+  ld(B,H,STR_COUNTS)
   shlq(B,3)
   shrq(B,35)
   slice_range
   mov T,C
   // Count the units of the first child.
-  ld(A,H,0)
+  ld(A,H,STR_LEFT)
   mov B,A
   if_rope A,83f
   keep(D,T)
@@ -474,11 +474,11 @@ Lstring_grown:
   shrq(B,32)
   take(F,H)
   take(D,T)
-  ld(A,H,0)
+  ld(A,H,STR_LEFT)
   jump 84f
 83:
   rope_node B
-  ld(B,B,16)
+  ld(B,B,STR_COUNTS)
   shlq(B,3)
   shrq(B,35)
 84:
@@ -488,7 +488,7 @@ Lstring_grown:
   lo 82f
   minus(D,B)
   minus(T,B)
-  ld(A,H,8)
+  ld(A,H,STR_RIGHT)
 81:
   st(A,SP,32)
   st(D,SP,16)
@@ -503,13 +503,13 @@ Lstring_grown:
   invoke(Lflatten)
   ld(T,S,HEAP)
   st(T,SP,0)
-  ld(T,E,0)
+  ld(T,E,STR_LEFT)
   jz(T,Lstring_decode_units)
   st(A,SP,32)
   jump Lstring_decode_units
 9:
-  ld(A,E,8)
-  ld(B,E,16)
+  ld(A,E,STR_RIGHT)
+  ld(B,E,STR_COUNTS)
   mov F,B
   low32 F
   shlq(B,3)
@@ -601,7 +601,7 @@ Lstring_slice_flat:
   negv 2f
   // Copy by unit when a byte boundary would split a surrogate pair.
   ld(E,SP,24)
-  ld(A,A,8)
+  ld(A,A,STR_RIGHT)
   shlq(E,1)
   plus(A,E)
   mov B,C
@@ -657,10 +657,10 @@ Lstring_slice_with:
   // Resolve nested slices against the original node. Keep the root
   // and the absolute starting unit until both byte boundaries are known.
   rope_node A
-  ld32(f,A,16)
-  ld(G,A,0)
+  ld32(f,A,STR_COUNTS)
+  ld(G,A,STR_LEFT)
   jz(G,5f)
-  ld(E,A,8)
+  ld(E,A,STR_RIGHT)
   mov A,E
   low32 A
   shlq(E,1)
@@ -674,8 +674,8 @@ Lstring_slice_with:
 51:
   st(G,SP,32)
   st(E,SP,24)
-  ld32(h,G,16)
-  ld(T,G,24)
+  ld32(h,G,STR_COUNTS)
+  ld(T,G,STR_DATA)
   plus(A,T)
   jump 6f
 3:
@@ -889,15 +889,16 @@ Lstring_cut:
   bits(H,E)
 3:
   bits(F,C)
-  imm(C,32)
+  imm(C,STR_NODE)
   invoke(Lallocate_cell)
-  st(T,C,0)
+  plus(C,STR_HEAD)
+  st(T,C,STR_LEFT)
   shlq(H,32)
   bits(H,D)
-  st(H,C,8)
-  st(F,C,16)
+  st(H,C,STR_RIGHT)
+  st(F,C,STR_COUNTS)
   imm(E,0)
-  st(E,C,24)
+  st(E,C,STR_DATA)
   mov A,C
   imm(B,StrTag)
   bits(A,B)

@@ -218,7 +218,7 @@ Llength_cached:
 #endif
 Lrope_length:
   rope_node A
-  ld(A,A,16)
+  ld(A,A,STR_COUNTS)
   shlq(A,3)
   shrq(A,35)
 #ifdef __aarch64__

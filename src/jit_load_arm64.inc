@@ -160,7 +160,7 @@ Ljit_raw_text_size:
   output_begin
     tbz x16,47,1f
     and x16,x16,0x7fffffffffff
-    ldr x17,[x16,16]
+    ldr x17,[x16,STR_COUNTS]
     ubfx x17,x17,32,29
     b 2f
 1:

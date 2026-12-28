@@ -113,21 +113,22 @@ Lshadow_move:
 3:
   rope_node R
   // The next move finds these bytes.
-  st(P,R,24)
-  ld(B,R,16)
+  st(P,R,STR_DATA)
+  ld(B,R,STR_COUNTS)
   bits(A,P)
   // The byte count is too high if surrogates were joined.
   mov C,B
   shrq(C,63)
   jnz(C,9f)
   // A node caches its units, so each realm needs its own.
-  imm(C,32)
+  imm(C,STR_NODE)
   invoke(Lallocate_cell)
+  plus(C,STR_HEAD)
   imm(D,0)
-  st(D,C,0)
-  st(D,C,8)
-  st(B,C,16)
-  st(P,C,24)
+  st(D,C,STR_LEFT)
+  st(D,C,STR_RIGHT)
+  st(B,C,STR_COUNTS)
+  st(P,C,STR_DATA)
   imm(A,StrTag)
   imm(B,0x800000000000)
   bits(A,B)

@@ -3,17 +3,17 @@ Linterp_rope_char:
   stp x17,x30,[sp,-16]!
   // Read through a view without flattening or spilling the whole frame.
   and x30,x16,0x7fffffffffff
-  ldr x30,[x30]
+  ldr x30,[x30,STR_LEFT]
   cmp x30,0
   b.LE 3f
   and x16,x16,0x7fffffffffff
-  ldr x17,[x16,8]
+  ldr x17,[x16,STR_RIGHT]
   tbnz x17,63,4f
-  ldr x17,[x16,16]
+  ldr x17,[x16,STR_COUNTS]
   eor x17,x17,x17,lsr 32
   tst x17,0xffffffff
   b.NE 5f
-  ldr w17,[x16,8]
+  ldr w17,[x16,STR_RIGHT]
   add x16,x30,x17
   ldp x17,x30,[sp],16
   ldrb w16,[x16,x17]

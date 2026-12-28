@@ -630,10 +630,10 @@ Ltext_string:
 1:
   mov B,A
   rope_node B
-  ld32(c,B,16)
+  ld32(c,B,STR_COUNTS)
   cmp C,0x10000
   lo 2f
-  ld(C,B,0)
+  ld(C,B,STR_LEFT)
   cmp C,0
   gev 2f
   mov A,C

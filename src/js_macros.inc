@@ -108,12 +108,19 @@
 981:
 #endif
 .endm
-// Bit 47 selects a string node. Its first word distinguishes a rope
-// (tagged left string), view (parent bytes) or flat string (zero).
-// The second word holds the right string, view range or UTF-16 data.
-// Then come the byte and unit counts packed together and the flat bytes.
+// Bit 47 selects a string node. The pointer is STR_HEAD bytes behind the
+// start of its cell. STR_LEFT distinguishes a rope (tagged left string),
+// view (parent bytes) or flat string (zero). STR_RIGHT holds the right
+// string, view range or UTF-16 data. STR_COUNTS has the byte and unit
+// counts and STR_DATA the flat bytes.
 // Flags from bit 61 indicate a trailing high surrogate, a leading low
 // surrogate and a high and low surrogate meeting inside a rope.
+#define STR_HEAD 8
+#define STR_COUNTS -8
+#define STR_DATA 0
+#define STR_LEFT 8
+#define STR_RIGHT 16
+#define STR_NODE 32
 #define STR_NODE_MIN 32
 #ifndef ROPE_MIN
 #define ROPE_MIN 256
@@ -155,7 +162,7 @@
 .macro ascii_text text,len,bytes,other
   tbz \text,47,991f
   and \bytes,\text,0x7fffffffffff
-  ldp \len,\bytes,[\bytes,16]
+  ldp \len,\bytes,[\bytes,STR_COUNTS]
   cbz \bytes,\other
   lsr B,\len,32
   and x16,\len,0xffffffff
@@ -212,13 +219,13 @@
   test \offset,\offset
   jns 991f
 #endif
-  ld(\parent,\parent,24)
+  ld(\parent,\parent,STR_DATA)
 991:
   low32 \offset
   plus(\parent,\offset)
 .endm
 .macro view_units parent,offset
-  ld(\parent,\parent,8)
+  ld(\parent,\parent,STR_RIGHT)
 #ifdef __aarch64__
   ubfx \offset,\offset,32,31
   add \parent,\parent,\offset,lsl 1

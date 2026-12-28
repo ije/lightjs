@@ -1173,7 +1173,7 @@ Lflow_run_find:
   jne 1f
   mov T,A
   rope_node T
-  mov T,[T+24]
+  mov T,[T+STR_DATA]
   test T,T
   jz 9f
   mov A,StrTag

@@ -874,7 +874,7 @@ Lstring_trim:
 1:
   mov G,A
   rope_node G
-  ld(G,G,16)
+  ld(G,G,STR_COUNTS)
   invoke(Lflatten)
   untag A
   mov H,G

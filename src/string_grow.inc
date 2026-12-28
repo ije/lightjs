@@ -9,7 +9,7 @@
 
 // The UTF-16 count of the string node that REG points to.
 .macro node_units dst,node
-  ld(\dst,\node,16)
+  ld(\dst,\node,STR_COUNTS)
   shlq(\dst,3)
   shrq(\dst,35)
 .endm
@@ -33,9 +33,9 @@ Lgrown_units:
   ne 9f
   mov C,E
   rope_node C
-  ld(D,C,24)
+  ld(D,C,STR_DATA)
   jnz(D,2f)
-  ld(D,C,0)
+  ld(D,C,STR_LEFT)
   mov E,D
   cmp D,0
   negv 1b
@@ -59,21 +59,21 @@ Lgrown_units:
   ne 9f
   mov C,R
   rope_node C
-  ld(A,C,24)
+  ld(A,C,STR_DATA)
   jnz(A,9f)
-  ld(A,C,0)
+  ld(A,C,STR_LEFT)
   cmp A,0
   negv 41f
   jump 9f
 41:
-  ld(A,C,8)
+  ld(A,C,STR_RIGHT)
   invoke(Lflatten)
   untag A
   mov B,A
   mov D,R
   rope_node D
   node_units C,D
-  ld(R,D,0)
+  ld(R,D,STR_LEFT)
   mov D,R
   rope_node D
   node_units H,D
@@ -121,9 +121,9 @@ Lsearch_units:
   ne 2f
   mov C,A
   rope_node C
-  ld(D,C,24)
+  ld(D,C,STR_DATA)
   jnz(D,1f)
-  ld(D,C,0)
+  ld(D,C,STR_LEFT)
   cmp D,0
   gev 1f
   invoke(Lgrown_units)
@@ -205,7 +205,7 @@ Lgrown_room:
   mov H,C
   mov D,C
   mov C,B
-  ld(B,F,24)
+  ld(B,F,STR_DATA)
   invoke(Lstring_decode_bytes)
   leave
 9:

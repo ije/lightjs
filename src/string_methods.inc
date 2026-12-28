@@ -283,42 +283,42 @@ Lstring_methods:
   cmp B,0x1fff5
   ne 8f
   rope_node G
-  mov E,[G]
+  mov E,[G+STR_LEFT]
   test E,E
   js 4f
-  mov esi,dword ptr [G+20]
+  mov esi,dword ptr [G+STR_COUNTS+4]
   and esi,0x1fffffff
   cmp H,B
   hs 8f
   test E,E
   jnz 2f
-  ld(E,G,8)
+  ld(E,G,STR_RIGHT)
   test E,E
   jnz 3f
-  cmp esi,dword ptr [G+16]
+  cmp esi,dword ptr [G+STR_COUNTS]
   jne 8f
-  ld(G,G,24)
+  ld(G,G,STR_DATA)
   movzx eax,byte ptr [G+H]
   jump 9f
 3:
   movzx eax,word ptr [E+H*2]
   jump 9f
 2:
-  cmp qword ptr [G+8],0
+  cmp qword ptr [G+STR_RIGHT],0
   jl 3f
-  cmp esi,dword ptr [G+16]
+  cmp esi,dword ptr [G+STR_COUNTS]
   jne 4f
-  mov esi,dword ptr [G+8]
+  mov esi,dword ptr [G+STR_RIGHT]
   add E,B
   movzx eax,byte ptr [E+H]
   jmp 9f
 3:
-  mov B,[G+8]
+  mov B,[G+STR_RIGHT]
   view_units E,B
   movzx eax,word ptr [E+H*2]
   jmp 9f
 4:
-  ld(G,G,24)
+  ld(G,G,STR_DATA)
   cmp G,0
   eq 8f
   imm(B,StrTag)

@@ -192,13 +192,13 @@ Lwasm_string_data:
 3:
   mov C,R
   rope_node C
-  ld(C,C,0)
+  ld(C,C,STR_LEFT)
   jz(C,4f)
   mov A,R
   invoke(Lflatten)
   mov C,R
   rope_node C
-  ld(C,C,0)
+  ld(C,C,STR_LEFT)
   jz(C,4f)
   mov R,A
   jump 1b

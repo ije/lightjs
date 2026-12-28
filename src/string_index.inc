@@ -287,19 +287,19 @@ Lstring_index:
   ne Lstring_index_flat
   mov B,R
   rope_node B
-  ld(E,B,16)
+  ld(E,B,STR_COUNTS)
   mov F,E
   low32 F
   shlq(E,3)
   shrq(E,35)
   cmp D,E
   hs Lstring_missing
-  ld(C,B,0)
+  ld(C,B,STR_LEFT)
   cmp C,0
   negv 8f
   eq 1f
   // A view can read the parent's bytes or decoded units.
-  ld(A,B,8)
+  ld(A,B,STR_RIGHT)
   cmp A,0
   negv 7f
   cmp E,F
@@ -314,13 +314,13 @@ Lstring_index:
 1:
   cmp E,F
   ne 9f
-  ld(C,B,24)
+  ld(C,B,STR_DATA)
 2:
   plus(C,D)
   byte(a,C,0)
   jump 6f
 9:
-  ld(A,B,8)
+  ld(A,B,STR_RIGHT)
   jnz(A,91f)
   keep(D,R)
   mov A,R
@@ -340,12 +340,12 @@ Lstring_index:
   mov A,R
   invoke(Lflatten)
   // Only a rope joining split surrogates retains its children.
-  ld(E,B,16)
+  ld(E,B,STR_COUNTS)
   mov F,E
   low32 F
   shlq(E,3)
   shrq(E,35)
-  ld(C,B,0)
+  ld(C,B,STR_LEFT)
   jz(C,1b)
   mov R,A
 Lstring_index_flat:

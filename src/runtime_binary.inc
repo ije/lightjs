@@ -540,7 +540,7 @@ Lstring_equality:
   jump 8f
 6:
   rope_node C
-  ld(C,C,16)
+  ld(C,C,STR_COUNTS)
   if_rope D,7f
   // Flat text has no length word. Count it before flattening the node.
   cmp C,0
@@ -556,7 +556,7 @@ Lstring_equality:
   jump 8f
 7:
   rope_node D
-  ld(D,D,16)
+  ld(D,D,STR_COUNTS)
   xorq(C,D)
   shlq(C,3)
   shrq(C,35)

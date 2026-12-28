@@ -235,7 +235,7 @@ Linterp_string_method:
   and B,A,0xffffffffffff
   tbz A,47,2f
   and B,A,0x7fffffffffff
-  ldr B,[B,24]
+  ldr B,[B,STR_DATA]
   cbz B,Linterp_call_slow
 2:
   and x16,B,4095
@@ -267,7 +267,7 @@ Linterp_string_method:
   rope_test T,x16
   b.NE Linterp_call_slow
   and T,T,0x7fffffffffff
-  ldp F,E,[T,16]
+  ldp F,E,[T,STR_COUNTS]
   cbz E,Linterp_call_slow
   ldp d1,d0,[x11,-16]
   fcvtzu wa,d0
@@ -730,24 +730,24 @@ Linterp_splice:
   b.NE 997f
   tbz \src,47,994f
   and \src,\src,0x7fffffffffff
-  ldr \tmp,[\src]
+  ldr \tmp,[\src,STR_LEFT]
   cbnz \tmp,993f
-  ldr \tmp,[\src,16]
+  ldr \tmp,[\src,STR_COUNTS]
   ubfx \count,\tmp,32,29
-  ldr \base,[\src,8]
+  ldr \base,[\src,STR_RIGHT]
   cbnz \base,995f
   and \tmp,\tmp,0xffffffff
   cmp \count,\tmp
   b.NE 9915f
   cmp \index,\count
   b.HS 998f
-  ldr \base,[\src,24]
+  ldr \base,[\src,STR_DATA]
   ldrb \word,[\base,\index]
   b 998f
 993:
   // A rope or view can keep both its flat bytes and its UTF-16 units.
   // A rope joining split surrogates must use its normalized flat copy.
-  ldr \tmp,[\src,16]
+  ldr \tmp,[\src,STR_COUNTS]
   tbnz \tmp,63,9916f
   ubfx \count,\tmp,32,29
 9915:
@@ -756,7 +756,7 @@ Linterp_splice:
   orr \src,\src,0x800000000000
   b \miss
 9916:
-  ldr \src,[\src,24]
+  ldr \src,[\src,STR_DATA]
   cbz \src,997f
   mov \tmp,StrTag
   orr \src,\src,\tmp

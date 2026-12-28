@@ -12,7 +12,7 @@ Lflatten:
   rope_test A,x16
   ne 9f
   and x16,A,0x7fffffffffff
-  ldr x16,[x16,24]
+  ldr x16,[x16,STR_DATA]
   cbz x16,1f
   mov A,StrTag
   orr A,A,x16
@@ -23,7 +23,7 @@ Lflatten:
   jne 8f
   mov C,A
   rope_node C
-  ld(C,C,24)
+  ld(C,C,STR_DATA)
   jz(C,7f)
   imm(A,StrTag)
   bits(A,C)
@@ -43,12 +43,12 @@ Lflatten:
   mov R,A
   rope_node R
   // A view that ends with its text is flat already.
-  ld(A,R,0)
+  ld(A,R,STR_LEFT)
   cmp A,0
   negv 1f
-  ld(B,R,8)
+  ld(B,R,STR_RIGHT)
   view_bytes A,B
-  ld(B,R,16)
+  ld(B,R,STR_COUNTS)
   low32 B
   plus(B,A)
   byte(b,B,0)
@@ -57,7 +57,7 @@ Lflatten:
   imm(C,0)
   jump 7f
 1:
-  ld(B,R,16)
+  ld(B,R,STR_COUNTS)
   low32 B
   plus(B,1)
   cmp B,32
@@ -65,7 +65,7 @@ Lflatten:
   imm(B,32)
 1:
   invoke(Lreserve)
-  ld(D,R,16)
+  ld(D,R,STR_COUNTS)
   low32 D
   plus(D,C)
   imm(E,0)
@@ -74,7 +74,7 @@ Lflatten:
   ld(A,SP,80)
   invoke(Lrope_fill)
   take(A,B)
-  ld(C,R,16)
+  ld(C,R,STR_COUNTS)
   shrq(C,63)
   cmp C,0
   eq 3f
@@ -105,52 +105,52 @@ Lflatten:
   ld(D,S,POOL_MARK)
   cmp A,D
   hs 3f
-  ld(B,R,0)
+  ld(B,R,STR_LEFT)
   cmp B,0
   negv 31f
   jump 3f
 31:
-  ld(F,R,16)
+  ld(F,R,STR_COUNTS)
   low32 F
   imm(G,0)
 32:
   rope_test B,D
   ne 35f
   rope_node B
-  ld(D,B,0)
+  ld(D,B,STR_LEFT)
   cmp D,0
   negv 33f
   jump 35f
 33:
-  ld(D,B,16)
+  ld(D,B,STR_COUNTS)
   low32 D
   mov E,F
   minus(E,D)
   cmp E,D
   hi 35f
   jnz(G,34f)
-  st(A,B,0)
+  st(A,B,STR_LEFT)
   shlq(F,32)
-  st(F,B,8)
+  st(F,B,STR_RIGHT)
   jump 3f
 34:
   // The right child already ends at the terminator.
   plus(E,A)
-  st(C,B,0)
-  st(C,B,8)
-  st(E,B,24)
+  st(C,B,STR_LEFT)
+  st(C,B,STR_RIGHT)
+  st(E,B,STR_DATA)
   jump 3f
 35:
   jnz(G,3f)
-  ld(B,R,8)
+  ld(B,R,STR_RIGHT)
   imm(G,1)
   jump 32b
 3:
 7:
-  st(C,R,0)
-  st(C,R,8)
+  st(C,R,STR_LEFT)
+  st(C,R,STR_RIGHT)
 4:
-  st(A,R,24)
+  st(A,R,STR_DATA)
   imm(B,StrTag)
   bits(A,B)
   take(T,B)
@@ -174,24 +174,24 @@ Lrope_fill:
   mov E,A
   rope_node E
   // A flat rope has no left side. A view has a parent on the left.
-  ld(B,E,0)
+  ld(B,E,STR_LEFT)
   cmp B,0
   negv 2f
-  ld(A,E,16)
+  ld(A,E,STR_COUNTS)
   low32 A
   jz(B,8f)
-  ld(C,E,8)
+  ld(C,E,STR_RIGHT)
   view_bytes B,C
   jump 7f
 8:
-  ld(B,E,24)
+  ld(B,E,STR_DATA)
   jump 7f
 2:
-  ld(A,E,8)
+  ld(A,E,STR_RIGHT)
   rope_test A,B
   ne 2f
   rope_node A
-  ld(A,A,16)
+  ld(A,A,STR_COUNTS)
   low32 A
   jump 3f
 2:
@@ -215,7 +215,7 @@ Lrope_fill:
   minus(D,1)
   put(c,D,0)
   st(D,SP,0)
-  ld(A,E,0)
+  ld(A,E,STR_LEFT)
   st(A,SP,8)
   jump 1b
 2:
@@ -224,14 +224,14 @@ Lrope_fill:
   // Recurse into the shorter side and continue with the longer one.
   ld(E,SP,8)
   rope_node E
-  ld(C,E,16)
+  ld(C,E,STR_COUNTS)
   low32 C
   minus(C,A)
   ld(D,SP,0)
   cmp A,C
   hi 4f
   keep(A,A)
-  ld(A,E,8)
+  ld(A,E,STR_RIGHT)
   invoke(Lrope_fill)
   take(A,B)
   ld(D,SP,0)
@@ -239,16 +239,16 @@ Lrope_fill:
   st(D,SP,0)
   ld(E,SP,8)
   rope_node E
-  ld(A,E,0)
+  ld(A,E,STR_LEFT)
   st(A,SP,8)
   jump 1b
 4:
   minus(D,A)
-  ld(A,E,0)
+  ld(A,E,STR_LEFT)
   invoke(Lrope_fill)
   ld(E,SP,8)
   rope_node E
-  ld(A,E,8)
+  ld(A,E,STR_RIGHT)
   st(A,SP,8)
   jump 1b
 5:
@@ -273,7 +273,7 @@ Lrope_info:
   ne 1f
   mov C,A
   rope_node C
-  ld(B,C,16)
+  ld(B,C,STR_COUNTS)
   mov C,B
   shrq(C,61)
   shlq(B,3)
@@ -373,19 +373,20 @@ Lcopy_ascii:
   minus(G,33)
   invoke(Lallocate_cell)
 Lcopy_ascii_cell:
-  mov R,C
   mov A,C
-  plus(A,32)
+  plus(A,STR_NODE)
+  plus(C,STR_HEAD)
+  mov R,C
   imm(E,0)
-  st(E,C,0)
-  st(E,C,8)
+  st(E,C,STR_LEFT)
+  st(E,C,STR_RIGHT)
   mov F,G
   shlq(F,32)
   bits(F,G)
-  st(F,C,16)
-  st(A,C,24)
+  st(F,C,STR_COUNTS)
+  st(A,C,STR_DATA)
   plus(C,G)
-  put(e,C,32)
+  put(e,C,STR_NODE-STR_HEAD)
   mov B,D
   mov C,G
   system(memcpy)

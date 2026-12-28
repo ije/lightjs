@@ -344,7 +344,7 @@ Ljit_generic_binary:
     rope_test x16,x23
     b.NE 4f
     and x23,x16,0x7fffffffffff
-    ldr x23,[x23,16]
+    ldr x23,[x23,STR_COUNTS]
     cmp w23,ROPE_MIN
     b.LO 4f
     and x30,x17,0xffffffffffff
@@ -364,11 +364,11 @@ Ljit_generic_binary:
   mov x9,32
   bl Ljit_bump
   ldp x3,x2,[sp,16]
-  jit_ins stp x0,x0,[x16]
+  jit_ins stp x0,x0,[x16,STR_HEAD+STR_LEFT]
   orr w0,w0,w2
   orr w0,w0,w3,lsl 10
   bl Ljit_heap_store
-  jit_emit stp x23,xzr,[x16,16]
+  jit_emit stp x23,xzr,[x16],STR_HEAD
   jit_emit mov x17,StrTag
   jit_emit orr x16,x16,x17
   jit_emit orr x16,x16,0x800000000000

@@ -317,8 +317,8 @@ Lconcat_pair:
   add C,E,F
   copy_blocks x17,G
   orr H,H,H,lsl 32
-  stp xzr,xzr,[R]
-  stp H,E,[R,16]
+  stp H,E,[R],STR_HEAD
+  stp xzr,xzr,[R,STR_LEFT]
   b Lbox_node
 4:
   // Add up to 15 ASCII characters to either end of a long string.
@@ -332,7 +332,7 @@ Lconcat_pair:
   csel T,R,A,NE
   cset x11,EQ
   and F,x10,0x7fffffffffff
-  ldr F,[F,16]
+  ldr F,[F,STR_COUNTS]
   cmp wf,ROPE_MIN
   b.LO 5f
   and x16,T,4095
@@ -370,8 +370,8 @@ Lconcat_pair:
   cmp x11,0
   csel A,x10,T,EQ
   csel R,T,x10,EQ
-  stp A,R,[C]
-  stp F,xzr,[C,16]
+  stp F,xzr,[C],STR_HEAD
+  stp A,R,[C,STR_LEFT]
   mov F,B
   b Lconcat_rope_tag
 5:
@@ -389,8 +389,8 @@ Lconcat_pair:
   jnz(F,1f)
   mov B,A
   rope_node B
-  ld(F,B,16)
-  ld32(d,B,16)
+  ld(F,B,STR_COUNTS)
+  ld32(d,B,STR_COUNTS)
   cmp D,ROPE_MIN
   lo 1f
   byte(g,R,0)
@@ -407,13 +407,14 @@ Lconcat_pair:
   plus(F,B)
   imm(B,32)
   reserve_cell 1f
+  plus(C,STR_HEAD)
   imm(B,StrTag)
   bits(R,B)
-  st(A,C,0)
-  st(R,C,8)
-  st(F,C,16)
+  st(A,C,STR_LEFT)
+  st(R,C,STR_RIGHT)
+  st(F,C,STR_COUNTS)
   imm(D,0)
-  st(D,C,24)
+  st(D,C,STR_DATA)
   mov F,B
   jump Lconcat_rope_tag
 1:
@@ -473,18 +474,19 @@ Lconcat_pair:
   invoke(Lconcat_keep)
   mov R,A
   mov A,T
-  imm(C,32)
+  imm(C,STR_NODE)
   invoke(Lallocate_cell)
+  plus(C,STR_HEAD)
   imm(F,StrTag)
   bits(A,F)
   bits(R,F)
-  st(A,C,0)
-  st(R,C,8)
+  st(A,C,STR_LEFT)
+  st(R,C,STR_RIGHT)
   shlq(H,61)
   bits(D,H)
-  st(D,C,16)
+  st(D,C,STR_COUNTS)
   imm(H,0)
-  st(H,C,24)
+  st(H,C,STR_DATA)
 Lconcat_rope_tag:
   mov A,C
   bits(A,F)

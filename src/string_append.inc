@@ -67,19 +67,20 @@ Lnode_counted:
   invoke(Lallocate_cell)
   mov R,C
 3:
+  plus(R,STR_HEAD)
   take(E,F)
   take(B,D)
   imm(A,0)
-  st(A,R,0)
-  st(A,R,8)
-  st(F,R,16)
-  st(B,R,24)
+  st(A,R,STR_LEFT)
+  st(A,R,STR_RIGHT)
+  st(F,R,STR_COUNTS)
+  st(B,R,STR_DATA)
   jz(E,4f)
   cmp D,1
   hi 5f
   mov D,R
-  plus(D,32)
-  st(D,R,8)
+  plus(D,STR_NODE-STR_HEAD)
+  st(D,R,STR_RIGHT)
   mov H,D
   mov C,D
   plus(C,E)
@@ -88,8 +89,8 @@ Lnode_counted:
   jump 4f
 5:
   mov A,R
-  plus(A,32)
-  st(A,R,8)
+  plus(A,STR_NODE-STR_HEAD)
+  st(A,R,STR_RIGHT)
   mov B,D
   mov C,E
   minus(C,8)
@@ -112,18 +113,18 @@ Lstring_data:
   entry
   mov R,A
   rope_node R
-  ld(B,R,16)
+  ld(B,R,STR_COUNTS)
   mov C,B
   low32 C
   shlq(B,3)
   shrq(B,35)
-  ld(A,R,24)
+  ld(A,R,STR_DATA)
   cmp B,C
   eq 1f
-  ld(A,R,8)
+  ld(A,R,STR_RIGHT)
   jnz(A,1f)
   keep(B,C)
-  ld(A,R,24)
+  ld(A,R,STR_DATA)
   invoke(Lshared_units)
   jnz(A,2f)
   // The count is known, so decode directly into the saved unit array.
@@ -136,15 +137,15 @@ Lstring_data:
   mov H,C
   plus(C,D)
   mov D,H
-  ld(B,R,24)
+  ld(B,R,STR_DATA)
   invoke(Lstring_decode_bytes)
   jz(A,Lthrow_limit)
   cmp B,256
   lo 2f
-  ld(F,R,24)
+  ld(F,R,STR_DATA)
   invoke(Lshare_units)
 2:
-  st(A,R,8)
+  st(A,R,STR_RIGHT)
   take(B,C)
 1:
   cmp B,C

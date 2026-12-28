@@ -245,8 +245,8 @@ Ljoin_next:
   jump Ljoin_text
 2:
   rope_node A
-  ld32(b,A,16)
-  ld(A,A,24)
+  ld32(b,A,STR_COUNTS)
+  ld(A,A,STR_DATA)
   jz(A,Ljoin_slow)
   cmp B,ROPE_MIN
   hs Ljoin_slow
@@ -426,20 +426,20 @@ Ljoin_copy:
   invoke(Lallocate_cell)
   plus(C,32)
   invoke(Ljoin_move)
-  minus(C,32)
+  mov T,C
+  minus(C,STR_NODE-STR_HEAD)
   imm(D,0)
-  st(D,C,0)
-  st(D,C,8)
+  st(D,C,STR_LEFT)
+  st(D,C,STR_RIGHT)
   mov D,G
   shlq(D,32)
   bits(D,G)
-  st(D,C,16)
+  st(D,C,STR_COUNTS)
+  st(T,C,STR_DATA)
   imm(A,StrTag)
   imm(D,0x800000000000)
   bits(A,D)
   bits(A,C)
-  plus(C,32)
-  st(C,C,-8)
 #ifdef __aarch64__
   ld(B,SP,JOIN_COUNT)
   ld(E,SP,JOIN_MODE)
