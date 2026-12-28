@@ -537,6 +537,7 @@
 #define KEY_MORE     0x1d10000
 #define KEY_MORE_FIRST 2048
 #define KEY_MORE_SLOTS 0x10000
+#define KEY_MIX      0x9e37
 #define COMPILED_START 0x1d90000
 // ARM64 has 16 KB pages, so this one ends where the string area starts.
 // Every realm writes to both.

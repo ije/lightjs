@@ -564,7 +564,10 @@ Lkey_slot:
   plus_far T,KEY_MORE
   add T,T,x16,lsl 3
   sub x16,x16,1
-  mov H,x17
+  // Similar names have hashes in a row, which would fill 16 slots early.
+  mov x9,KEY_MIX
+  mul H,x17,x9
+  lsr H,H,5
   b 0b
 5:
   cmp x16,KEY_MORE_SLOTS/2
@@ -579,6 +582,7 @@ Lkey_slot:
   plus_far A,KEY_MORE
   lsl B,x16,4
   add B,B,A
+  mov x17,KEY_MIX
 8:
   // Move the keys from the slots at x9 to B.
   add T,A,x16,lsl 4
@@ -599,6 +603,8 @@ Lkey_slot:
   b 10b
 11:
   eor H,H,H,lsr 13
+  mul H,H,x17
+  lsr H,H,5
   mov x10,16
 12:
   and H,H,F
