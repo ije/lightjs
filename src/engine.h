@@ -197,6 +197,7 @@
 // 0 while Error.prototype.stack is an accessor. Else errors have an own stack: Tag+1, or
 // the function that makes its value.
 #define STACK_HOST (GLOBAL_FIXED + 8)
+#define PARSE_SKELETON (STACK_HOST + 8) // skeleton of the text that is compiled, or 0
 #define DEBUG_FLAGS 0    // struct debug: a byte for each site, nonzero to stop there
 #define DEBUG_ACTIVE 8   // 32 bits, nonzero to stop at the next site
 #define DEBUG_THROWS 12  // 32 bits, nonzero to stop at exceptions
@@ -1365,6 +1366,7 @@ _\name:
 #define PARSE_COVER       GEN_LOOP // before that: object literals only valid as patterns, [next, node]
 #define GEN_UNIT          TOK_NL // code generation: UNIT_* record of the text, or 0
 #define PARSE_METHOD      GEN_LABELS // and flags of the next function: FUNC_FLAG_METHOD, _CLASS or _DERIVED
+#define PARSE_SKIP        GEN_CODE_BASE // before that: last place in the skeleton, or 0
 #define PARSE_WITH        GEN_WITH // before that: with statements around the parser
 #define EVAL_NAME         0x18f0  // name entries of eval and arguments
 #define ARGS_NAME         0x18f8
@@ -1482,7 +1484,8 @@ _\name:
 #define NAME_VAR     16   // scratch for scope resolution
 #define NAME_TOKEN   24   // keyword token or TOK_NAME
 #define NAME_LENGTH  28
-#define NAME_SIZE    32
+#define NAME_FREE    32   // last FREE_* entry of the name
+#define NAME_SIZE    40
 
 // AST nodes. Every node starts with its kind, source offset and list link.
 #define AST_KIND       0    // 32 bits
@@ -1623,6 +1626,28 @@ _\name:
 #define ENCLOSING_ONCE     36   // 32 bits, see Lgen_binds_once
 #define ENCLOSING_SIZE     40
 
+// The skeleton of a text, see skeleton.inc. The names of all functions follow the
+// functions: 32 bits for the place of a reference with its VAR_STRING, VAR_APPEND
+// and the mark of a call or plain store in bit 31.
+#define SKELETON_COUNT  0    // 32 bits, functions
+#define SKELETON_LIST   8
+#define SKIP_AT         0    // 32 bits, FUNC_AT
+#define SKIP_END        4    // 32 bits, offset behind the function
+#define SKIP_FLAGS      8    // 32 bits, FUNC_FLAGS. PARAMETERS says that it has initializers. HAS_ARROW,
+                             // TARGET and SUPER of an arrow are what the function around it gets
+#define SKIP_NPARAMS    12   // 16 bits
+#define SKIP_LENGTH     14   // 16 bits
+#define SKIP_NAMES      16   // 32 bits, number of names up to its last one
+#define SKIP_SIZE       20
+#define SKIP_PLACE      0xfffffff
+#define SKIP_FLAG_BITS  (0x7fffffff-FUNC_FLAG_PARAMETERS-FUNC_FLAG_TRY-FUNC_FLAG_ESCAPE-FUNC_FLAG_DUP_PARAMS)
+// A name that a function uses from outside.
+#define FREE_FN         0
+#define FREE_REF        8    // one reference
+#define FREE_NEXT       16
+#define FREE_PLACE      24   // 32 bits, its word in the skeleton
+#define FREE_SIZE       32
+
 // A compiled text with functions that wait. Their code joins its last block.
 #define UNIT_BLOCK      0    // EVAL_BLOCK, EVAL_POS and EVAL_END, or 0 for the linear heap
 #define UNIT_POS        8
@@ -1630,7 +1655,8 @@ _\name:
 #define UNIT_MODULE     24   // MODULE_CURRENT
 #define UNIT_TEXT       32   // the text, or 0 for SOURCE_COPY
 #define UNIT_FLAGS      40   // FUNC_FLAG_REFLECT of the script
-#define UNIT_SIZE       48
+#define UNIT_SKELETON   48
+#define UNIT_SIZE       56
 
 // The record of a direct eval (see Lgen_snapshot).
 #define SITE_STRICT     0    // 1 in strict code, 2 for an invalid literal, or the descriptor of a literal
@@ -1716,7 +1742,10 @@ _\name:
 #define OUTER_ALL        1
 #define FUNC_HOME        176  // FNDESC_HOME
 #define FUNC_RECORD      184  // during code generation, its ENCLOSING_* record or 0
-#define FUNC_BYTES       192
+#define FUNC_FREE        192  // names that it uses from outside (FREE_*)
+#define FUNC_UP          200  // 32 bits, for an arrow: FUNC_FLAGS that the function around it needs
+#define FUNC_STOP        204  // 32 bits, SKIP_END. A class moves FUNC_END of its constructor
+#define FUNC_BYTES       208
 #define FUNC_FLAG_STRICT    1
 #define FUNC_FLAG_SCRIPT    2
 #define FUNC_FLAG_ARGUMENTS 4    // the body uses the arguments object

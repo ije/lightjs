@@ -112,7 +112,6 @@ Lparse_primary:
 Lparse_primary_super:
   cmp K,TOK_SUPER
   ne Lparse_primary_name
-  invoke(Lparse_use_this)
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_FLAGS)
   mov D,C
@@ -120,14 +119,8 @@ Lparse_primary_super:
   jz(D,15f)
   bits(C,FUNC_FLAG_SUPER_ARROW)
   st(C,B,FUNC_FLAGS)
-16:
-  ld(B,B,FUNC_PARENT)
-  ld(C,B,FUNC_FLAGS)
-  mov D,C
-  mask(D,FUNC_FLAG_ARROW)
-  jnz(D,16b)
-  bits(C,FUNC_FLAG_SUPER_ARROW)
-  st(C,B,FUNC_FLAGS)
+  imm32 E,(FUNC_FLAG_HAS_ARROW+FUNC_FLAG_SUPER_ARROW)
+  invoke(Lparse_use_outer)
 15:
   parse_node AST_SUPER_GET,32
   mov R,A
@@ -518,6 +511,15 @@ Lparse_primary_array:
   parse_node AST_REGEXP,24
   st(R,A,AST_A)
   jump Lparse_primary_consume
+// Lparse_ident for the name at the start of property B, one token later.
+Lparse_shorthand:
+  entry
+  keep(B,B)
+  invoke(Lparse_ident)
+  take(B,C)
+  ld32(c,B,AST_POS)
+  st32(c,A,AST_POS)
+  leave
 Lparse_primary_object:
   cmp K,123
   eq 11f
@@ -581,7 +583,7 @@ Lparse_object_next:
   st(C,B,AST_C)
   st(C,R,AST_C)
   st(D,S,TOK_VALUE)
-  invoke(Lparse_ident)
+  invoke(Lparse_shorthand)
   keep(A,A)
   parse_node AST_ASSIGN,40
   take(B,C)
@@ -603,7 +605,7 @@ Lparse_object_next:
   imm(C,0)
   st(C,B,AST_C)
   st(D,S,TOK_VALUE)
-  invoke(Lparse_ident)
+  invoke(Lparse_shorthand)
   jump Lparse_object_value
 201:
   cmp K,58

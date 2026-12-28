@@ -67,14 +67,14 @@ Lparse_lazy_function:
   st(C,R,FUNC_FLAGS)
   invoke(Llex_next)
   cmp K,40
-  eq Lparse_function_scope
+  eq Lparse_function_open
   ld(C,R,FUNC_FLAGS)
   mask(C,FUNC_FLAG_ARROW)
-  jnz(C,Lparse_function_scope)
+  jnz(C,Lparse_function_open)
   ld(A,S,TOK_VALUE)
   st(A,R,FUNC_NAME)
   invoke(Llex_next)
-  jump Lparse_function_scope
+  jump Lparse_function_open
 
 // A = 1 declaration, 2 arrow, 3 field, 4 static block, 5 generator method,
 // 0 expression. Add 8 for async.
@@ -207,6 +207,12 @@ Lparse_function_scope:
   jnz(A,1f)
   function_place
 1:
+  ld32(a,R,FUNC_AT)
+  invoke(Lskeleton_find)
+  jz(A,Lparse_function_open)
+  invoke(Lskeleton_skip)
+  jump Lparse_function_end
+Lparse_function_open:
   st(R,S,PARSE_FN)
   imm(A,SCOPE_FUNCTION)
   invoke(Lparse_scope_open)
@@ -503,6 +509,10 @@ Lparse_function_block:
   // The token after a closing brace uses the outer await/yield context.
   imm(K,-1)
 Lparse_function_finish:
+  ld(A,R,FUNC_END)
+  ld(B,S,SOURCE)
+  minus(A,B)
+  st32(a,R,FUNC_STOP)
   invoke(Lparse_annex_vars)
   take(B,C)
   st(B,S,PARSE_NO_IN)
@@ -544,6 +554,7 @@ Lparse_function_finish:
   plus(A,1)
   st(A,R,FUNC_NCONTEXT)
 61:
+Lparse_function_end:
   ld(A,R,FUNC_PARENT)
   st(A,S,PARSE_FN)
   cmp K,-1

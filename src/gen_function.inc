@@ -23,6 +23,9 @@ Lgen_functions:
   jump 1f
 11:
   st(A,S,GEN_UNIT)
+  keep(B,B)
+  invoke(Lskeleton_write)
+  take(B,C)
   // Allocate the descriptor of a dynamic script with its bytecode.
   // Its inner functions can then outlive their enclosing script.
   jz(B,1f)
@@ -34,8 +37,20 @@ Lgen_functions:
   mov R,B
 1:
   jz(R,2f)
-  invoke(Lgen_choose_lazy)
+  // Functions inside of one that waits need no descriptor.
+  imm(A,0)
+  ld(B,R,FUNC_PARENT)
+  jz(B,10f)
+  imm(D,-1)
+  ld(C,B,FUNC_BODY)
+  cmp C,D
+  eq 9f
+  invoke(Lskeleton_waits)
+  jz(A,10f)
+9:
+  st(D,R,FUNC_BODY)
   jz(A,12f)
+10:
 #ifdef __aarch64__
   // Before every descriptor: the block of its compilation, or 0 for code that
   // lives as long as the realm. Linterp_record_target compares these words.
@@ -134,55 +149,6 @@ Lgen_functions:
 71:
   gen_unit_save A,B
   leave
-
-// Decide if a function waits for its first call.
-// In: R = function (FUNC_*) after its parent
-// Out: A = 0 if it is inside of one that waits and needs no descriptor,
-//   FUNC_BODY = -1 if it waits
-// Clobbers: B, C
-// Preserves: D, E, F, G, H, T, P, K, J, S, R
-Lgen_choose_lazy:
-  ld(B,R,FUNC_PARENT)
-  jz(B,9f)
-  imm(A,0)
-  ld(C,B,FUNC_BODY)
-  cmp C,-1
-  eq 3f
-  ld(C,S,DEBUG_STATE)
-  jnz(C,9f)
-  ld32(c,R,FUNC_AT)
-  jz(C,9f)
-  shrq(C,31)
-  jnz(C,9f)
-  // Evals and with find names at run time.
-  ld(C,R,FUNC_WITH)
-  jnz(C,9f)
-  ld(C,R,FUNC_FLAGS)
-  mask(C,FUNC_FLAG_EVAL)
-  jnz(C,9f)
-  ld(C,S,EVAL_SITE)
-  jz(C,1f)
-  ld(C,C,-16)
-  cmp C,0
-  negv 1f
-  jump 9f
-1:
-  ld(C,B,FUNC_FLAGS)
-  mask(C,FUNC_FLAG_EVAL_CALL)
-  jnz(C,9f)
-  ld(C,B,FUNC_FLAGS)
-  mask(C,FUNC_FLAG_WITH)
-  jnz(C,9f)
-  ld(B,B,FUNC_PARENT)
-  jnz(B,1b)
-  imm(A,1)
-3:
-  imm(C,-1)
-  st(C,R,FUNC_BODY)
-  ret
-9:
-  imm(A,1)
-  ret
 
 // Write the descriptor of a function that waits for its first call.
 // In: R = function (FUNC_*) after its parent

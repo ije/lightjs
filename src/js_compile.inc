@@ -154,7 +154,7 @@ Lcompile_modules:
   imm(B,SCRIPT_BYTES-POOL_SPACE-NAME_AREA_BYTES)
   cmp D,B
   hs Lthrow_limit
-  // The estimate for lazy code is several times too high. Leave half of the
+  // The estimate for waiting functions is too high. Leave half of the
   // space for the linear heap.
   plus(A,7)
   mask(A,-8)

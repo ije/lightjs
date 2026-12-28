@@ -45,7 +45,7 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 
 | Stage | Files and entry points |
 |---|---|
-| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. See `compile_lazy` and `compile_eval` for later compilations. |
+| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. A nested function waits for its first call: `Lgen_lazy` writes a descriptor with the entry `Lcompile_lazy_entry`, and calls branch to `Lcompile_lazy`, which parses the function again between the scopes that `NAMES_*` and `ENCLOSING_*` describe. `skeleton` lists these functions, so that the parser skips those inside. See `compile_eval` for code of evals and hosts. |
 | Parse | `Lparse_program` in `parser_statements` calls `Llex_next` in `parser_lexer`. See `parser_scope` for names, `parser_control` and `parser_pattern` for statements, and `parser_module` for imports and exports. |
 | Emit | `Lgen_functions` in `gen_function` → `gen_statements` / `gen_expr`. `gen_control` handles finally and exception ranges. |
 | Run | `host.c` → `js_run` → `Linterp_main` in `interp`. `Linterp_caught` selects a handler. Both CPUs include `interp_{context,class,eval}.inc`. |

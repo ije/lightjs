@@ -309,7 +309,8 @@ Lparse_new:
 2:
   bits(B,FUNC_FLAG_TARGET)
   st(B,A,FUNC_FLAGS)
-  invoke(Lparse_use_this)
+  imm(E,FUNC_FLAG_HAS_ARROW+FUNC_FLAG_TARGET)
+  invoke(Lparse_use_outer)
   imm(B,AST_NEW_TARGET)
   st32(b,R,AST_KIND)
   invoke(Llex_next)

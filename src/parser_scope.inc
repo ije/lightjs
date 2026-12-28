@@ -317,6 +317,14 @@ Lparse_scope_unresolved:
   plus(J,VAR_SIZE)
   jump 4f
 51:
+  ld(C,T,SCOPE_FN)
+  ld(D,H,SCOPE_FN)
+  cmp C,D
+  eq 52f
+  ld(D,S,PARSE_SKELETON)
+  jnz(D,52f)
+  invoke(Lskeleton_free)
+52:
   ld(B,H,SCOPE_REFS)
   st(B,A,AST_C)
   st(A,H,SCOPE_REFS)
@@ -393,21 +401,28 @@ Lparse_use_context:
 // Clobbers: B, C, D, E
 // Preserves: A, F, G, H, T, P, K, J, S, R
 Lparse_use_this:
+  imm(E,FUNC_FLAG_HAS_ARROW)
+// The same with E = FUNC_FLAG_HAS_ARROW and other flags for the function around
+// the arrow: FUNC_FLAG_SUPER_ARROW and FUNC_FLAG_TARGET.
+Lparse_use_outer:
   ld(D,S,PARSE_FN)
 1:
   ld(C,D,FUNC_FLAGS)
   mov B,C
   mask(B,FUNC_FLAG_ARROW)
   jz(B,2f)
+  ld32(b,D,FUNC_UP)
+  bits(B,E)
+  st32(b,D,FUNC_UP)
   ld(D,D,FUNC_PARENT)
   jump 1b
 2:
-  mov B,C
-  ld(C,S,PARSE_FN)
-  cmp C,D
+  ld(B,S,PARSE_FN)
+  cmp B,D
   eq 3f
-  bits(B,FUNC_FLAG_HAS_ARROW)
-  st(B,D,FUNC_FLAGS)
+  bits(C,E)
+  st(C,D,FUNC_FLAGS)
+  mov C,B
   jump Lparse_use_context
 3:
   ret

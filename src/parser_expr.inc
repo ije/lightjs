@@ -110,6 +110,14 @@ Lparse_assign:
   cmp A,TOK_ARROW
   eq 14f
 101:
+  mov F,A
+  mov A,R
+  ld(B,S,SOURCE)
+  minus(A,B)
+  invoke(Lskeleton_find)
+  mov B,A
+  mov A,F
+  jnz(B,107f)
   // The head of an outer arrow is parsed twice. Go straight to the arrows
   // that the first pass found in it, or nested heads take exponential time.
   ld(B,S,PARSE_ARROWS)

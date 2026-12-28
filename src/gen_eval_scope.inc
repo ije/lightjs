@@ -512,6 +512,8 @@ Lgen_enclosing:
   ld(B,B,FUNC_FLAGS)
   mask(B,FUNC_FLAG_REFLECT)
   st(B,A,UNIT_FLAGS)
+  ld(B,S,PARSE_SKELETON)
+  st(B,A,UNIT_SKELETON)
   // The text of the main script moves, see Lfunction_source.
   ld(C,S,SOURCE)
 #ifdef __aarch64__
