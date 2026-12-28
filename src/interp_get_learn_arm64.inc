@@ -542,7 +542,7 @@ Linterp_get_learn_dictionary:
   mov x2,x17
   cbz x3,335f
   ldp x9,x10,[x3,16]
-  tbz x10,0,Linterp_get_learn_done
+  tbz x10,0,336f
   add x11,JS_TAG,NativeRef
   sub x9,x9,x11
   sub x10,x9,361
@@ -561,6 +561,20 @@ Linterp_get_learn_dictionary:
   subs w16,w16,1
   b.NE 331b
   b Linterp_get_learn_done
+336:
+  // A method. A name that can be a number never reaches the prototype.
+  tbnz x1,63,Linterp_get_learn_done
+  ldrb w9,[x1]
+  sub w10,w9,'0'
+  cmp w10,9
+  mov w10,'-'
+  ccmp w9,w10,4,HI
+  mov w10,'I'
+  ccmp w9,w10,4,NE
+  mov w10,'N'
+  ccmp w9,w10,4,NE
+  b.EQ Linterp_get_learn_done
+  b 34f
 330:
   cmp x9,1
   b.EQ 34f

@@ -42,6 +42,71 @@ Ltyped_subarray:
   mov A,B
 4:
   minus(A,B)
+  // With the default constructor, a part of this view differs from it only
+  // in its place and length. The arguments can have resized the buffer.
+  keep(A,B)
+  keep(R,R)
+  ld(R,R,0)
+  invoke(Ltyped_default_species)
+  ne Ltyped_subarray_other
+  ld(A,SP,16)
+  ld(B,SP,24)
+  plus(A,B)
+  ld(B,R,TYPED_COUNT)
+  cmp A,B
+  hi Ltyped_subarray_other
+  byte(b,R,TYPED_BAD)
+  cmp B,0
+  ne Ltyped_subarray_other
+  ld(C,R,TYPED_BUFFER)
+  untag C
+  ld(A,C,8)
+  cmp A,BufferMarker
+  ne Ltyped_subarray_other
+  ld(A,C,TB_HEAD)
+  jz(A,Ltyped_subarray_other)
+  ld(A,C,TB_FLAGS)
+  mask(A,2)
+  cmp A,0
+  ne Ltyped_subarray_other
+  ld(A,R,PROTO)
+  imm(B,96)
+  invoke(Ltyped_alloc)
+  ld(D,R,PROTO)
+  st(D,C,PROTO)
+  imm(D,TypedMarker)
+  st(D,C,8)
+  ld(D,SP,16)
+  st(D,C,TYPED_COUNT)
+  st(D,C,TYPED_LIMIT)
+  ld(A,R,TYPED_KIND)
+  st(A,C,TYPED_KIND)
+  invoke(Ltyped_size)
+  ld(D,SP,24)
+  product D,A
+  ld(E,R,TYPED_OFFSET)
+  plus(E,D)
+  st(E,C,TYPED_OFFSET)
+  ld(E,R,TYPED_DATA)
+  plus(E,D)
+  st(E,C,TYPED_DATA)
+  ld(B,R,TYPED_BUFFER)
+  st(B,C,TYPED_BUFFER)
+  untag B
+  ld(D,B,TB_FLAGS)
+  mask(D,TB_IMMUTABLE)
+  st(D,C,TYPED_FLAGS)
+  invoke(Lviews_add)
+  add_view
+  tag_object A,C
+  take(R,B)
+  mov SP,R
+  plus(SP,16)
+  mov R,SP
+  jump Ldispatch_done
+Ltyped_subarray_other:
+  take(R,B)
+  take(A,B)
   array_method_number A
 5:
   keep(A,B)

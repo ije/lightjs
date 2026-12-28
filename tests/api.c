@@ -421,6 +421,24 @@ static void collect(const char *text, int last, void *context) {
   strcat(strcat(context, text), last ? "\n" : " ");
 }
 
+// A cached method of a typed array sees new own properties and prototypes.
+// Names that are numbers never reach the prototype.
+static void typed_methods(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "let P = Uint8Array.prototype, u = new Uint8Array([1, 2, 3, 4]); P.NaN = P['1.5'] = P['-0'] = P.Name = 'p';"
+    "let read = x => [x.NaN, x['1.5'], x['-0'], x.Name, x.at === P.at, x.length].join();"
+    "let show = x => { let r; for (let i = 0; i < 500; i++) r = read(x); print(r) };"
+    "show(u); u.Name = 'own'; show(u); show(new Uint8Array(2)); P.at = 1; show(new Uint8Array(1)); Object.setPrototypeOf(u, {}); show(u);"
+    "let v = new Uint16Array([1, 2, 3, 4]), sum = 0; for (let i = 0; i < 500; i++) { let w = v.subarray(1, 4).subarray(-2); sum += w[1] + w.byteOffset + w.length } print(sum);"
+    "let b = new ArrayBuffer(8, { maxByteLength: 8 }); try { new Uint8Array(b).subarray(1, { valueOf() { b.resize(2); return 8 } }) } catch (e) { print(e.name) }", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strcmp(text, ",,,p,true,4\n,,,own,true,4\n,,,p,true,2\n,,,p,true,1\n,,,own,false,\n5000\nRangeError\n"));
+  ljs_free(s);
+}
+
 // The second arm of a conditional does not leave to a state of the first arm.
 static void arm_exits(void) {
   static char text[256];
@@ -2175,7 +2193,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

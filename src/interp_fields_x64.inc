@@ -518,6 +518,8 @@ Linterp_learn_field:
   cmp F,0xfff9
   je Linterp_dictionary
   interp_builtin_kind D,F,Linterp_dictionary
+  cmp D,TypedMarker
+  je Linterp_learn_typed
   sub D,INLINE_BASE
   cmp D,INLINE_BYTES
   ja Linterp_field_slow
@@ -542,6 +544,24 @@ Linterp_learn_field:
   mov [C+D],R
   add J,IC_SET
   jmp Linterp_dispatch
+
+// A name that can be a number never reaches the prototype of a typed array.
+Linterp_learn_typed:
+  cmp word ptr [J-2],OP_GetNamed
+  jne Linterp_field_slow
+  test B,B
+  js Linterp_field_slow
+  movzx eax,byte ptr [B]
+  cmp al,'-'
+  je Linterp_field_slow
+  cmp al,'I'
+  je Linterp_field_slow
+  cmp al,'N'
+  je Linterp_field_slow
+  sub al,'0'
+  cmp al,9
+  jbe Linterp_field_slow
+  jmp Linterp_dictionary
 
 // End to fill the cache at J. The next collection clears a cache with the
 // properties of one object, which would keep that object alive.
@@ -800,6 +820,8 @@ Linterp_cache_data:
   cmp H,1
   jbe 1f
   interp_builtin_kind A,H,1f
+  cmp A,TypedMarker
+  je 1f
   jmp Linterp_data
 1:
   mov dword ptr [J+4],0
