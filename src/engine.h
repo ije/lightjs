@@ -157,6 +157,7 @@
 #define SITE_PROBES 16
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
 #define NAME_AREA_BYTES 0x400000
+#define EVAL_SHARED 512 // most code, with 16 bytes, that shares a block with other code
 #define EVAL_NAMES 16384 // keep room in the key table, so that a miss is short
 // Limits for keys that no named store adds, such as those of maps.
 #define RUNTIME_NAMES 12288
