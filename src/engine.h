@@ -275,11 +275,16 @@
 #define REGEXP_LITERAL_OFFSET (REGEXP_SPANS_OFFSET + 0x8000)
 #define REGEXP_MEMBER_BITS 11
 #define REGEXP_MEMBER_OFFSET (REGEXP_LITERAL_OFFSET + 0x10000)
-// Weak rows of a long flat string: source, unit offset, byte address and
-// epoch. They let repeated searches start where the last one ended.
+// Weak rows of text that is not ASCII: its address, the last place used in it
+// (units, and bytes from bit 32), its marks or 0 and the epoch.
 #define STRING_CURSOR_BITS 10
 #define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x8000)
-#define STRING_CURSOR_MIN 256
+#define STRING_CURSOR_MIN 32
+// Marks have the place of each 64th unit: their number, then the bytes before the
+// character with the unit, shifted by one, and 1 if it is the second half of a pair.
+#define MARK_SHIFT 6
+#define MARK_UNITS (1 << MARK_SHIFT)
+#define MARK_FAR 1024  // units to walk before a text gets marks
 #define POOL_RANGES 0x10000  // 4096 marked allocation ranges
 // Threads that share the mark of a large pool, and whether they can mark a copy of it.
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
@@ -529,6 +534,14 @@
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
 #define INTERRUPTED      2       // in the root realm once code has stopped
+// Weak windows of decoded units for reads by index in text that is not ASCII: its
+// address, the first unit, the number of units from bit 32, and the units.
+#define TEXT_WINDOWS     CACHE_PAGE
+#define WINDOW_BITS      2
+#define WINDOW_SHIFT     8
+#define WINDOW_UNITS     16
+#define WINDOW_NEAR      120     // a read this close to the last place fills a window
+#define WINDOW_BACK      100     // units before a read that goes backwards
 // The caches of a run start with these.
 #define RUN_CACHES       (CACHE_PAGE + 0x600)
 #define NATIVE_TABLE     RUN_CACHES            // objects of NATIVE_CACHE by the low bits of their function

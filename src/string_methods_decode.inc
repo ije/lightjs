@@ -196,22 +196,16 @@ Lshared_units:
   cmp H,0
   eq 6f
   // Count the units before the text from the last position used in it.
-  weak_row B,E,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
-  imm(H,0)
-  ld(F,B,0)
-  mov G,E
-  cmp F,E
-  ne 5f
-  ld(F,B,24)
-  ld(H,S,REGEXP_EPOCH)
-  cmp F,H
-  imm(H,0)
-  ne 5f
-  ld(F,B,16)
-  cmp F,T
-  hi 5f
+  text_row B,E,G
   ld(H,B,8)
-  mov G,F
+  mov G,H
+  shrq(G,32)
+  plus(G,E)
+  low32 H
+  cmp G,T
+  ls 5f
+  imm(H,0)
+  mov G,E
 5:
   // A walk longer than the rest of the text does not pay off.
   mov F,T
@@ -252,13 +246,11 @@ Lshared_units:
   jump 51b
 52:
   // H = units before T
-  cmp H,STRING_CURSOR_MIN
-  lo 6f
-  st(E,B,0)
-  st(H,B,8)
-  st(T,B,16)
-  ld(F,S,REGEXP_EPOCH)
-  st(F,B,24)
+  mov F,T
+  minus(F,E)
+  shlq(F,32)
+  bits(F,H)
+  st(F,B,8)
 6:
   mov B,D
   minus(B,H)

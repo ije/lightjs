@@ -758,6 +758,11 @@
   minus(B,1)
   cmp B,0
   ne 990b
+  mov A,S
+  plus(A,TEXT_WINDOWS)
+  .irp window,0,1,2,3
+  st(C,A,\window<<WINDOW_SHIFT)
+  .endr
   st(C,S,GROW_TOP)
   .irp row,0,16,32,48
     st(C,S,SCAN_TIMES+\row)
@@ -792,6 +797,46 @@
   ld(\tmp,S,MEMBER_TABLE)
   minus(\tmp,\offset)
   plus(\dst,\tmp)
+.endm
+
+// Set DST to the row of the text KEY, see STRING_CURSOR_BITS. Clobbers TMP, x16.
+.macro text_row dst,key,tmp
+  weak_row \dst,\key,\tmp,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
+  ld(\tmp,\dst,0)
+  cmp \tmp,\key
+  ne 985f
+#ifdef __aarch64__
+  ldr x16,[\dst,24]
+  ldr \tmp,[S,REGEXP_EPOCH]
+  cmp \tmp,x16
+#else
+  mov \tmp,[S+REGEXP_EPOCH]
+  cmp \tmp,[\dst+24]
+#endif
+  eq 986f
+985:
+  st(\key,\dst,0)
+  imm(\tmp,0)
+  st(\tmp,\dst,8)
+  st(\tmp,\dst,16)
+  ld(\tmp,S,REGEXP_EPOCH)
+  st(\tmp,\dst,24)
+986:
+.endm
+
+// Set DST to the window of the text at SRC, see TEXT_WINDOWS.
+.macro text_window dst,src
+#ifdef __aarch64__
+  ubfx \dst,\src,CHAR_SHIFT,WINDOW_BITS
+  add \dst,S,\dst,lsl WINDOW_SHIFT
+#else
+  mov \dst,\src
+  shrq(\dst,CHAR_SHIFT)
+  mask(\dst,(1<<WINDOW_BITS)-1)
+  shlq(\dst,WINDOW_SHIFT)
+  plus(\dst,S)
+#endif
+  plus(\dst,TEXT_WINDOWS)
 .endm
 
 // An engine descriptor inherits nothing from Object.prototype.

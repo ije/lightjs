@@ -959,7 +959,7 @@ Ltext_retreat:
 // Find a unit. Remember the place in text that is not ASCII.
 // In: A = text, B = its counts, D = index, at most the number of units
 // Out: A = character with the unit, E = 1 if it is the second half, else 0
-// Clobbers: C, F, G, H, T, vector registers
+// Clobbers: C, F, G, H, T, x16, vector registers
 // Preserves: B, D, P, K, J, S, R
 Ltext_seek:
   mov E,B
@@ -973,82 +973,176 @@ Ltext_seek:
   entry
   keep(B,D)
   mov C,A
-  weak_row T,A,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
-  // H = units before the place F to start from
+  mov R,B
+  shlq(R,3)
+  shrq(R,35)
+  // C = text, R = its units, F = place to start from, H = units before it
   imm(H,0)
   mov F,A
-  ld(G,T,0)
-  cmp G,A
-  ne 2f
-  ld(G,S,REGEXP_EPOCH)
-  ld(E,T,24)
-  cmp E,G
-  ne 2f
-  ld(G,T,8)
+  cmp R,STRING_CURSOR_MIN
+  lo 3f
+  text_row T,A,G
+  ld(H,T,8)
+  mov G,H
+  shrq(G,32)
+  plus(F,G)
+  low32 H
+  mov E,D
+  minus(E,H)
+  plus(E,MARK_UNITS)
+  cmp E,2*MARK_UNITS
+  ls 4f
+  ld(G,T,16)
+  jz(G,2f)
+  ld32(a,G,0)
+  mov E,D
+  shrq(E,MARK_SHIFT)
+  cmp E,A
+  hs 2f
+1:
+  // Start from the mark E of the text.
+  mov H,E
+  shlq(H,MARK_SHIFT)
+  shlq(E,2)
+  plus(E,G)
+  ld32(e,E,4)
+  mov F,E
+  mask(E,1)
+  minus(H,E)
+  shrq(F,1)
+  plus(F,C)
+  jump 4f
+2:
+  // Without marks, start from the closest of the last place and both ends.
   mov E,D
   shlq(E,1)
-  cmp E,G
-  lo 2f
-  mov H,G
-  ld(F,T,16)
-2:
-  mov E,B
-  shlq(E,3)
-  shrq(E,35)
-  mov G,E
+  cmp E,H
+  hs 3f
+  imm(H,0)
+  mov F,C
+3:
+  mov G,R
   minus(G,D)
   mov A,D
   minus(A,H)
-  // A = distance from H, negative before it
   cmp A,0
-  negv 4f
+  negv 31f
   cmp G,A
-  hs 3f
-  // The end is closer.
-  mov H,E
-  mov F,C
+  hs 32f
+  mov H,R
   low32 B
+  mov F,C
   plus(F,B)
-  jump 4f
-3:
+  mov A,G
+  jump 32f
+31:
+  mov A,H
+  minus(A,D)
+32:
+  cmp A,MARK_FAR
+  lo 4f
+  invoke(Lmark_text)
+  mov E,D
+  shrq(E,MARK_SHIFT)
+  // The end of the text can be behind the last mark.
+  ld32(a,G,0)
+  cmp E,A
+  lo 1b
   mov E,A
+  minus(E,1)
+  jump 1b
+4:
+  cmp D,H
+  lo 5f
+  mov E,D
+  minus(E,H)
   mov A,F
   invoke(Ltext_advance)
   // The row has the start of the character.
-  mov H,D
-  minus(H,E)
-  minus(A,E)
-  minus(A,E)
-  minus(A,E)
-  minus(A,E)
-  jump 5f
-4:
+  mov G,E
+  shlq(G,2)
+  minus(A,G)
+  jump 6f
+5:
   mov E,H
   minus(E,D)
   mov A,F
   invoke(Ltext_retreat)
-  mov H,D
-  minus(H,E)
-5:
-  mov B,A
-  mov A,C
-  invoke(Ltext_mark)
-  mov A,B
+6:
+  // An append can change the character at the end of the text.
+  cmp D,R
+  hs 7f
+  cmp R,STRING_CURSOR_MIN
+  lo 7f
+  mov F,A
+  minus(F,C)
+  shlq(F,32)
+  plus(F,D)
+  minus(F,E)
+  st(F,T,8)
+7:
   take(B,D)
   leave
 
-// Remember a place in text.
-// In: A = text, B = place, H = units before it
-// Clobbers: F, G, T
+// Mark each 64th unit of text.
+// In: C = text, R = its units, T = its row
+// Out: G = marks
+// Clobbers: A, E, vector registers
+// Preserves: B, C, D, F, H, T, P, K, J, S, R
+Lmark_text:
+  entry
+  keep(C,D)
+  keep(F,H)
+  mov A,C
+  mov D,C
+  mov H,R
+  plus(H,MARK_UNITS-1)
+  shrq(H,MARK_SHIFT)
+  mov C,H
+  shlq(C,2)
+  plus(C,4)
+  invoke(Lallocate_cell)
+  st(C,T,16)
+  st32(h,C,0)
+  mov F,C
+  plus(F,4)
+  imm(E,0)
+1:
+  // A = character, or the end of a pair and E = 1 for its second half
+  mov G,E
+  shlq(G,2)
+  mov C,A
+  minus(C,G)
+  minus(C,D)
+  shlq(C,1)
+  bits(C,E)
+  st32(c,F,0)
+  plus(F,4)
+  minus(H,1)
+  jz(H,2f)
+  mov C,E
+  imm(E,MARK_UNITS)
+  minus(E,C)
+  invoke(Ltext_advance)
+  jump 1b
+2:
+  ld(G,T,16)
+  take(F,H)
+  take(C,D)
+  leave
+
+// Remember a place in text that is not ASCII.
+// In: A = text, B = place before its end, H = units before it
+// Clobbers: F, G, T, x16
 Ltext_mark:
   cmp H,STRING_CURSOR_MIN
   lo 1f
-  weak_row T,A,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
-  st(A,T,0)
-  st(H,T,8)
-  st(B,T,16)
-  ld(F,S,REGEXP_EPOCH)
-  st(F,T,24)
+  text_row T,A,G
+  mov F,B
+  minus(F,A)
+  shlq(F,32)
+  plus(F,H)
+  st(F,T,8)
 1:
   ret
 
@@ -1067,7 +1161,41 @@ Ltext_unit:
   byte(a,A,0)
   ret
 1:
+  text_window C,A
+  ld(E,C,0)
+  cmp E,A
+  ne 4f
+  ld(E,C,8)
+  mov F,D
+  mov G,E
+  low32 G
+  minus(F,G)
+  shrq(E,32)
+  cmp F,E
+  hs 4f
+  shlq(F,1)
+  plus(F,C)
+  plus(F,WINDOW_UNITS)
+  read16(a,F)
+  ret
+4:
   entry
+  mov E,B
+  shlq(E,3)
+  shrq(E,35)
+  cmp E,STRING_CURSOR_MIN
+  lo 5f
+  text_row T,A,G
+  ld(H,T,8)
+  low32 H
+  jz(H,6f)
+  // Fill a window if this read is near the last place.
+  mov G,D
+  minus(G,H)
+  plus(G,WINDOW_NEAR)
+  cmp G,2*WINDOW_NEAR
+  ls 5f
+6:
   invoke(Ltext_seek)
   mov G,E
   invoke(Ltext_decode)
@@ -1086,6 +1214,65 @@ Ltext_unit:
   bits(E,C)
 3:
   mov A,E
+  leave
+5:
+  keep(B,D)
+  mov R,A
+  cmp E,STRING_CURSOR_MIN
+  hs 7f
+  imm(D,0)
+  jump 9f
+7:
+  cmp D,H
+  hs 9f
+  minus(D,WINDOW_BACK)
+  cmp D,0
+  negv 8f
+  jump 9f
+8:
+  imm(D,0)
+9:
+  invoke(Ltext_seek)
+  // G = first unit of the window, H = its units
+  mov G,D
+  minus(G,E)
+  text_window H,R
+  mov B,A
+  mov C,H
+  plus(C,1<<WINDOW_SHIFT)
+  plus(H,WINDOW_UNITS)
+  mov D,H
+  invoke(Lstring_decode_bytes)
+  jz(A,1f)
+  mov B,C
+1:
+  mov E,B
+  st(R,H,-WINDOW_UNITS)
+  minus(D,H)
+  shrq(D,1)
+  mov C,D
+  shlq(D,32)
+  bits(D,G)
+  st(D,H,8-WINDOW_UNITS)
+  take(B,D)
+  // The next window starts behind this one.
+  plus(C,G)
+  mov F,B
+  shlq(F,3)
+  shrq(F,35)
+  cmp C,F
+  hs 2f
+  text_row T,R,A
+  minus(E,R)
+  shlq(E,32)
+  bits(E,C)
+  st(E,T,8)
+2:
+  mov E,D
+  minus(E,G)
+  shlq(E,1)
+  plus(E,H)
+  read16(a,E)
   leave
 
 // Decode the character at A.
