@@ -551,23 +551,74 @@ Lkey_slot:
   add H,H,1
   subs x9,x9,1
   ne 1b
-  // Go on in the next part, which has twice as many slots.
-  add T,T,x16,lsl 3
-  add T,T,8
-  add x16,x16,x16
-  add x16,x16,1
-  mov H,x17
-  add x9,S,STRINGS-0x1000
+  // Go on in the larger table, or make it larger.
+  add x9,S,KEY_CACHE
   cmp T,x9
+  ldr x16,[S,KEY_COUNT]
   ne 5f
+  cbnz x16,6f
+  mov x16,KEY_MORE_FIRST
+  str x16,[S,KEY_COUNT]
+6:
   mov T,S
   plus_far T,KEY_MORE
-  mov x16,KEY_MORE_FIRST-1
+  add T,T,x16,lsl 3
+  sub x16,x16,1
+  mov H,x17
+  b 0b
 5:
-  // The mask after the last part.
-  tbz x16,15,0b
+  cmp x16,KEY_MORE_SLOTS/2
+  lo 7f
   mov D,0
   mov x10,0
+  ret
+7:
+  stp A,B,[SP,-32]!
+  stp x17,x30,[SP,16]
+  mov A,S
+  plus_far A,KEY_MORE
+  lsl B,x16,4
+  add B,B,A
+8:
+  // Move the keys from the slots at x9 to B.
+  add T,A,x16,lsl 4
+  ldr x9,[S,KEY_COUNT]
+  add x9,A,x9,lsl 3
+  lsl x16,x16,1
+  sub F,x16,1
+9:
+  ldr D,[x9],8
+  cbz D,13f
+  mov C,D
+  mov H,0
+10:
+  ldrb we,[C],1
+  cbz E,11f
+  add H,H,H,lsl 5
+  add H,H,E
+  b 10b
+11:
+  eor H,H,H,lsr 13
+  mov x10,16
+12:
+  and H,H,F
+  ldr G,[T,H,lsl 3]
+  cbz G,14f
+  add H,H,1
+  subs x10,x10,1
+  ne 12b
+  cmp x16,KEY_MORE_SLOTS/2
+  lo 8b
+  b 13f
+14:
+  str D,[T,H,lsl 3]
+13:
+  cmp x9,B
+  lo 9b
+  str x16,[S,KEY_COUNT]
+  ldp x17,x30,[SP,16]
+  ldp A,B,[SP],32
+  b 6b
 #else
   inc H
   dec T

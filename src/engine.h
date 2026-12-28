@@ -531,8 +531,9 @@
 #define NAME_HEADS   0x1bf0000
 #define NAME_BUCKETS 0x8000
 #define NAME_CHAIN   0x1c10000
-// Keys that find no place in KEY_CACHE: parts of 2048 slots to KEY_MORE_SLOTS/2,
-// each used once a key finds the one before full.
+// Keys that find no place in KEY_CACHE. The table has KEY_COUNT slots, or 0 before
+// the first use, and starts KEY_COUNT slots behind KEY_MORE. When a key finds it
+// full, all keys move to the next one, of twice the size.
 #define KEY_MORE     0x1d10000
 #define KEY_MORE_FIRST 2048
 #define KEY_MORE_SLOTS 0x10000
@@ -555,6 +556,7 @@
 #define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
+#define KEY_COUNT        0x3fb8  // ARM64: slots of the table at KEY_MORE
 #define INTERRUPTED      2       // in the root realm once code has stopped
 // Weak entries for reads by index in text that is not ASCII: its address, its
 // decoded units and their number. Units below 256 take a byte each, at an odd address.
