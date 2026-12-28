@@ -362,6 +362,7 @@ Lobject_binary:
   eq Lset_proto
   cmp R,DefineMany
   eq Ldefine_many
+Lown_key_query:
   mov C,B
   mov B,A
   imm(D,ArrTag)

@@ -656,6 +656,29 @@
 #endif
 .endm
 
+// Address of a table in native_table.
+.macro native_address reg,label
+#ifdef __aarch64__
+  far_addr \reg,\label
+#else
+  addr(\reg,\label)
+#endif
+.endm
+
+// A = first argument of a built-in function, or undefined. See Lnative_method.
+.macro native_first
+#ifdef __aarch64__
+  mov A,JS_TAG
+  cbz F,991f
+#else
+  mov A,Tag
+  test F,F
+  jz 991f
+#endif
+  ld(A,D,-16)
+991:
+.endm
+
 // End the life of every cached descriptor. CLOBBERS tmp.
 .macro forget_members script,tmp,indexes=0
   ld(\tmp,\script,MEMBER_EPOCH)

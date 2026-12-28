@@ -2506,6 +2506,11 @@ _\name:
 #define HostDecode 4063
 #define HostEncode 4064
 #define HostLast StackSet
+#define NATIVE_COUNT (HostEncode + 1)
+// Flags of a built-in function in native_table.
+#define KEEP_THIS 1  // reads the units of a rope receiver, or flattens it
+#define KEEP_ARGS 2  // the same for the arguments
+#define TAIL_CALL 4  // its target replaces its frame
 #define NativeBind 768
 #define NativeApply 769
 #define NativeObjectText 770

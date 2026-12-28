@@ -87,6 +87,7 @@ Lunary:
 1:
   cmp R,Big
   ne 1f
+Lto_bigint:
   imm(B,1)
   invoke(Lto_primitive)
   imm(B,Tag)
@@ -165,11 +166,13 @@ Lunary:
   eq Lbox_primitive
   cmp R,GlobalNaN
   ne 1f
+Lglobal_is_nan:
   invoke(Lto_number)
   jump Lis_nan
 1:
   cmp R,GlobalFinite
   ne 1f
+Lglobal_is_finite:
   invoke(Lto_number)
   jump Lis_finite
 1:
@@ -202,6 +205,7 @@ Lunary:
   eq Lboolean
   cmp R,Assert
   eq Lboolean
+Lunary_number:
   imm(B,Tag)
   cmp A,B
   lo 1f

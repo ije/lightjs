@@ -1,4 +1,6 @@
-// Call built-in methods. A native immediate selects the operation.
+// Call built-in functions through the table of native_table.
+
+#include "native_table.inc"
 
 Lnative_call:
   cmp F,0
@@ -16,62 +18,38 @@ Lnative_call:
   mov A,F
   jump Ltail_target
 
-// Built-ins read flat strings. Flatten rope arguments and the receiver.
+// Built-ins read flat strings. Flatten rope arguments and the receiver, unless the
+// flags of the function say that it can read them.
+// In: A = argument count, C = function, D = function and receiver pair
+// Clobbers: E, F, G, H, T
+// Preserves: A, B, C, D, P, K, J, S, R
 Lflat_call:
   entry
   keep(A,B)
-  keep(D,E)
-  // String.prototype.concat keeps ropes.
-#ifdef __aarch64__
-  add E,JS_TAG,StringMethods+16
-#else
-  imm(E,Tag+StringMethods+16)
-#endif
-  cmp C,E
-  eq 2f
-  // Call and apply flatten again for their target.
-#ifdef __aarch64__
-  add E,JS_TAG,NativeCall
-  cmp C,E
-  eq 2f
-  add E,JS_TAG,NativeApply
-#else
-  imm(E,Tag+NativeCall)
-  cmp C,E
-  eq 2f
-  imm(E,Tag+NativeApply)
-#endif
-  cmp C,E
-  eq 2f
-  // RegExp.prototype.exec and test can read the units of a rope.
-  tagged E,NativeRef+RegExpExec
-  cmp C,E
-  eq 2f
-  plus(E,RegExpTest-RegExpExec)
-  cmp C,E
-  eq 2f
+  keep(D,C)
   mov R,A
-  // String methods flatten their receiver when they need to.
-#ifdef __aarch64__
-  add E,JS_TAG,StringMethods
-#else
-  imm(E,Tag+StringMethods)
-#endif
-  mov A,C
-  minus(A,E)
+  imm(E,Tag)
+  minus(C,E)
+  imm(A,0)
+  imm(E,NATIVE_COUNT)
+  cmp C,E
+  hs 1f
+  native_address E,Lnative_flags
+  plus(E,C)
+  byte(a,E,0)
+1:
   mov E,D
-  cmp A,64
-  lo 1f
+  mov C,A
+  mask(A,KEEP_THIS)
+  cmp A,0
+  ne 1f
   ld(A,E,8)
   invoke(Lflatten)
   st(A,E,8)
-  // push and unshift store their arguments without reading their bytes.
-  imm(A,Tag)
-  minus(A,C)
-  cmp A,-ArrayMethods
-  eq 2f
-  cmp A,-ArrayMethods-4
-  eq 2f
+1:
+  mask(C,KEEP_ARGS)
+  cmp C,0
+  ne 2f
 1:
   cmp R,0
   eq 2f
@@ -82,184 +60,281 @@ Lflat_call:
   minus(R,1)
   jump 1b
 2:
-  take(D,E)
+  take(D,C)
   take(A,B)
   leave
+
+// Run the built-in function C in the frame of Ldispatch. Its entry gets
+//   A = receiver, B = last argument, C = id, D = function and receiver pair,
+//   F = argument count, R = SP
+// and goes to Ldispatch_done with the result in A.
 Lnative_method:
+  // Only a rope has bit 47 set in its value and needs a call.
+  ld(E,D,8)
+  mov G,D
+  mov F,A
+1:
+  jz(F,2f)
+  minus(G,16)
+  ld(H,G,0)
+  bits(E,H)
+  minus(F,1)
+  jump 1b
+2:
 #ifdef __aarch64__
-  // A rope always has bit 47 set. Check small calls in registers before
-  // opening a frame to walk the arguments.
-  cmp A,2
-  hi 3f
-  ldr E,[D,8]
-  cbz A,4f
-  ldur F,[D,-16]
-  orr E,E,F
-  cmp A,1
-  eq 4f
-  ldur F,[D,-32]
-  orr E,E,F
-4:
-  tbz E,47,5f
-3:
+  tbz E,47,3f
+#else
+  bt E,47
+  jnc 3f
 #endif
   invoke(Lflat_call)
-5:
-  imm(E,ObjTag)
-  cmp C,E
-  lo 1f
-  untag C
-  ld(E,C,8)
-  cmp E,HostDDA
-  ne 2f
-  tagged A,1
-  jump Ldispatch_done
-2:
-  cmp E,FnPrototype
-  ne Lthrow_not_callable
-  imm(A,Tag)
-  jump Ldispatch_done
-1:
-  imm(E,Tag)
-  minus(C,E)
+3:
   mov F,A
   ld(A,D,8)
-  cmp C,NativeApply
-  eq Lfunction_apply
-  cmp C,NativeCall
-  eq Lnative_call
-  mov E,C
-  minus(E,NativeRef+Abs)
-  cmp E,Exp-Abs
-  ls Lnative_math
-  cmp C,NativeRef+Min
-  eq Lnative_minmax
-  cmp C,NativeRef+Max
-  eq Lnative_minmax
-  mov E,C
-  minus(E,NativeRef+RegExpExec)
-  cmp E,RegExpReplace-RegExpExec
-  hi 1f
-  minus(C,NativeRef)
-  invoke(Lregexp_method)
-  jump Ldispatch_done
-1:
-  mov E,C
-  minus(E,CollectionMethods)
-  cmp E,CollectionNext-CollectionMethods
-  lo Lcollection_method
-  mov E,C
-  minus(E,NativeRef+ViewMethods)
-  cmp E,BufferMethods-ViewMethods
-  lo Lview_method
-  cmp C,ArrayMethods
-  lo 1f
-  cmp C,StringMethods
-  hs 2f
-  invoke(Larray_methods)
-  jump Ldispatch_done
-2:
-  cmp C,StringMethods+64
-  hs 1f
-  invoke(Lstring_methods)
-  jump Ldispatch_done
-1:
-  cmp C,IntlLocale
-  lo 1f
-  cmp C,HostRealm
-  eq Lhost_realm
-  cmp C,HostScript
-  eq Lhost_script
-  cmp C,HostGC
-  eq Lhost_gc
-  cmp C,StructuredClone
-  ne 2f
-  invoke(Lstructured_clone)
-  jump Ldispatch_done
-2:
-  cmp C,AsyncOp
-  eq Lasync_op
-  cmp C,HostCall
-  eq Lhost_call
-  cmp C,HostContext
-  eq Lhost_context
-  cmp C,HostIsProxy
-  eq Lhost_is_proxy
-  cmp C,HostClone
-  eq Lhost_clone
-  cmp C,HostDecode
-  eq Lhost_decode
-  cmp C,HostEncode
-  eq Lhost_encode
-  .irp id,HostStack,StackGet,StackSet
-    cmp C,\id
-    eq Lstack_native
-  .endr
-#ifdef LJS_TEST262
-  cmp C,AgentClock
-  hi Lthrow_not_callable
-  cmp C,AgentStart
-  hs Lagent_method
-#endif
-  cmp C,HostLast
-  hi Lthrow_not_callable
-  cmp C,DomException
-  eq Lthrow_needs_new
-  hi Ldom_get
-  cmp C,SetTimeout
-  hs Lhost_timer
-  cmp C,IntlEnd
-  hs Lthrow_not_callable
-#ifndef LJS_NO_INTL
-  invoke(Lintl_method)
-  jump Ldispatch_done
+  imm(E,Tag)
+  minus(C,E)
+  imm(E,NATIVE_COUNT)
+  cmp C,E
+  hs 4f
+  native_address E,Lnative_entries
+#ifdef __aarch64__
+  ldrsw G,[E,C,lsl 2]
 #else
-  jump Lthrow_not_callable
+  movsxd G,dword ptr [E+C*4]
 #endif
-1:
-  cmp C,TmDate
-  lo 1f
-  cmp C,TmEnd
-  hs Lthrow_not_callable
-  invoke(Ltemporal_method)
+  plus(E,G)
+  goto(E)
+4:
+  imm(E,Tag)
+  plus(C,E)
+  imm(E,ObjTag)
+  cmp C,E
+  lo Lthrow_not_callable
+  untag C
+  ld(E,C,8)
+  imm(A,Tag)
+  cmp E,FnPrototype
+  eq Ldispatch_done
+  cmp E,HostDDA
+  ne Lthrow_not_callable
+  plus(A,1)
+  jump Ldispatch_done
+
+// An entry that calls a routine with the registers of Lnative_method.
+.macro native_routine label,target,ref=0
+\label:
+.if \ref
+  minus(C,NativeRef)
+.endif
+  invoke(\target)
+  jump Ldispatch_done
+.endm
+// The same for one that ends the call itself.
+.macro native_ref label,target
+\label:
+  minus(C,NativeRef)
+  jump \target
+.endm
+// Enter an operation of Lunary with the first argument, or with the count for COUNT.
+.macro native_unary label,target,count=0
+\label:
+.if \count
+  mov A,F
+.else
+  native_first
+.endif
+  invoke(992f)
+  jump Ldispatch_done
+992:
+  entry
+  mov R,C
+  minus(R,NativeRef)
+  jump \target
+.endm
+// Enter an operation of Lbinary with the first argument in B and the second in A.
+.macro native_binary label,target
+\label:
+  invoke(992f)
+  jump Ldispatch_done
+992:
+  entry
+  mov R,C
+  minus(R,NativeRef)
+  native_first
+  mov B,A
+  imm(A,Tag)
+  cmp F,2
+  lo \target
+  ld(A,D,-32)
+  jump \target
+.endm
+
+  native_routine Lnative_new_error,Lerror_new
+  native_routine Lnative_legacy,Lobject_legacy
+  native_routine Lnative_array_method,Larray_methods
+  native_routine Lnative_string_method,Lstring_methods
+  native_routine Lnative_group,Lgroup_by
+  native_routine Lnative_promise,Lpromise_method
+  native_routine Lnative_async,Lasync_request
+  native_routine Lnative_factory,Larray_factory
+  native_routine Lnative_proxy,Lproxy_create,1
+  native_routine Lnative_regexp,Lregexp_method,1
+  native_routine Lnative_regexp_legacy,Lregexp_legacy,1
+  native_routine Lnative_regexp_escape,Lregexp_escape_text,1
+  native_routine Lnative_raw,Lstring_raw,1
+  native_routine Lnative_aggregate,Laggregate_error,1
+  native_routine Lnative_object_method,Lobject_methods,1
+  native_routine Lnative_json,Ljson_method,1
+  native_routine Lnative_reflect,Lreflect,1
+  native_routine Lnative_uri,Luri_method,1
+  native_routine Lnative_error_method,Lerror_method,1
+  native_routine Lnative_bytes,Lbytes_method,1
+  native_routine Lnative_suppressed,Lresource_new
+  native_routine Lnative_resource,Lresource_method
+  native_routine Lnative_random,Lrandom_method
+  native_routine Lnative_iter_dispose,Lasync_iter_dispose
+  native_routine Lnative_wasm,Lwasm_method
+  native_routine Lnative_temporal,Ltemporal_method
+#ifndef LJS_NO_INTL
+  native_routine Lnative_intl,Lintl_method
+#endif
+  native_routine Lnative_clone,Lstructured_clone
+
+  native_ref Lnative_needs_new,Lthrow_needs_new_ref
+  native_ref Lnative_date_ref,Ldate_native
+  native_ref Lnative_typed,Ltyped_method
+  native_ref Lnative_array_next,Larray_iterator_next
+  native_ref Lnative_buffer,Lbuffer_method
+  native_ref Lnative_atomic,Latomic_method
+  native_ref Lnative_iterator,Literator_method
+  native_ref Lnative_typed_static,Ltyped_static
+
+  native_unary Lnative_boolean,Lboolean
+  native_unary Lnative_is_nan,Lis_nan
+  native_unary Lnative_is_finite,Lis_finite
+  native_unary Lnative_global_nan,Lglobal_is_nan
+  native_unary Lnative_global_finite,Lglobal_is_finite
+  native_unary Lnative_symbol,Lsymbol_make
+  native_unary Lnative_bigint,Lto_bigint
+  native_unary Lnative_is_array,Lis_array
+  native_unary Lnative_object_unary,Lobject_unary
+  native_unary Lnative_integer,Linteger_test
+  native_unary Lnative_parse_float,Lparse_float
+  native_unary Lnative_from_char,Lfrom_char,1
+  native_unary Lnative_math,Lunary_number
+
+  native_binary Lnative_is,Lequality
+  native_binary Lnative_binary_math,Lbinary_number
+  native_binary Lnative_create,Lobject_create
+  native_binary Lnative_set_proto,Lset_proto
+  native_binary Lnative_own_query,Lown_key_query
+  native_binary Lnative_define_many,Ldefine_many
+  native_binary Lnative_parse_int,Lparse_int
+
+Lnative_number:
+  imm(A,0)
+  cmp F,0
+  eq Ldispatch_done
+  jump Lnative_math
+Lnative_string:
+  cmp F,0
+  eq 1f
+  ld(A,D,-16)
+  invoke(2f)
   jump Ldispatch_done
 1:
-  cmp C,NativeSymbolFor
-  lo 8f
-  cmp C,NativeDescription
-  ls Lsymbol_methods
-  cmp C,NativeBigText
-  ls Lprimitive_methods
-  cmp C,NativeIterator
-  eq Ldispatch_done
-  lo Lgenerator_method
-  cmp C,NativeTypeThrow
-  eq Lthrow_poison
-  cmp C,CollectionNext
-  eq Lcollection_next
-  lo Lthrow_not_callable
-  cmp C,CollectionSpecies
-  eq Ldispatch_done
-  cmp C,NativeDeref
-  eq Lweak_deref
-  cmp C,PromiseThen
-  lo 1f
-  cmp C,AsyncNext
-  lo 2f
-  cmp C,AsyncThrow
-  hi 2f
-  invoke(Lasync_request)
+  addr(A,Lempty)
+  imm(B,StrTag)
+  bits(A,B)
   jump Ldispatch_done
 2:
-  cmp C,PromiseAllSettledKeyed
-  hi 8f
-  invoke(Lpromise_method)
+  entry
+  mov R,ToString
+  jump Lto_string
+Lnative_define:
+  invoke(1f)
   jump Ldispatch_done
 1:
-  cmp C,NativeDateText
-  lo 7f
-  cmp C,NativeDateTime
-  hi 8f
+  // E = object, B = key, A = descriptor
+  entry
+  native_first
+  mov E,A
+  imm(A,Tag)
+  mov B,A
+  cmp F,2
+  lo Ldefine_property
+  ld(B,D,-32)
+  eq Ldefine_property
+  ld(A,D,-48)
+  jump Ldefine_property
+Lnative_array:
+  mov A,F
+  invoke(1f)
+  jump Ldispatch_done
+1:
+  entry
+  mov R,C
+  jump Lmake_array
+Lnative_wrap:
+  native_first
+  imm(C,Wrap)
+  invoke(Lunary)
+  jump Ldispatch_done
+Lnative_new_function:
+  mov A,F
+  invoke(Lfunction_constructor)
+  jump Ldispatch_done
+Lnative_special_function:
+  mov A,F
+  invoke(Lspecial_function_constructor)
+  jump Ldispatch_done
+Lnative_print:
+  mov A,F
+  invoke(Lprint_arguments)
+  jump Ldispatch_done
+Lnative_eval:
+  imm(A,Tag)
+  cmp F,0
+  eq Ldispatch_done
+  ld(A,D,-16)
+  imm(B,0)
+  invoke(Ldynamic_eval)
+  jump Ldispatch_done
+Lnative_undefined:
+  // JavaScript modules do not expose a source-phase module object.
+  imm(A,Tag)
+  jump Ldispatch_done
+Lnative_regexp_next:
+  minus(C,NativeRef)
+  invoke(Lregexp_iter_next)
+  jump Lgenerator_result
+Lnative_reflect_apply:
+  cmp F,3
+  lo Lthrow_array_like
+  ld(A,D,-16)
+  ld(B,D,-48)
+  imm(C,Tag)
+  minus(B,C)
+  cmp B,1
+  ls Lthrow_array_like
+  minus(D,16)
+  minus(F,1)
+  jump Lfunction_apply
+Lnative_has_instance:
+  invoke(Lcallable)
+  ne 2f
+  cmp F,0
+  eq 2f
+  mov B,A
+  ld(A,D,-16)
+  invoke(Linstance)
+  tagged B,2
+  plus(A,B)
+  jump Ldispatch_done
+2:
+  literal Tag+2
+  jump Ldispatch_done
+Lnative_date:
   imm(B,ObjTag)
   cmp A,B
   lo Lthrow_not_date
@@ -269,63 +344,24 @@ Lnative_method:
   cmp D,DateCtor
   ne Lthrow_not_date
   cmp C,NativeDateText
-  ne 1f
+  eq Lnative_text
+  ld(A,B,32)
+  jump Ldispatch_done
+Lnative_function_text:
+  invoke(Lcallable)
+  ne Lthrow_this_function
+  jump Lnative_text
+Lnative_join:
+  cmp F,0
+  ne Lthrow_join
+Lnative_text:
   invoke(Lto_text)
   imm(B,StrTag)
   bits(A,B)
   jump Ldispatch_done
-1:
-  ld(A,B,32)
-  jump Ldispatch_done
-7:
-  cmp C,MapGroupBy
-  hi 8f
-  invoke(Lgroup_by)
-  jump Ldispatch_done
-8:
-  cmp C,NativeObjectText
-  eq Lobject_text_method
-  cmp C,NativeBind
-  eq Lfunction_bind
-  cmp C,NativeRef
-  hs Lglobal_call
-  cmp C,Error
-  eq 2f
-  cmp C,TypeErr
-  lo 1f
-  cmp C,UriErr
-  hi 1f
-2:
-  invoke(Lerror_new)
-  jump Ldispatch_done
-1:
-  cmp C,ArrayCtor
-  ne 1f
-  mov A,F
-  invoke(Lunary)
-  jump Ldispatch_done
-1:
-  cmp C,StringMethods+64
-  hs Lthrow_not_callable
-  cmp C,Object
-  ne 1f
-  imm(A,Tag)
-  cmp F,0
-  eq 2f
-  ld(A,D,-16)
-2:
-  imm(C,Wrap)
-  invoke(Lunary)
-  jump Ldispatch_done
-1:
-  cmp C,NativeProto
-  ne 1f
+Lnative_is_proto:
   mov B,A
-  imm(A,Tag)
-  cmp F,0
-  eq 2f
-  ld(A,D,-16)
-2:
+  native_first
   imm(C,ArrTag)
   cmp A,C
   hs 3f
@@ -342,18 +378,9 @@ Lnative_method:
   tagged B,2
   plus(A,B)
   jump Ldispatch_done
-1:
-  cmp C,NativeOwn
-  eq 6f
-  cmp C,NativeEnumerable
-  ne 7f
-6:
+Lnative_own:
   mov B,A
-  imm(A,Tag)
-  cmp F,0
-  eq 8f
-  ld(A,D,-16)
-8:
+  native_first
   imm(E,Tag)
   mov F,B
   minus(F,E)
@@ -369,32 +396,13 @@ Lnative_method:
   eq 8f
   imm(C,Enumerable)
 8:
-  invoke(Lbinary)
+  invoke(1f)
   jump Ldispatch_done
-7:
-  cmp C,NativeString
-  ne 6f
-  invoke(Lcallable)
-  ne Lthrow_this_function
-  jump 1f
-6:
-  cmp C,NativeJoin
-  ne 2f
-  cmp F,0
-  ne Lthrow_join
 1:
-  invoke(Lto_text)
-  imm(B,StrTag)
-  bits(A,B)
-  jump Ldispatch_done
-2:
-  cmp C,NativeValue
-  ne 3f
-  invoke(Lobject_legacy)
-  jump Ldispatch_done
-3:
-  cmp C,NativePush
-  ne Lthrow_not_callable
+  entry
+  mov R,C
+  jump Lown_key_query
+Lnative_push:
   imm(B,ArrTag)
   cmp A,B
   lo Lthrow_receiver
@@ -423,17 +431,13 @@ Lnative_method:
 #endif
   fpout(A)
   jump Ldispatch_done
-
-// The caller has already resolved the actual built-in, including aliases.
-Lnative_math:
+Lnative_hypot:
   minus(C,NativeRef)
-  cmp F,0
-  eq Lnative_argument
-  ld(A,D,-16)
-  imm(E,Tag)
-  cmp A,E
-  hs Lnative_unary
-  invoke(Lmath_number)
+Lnative_reduce:
+  mov A,F
+  shlq(A,16)
+  bits(A,C)
+  invoke(Lmath_reduce)
   jump Ldispatch_done
 Lnative_minmax:
   minus(C,NativeRef)

@@ -26,30 +26,6 @@
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Ldispatch:
-#ifdef __aarch64__
-  cmp A,1
-  ne 2f
-  ldr C,[B,16]
-  sub E,C,JS_TAG
-  sub E,E,NativeRef+Abs
-  cmp E,Exp-Abs
-  hi 2f
-  add D,B,16
-  ldr A,[B]
-Linvoke_math:
-  cmp A,JS_TAG
-  hs 1f
-  sub C,C,JS_TAG
-  sub C,C,NativeRef
-  keep(D,x30)
-  bl Lmath_number
-  take(D,x30)
-  ret
-1:
-  sub B,D,16
-  mov A,1
-2:
-#endif
   imm(H,IS_CLASS)
   jump Ldispatch_entry
 // In: same as Ldispatch, but class constructors are allowed

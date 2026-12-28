@@ -256,5 +256,4 @@ Lordinary_primitive:
   leave
 
 #include "native_call.inc"
-#include "global_call.inc"
 #include "object_to_string.inc"
