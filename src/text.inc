@@ -972,6 +972,37 @@ Ltext_seek:
   plus(A,D)
   ret
 1:
+  mov H,B
+  shlq(H,3)
+  shrq(H,35)
+  cmp H,STRING_CURSOR_MIN
+  lo 1f
+  text_row T,A,G
+  ld(G,T,16)
+  row_marks G
+  jz(G,1f)
+  mov E,D
+  shrq(E,MARK_SHIFT)
+  plus(E,1)
+  ld32(c,G,0)
+  cmp E,C
+  hs 1f
+  shlq(E,2)
+  plus(E,G)
+  ld32(c,E,0)
+  ld32(h,E,4)
+  minus(H,C)
+  cmp H,2*MARK_UNITS
+  ne 1f
+  // As many bytes as units: this part is ASCII.
+  shrq(C,1)
+  plus(A,C)
+  mov E,D
+  mask(E,MARK_UNITS-1)
+  plus(A,E)
+  imm(E,0)
+  ret
+1:
   entry
   keep(B,D)
   mov C,A
@@ -984,6 +1015,26 @@ Ltext_seek:
   cmp R,STRING_CURSOR_MIN
   lo 3f
   text_row T,A,G
+  ld(G,T,16)
+  mov E,G
+  row_marks E
+  jnz(E,34f)
+  // Mark the text once the places looked for in it pay for that.
+  imm(F,1<<ROW_CREDIT)
+  plus(G,F)
+  st(G,T,16)
+  shrq(G,ROW_CREDIT)
+  cmp G,READ_CREDIT_MIN
+  lo 34f
+  cmp G,0xf000
+  hs 33f
+  shlq(G,READ_CREDIT_SHIFT)
+  mov E,B
+  low32 E
+  cmp G,E
+  hs 33f
+34:
+  mov F,C
   ld(H,T,8)
   mov G,H
   shrq(G,32)
@@ -1044,6 +1095,7 @@ Ltext_seek:
 32:
   cmp A,MARK_FAR
   lo 4f
+33:
   invoke(Lmark_text)
   mov E,D
   shrq(E,MARK_SHIFT)
