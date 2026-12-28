@@ -480,9 +480,18 @@ Lwasm_sweep:
   ld(B,G,TB_DATA)
   jz(B,4b)
 7:
+  mov B,G
+  minus(B,C)
+  shrq(B,3)
+  plus(B,E)
   invoke(Lweak_block)
   cmp H,128
   lo 4b
+  // A swept buffer has no tag. The one before it belongs to a neighbor.
+  jz(G,8f)
+  cmp G,B
+  ne 4b
+8:
   imm(B,1)
   st32(b,A,MAP_LIVE)
   jump 4b
