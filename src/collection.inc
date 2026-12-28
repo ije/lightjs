@@ -1,8 +1,8 @@
-Lsize_key: .asciz "size"
-Ladd_key: .asciz "add"
-Lkeys_key: .asciz "keys"
-Lmap_iter_tag: .asciz "Map Iterator"
-Lset_iter_tag: .asciz "Set Iterator"
+  js_text Lsize_key,"size"
+  js_text Ladd_key,"add"
+  js_text Lkeys_key,"keys"
+  js_text Lmap_iter_tag,"Map Iterator"
+  js_text Lset_iter_tag,"Set Iterator"
 .p2align 2
 
 // The owner field of a method is the raw collection type.
@@ -31,8 +31,8 @@ Lcollection_proto:
   st(E,D,24)
   literal Tag+ToStringTagSymbol
   mov B,A
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)

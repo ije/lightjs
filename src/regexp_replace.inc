@@ -61,7 +61,7 @@ Lregexp_replace_string:
   ld(A,SP,48)
   untag A
   mov P,A
-  system(strlen)
+  ld32(a,P,STR_COUNTS)
   cmp A,REPLACE_SHORT
   hi 9f
   mov A,R
@@ -76,8 +76,13 @@ Lregexp_replace_string:
   keep(C,D)
   ld(J,S,HEAP)
   mov A,P
+  ld32(d,P,STR_COUNTS)
+  plus(D,P)
   mov B,K
+  ld(C,SP,0)
+  jz(C,5f)
   invoke(Lbytes_find)
+5:
   jz(A,4f)
   mov B,P
   mov P,A
@@ -117,7 +122,7 @@ Lregexp_replace_string:
   plus(SP,32)
   ld(B,S,HEAP)
   cmp A,B
-  lo Lreturn_pooled_result
+  lo Lreturn_pooled_string
   leave
 8:
   plus(SP,16)
@@ -196,7 +201,7 @@ Lregexp_replace_start:
   invoke(Lregexp_run)
   leave
 
-Lregexp_global: .asciz "g"
+  js_text Lregexp_global,"g"
 .p2align 2
 
 // A native string substitution cannot call user code. Keep its immutable
@@ -613,56 +618,22 @@ Lregexp_replace_end:
   cmp C,REGEXP_TAIL_BYTES
   lo 1f
   // Refer to a long rest of the input instead of copying it.
-  ld(A,K,48)
-  untag A
-  invoke(Lshared_units)
-  ld(D,K,0)
-  cmp A,D
-  ne 1f
-  ld(D,K,56)
-  minus(D,A)
+  ld(E,K,0)
+  mov D,A
+  minus(D,E)
   shrq(D,1)
-  mov A,T
-  plus(A,D)
-  mov E,C
-  minus(E,T)
-  cmp E,B
-  eq 2f
-  mov A,T
-  keep(B,C)
-  mov C,D
-  invoke(Lstring_seek)
-  take(B,C)
-  cmp H,D
-  eq 2f
+  mov C,B
+  minus(C,E)
+  shrq(C,1)
+  ld(A,K,48)
+  invoke(Ltext_slice)
+  jump 2f
 1:
   ld(A,K,56)
   ld(B,K,8)
   invoke(Lregexp_join_slice)
   jump 5f
 2:
-  mov G,A
-  minus(C,A)
-  minus(B,D)
-  mov H,B
-  shlq(H,32)
-  bits(H,C)
-  mov B,C
-  invoke(Lstring_edges)
-  shlq(C,61)
-  bits(H,C)
-  imm(C,STR_NODE)
-  invoke(Lallocate_cell)
-  plus(C,STR_HEAD)
-  imm(D,0)
-  st(D,C,STR_LEFT)
-  st(D,C,STR_RIGHT)
-  st(H,C,STR_COUNTS)
-  st(G,C,STR_DATA)
-  imm(A,StrTag)
-  imm(B,0x800000000000)
-  bits(A,B)
-  bits(A,C)
   keep(R,A)
   ld(A,R,8)
   ld(B,R,0)
@@ -683,11 +654,7 @@ Lregexp_replace_end:
   imm(B,0)
   st(B,S,APPEND_OPEN)
 4:
-  if_rope A,4f
-  untag A
-4:
-  ld(R,SP,8)
-  ld(E,S,HEAP)
+  ld(B,SP,8)
   invoke(Lconcat_pair)
   take(R,B)
   jump Lregexp_return

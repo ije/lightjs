@@ -645,6 +645,7 @@ Ljson_atom:
   mov A,F
   jump Ljson_field_done
 3:
+  plus(T,STR_HEAD)
   imm(F,StrTag)
   bits(F,T)
 4:
@@ -664,6 +665,14 @@ Ljson_atom:
   plus(T,1)
   jump 4b
 5:
+  mov A,F
+  untag A
+  mov E,T
+  minus(E,A)
+  mov G,E
+  shlq(G,32)
+  bits(G,E)
+  st(G,A,STR_COUNTS)
   imm(A,0)
   put(a,T,0)
   plus(T,1)
@@ -726,28 +735,9 @@ Ljson_record_pool:
   cmp E,B
   hs 3f
   untag A
-  mov E,A
-2:
-  byte(f,E,0)
-  plus(E,1)
-  jnz(F,2b)
-  minus(E,A)
-  mov B,E
-  cmp B,32
-  hs 2f
-  imm(B,32)
-2:
-  invoke(Lreserve)
-  imm(B,StrTag)
-  bits(B,C)
-  st(B,P,0)
-2:
-  byte(f,A,0)
-  put(f,C,0)
-  plus(A,1)
-  plus(C,1)
-  minus(E,1)
-  jnz(E,2b)
+  ld(B,A,STR_COUNTS)
+  invoke(Lcopy_text)
+  st(A,P,0)
 3:
   plus(P,8)
   jump 1b
@@ -1002,7 +992,7 @@ Ljson_decode:
   st(D,S,HEAP)
   mov A,R
   jz(H,Lreturn_pooled_string)
-  jump Lreturn_pooled_result
+  jump Lreturn_pooled_string
 
 // Snapshot array length or enumerable own keys before visiting children.
 // B is the optional ordered list supplied by a stringify replacer.

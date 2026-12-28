@@ -22,8 +22,8 @@ Ltyped_method:
   invoke(Lskip_name)
   jump 3b
 4:
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   jump Ldispatch_done
 2:
   imm(A,Tag)

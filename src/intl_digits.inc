@@ -234,8 +234,8 @@ Lintl_digits:
   .byte 0
 .p2align 2
 
-Lintl_number_key: .asciz "u-nu"
-Lintl_arabic_separator: .asciz "٫"
+  js_text Lintl_number_key,"u-nu"
+  js_text Lintl_arabic_separator,"٫",1
 .p2align 2
 Lintl_default_numbering:
   ld(B,SP,32)
@@ -247,7 +247,7 @@ Lintl_default_numbering:
   addr(B,Lintl_values_numberingSystem)
   invoke(Lintl_member)
   cmp A,0
-  ne Lreturn_string
+  ne Lreturn_text
 1:
   ld(B,SP,32)
   ld(B,B,40)
@@ -261,7 +261,7 @@ Lintl_default_numbering:
   ne 1f
   mov A,R
   plus(A,40)
-  jump Lreturn_string
+  jump Lreturn_text
 1:
   mov A,B
   invoke(Llocale_data)
@@ -303,8 +303,7 @@ Lintl_set_numbering:
   ld(B,R,INTL_numberingSystem)
   untag B
   invoke(Llocale_join)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   st(A,R,32)
 1:
   ld(A,R,INTL_numberingSystem)

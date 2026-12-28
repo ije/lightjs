@@ -391,7 +391,7 @@ Lgen_expr_binary:
 15:
   keep(A,D)
   addr(B,Ltype_names)
-  shlq(D,TYPE_NAME_SHIFT)
+  shlq(D,TEXT_ROW_SHIFT)
   plus(B,D)
   system(strcmp)
 #ifdef __aarch64__

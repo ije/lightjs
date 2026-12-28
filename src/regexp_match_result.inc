@@ -29,34 +29,17 @@ Lregexp_collect:
 #ifdef __aarch64__
   // Copy a short match from an ASCII subject without looking at its length.
   ldr F,[K,56]
-  sub D,B,1
-  cmp D,30
-  ccmp F,0,4,LS
-  eq 1f
+  cbz F,1f
+  cbz B,1f
   ldr D,[K]
   sub A,A,D
-  add E,F,A,lsr 1
-  sub D,E,S
-  cmp D,SCRIPT_SIZE
-  hs 2f
-  ldr D,[S,HEAP]
-  ldr C,[S,POOL_AT]
-  cmp D,C
-  lo 2f
-  mov H,B
-  mov B,32
-  bl Lreserve
-  ldp q0,q1,[E]
-  stp q0,q1,[C]
-  strb wzr,[C,H]
-  mov A,StrTag
-  orr A,A,C
+  add A,F,A,lsr 1
+  orr B,B,B,lsl 32
+  bl Ltext_view
   b 3f
-2:
-  ldr A,[K,80]
 1:
 #endif
-  invoke(Lstring_capture)
+  invoke(Lstring_text)
 3:
   ld(B,R,8)
   // Append in place while the plain array has room.
@@ -261,7 +244,7 @@ Lregexp_slow_spans:
 4:
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_capture)
+  invoke(Lstring_text)
   jump 3f
 2:
   ld(C,K,0)
@@ -410,129 +393,36 @@ Lregexp_capture_done:
   leave
 
 #ifdef __aarch64__
-// Pack short ASCII captures in one allocation. Keep them separate from
-// the mutable result array so retaining a string cannot pin its elements.
+// Make the captures of ASCII text G. D is their number.
 Lregexp_ascii_spans:
+  add R,K,80
+  add T,R,D,lsl 4
+1:
+  ldp A,B,[R],16
+  cbz A,2f
   ldp F,H,[K]
-  add E,K,80
-  add T,E,D,lsl 4
-  // If even the longest possible captures fit in the open run, copy
-  // once and commit the exact size after writing the last string.
-  sub B,H,F
-  lsr B,B,1
-  add B,B,1
-  mul B,B,D
-  cmp B,32
-  mov A,32
-  csel B,B,A,HS
-  ldr x14,[S,POOL_TOP]
-  ldr C,[S,POOL_END]
-  add A,x14,B
-  cmp B,1008
-  ccmp A,C,2,LS
-  mov D,x14
-  ls Lregexp_copy_spans
-  mov B,0
-1:
-  ldp A,C,[E],16
-  cmp A,F
-  ccmp C,H,0,EQ
-  eq 2f
-  subs C,C,A
-  eq 2f
-  add B,B,C,lsr 1
-  add B,B,1
-2:
-  cmp E,T
-  lo 1b
-  cmp B,4096
-  hi Lregexp_slow_spans
-  cbz B,1f
-  cmp B,32
-  mov D,32
-  csel B,B,D,HS
-  bl Lreserve
-1:
-  mov x14,0
-  mov D,C
-Lregexp_copy_spans:
-  ldr x9,[sp,8]
-  add x10,K,80
-  mov x11,StrTag
-2:
-  ldp A,B,[x10],16
-  cbz A,6f
   cmp A,F
   ccmp B,H,0,EQ
-  eq 7f
+  eq 3f
   sub B,B,A
-  cbz B,8f
-  sub A,A,F
-  add C,G,A,lsr 1
-  orr A,D,x11
   lsr B,B,1
-  // Overlap the first and last word to avoid a scalar tail.
-  cmp B,8
-  lo 4f
-3:
-  cmp B,16
-  ls 3f
-  ldr x12,[C],8
-  str x12,[D],8
-  sub B,B,8
-  b 3b
-3:
-  sub B,B,8
-  ldr x12,[C]
-  ldr x13,[C,B]
-  str x12,[D]
-  str x13,[D,B]
-  add D,D,B
-  add D,D,8
-  b 5f
-4:
-  tbz B,2,4f
-  ldr w12,[C],4
-  str w12,[D],4
-4:
-  tbz B,1,4f
-  ldrh w12,[C],2
-  strh w12,[D],2
-4:
-  tbz B,0,5f
-  ldrb w12,[C]
-  strb w12,[D],1
-5:
-  strb wzr,[D],1
-  b 9f
-6:
+  orr B,B,B,lsl 32
+  sub A,A,F
+  add A,G,A,lsr 1
+  bl Ltext_view
+  ldr G,[K,56]
+  b 4f
+2:
   mov A,JS_TAG
-  b 9f
-7:
+  b 4f
+3:
   ldr A,[K,48]
-  b 9f
-8:
-  adr A,Lempty
-  orr A,A,x11
-9:
-  str A,[x9],8
-  cmp x10,T
-  lo 2b
-  str x9,[sp,8]
-  cbz x14,Lregexp_capture_done
-  cmp x14,D
-  eq Lregexp_capture_done
-  add D,D,7
-  and D,D,-8
-  add A,x14,32
-  cmp D,A
-  csel D,D,A,HS
-  str D,[S,POOL_TOP]
-  sub B,D,x14
-  lsr B,B,3
-  ldr C,[S,POOL_TAG_BASE]
-  add C,C,x14,lsr 3
-  strb wb,[C]
+4:
+  ldr E,[sp,8]
+  str A,[E],8
+  str E,[sp,8]
+  cmp R,T
+  lo 1b
   b Lregexp_capture_done
 #endif
 
@@ -549,7 +439,7 @@ Lregexp_split_part:
   mov C,B
   mov B,A
   mov A,C
-  invoke(Lstring_capture)
+  invoke(Lstring_text)
   invoke(Lregexp_split_push)
   cmp A,0
   eq Lregexp_split_done
@@ -572,7 +462,7 @@ Lregexp_split_part:
 2:
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_capture)
+  invoke(Lstring_text)
 3:
   invoke(Lregexp_split_push)
   take(E,R)
@@ -585,7 +475,7 @@ Lregexp_split_end:
   ld(B,K,8)
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_capture)
+  invoke(Lstring_text)
   invoke(Lregexp_split_push)
 Lregexp_split_done:
   ld(A,R,8)

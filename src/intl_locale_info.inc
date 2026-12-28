@@ -1,17 +1,17 @@
 #define LOCALE_MAX 208
 #define LOCALE_REGDATA 216
 #define LOCALE_LANGDATA 224
-Llocale_world: .asciz "001"
-Llocale_fallback: .asciz "emoji,eor;latn"
-Llocale_ltr: .asciz "ltr"
-Llocale_rtl: .asciz "rtl"
-Llocale_direction: .asciz "direction"
-Llocale_first: .asciz "firstDay"
-Llocale_weekend: .asciz "weekend"
+  js_text Llocale_world,"001"
+  js_text Llocale_fallback,"emoji,eor;latn"
+  js_text Llocale_ltr,"ltr"
+  js_text Llocale_rtl,"rtl"
+  js_text Llocale_direction,"direction"
+  js_text Llocale_first,"firstDay"
+  js_text Llocale_weekend,"weekend"
 .p2align 2
 
 // Resolve likely subtags in descending order of specificity.
-Llocale_unknown: .asciz "en-Latn-US"
+  js_text Llocale_unknown,"en-Latn-US"
 .p2align 2
 Llocale_data:
   entry
@@ -122,8 +122,7 @@ Llocale_by_language:
   mov B,G
   invoke(Llocale_join)
 3:
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   imm(B,Tag)
   invoke(Llocale_new)
   untag A
@@ -327,8 +326,7 @@ Llocale_subtags:
   invoke(Llocale_join)
 3:
   keep(A,G)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   imm(B,Tag)
   invoke(Llocale_new)
   untag A
@@ -353,8 +351,7 @@ Llocale_subtags:
   invoke(Llocale_flatten)
   ld(B,R,LOCALE_PRIVATE)
   invoke(Llocale_join)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   imm(B,Tag)
   invoke(Llocale_new)
   leave
@@ -380,8 +377,7 @@ Llocale_direction_info:
 1:
   addr(R,Llocale_rtl)
 3:
-  imm(A,StrTag)
-  bits(R,A)
+  text_value R
 2:
   invoke(Lnew_object)
   mov A,R

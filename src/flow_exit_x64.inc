@@ -1173,6 +1173,8 @@ Lflow_run_find:
   jne 1f
   mov T,A
   rope_node T
+  cmp qword ptr [T+STR_COUNTS],0
+  jl 9f
   mov T,[T+STR_DATA]
   test T,T
   jz 9f

@@ -184,6 +184,7 @@ Lintern_name:
 #ifdef __aarch64__
   mov x11,A
   ldr A,[S,HEAP]
+  add A,A,STR_HEAD
   mov B,A
   add D,S,SCRIPT_SIZE
   mov H,0
@@ -258,7 +259,11 @@ Lintern_name:
   ret
 4:
   str B,[S,HEAP]
-  mov D,A
+  sub B,B,A
+  keep(B,x30)
+  bl Ltext_seal
+  take(B,x30)
+  ret
 5:
   sub B,B,A
   mov A,D
@@ -266,6 +271,7 @@ Lintern_name:
 #else
   entry
   ld(A,S,HEAP)
+  plus(A,STR_HEAD)
   mov B,A
   mov D,S
   plus(D,SCRIPT_SIZE)
@@ -308,6 +314,9 @@ Lintern_name:
 5:
   st(B,S,HEAP)
   minus(B,A)
+  keep(B,B)
+  invoke(Ltext_seal)
+  take(B,C)
   leave
 7:
   st(B,S,HEAP)
@@ -321,14 +330,17 @@ Lintern_name:
 // Let the blocks of eval code own text that its compilation just built, so
 // that the collector can free both. Other late code uses the linear heap.
 // Once the code needs a second block, short text shares cells.
-// In: A = raw text at the end of the linear heap
-// Out: A = owned text
+// In: A = raw text at the end of the linear heap with STR_HEAD bytes before it
+// Out: A = owned text with its counts
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Ltext_own:
   ld(B,S,EVAL_BLOCK)
-  jz(B,4f)
+  jz(B,Ltext_seal)
   entry
+  invoke(Ltext_seal)
+  minus(A,STR_HEAD)
+  ld(B,S,EVAL_BLOCK)
   cmp B,-1
   eq 3f
   ld(B,B,0)
@@ -338,6 +350,8 @@ Ltext_own:
   cmp C,EVAL_TEXT_MAX
   hi 3f
   ld(B,S,EVAL_TEXT)
+  plus(C,7)
+  mask(C,-8)
   mov D,B
   plus(D,C)
   ld(E,S,EVAL_TEXT_END)
@@ -366,17 +380,18 @@ Ltext_own:
   mov A,B
   mov B,D
   system(memcpy)
+  plus(A,STR_HEAD)
   leave
 2:
   st(C,S,HEAP)
   take(A,C)
+  plus(A,STR_HEAD)
   leave
 3:
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
+  plus(A,STR_HEAD)
   invoke(Lgen_keep)
   leave
-4:
-  ret
 
 #ifdef __aarch64__
 // In: A = text, E = its size with the terminator, G = limit of names,
@@ -392,7 +407,10 @@ Lname_save:
   cmp E,64
   ccmp x9,G,2,LS
   hs 1f
+  add D,D,STR_HEAD
   add F,D,E
+  add F,F,7
+  and F,F,-8
   ldr G,[S,HEAP_START]
   cmp F,G
   hi 1f
@@ -406,6 +424,12 @@ Lname_save:
   add C,C,1
   cmp C,E
   lo 2b
+  keep(A,x30)
+  keep(B,D)
+  mov A,D
+  bl Ltext_seal
+  take(B,D)
+  take(A,x30)
   ret
 1:
   mov D,0

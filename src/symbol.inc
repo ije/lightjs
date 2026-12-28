@@ -1,7 +1,7 @@
-Lsymbol_open: .asciz "Symbol("
-Lsymbol_close: .asciz ")"
-Lsymbol_tag: .asciz "Symbol"
-Ldescription_key: .asciz "description"
+  js_text Lsymbol_open,"Symbol("
+  js_text Lsymbol_close,")"
+  js_text Lsymbol_tag,"Symbol"
+  js_text Ldescription_key,"description"
 Lwell_known:
   .asciz "Symbol.toPrimitive", "Symbol.iterator", "Symbol.toStringTag"
   .asciz "Symbol.species", "Symbol.hasInstance", "Symbol.asyncIterator"
@@ -139,9 +139,8 @@ Lsymbol_description:
   cmp A,0
   ne 2b
 4:
-  imm(A,StrTag)
-  bits(A,B)
-  ret
+  mov A,B
+  jump Lkey_value
 
 Lsymbol_string:
   entry

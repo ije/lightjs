@@ -105,7 +105,7 @@ Lregexp_program:
   mov B,J
   system(memmove)
   take(A,B)
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
   st(A,K,104)
   ld(B,P,RX_SLOTS)
   plus(B,8)

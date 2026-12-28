@@ -177,6 +177,16 @@ wasm_entry js_op_alloc
   mov A,C
   leave
 
+// A = text of a cell with STR_HEAD bytes before it. Return the string.
+wasm_entry js_op_seal
+  entry
+  invoke(Ltext_seal)
+  jump Lreturn_string
+
+// A = C string. Return a new string.
+wasm_entry js_op_copy
+  jump Lcopy_cstring
+
 // A = argument count, D = last argument, before the function and receiver.
 wasm_entry js_op_call
   mov B,D
@@ -257,7 +267,7 @@ wasm_entry js_op_stop
   imm(D,Error)
   imm(E,0)
   jump Lop_raise
-Linterrupted_text: .asciz "The host stopped the script"
+  js_text Linterrupted_text,"The host stopped the script"
 .p2align 2
 
 // A = error. Throw it again, without a second stop of the debugger.
@@ -430,18 +440,8 @@ Lhost_install:
   entry
   ld(A,S,HOST_NAME)
   jz(A,1f)
-  system(strlen)
-  mov R,A
-  plus(R,1)
-  mov B,R
-  invoke(Lreserve)
-  mov A,C
-  ld(B,S,HOST_NAME)
-  mov C,R
-  system(memcpy)
+  invoke(Lcopy_cstring)
   mov B,A
-  imm(C,StrTag)
-  bits(B,C)
   mov C,S
   plus(C,GLOBAL_THIS)
   imm(D,ObjTag)
@@ -478,12 +478,12 @@ Lhost_define:
   imm(D,ObjTag)
   bits(C,D)
   jump Lcreate_data_property
-Lhost_context_key: .asciz "__ljsAsyncContext"
-Lhost_proxy_key: .asciz "__ljsIsProxy"
-Lhost_stack_key: .asciz "__ljsStack"
-Lhost_clone_key: .asciz "__ljsClone"
-Lhost_decode_key: .asciz "__ljsDecode"
-Lhost_encode_key: .asciz "__ljsEncode"
+  js_text Lhost_context_key,"__ljsAsyncContext"
+  js_text Lhost_proxy_key,"__ljsIsProxy"
+  js_text Lhost_stack_key,"__ljsStack"
+  js_text Lhost_clone_key,"__ljsClone"
+  js_text Lhost_decode_key,"__ljsDecode"
+  js_text Lhost_encode_key,"__ljsEncode"
 .p2align 2
 
 // Return the async context, and replace it if there is an argument.

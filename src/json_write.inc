@@ -227,7 +227,7 @@ Ljson_special:
   .fill 16,1,0xc0
   .fill 16,1,0xed
 Ljson_hex: .ascii "0123456789abcdef"
-Ljson_spaces: .asciz "          "
+  js_text Ljson_spaces,"          "
 .p2align 2
 // Write a string with quotes and escapes.
 // In: A = raw or tagged string, P = cursor, K = limit, J = state
@@ -1186,8 +1186,7 @@ Ljson_item_generic:
   and D,A,0xffffffffffff
 #endif
   if_hidden D,D,wd,Ljson_item
-  imm(B,StrTag)
-  bits(A,B)
+  key_value A
   st(A,R,ITEM_KEY)
   mov B,A
   ld(A,R,ITEM_OBJECT)
@@ -1347,12 +1346,14 @@ Ljson_writer:
   st(P,S,HEAP)
   ld(A,J,JS_BASE)
   invoke(Lpool_string)
+  imm(B,StrTag)
+  bits(A,B)
   jump 1f
 2:
   ld(A,J,JS_BASE)
+  invoke(Ltext_measure)
+  invoke(Lcopy_text)
 1:
-  imm(B,0)
-  invoke(Lstring_node)
 3:
   take(B,C)
   st(B,S,HANDLER)

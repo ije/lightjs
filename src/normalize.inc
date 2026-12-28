@@ -40,9 +40,7 @@ Lstring_normalize:
   take(A,R)
 4:
   invoke(Lnormalize_string)
-  untag A
-  mov B,C
-  jump Lbox_result
+  leave
 
 // Find the first packed row whose key is at least A.
 Lnormalize_find:

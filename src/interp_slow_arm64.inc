@@ -405,7 +405,7 @@ Linterp_jit_typeof:
   bl Linterp_jit_type
   ldr x30,[sp],16
   mov x16,StrTag
-  orr x17,x16,x17,lsl TYPE_NAME_SHIFT
+  orr x17,x16,x17,lsl TEXT_ROW_SHIFT
   adr x16,Ltype_names
   add x16,x16,x17
   ret

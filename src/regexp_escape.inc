@@ -1,8 +1,8 @@
 // RegExp.escape.
 
-Lregexp_hex_digits: .asciz "0123456789abcdef"
-Lregexp_punctuators: .asciz ",-=<>#&!%:;@~'`\" "
-Lregexp_short_escapes: .asciz "tnvfr"
+  js_text Lregexp_hex_digits,"0123456789abcdef"
+  js_text Lregexp_punctuators,",-=<>#&!%:;@~'`\" "
+  js_text Lregexp_short_escapes,"tnvfr"
 .p2align 2
 
 // RegExp.escape uses hex for a leading ASCII alphanumeric so a preceding

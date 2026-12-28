@@ -410,24 +410,10 @@ Lreturn_pooled_scratch:
   hs 91f
   st(B,S,HEAP)
 91:
-  mov B,C
-  jump Lbox_result
+  jump Lreturn_string
 Lreturn_pooled_string:
   invoke(Lpool_string)
   jump Lreturn_string
-// The completed result can carry a header once no caller needs the bytes.
-Lreturn_pooled_result:
-  ld(B,S,HEAP)
-  minus(B,A)
-  invoke(Lpool_string)
-Lbox_result:
-  cmp B,STR_NODE_MIN
-  ls Lreturn_string
-  imm(C,0)
-  keep(A,C)
-  minus(B,1)
-  invoke(Lstring_edges)
-  jump Lnode_result
 1:
   invoke(Lto_text)
 Lreturn_string:
@@ -437,7 +423,7 @@ Lreturn_value:
   leave
 Ltypeof:
   invoke(Ltype_index)
-  shlq(B,TYPE_NAME_SHIFT)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Ltype_names)
   plus(A,B)
   jump Lreturn_string
@@ -542,25 +528,21 @@ Lreturn_false:
   leave
 
 // Fixed slots in the order of TYPE_*. Every typeof returns one of them.
-.macro type_name text
-  .asciz "\text"
-  .balign 1<<TYPE_NAME_SHIFT
-.endm
-.p2align TYPE_NAME_SHIFT
-Ltype_names:
-Lundefined: type_name undefined
-Lobject_type: type_name object
-Lbool_type: type_name boolean
-Lnumber_type: type_name number
-Lstring_type: type_name string
-Lfunction_type: type_name function
-Lsymbol_type: type_name symbol
-Lbigint_type: type_name bigint
+.p2align 3
+.set Ltype_names,.+STR_HEAD
+  js_text_row Lundefined,"undefined"
+  js_text_row Lobject_type,"object"
+  js_text_row Lbool_type,"boolean"
+  js_text_row Lnumber_type,"number"
+  js_text_row Lstring_type,"string"
+  js_text_row Lfunction_type,"function"
+  js_text_row Lsymbol_type,"symbol"
+  js_text_row Lbigint_type,"bigint"
 
-Linfinity_text: .asciz "Infinity"
-Lnull: .asciz "null"
-Ltrue: .asciz "true"
-Lfalse: .asciz "false"
-Lobject_text: .asciz "[object Object]"
-Llength_name: .asciz "length"
+  js_text Linfinity_text,"Infinity"
+  js_text Lnull,"null"
+  js_text Ltrue,"true"
+  js_text Lfalse,"false"
+  js_text Lobject_text,"[object Object]"
+  js_text Llength_name,"length"
 .p2align 2

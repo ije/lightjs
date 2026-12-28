@@ -119,7 +119,11 @@ Ltemporal_leap_code:
   untag B
   imm(C,76)
   put(c,B,3)
-  leave
+  imm(C,0)
+  put(c,B,4)
+  mov A,B
+  invoke(Ltext_seal)
+  jump Lreturn_string
 
 Ltemporal_era:
   keep(T,T)
@@ -130,7 +134,7 @@ Ltemporal_era:
   cmp T,TmEraYear
   eq Ltemporal_number
   mov A,E
-  jump Lreturn_string
+  jump Lreturn_text
 
 // R supplies the ISO date and calendar. Return the era year in A
 // and the era code in E, or zero when the calendar has no eras.

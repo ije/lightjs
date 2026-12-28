@@ -319,8 +319,7 @@ Lintl_split:
   cmp B,111
   eq Lintl_date_region
 2:
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   invoke(Ltemporal_calendar)
   minus(SP,112)
   check_stack

@@ -113,7 +113,9 @@ Lregexp_read:
   entry
   ld(P,S,START)
   plus(P,1)
+  // The counts of both strings go in front of their text.
   ld(R,S,HEAP)
+  plus(R,STR_HEAD)
   mov D,R
   mov F,S
   plus(F,SCRIPT_SIZE)
@@ -168,7 +170,7 @@ Lregexp_read:
   hs Lthrow_limit
   imm(A,0)
   put(a,D,0)
-  plus(D,1)
+  plus(D,1+STR_HEAD)
   mov B,D
 1:
   byte(a,P,0)
@@ -190,7 +192,15 @@ Lregexp_read:
   put(a,D,0)
   plus(D,1)
   st(D,S,HEAP)
+  keep(D,D)
+  mov A,B
+  invoke(Ltext_seal)
+  mov C,A
+  keep(C,C)
   mov A,R
+  invoke(Ltext_seal)
+  take(B,C)
+  take(D,C)
   imm(C,StrTag)
   bits(A,C)
   bits(B,C)

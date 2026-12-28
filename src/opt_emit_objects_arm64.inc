@@ -882,7 +882,7 @@ Lopt_byte_char:
   mov w1,17
   adr x2,Lbyte_strings
   bl Ljit_imm
-  opt_emit add x16,x17,x16,lsl 2
+  opt_emit add x16,x17,x16,lsl CHAR_SHIFT
   opt_emit mov x17,StrTag
   opt_emit orr x16,x16,x17
   b Lopt_tagged
@@ -908,7 +908,7 @@ Lopt_char_code:
   mov w1,16
   mov w2,0
   opt_rrr mov x0,x0
-  jit_chars x12,x13,x14,w13
+  jit_chars x12,x13,x14
   opt_guard HS
   ldr w0,[STA,NODE_IMM]
   cmp w0,StringMethods

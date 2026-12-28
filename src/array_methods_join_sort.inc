@@ -1,4 +1,4 @@
-Larray_comma: .asciz ","
+  js_text Larray_comma,","
 .p2align 2
 Larray_to_string:
   mov B,A
@@ -182,10 +182,10 @@ Larray_join_throw:
   plus(B,1)
   st(B,S,HEAP)
   invoke(Lpool_string)
-  imm(B,0)
-  invoke(Lstring_node)
+  imm(B,StrTag)
+  bits(A,B)
   jump Larray_done
-Larray_locale_key: .asciz "toLocaleString"
+  js_text Larray_locale_key,"toLocaleString"
 .p2align 2
 // A is the start of the output, B the next byte and F the source text.
 Larray_copy_text:

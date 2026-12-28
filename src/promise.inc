@@ -14,10 +14,10 @@
 #define CAP_REJECT 24
 #define CAP_KIND 32
 #define CAP_EXTRA 40
-Lthen_key: .asciz "then"
-Lresolve_key: .asciz "resolve"
-Lreject_key: .asciz "reject"
-Lpromise_key: .asciz "promise"
+  js_text Lthen_key,"then"
+  js_text Lresolve_key,"resolve"
+  js_text Lreject_key,"reject"
+  js_text Lpromise_key,"promise"
 .p2align 2
 
 // The prototype property of %Promise% is fixed.

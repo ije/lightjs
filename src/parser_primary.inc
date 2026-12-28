@@ -483,13 +483,16 @@ Lparse_primary_array:
   take(D,E)
   take(A,B)
   jnz(F,22f)
+  minus(A,STR_HEAD)
   st(A,S,HEAP)
   ld(A,R,16)
   jump 25f
 22:
   keep(D,D)
   minus(B,A)
-  invoke(Lpool_string)
+  minus(A,STR_HEAD)
+  invoke(Lpool_bytes)
+  plus(A,STR_HEAD)
   plus(B,A)
   imm(C,StrTag)
   bits(A,C)

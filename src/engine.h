@@ -64,8 +64,6 @@
 #endif
 #define APPEND_CALL 4104
 #define APPEND_OPEN 4112
-#define APPEND_TOP 4120
-#define APPEND_RETRY 4128 // end offset after copying a sealed prefix
 #define REALM_ROOT 4136
 #define REALM_NEXT 4144
 #define REALM_SETUP 4152
@@ -125,10 +123,7 @@
 // The root realm links the frames of all running array joins.
 #define JOIN_ACTIVE (FORIN_CLEAN + 16)
 #define PROMISE_PROTO 0x14d8
-// The string whose UTF-16 units LENGTH_DATA holds, and their count.
-#define VIEW_SOURCE 0x1510
-#define VIEW_UNITS (VIEW_SOURCE + 8)
-#define CLOCK_ORIGIN (VIEW_UNITS + 8)
+#define CLOCK_ORIGIN 0x1520
 #define HAS_DDA (CLOCK_ORIGIN + 8)
 #define RUN_BLOCK 1
 #define RUN_POLL 2
@@ -138,8 +133,6 @@
 #define EVENT_PENDING 7
 #define EVENT_REJECT 8
 #define EVENT_IDLE 9
-#define SHORT_VIEWS 0x1c00 // eight 64-byte rows of source, count, UTF-16 start and end
-#define STRING_LENGTHS 0x1e00 // 32 weak pairs of pooled text and unit count
 #define SHAPE_ROOTS 0x2000 // 32-byte roots with capacities 2, 4, 8, 16, 32 and 64
 #define SHAPE_DEFAULT_ROOT (24 + 2 * 32)
 #define SHAPE_WIDE_ROOT (24 + 5 * 32)
@@ -149,12 +142,9 @@
 #define NAME_AREA 0x20c0
 #define NAMED_STORE 0x20c8 // key that a named store adds, or 0
 #define KEYED_LAYOUTS 0x20d0 // layouts past the capacity of their tree made by other stores
-// The last rope read by index whose units have room to grow, its units, the
-// end of their cell and the last rope that such a read flattened.
-#define GROW_NODE 0x20d8
-#define GROW_DATA (GROW_NODE + 8)
-#define GROW_LIMIT (GROW_DATA + 8)
-#define GROW_LAST (GROW_LIMIT + 8)
+// The end of the last rope text with room behind it, and the end of the room.
+#define GROW_TOP 0x20d8
+#define GROW_LIMIT (GROW_TOP + 8)
 // Free part of the cell that holds the short text of a large eval, or 0.
 #define EVAL_TEXT 0x20f8
 #define EVAL_TEXT_END (EVAL_TEXT + 8)
@@ -311,9 +301,6 @@
 #define REGEXP_REPLACE_SLOT 0x2f40
 #define REGEXP_SEARCH_SLOT 0x2f48
 #define POOL_TAG_BASE 0x2f50
-#define LENGTH_SOURCE 0x2f58
-#define LENGTH_UNITS 0x2f60
-#define LENGTH_DATA 0x2f68
 #define POOL_LARGE 0x2f70
 #define POOL_LARGE_END 0x2f78
 #define SHAPE_FIELDS 8
@@ -493,12 +480,7 @@
 // RETURNS_CALL start in their baseline there.
 #define TAIL_SPACE 0x100000
 #define TAIL_MARGIN 1024   // stack between a decision before a call and the new frame
-#define ASCII_BASE  0x2f80
-#define ASCII_COUNT 0x2f88
 #define ZONE_CACHE  0x2f90
-#define UNITS_SOURCE 0x2f98
-#define UNITS_DATA   0x2fa0
-#define UNITS_COUNT  0x2fa8
 #define POOL_AT      0x2fb0
 #define POOL_START   0x2fb8
 #define POOL_TOP     0x2fc0
@@ -1391,7 +1373,7 @@ _\name:
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0
 #define INSTANCE_RUNS     0x1980 // eight top/end pairs for direct constructors
 #define INSTANCE_BYTES    0x2000
-#define JIT_TABLE         INSTANCE_RUNS // x64: constants and routines of machine code, up to SHORT_VIEWS
+#define JIT_TABLE         INSTANCE_RUNS // x64: constants and routines of machine code, up to SHAPE_ROOTS
 #define CTOR_CACHE        0x1a00   // 16 weak {callee, epoch, descriptor, prototype} rows
 #define NAME_SLOTS        65536    // the table grows when it is half full
 #define ARENA_SCRATCH     0x4000000  // decoded strings past the arena end
@@ -2166,7 +2148,7 @@ _\name:
 #define TYPE_SYMBOL    6
 #define TYPE_BIGINT    7
 #define TYPE_COUNT     8
-#define TYPE_NAME_SHIFT 4
+#define TEXT_ROW_SHIFT 5
 
 #ifdef __ASSEMBLER__
 // Runtime tags and built-in IDs.

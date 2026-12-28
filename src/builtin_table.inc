@@ -464,13 +464,13 @@ Lmath_methods:
   .quad 0
 Lreflect_arity:
   .byte 3,2,3,2,2,2,1,2,1,1,1,3,2
-Lglobal_key: .asciz "globalThis"
-Lconsole_key: .asciz "console"
-Lperformance_key: .asciz "performance"
-Lperformance_now: .asciz "now"
-Llog_key: .asciz "log"
-Lmath_key: .asciz "Math"
-Lnan_key: .asciz "NaN"
+  js_text Lglobal_key,"globalThis"
+  js_text Lconsole_key,"console"
+  js_text Lperformance_key,"performance"
+  js_text Lperformance_now,"now"
+  js_text Llog_key,"log"
+  js_text Lmath_key,"Math"
+  js_text Lnan_key,"NaN"
 Lnumber_names:
   .asciz "MAX_VALUE","MIN_VALUE","NEGATIVE_INFINITY","EPSILON"
   .asciz "MAX_SAFE_INTEGER","MIN_SAFE_INTEGER","POSITIVE_INFINITY","NaN",""

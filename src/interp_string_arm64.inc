@@ -107,89 +107,62 @@ Linterp_element_at:
   eor x16,x16,x23
 // A numeric property read can return an existing one-character string.
 Linterp_text_at:
-  interp_view_code x16,x17,w16,x23,x16,4f,1f
-5:
-  cmp w16,256
-  b.HS 1f
-  adr x17,Lbyte_strings
-  add x16,x17,x16,lsl 2
-  movk x16,StrTag>>48&65535,lsl 48
-1:
-  ret
-4:
   stp x21,x30,[sp,-16]!
-  interp_char_code x16,x17,w16,x21,x23,x30,w23,2f,1
+  interp_char_code x16,x17,w16,x21,x23,x30,2f
   b 3f
 2:
   bl Linterp_char_view
 3:
   ldp x21,x30,[sp],16
-  b.LO 5b
+  b.HS 1f
+  cmp w16,256
+  b.HS 1f
+  adr x17,Lbyte_strings
+  add x16,x17,x16,lsl CHAR_SHIFT
+  movk x16,StrTag>>48&65535,lsl 48
+1:
   ret
 
-// The last length query lets us decode raw text into the view buffer.
-// Ropes need a permanent copy and must spill live roots first.
+// Read a unit of a rope or of text that is not ASCII.
+// In: x16 = tagged string, x17 = index
+// Out: w16 = unit and LO, or HS if there is none
+// Clobbers: x17
+// Preserves: all other registers
 Linterp_char_view:
-  tbnz x16,47,Linterp_rope_char
-  stp x0,x1,[sp,-112]!
+  tbz x16,47,2f
+  stp x17,x30,[sp,-16]!
+  and x17,x16,0x7fffffffffff
+  ldr x17,[x17,STR_DATA]
+  cbnz x17,1f
+  mov x17,3
+  bl Lopt_stub_spill
+1:
+  ldp x17,x30,[sp],16
+2:
+  stp x0,x1,[sp,-160]!
   stp x2,x3,[sp,16]
   stp x4,x5,[sp,32]
   stp x6,x7,[sp,48]
-  stp x17,x30,[sp,64]
+  stp x8,x30,[sp,64]
   stp q0,q1,[sp,80]
-  mov A,StrTag
-  orr A,A,x16
-  bl Lstring_view
-  cbnz A,2f
-  // Without a length query, decode only through the requested unit.
-  // A full buffer guarantees that unit was written, even for a pair.
-  cmp x17,32
-  b.HS 1f
-  sub sp,sp,80
-  mov B,x16
-  mov D,sp
-  mov H,D
-  add C,D,x17,lsl 1
-  add C,C,4
-  bl Lstring_decode_bytes
-  cmp A,0
-  ccmp x17,B,0,NE
+  stp q2,q3,[sp,112]
+  mov A,x16
+  mov D,x17
+  bl Ltext_span
+  text_units E,B
+  cmp D,E
   b.HS 3f
-  ldrh w16,[sp,x17,lsl 1]
+  bl Ltext_unit
+  mov w16,wa
+  cmn xzr,xzr
 3:
-  add sp,sp,80
-  b 1f
-2:
-  cmp x17,B
-  b.HS 1f
-  ldrh w16,[A,x17,lsl 1]
-1:
-  ldp x17,x30,[sp,64]
+  ldp q2,q3,[sp,112]
   ldp q0,q1,[sp,80]
+  ldp x8,x30,[sp,64]
   ldp x6,x7,[sp,48]
   ldp x4,x5,[sp,32]
   ldp x2,x3,[sp,16]
-  ldp x0,x1,[sp],112
-  ret
-
-// Long raw text and non-ASCII bytes need the full UTF-16 count.
-// Keep the live JIT registers that Lstring_length uses.
-Linterp_text_size:
-  stp x0,x1,[sp,-96]!
-  stp x2,x3,[sp,16]
-  stp x4,x30,[sp,32]
-  stp q0,q1,[sp,48]
-  str q2,[sp,80]
-  mov B,x16
-  mov A,StrTag
-  orr A,A,B
-  bl Lstring_length
-  fcvtzu x17,d0
-  ldr q2,[sp,80]
-  ldp q0,q1,[sp,48]
-  ldp x4,x30,[sp,32]
-  ldp x2,x3,[sp,16]
-  ldp x0,x1,[sp],96
+  ldp x0,x1,[sp],160
   ret
 
 Linterp_string_char:
@@ -218,14 +191,15 @@ Linterp_from_char:
   cmp x10,256
   b.HS 1f
   adr A,Lbyte_strings
-  add A,A,x10,lsl 2
+  add A,A,x10,lsl CHAR_SHIFT
   mov B,StrTag
   orr A,A,B
   b Linterp_native_result
 1:
   mov x10,1
   b Linterp_call_slow
-// Native string consumers can use the cached bytes of a string node.
+// Native string consumers can use the cached bytes of a string node, but not
+// a part of another string. Clobbers: x13, x14
 .macro interp_string_bytes value,slow
   mov x13,StrTag
   eor x13,\value,x13
@@ -233,7 +207,8 @@ Linterp_from_char:
   b.NE \slow
   tbz x13,47,991f
   and x13,x13,0x7fffffffffff
-  ldr x13,[x13,STR_DATA]
+  ldp x14,x13,[x13,STR_COUNTS]
+  tbnz x14,63,\slow
   cbz x13,\slow
   mov \value,StrTag
   orr \value,\value,x13

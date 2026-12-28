@@ -26,7 +26,7 @@ Lintl_date_token:
   ne 3f
   mov A,G
   invoke(Lskip_name)
-  addr(B,Lintl_fields+16)
+  addr(B,Lintl_fields_era)
   jump Lintl_date_word
 3:
   cmp C,26
@@ -59,7 +59,7 @@ Lintl_date_token:
   imm(E,2)
 2:
   mov B,C
-  shlq(B,4)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Lintl_fields)
   plus(B,A)
   cmp C,2
@@ -95,7 +95,7 @@ Lintl_date_label:
   ld(C,R,56)
   jump 3f
 1:
-  addr(B,Lintl_fields+48)
+  addr(B,Lintl_fields_month)
   ld(C,R,8)
 3:
   ld(A,A,0)
@@ -435,12 +435,12 @@ Lintl_date_part:
   ld(C,R,136)
   ld(D,R,160)
   mov B,C
-  shlq(B,4)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Lintl_fields)
   plus(B,A)
   cmp C,10
   ne 1f
-  plus(B,16)
+  addr(B,Lintl_fields_timeZoneName)
   jump Lintl_zone_name
 1:
   cmp C,0

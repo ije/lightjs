@@ -1,7 +1,7 @@
-Ltemporal_largest: .asciz "largestUnit"
-Ltemporal_smallest: .asciz "smallestUnit"
-Ltemporal_increment: .asciz "roundingIncrement"
-Ltemporal_mode: .asciz "roundingMode"
+  js_text Ltemporal_largest,"largestUnit"
+  js_text Ltemporal_smallest,"smallestUnit"
+  js_text Ltemporal_increment,"roundingIncrement"
+  js_text Ltemporal_mode,"roundingMode"
 Ltemporal_units: .asciz "year","month","week","day","hour","minute","second"
   .asciz "millisecond","microsecond","nanosecond","auto",""
 Ltemporal_modes: .asciz "trunc","expand","ceil","floor","halfTrunc","halfExpand"
@@ -665,10 +665,10 @@ Ltemporal_round_seconds:
 9:
   leave
 
-Ltemporal_calendar_name: .asciz "calendarName"
-Ltemporal_fraction_digits: .asciz "fractionalSecondDigits"
-Ltemporal_offset_name: .asciz "offset"
-Ltemporal_zone_name: .asciz "timeZoneName"
+  js_text Ltemporal_calendar_name,"calendarName"
+  js_text Ltemporal_fraction_digits,"fractionalSecondDigits"
+  js_text Ltemporal_offset_name,"offset"
+  js_text Ltemporal_zone_name,"timeZoneName"
 Ltemporal_display: .asciz "auto","never","critical","always",""
 Ltemporal_offset_display: .asciz "auto","never",""
 Ltemporal_auto: .asciz "auto",""

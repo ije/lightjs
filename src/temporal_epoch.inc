@@ -165,7 +165,7 @@ Ltemporal_split:
   st(A,R,TEMPORAL_H)
   leave
 
-Lzone_utc: .asciz "UTC"
+  js_text Lzone_utc,"UTC"
 .p2align 2
 Ltemporal_zone:
   entry

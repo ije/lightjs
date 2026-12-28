@@ -815,7 +815,8 @@ Ltext_get:
   cmp D,5
   ne 9f
   and C,A,0x7fffffffffff
-  ldr C,[C,STR_DATA]
+  ldp D,C,[C,STR_COUNTS]
+  tbnz D,63,8f
   cbz C,8f
 1:
   stp x30,B,[sp,-32]!

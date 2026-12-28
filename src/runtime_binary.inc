@@ -33,32 +33,37 @@ Lbinary:
   // A short prefix and an integer fit in one cell.
   cmp A,JS_TAG
   hs 5f
-  and F,E,4095
-  cmp F,4080
-  hi 5f
   tbnz E,47,5f
   fmov d1,A
   fcvtzs wg,d1
   scvtf d2,wg
   fcmp d1,d2
   ne 5f
+  ldur F,[E,STR_COUNTS]
+  tst F,0xfffffff0
+  ne 5f
   ldr q0,[E]
-  cmeq v1.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  fmov F,d1
-  cbz F,5f
   mov T,B
-  mov B,32
+  mov B,40
   reserve_cell 6f
-  rbit F,F
-  clz F,F
   mov R,J
-  add J,C,F,lsr 2
+  add C,C,STR_HEAD
+  add J,C,wf,uxtw
   str q0,[C]
+  sub H,F,J
   mov F,C
   mov B,G
   bl Lwrite_int
   strb wzr,[J]
+  // The digits add as many units as bytes.
+  add H,H,J
+  sub B,J,F
+  ldur C,[E,STR_COUNTS]
+  sub B,B,wc,uxtw
+  add C,C,B
+  add C,C,B,lsl 32
+  and C,C,0xdfffffffffffffff
+  stur C,[F,STR_COUNTS]
   mov J,R
   mov A,F
   b Lreturn_string
@@ -104,11 +109,9 @@ Ljoin_pair:
 1:
   keep(A,B)
   keep(G,G)
-  tst D,0x800000000000
-  csel R,A,D,NE
-  tst E,0x800000000000
-  csel A,B,E,NE
-  ldr E,[S,HEAP]
+  mov C,A
+  mov A,B
+  mov B,C
   bl Lconcat_pair
   take(G,H)
   take(B,C)
@@ -122,11 +125,9 @@ Ljoin_pair:
   orr F,D,E
   tst F,0xffff000000000000
   ne Lcoerce_remainder
-  tst D,0x800000000000
-  csel R,A,D,NE
-  tst E,0x800000000000
-  csel A,B,E,NE
-  ldr E,[S,HEAP]
+  mov C,A
+  mov A,B
+  mov B,C
   bl Lconcat_pair
   leave
 #endif
@@ -530,40 +531,26 @@ Lequality:
   cmp B,D
   hs Lcompare_unequal
 Lstring_equality:
-  // A node knows its length. Two nodes can compare theirs.
+  // The counts of equal texts are the same.
   mov C,A
-  mov D,B
-  if_rope C,6f
-  mov C,B
-  mov D,A
-  if_rope C,6f
-  jump 8f
-6:
   rope_node C
   ld(C,C,STR_COUNTS)
-  if_rope D,7f
-  // Flat text has no length word. Count it before flattening the node.
-  cmp C,0
-  negv 8f
-  keep(A,B)
-  mov A,D
-  untag A
-  mov B,C
-  low32 B
-  invoke(Lstring_has_length)
-  take(A,B)
-  ne Lcompare_unequal
-  jump 8f
-7:
+  mov D,B
   rope_node D
   ld(D,D,STR_COUNTS)
   xorq(C,D)
-  shlq(C,3)
-  shrq(C,35)
+  shlq(C,1)
   jnz(C,Lcompare_unequal)
-8:
-  invoke(Lstring_compare)
-  cmp A,0
+  mov C,B
+  invoke(Ltext_span)
+  mov D,A
+  mov A,C
+  mov C,D
+  invoke(Ltext_span)
+  mov D,B
+  low32 D
+  mov B,C
+  invoke(Lbytes_equal)
   eq Lcompare_equal
   jump Lcompare_unequal
 1:

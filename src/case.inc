@@ -81,7 +81,7 @@ Lcase_string:
   st(E,S,HEAP)
   mov A,D
   take(P,K)
-  jump Lown_ascii
+  jump Lreturn_pooled_string
 5:
   mask(R,1)
   keep(R,B)

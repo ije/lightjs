@@ -17,9 +17,9 @@
 #define LOCALE_OVERRIDE 192
 #define LOCALE_SUBDIVISION 200
 
-Llocale_unicode: .asciz "u"
+  js_text Llocale_unicode,"u"
 Llocale_keywords: .asciz "ca","co","fw","hc","kf","kn","nu","rg","sd"
-Llocale_false: .asciz "false"
+  js_text Llocale_false,"false"
 Llocale_days: .asciz "sun","mon","tue","wed","thu","fri","sat","sun"
 Llocale_hours: .asciz "h11","h12","h23","h24",""
 Llocale_case: .asciz "upper","lower","false",""

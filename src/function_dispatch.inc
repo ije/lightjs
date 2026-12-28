@@ -584,7 +584,6 @@ Larguments_expand:
   mov A,H
   invoke(Llength_number_value)
   invoke(Lto_text)
-  invoke(Lpool_string)
   mov B,A
   take(H,C)
   take(F,G)

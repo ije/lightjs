@@ -545,8 +545,9 @@ Lindex_missing:
   jump Lbuiltin_get
 3:
   mov A,E
-  cmp D,0
-  eq Llength_number
+  jnz(D,1f)
+  number_value A
+1:
   leave
-Lmessage_key: .asciz "message"
+  js_text Lmessage_key,"message"
 .p2align 2

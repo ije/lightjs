@@ -153,55 +153,11 @@ Ljit_text_size:
   jit_emit tst x16,0xffff000000000000
   jit_ins b.NE .
   bl Ljit_bcold
-  b 9f
-Ljit_raw_text_size:
-  str x30,[sp,-16]!
-9:
-  output_begin
-    tbz x16,47,1f
-    and x16,x16,0x7fffffffffff
-    ldr x17,[x16,STR_COUNTS]
-    ubfx x17,x17,32,29
-    b 2f
-1:
-    ldr x17,[x22,LENGTH_SOURCE]
-    and x17,x17,0xffffffffffff
-    cmp x16,x17
-    ldr x17,[x22,LENGTH_UNITS]
-    b.EQ 2f
-    and x17,x16,4095
-    cmp x17,4064
-    b.HI 5f
-    mov x30,0
-3:
-    ldr q31,[x16,x30]
-    cmle v31.16b,v31.16b,0
-    shrn v31.8b,v31.8h,4
-    fmov x17,d31
-    cbnz x17,4f
-    add x30,x30,16
-    cmp x30,31
-    b.LO 3b
-    b 5f
-4:
-    rbit x17,x17
-    clz x17,x17
-    add x17,x30,x17,lsr 2
-    ldrb w30,[x16,x17]
-    cbnz w30,5f
-2:
-    b .
-5:
-  output_end
-  sub x0,J,4
-  str x0,[sp,8]
-  mov w1,17
-  adr x2,Linterp_text_size
-  bl Ljit_imm
-  jit_emit blr x17
-  ldr x0,[sp,8]
-  bl Ljit_patch
   ldr x30,[sp],16
+Ljit_raw_text_size:
+  jit_emit and x16,x16,0x7fffffffffff
+  jit_emit ldr w17,[x16,STR_COUNTS+4]
+  jit_emit and x17,x17,0x1fffffff
   ret
 // Check the live cache as the interpreter can renew the prototype, epoch
 // and getter after a mutation.

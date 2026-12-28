@@ -207,69 +207,7 @@ Lfrom_char:
   take(F,B)
   plus(SP,16)
   mov A,R
-  jump Lreturn_pooled_result
-
-// Cache only immutable literals and concatenations. A byte index is a
-// UTF-16 index up to the first non-ASCII character.
-Lstring_ascii:
-  mov B,A
-  untag B
-  ld(C,S,ASCII_BASE)
-  cmp C,B
-  ne 3f
-  ld(C,S,ASCII_COUNT)
-  cmp D,C
-  hs 4f
-1:
-  plus(B,D)
-  byte(a,B,0)
-  ret
-3:
-  mov C,B
-  minus(C,S)
-  cmp C,STRINGS
-  lo 9f
-  ld(E,S,HEAP_START)
-  cmp B,E
-  lo 2f
-  cmp C,SCRIPT_SIZE
-  lo 9f
-  ld(E,S,CONCAT_TOP)
-  cmp B,E
-  hs 9f
-2:
-  st(B,S,ASCII_BASE)
-  imm(C,0)
-4:
-  mov E,B
-  plus(E,C)
-  mov F,D
-  cmp D,-2
-  eq 5f
-  plus(F,32)
-5:
-  byte(a,E,0)
-  cmp A,0
-  eq 6f
-  cmp A,128
-  hs 6f
-  plus(C,1)
-  plus(E,1)
-  cmp C,F
-  lo 5b
-6:
-  st(C,S,ASCII_COUNT)
-  cmp D,C
-  lo 1b
-  cmp D,-2
-  ne 9f
-  cmp A,0
-  ne 9f
-  mov A,C
-  ret
-9:
-  imm(A,0)
-  ret
+  jump Lreturn_pooled_string
 
 // String indices count UTF-16 units. A four-byte sequence yields two units.
 Lstring_index:
@@ -283,198 +221,24 @@ Lstring_index:
   eq Lget_length
   // Out-of-range keys still participate in prototype lookup.
   keep(R,B)
-  rope_test R,C
-  ne Lstring_index_flat
-  mov B,R
-  rope_node B
-  ld(E,B,STR_COUNTS)
-  mov F,E
-  low32 F
+  invoke(Ltext_span)
+  mov E,B
   shlq(E,3)
   shrq(E,35)
   cmp D,E
   hs Lstring_missing
-  ld(C,B,STR_LEFT)
-  cmp C,0
-  negv 8f
-  eq 1f
-  // A view can read the parent's bytes or decoded units.
-  ld(A,B,STR_RIGHT)
-  cmp A,0
-  negv 7f
-  cmp E,F
-  ne 8f
-  low32 A
-  plus(C,A)
-  jump 2f
-7:
-  view_units C,A
-  mov A,C
-  jump 91f
-1:
-  cmp E,F
-  ne 9f
-  ld(C,B,STR_DATA)
-2:
-  plus(C,D)
-  byte(a,C,0)
-  jump 6f
-9:
-  ld(A,B,STR_RIGHT)
-  jnz(A,91f)
-  keep(D,R)
-  mov A,R
-  invoke(Lstring_data)
-  take(D,R)
-91:
-  shlq(D,1)
-  plus(A,D)
-  read16(a,A)
-  jump 6f
-8:
-  mov A,R
-  keep(D,B)
-  invoke(Lgrown_units)
-  take(D,B)
-  jnz(A,91b)
-  mov A,R
-  invoke(Lflatten)
-  // Only a rope joining split surrogates retains its children.
-  ld(E,B,STR_COUNTS)
-  mov F,E
-  low32 F
-  shlq(E,3)
-  shrq(E,35)
-  ld(C,B,STR_LEFT)
-  jz(C,1b)
-  mov R,A
-Lstring_index_flat:
-  ld(A,S,UNITS_SOURCE)
-  cmp A,R
-  ne 2f
-  ld(A,S,UNITS_COUNT)
-  ld(B,S,UNITS_DATA)
-  jump 3f
-2:
-  ld(A,S,VIEW_SOURCE)
-  cmp A,R
-  ne 2f
-  ld(A,S,VIEW_UNITS)
-  ld(B,S,LENGTH_DATA)
-3:
-  cmp D,A
-  hs Lstring_missing
-#ifdef __aarch64__
-  ldrh wa,[B,D,lsl 1]
-#else
-  movzx A,word ptr [B+D*2]
-#endif
-  jump 6f
-2:
-  mov A,R
-  invoke(Lstring_ascii)
-  cmp A,0
-  eq 2f
-  jump 6f
-2:
-  mov A,R
-  cmp D,32
-  lo 7f
-  keep(D,R)
-  invoke(Lstring_view)
-  jnz(A,3f)
-  ld(A,SP,8)
-  invoke(Lstring_shared)
-  release_units A,C
-3:
-  take(D,R)
-  cmp D,B
-  hs Lstring_missing
-  shlq(D,1)
-  plus(A,D)
-#ifdef __aarch64__
-  ldrh wa,[A]
-#else
-  movzx A,word ptr [A]
-#endif
-  jump 6f
-7:
-  shlq(R,16)
-  shrq(R,16)
-1:
-  byte(a,R,0)
-  cmp A,0
-  eq Lstring_missing
-  plus(R,1)
-  cmp A,128
-  lo 4f
-  imm(F,1)
-  imm(E,31)
-  cmp A,224
-  lo 2f
-  plus(F,1)
-  imm(E,15)
-  cmp A,240
-  lo 2f
-  plus(F,1)
-  imm(E,7)
-2:
-  mask(A,E)
-3:
-  byte(e,R,0)
-  cmp E,0
-  eq Lstring_missing
-  plus(R,1)
-  mask(E,63)
-  shlq(A,6)
-  bits(A,E)
-  minus(F,1)
-  cmp F,0
-  ne 3b
-  imm(E,65536)
-  cmp A,E
-  lo 4f
-  minus(A,E)
-  cmp D,0
-  ne 5f
-  shrq(A,10)
-  imm(E,0xd800)
-  bits(A,E)
-  jump 6f
-5:
-  mask(A,1023)
-  imm(E,0xdc00)
-  bits(A,E)
-  minus(D,1)
-4:
-  cmp D,0
-  eq 6f
-  minus(D,1)
-  jump 1b
-6:
+  invoke(Ltext_unit)
   plus(SP,16)
   cmp A,256
-  hs 6f
+  hs 1f
 Lascii_char:
   addr(B,Lbyte_strings)
-#ifdef __aarch64__
-  add A,B,A,lsl 2
-#else
-  lea A,[B+A*4]
-#endif
+  shlq(A,CHAR_SHIFT)
+  plus(A,B)
   jump Lreturn_string
-6:
-  ld(R,S,HEAP)
-  mov D,R
-  mov C,S
-  plus(C,SCRIPT_SIZE)
-  invoke(Lencode_utf8)
-  imm(A,0)
-  put(a,D,0)
-  plus(D,1)
-  st(D,S,HEAP)
-  mov A,R
-  jump Lreturn_pooled_string
+1:
+  invoke(Lunit_string)
+  leave
 Lstring_missing:
   take(R,B)
   // Skip formatting the index and scanning both prototypes when neither
@@ -488,14 +252,16 @@ Lstring_proto:
   imm(C,StringProto)
   jump Lbuiltin_get
 
-// Single Latin-1 characters share immutable, NUL-terminated UTF-8 strings.
-Lbyte_strings:
+// Single Latin-1 characters share immutable strings of 1 << CHAR_SHIFT bytes.
+  .p2align 3
+.set Lbyte_strings,.+STR_HEAD
   .set Lunit,0
   .rept 256
     .if Lunit > 0 && Lunit < 128
-      .long Lunit
+      .long 1,1,Lunit,0
     .else
-      .byte 192|(Lunit>>6),128|(Lunit&63),0,0
+      .long 2,1
+      .byte 192|(Lunit>>6),128|(Lunit&63),0,0,0,0,0,0
     .endif
     .set Lunit,Lunit+1
   .endr

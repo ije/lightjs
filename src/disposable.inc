@@ -1,12 +1,12 @@
-Ldispose_use_key: .asciz "use"
-Ldispose_adopt_key: .asciz "adopt"
-Ldispose_defer_key: .asciz "defer"
-Ldispose_move_key: .asciz "move"
-Ldispose_now_key: .asciz "dispose"
-Ldispose_async_key: .asciz "disposeAsync"
-Ldispose_state_key: .asciz "disposed"
-Ldispose_error_key: .asciz "error"
-Ldispose_suppressed_key: .asciz "suppressed"
+  js_text Ldispose_use_key,"use"
+  js_text Ldispose_adopt_key,"adopt"
+  js_text Ldispose_defer_key,"defer"
+  js_text Ldispose_move_key,"move"
+  js_text Ldispose_now_key,"dispose"
+  js_text Ldispose_async_key,"disposeAsync"
+  js_text Ldispose_state_key,"disposed"
+  js_text Ldispose_error_key,"error"
+  js_text Ldispose_suppressed_key,"suppressed"
 .p2align 2
 
 Lresource_proto:
@@ -75,8 +75,7 @@ Lresource_proto:
   mov B,A
 4:
   ld(A,SP,16)
-  imm(E,StrTag)
-  bits(A,E)
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   cmp R,SuppressedCtor
@@ -529,7 +528,7 @@ Ldispose_done:
   ld(A,R,DISPOSE_PROMISE)
   leave
 
-Lusing_word: .asciz "using"
+  js_text Lusing_word,"using"
 .p2align 2
 // Keep both words contextual. A for-of head can also assign to "using".
 Lresource_open:

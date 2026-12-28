@@ -1,8 +1,8 @@
 #include "intl_options.inc"
-Lintl_locale: .asciz "locale"
-Lintl_numeric: .asciz "numeric"
-Lintl_grouping: .asciz "always"
-Lintl_more: .asciz "morePrecision"
+  js_text Lintl_locale,"locale"
+  js_text Lintl_numeric,"numeric"
+  js_text Lintl_grouping,"always"
+  js_text Lintl_more,"morePrecision"
 Lintl_number_tail:
   .byte INTL_useGrouping/8, INTL_notation/8, INTL_compactDisplay/8, INTL_signDisplay/8
   .byte INTL_roundingIncrement/8, INTL_roundingMode/8, INTL_roundingPriority/8, INTL_trailingZeroDisplay/8, 0

@@ -319,13 +319,12 @@ Lzero_cell:
   ne 1b
   leave
 
-// Move a string just built at the end of the linear heap into the pool.
-// A is its first byte and is the only register changed.
-// In: A = raw text at the end of the linear heap
-// Out: A = its pool copy, or the same text if it does not fit
+// Move bytes just built at the end of the linear heap into the pool.
+// In: A = first byte. The heap top is their end.
+// Out: A = the pool copy, or the same bytes if they do not fit
 // Clobbers: none
 // Preserves: B, C, D, E, F, G, H, T, P, K, J, S, R
-Lpool_string:
+Lpool_bytes:
   entry
   keep(B,C)
   keep(D,E)

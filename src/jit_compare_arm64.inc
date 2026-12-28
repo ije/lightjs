@@ -279,8 +279,8 @@ Ljit_generic_binary:
   cbnz x9,17f
   tbnz w2,8,15f
 17:
-  // Table lookups can return the same four-byte Latin-1 cells. Rotate
-  // the low two bits to the top to check alignment and range together.
+  // Table lookups can return the same Latin-1 cells. Rotate
+  // the low bits to the top to check alignment and range together.
   mov w1,17
   adr x2,Lbyte_strings
   mov x3,StrTag
@@ -299,7 +299,7 @@ Ljit_generic_binary:
   cbz x9,19f
   jit_emit orr x17,x17,x23
 19:
-  jit_emit ror x17,x17,2
+  jit_emit ror x17,x17,CHAR_SHIFT
   jit_emit cmp x17,256
   jit_ins b.HS .
   bl Ljit_bcold
@@ -348,14 +348,12 @@ Ljit_generic_binary:
     cmp w23,ROPE_MIN
     b.LO 4f
     and x30,x17,0xffffffffffff
-    ldrb w30,[x30]
-    lsr w30,w30,7
-    add x30,x30,1
-    orr x30,x30,0x100000000
+    ldur x30,[x30,STR_COUNTS]
     add x23,x23,x30
     tst w23,-POOL_LIMIT
     b.NE 4f
     bic x23,x23,0x2000000000000000
+    bic x23,x23,STR_SPAN
     b .+8
 4:
   output_end

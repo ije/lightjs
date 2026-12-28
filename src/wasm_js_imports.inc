@@ -41,8 +41,8 @@ Lwasm_imports:
   plus(B,16)
   invoke(Lwasm_name)
   take(C,H)
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  text_value A
   jump Lwasm_import_global
 1:
   keep(C,B)
@@ -51,8 +51,7 @@ Lwasm_imports:
   keep(A,A)
   invoke(Lwasm_name)
   take(C,D)
-  imm(E,StrTag)
-  bits(B,E)
+  text_value B
   invoke(Llookup)
   invoke(Lrequire_object)
   keep(A,A)
@@ -60,8 +59,7 @@ Lwasm_imports:
   plus(B,16)
   invoke(Lwasm_name)
   take(C,D)
-  imm(E,StrTag)
-  bits(B,E)
+  text_value B
   invoke(Llookup)
   take(C,D)
   ld(G,D,32)

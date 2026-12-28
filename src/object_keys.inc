@@ -229,8 +229,7 @@ Lobject_keys:
   hs 4f
   cmp R,OwnSymbols
   eq 3b
-  imm(E,StrTag)
-  bits(D,E)
+  key_value D
   cmp R,Keys
   ne 5f
   ld(E,C,PROP_FLAGS)

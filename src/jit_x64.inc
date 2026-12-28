@@ -55,7 +55,7 @@ Ljit_tier:
   jit_constant_offset \name
 .endm
   jit_table jit_constant_offset,jit_routine_offset
-.if JIT_TABLE+Ljit_table_size > SHORT_VIEWS
+.if JIT_TABLE+Ljit_table_size > SHAPE_ROOTS
   .error "JIT table overlaps the string views"
 .endif
 

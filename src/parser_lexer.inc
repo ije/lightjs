@@ -23,106 +23,66 @@ Llex_precedence:
   .space 33
   .byte 1,2,1,6,6,6,6,7,7,11,8,8,8
   .space 85
+// A word and its token, or 1 for eval, 2 for arguments and 3 for a name with
+// restrictions in strict code.
+.macro lex_word token,name
+  .p2align 3
+  .quad \token
+  js_text Llex_word_\name,"\name"
+.endm
+.p2align 3
 Llex_keyword_list:
-  .short TOK_VAR
-  .asciz "var"
-  .short TOK_IF
-  .asciz "if"
-  .short TOK_ELSE
-  .asciz "else"
-  .short TOK_FOR
-  .asciz "for"
-  .short TOK_WHILE
-  .asciz "while"
-  .short TOK_DO
-  .asciz "do"
-  .short TOK_BREAK
-  .asciz "break"
-  .short TOK_CONTINUE
-  .asciz "continue"
-  .short TOK_NEW
-  .asciz "new"
-  .short TOK_TYPEOF
-  .asciz "typeof"
-  .short TOK_VOID
-  .asciz "void"
-  .short TOK_DELETE
-  .asciz "delete"
-  .short TOK_IN
-  .asciz "in"
-  .short TOK_INSTANCEOF
-  .asciz "instanceof"
-  .short TOK_THROW
-  .asciz "throw"
-  .short TOK_LET
-  .asciz "let"
-  .short TOK_CONST
-  .asciz "const"
-  .short TOK_TRY
-  .asciz "try"
-  .short TOK_CATCH
-  .asciz "catch"
-  .short TOK_FINALLY
-  .asciz "finally"
-  .short TOK_SWITCH
-  .asciz "switch"
-  .short TOK_CASE
-  .asciz "case"
-  .short TOK_DEFAULT
-  .asciz "default"
-  .short TOK_CLASS
-  .asciz "class"
-  .short TOK_EXTENDS
-  .asciz "extends"
-  .short TOK_SUPER
-  .asciz "super"
-  .short TOK_WITH
-  .asciz "with"
-  .short TOK_YIELD
-  .asciz "yield"
-  .short TOK_AWAIT
-  .asciz "await"
-  .short TOK_IMPORT
-  .asciz "import"
-  .short TOK_EXPORT
-  .asciz "export"
-  .short TOK_DEBUGGER
-  .asciz "debugger"
-  .short TOK_UNSUPPORTED
-  .asciz "enum"
+  lex_word TOK_VAR,var
+  lex_word TOK_IF,if
+  lex_word TOK_ELSE,else
+  lex_word TOK_FOR,for
+  lex_word TOK_WHILE,while
+  lex_word TOK_DO,do
+  lex_word TOK_BREAK,break
+  lex_word TOK_CONTINUE,continue
+  lex_word TOK_NEW,new
+  lex_word TOK_TYPEOF,typeof
+  lex_word TOK_VOID,void
+  lex_word TOK_DELETE,delete
+  lex_word TOK_IN,in
+  lex_word TOK_INSTANCEOF,instanceof
+  lex_word TOK_THROW,throw
+  lex_word TOK_LET,let
+  lex_word TOK_CONST,const
+  lex_word TOK_TRY,try
+  lex_word TOK_CATCH,catch
+  lex_word TOK_FINALLY,finally
+  lex_word TOK_SWITCH,switch
+  lex_word TOK_CASE,case
+  lex_word TOK_DEFAULT,default
+  lex_word TOK_CLASS,class
+  lex_word TOK_EXTENDS,extends
+  lex_word TOK_SUPER,super
+  lex_word TOK_WITH,with
+  lex_word TOK_YIELD,yield
+  lex_word TOK_AWAIT,await
+  lex_word TOK_IMPORT,import
+  lex_word TOK_EXPORT,export
+  lex_word TOK_DEBUGGER,debugger
+  lex_word TOK_UNSUPPORTED,enum
   // Names with restrictions in strict code.
-  .short 3
-  .asciz "implements"
-  .short 3
-  .asciz "interface"
-  .short 3
-  .asciz "package"
-  .short 3
-  .asciz "private"
-  .short 3
-  .asciz "protected"
-  .short 3
-  .asciz "public"
-  .short 3
-  .asciz "static"
-  .short TOK_FUNCTION
-  .asciz "function"
-  .short TOK_RETURN
-  .asciz "return"
-  .short TOK_THIS
-  .asciz "this"
-  .short TOK_NULL
-  .asciz "null"
-  .short TOK_TRUE
-  .asciz "true"
-  .short TOK_FALSE
-  .asciz "false"
-  .short 1
-  .asciz "eval"
-  .short 2
-  .asciz "arguments"
-  .short 0
-.p2align 2
+  lex_word 3,implements
+  lex_word 3,interface
+  lex_word 3,package
+  lex_word 3,private
+  lex_word 3,protected
+  lex_word 3,public
+  lex_word 3,static
+  lex_word TOK_FUNCTION,function
+  lex_word TOK_RETURN,return
+  lex_word TOK_THIS,this
+  lex_word TOK_NULL,null
+  lex_word TOK_TRUE,true
+  lex_word TOK_FALSE,false
+  lex_word 1,eval
+  lex_word 2,arguments
+  .p2align 3
+  .quad 0
 
 // Enter keywords in the name table.
 Llex_keywords:
@@ -130,9 +90,9 @@ Llex_keywords:
   keep(P,K)
   addr(P,Llex_keyword_list)
 1:
-  ld16(a,P,0)
+  ld(A,P,0)
   jz(A,2f)
-  plus(P,2)
+  plus(P,8+STR_HEAD)
   keep(A,A)
   st(P,S,TOK_START)
   byte(k,P,0)
@@ -159,7 +119,8 @@ Llex_keywords:
   imm(A,3)
   st32(a,B,NAME_STRICT)
 31:
-  plus(P,1)
+  plus(P,8)
+  mask(P,-8)
   jump 1b
 2:
   take(P,K)

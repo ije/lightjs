@@ -1,6 +1,6 @@
 // Set methods such as union and isSubsetOf.
 
-Lhas_key: .asciz "has"
+  js_text Lhas_key,"has"
 .p2align 2
 #define SET_UNION 8
 #define SET_INTERSECTION 9

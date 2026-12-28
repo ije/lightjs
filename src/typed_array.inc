@@ -1,10 +1,10 @@
 Ltyped_sizes: .byte 2,1,8,8,1,1,1,2,2,4,4,4,8
-Ltyped_width: .asciz "BYTES_PER_ELEMENT"
-Ltyped_bytes: .asciz "byteLength"
-Ltyped_offset: .asciz "byteOffset"
-Ltyped_buffer: .asciz "buffer"
-Ltyped_sub: .asciz "subarray"
-Lbuffer_max: .asciz "maxByteLength"
+  js_text Ltyped_width,"BYTES_PER_ELEMENT"
+  js_text Ltyped_bytes,"byteLength"
+  js_text Ltyped_offset,"byteOffset"
+  js_text Ltyped_buffer,"buffer"
+  js_text Ltyped_sub,"subarray"
+  js_text Lbuffer_max,"maxByteLength"
 .p2align 2
 
 // Element size, in bytes, for a validated numeric constructor.
@@ -172,8 +172,7 @@ Ltyped_proto:
   literal Tag+ToStringTagSymbol
   mov B,A
   ld(A,SP,24)
-  imm(E,StrTag)
-  bits(A,E)
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)
@@ -351,8 +350,7 @@ Ltyped_create_target:
   lo 2f
   st(A,R,0)
   addr(A,Lbuffer_max)
-  imm(C,StrTag)
-  bits(A,C)
+  key_value A
   imm(C,At)
   invoke(Lbinary)
   imm(B,Tag)

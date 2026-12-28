@@ -1,7 +1,7 @@
-Literator_name: .asciz "Iterator"
-Literator_array_tag: .asciz "Array Iterator"
-Literator_helper_tag: .asciz "Iterator Helper"
-Literator_string_tag: .asciz "String Iterator"
+  js_text Literator_name,"Iterator"
+  js_text Literator_array_tag,"Array Iterator"
+  js_text Literator_helper_tag,"Iterator Helper"
+  js_text Literator_string_tag,"String Iterator"
 .p2align 2
 
 // Return the shared iterator prototype in A, preserving C.
@@ -123,8 +123,8 @@ Literator_child:
 3:
   tagged A,ToStringTagSymbol
   mov B,A
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)

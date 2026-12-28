@@ -353,7 +353,7 @@ Lregexp_decode:
 5:
   ldrb wg,[H]
   adr E,Lbyte_strings
-  add E,E,G,lsl 2
+  add E,E,G,lsl CHAR_SHIFT
   mov G,StrTag
   orr E,E,G
   str E,[K,56]
@@ -435,23 +435,11 @@ Lregexp_decoded:
   eq Lregexp_return
   jump Lregexp_seek
 
-// Read the units of a growing rope or flatten it.
 Lregexp_rope:
-  invoke(Lsearch_units)
-  jnz(A,1f)
-  mov A,B
+  invoke(Lflatten)
   st(A,K,48)
   st(A,R,16)
-  ld(C,K,64)
-  ld(D,K,40)
-  ld(E,K,16)
   jump Lregexp_reuse_failed
-1:
-  imm(C,0)
-#ifdef __aarch64__
-  st(C,R,0)
-#endif
-  jump Lregexp_decoded
 
 Lregexp_attempt:
   ld(B,K,8)

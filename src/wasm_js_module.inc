@@ -1,4 +1,4 @@
-Lwasm_kind_key: .asciz "kind"
+  js_text Lwasm_kind_key,"kind"
 Lwasm_kind_names:
   .byte 5,14,20,27,34
   .asciz "function"
@@ -74,8 +74,8 @@ Lwasm_descriptor:
   invoke(Lwasm_name)
   take(A,C)
   keep(A,C)
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  text_value A
   addr(B,Lwasm_module_key)
   invoke(Ladd_property)
   take(A,C)
@@ -96,8 +96,8 @@ Lwasm_descriptor:
   keep(F,F)
   invoke(Lwasm_name)
   ld(C,SP,24)
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  text_value A
   addr(B,Lname_key)
   invoke(Ladd_property)
   take(F,E)
@@ -106,8 +106,7 @@ Lwasm_descriptor:
   plus(F,A)
   byte(f,F,0)
   plus(A,F)
-  imm(E,StrTag)
-  bits(A,E)
+  text_value A
   addr(B,Lwasm_kind_key)
   invoke(Ladd_property)
   take(A,B)

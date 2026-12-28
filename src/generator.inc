@@ -1,6 +1,6 @@
-Lgenerator_name: .asciz "Generator"
-Lgenerator_fn_name: .asciz "GeneratorFunction"
-Lgenerator_throw_key: .asciz "throw"
+  js_text Lgenerator_name,"Generator"
+  js_text Lgenerator_fn_name,"GeneratorFunction"
+  js_text Lgenerator_throw_key,"throw"
 .p2align 2
 
 Lgenerator_function:

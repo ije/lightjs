@@ -44,6 +44,7 @@
 #define STRING_METHOD_normalize 34
 #define STRING_METHOD_html 35
 
+#include "string_text.inc"
 #include "case.inc"
 #include "normalize.inc"
 
@@ -149,7 +150,7 @@ Lstring_names:
   .byte STRING_METHOD_html+12,0
   .asciz "sup"
   .byte 255
-Lpad_space: .asciz " "
+  js_text Lpad_space," "
 .p2align 2
 
 Lstring_raw:
@@ -213,17 +214,16 @@ Lstring_raw:
   leave
 
 #ifdef __aarch64__
-// charCodeAt for string A and an integer index E, if the text is already
-// decoded or known to be ASCII. Otherwise return non-zero in x15. Change
-// only x10 to x15, d0 and q31.
+// charCodeAt for string A and an integer index E if the text is ASCII.
+// Otherwise return non-zero in x15. Change only x10 to x15 and d0.
 Lstring_code:
   cmp E,JS_TAG
   hs 8f
   fmov d0,E
   fcvtzs x13,d0
   mov x14,A
-  interp_char_code x14,x13,w10,x10,x11,x12,w11
-  hs 8f
+  interp_char_code x14,x13,w10,x10,x11,x12,8f
+  b.HS 8f
   ucvtf d0,x10
   fmov A,d0
   mov x15,0
@@ -232,18 +232,6 @@ Lstring_code:
   mov x15,1
   ret
 #endif
-// A decoded view of the open buffer must be invalidated by Lappend_general.
-.macro disable_byte_append source,tmp
-#ifdef __aarch64__
-  ldr \tmp,[S,APPEND_OPEN]
-  cmp \tmp,\source
-  b.NE 997f
-  ldr \tmp,[S,APPEND_END]
-  orr \tmp,\tmp,0x8000000000000000
-  str \tmp,[S,APPEND_END]
-997:
-#endif
-.endm
 
 Lstring_methods:
 #ifdef __aarch64__
@@ -261,8 +249,7 @@ Lstring_methods:
   // The same test as Lstring_code. Keep A, C, D and F.
   cmp C,StringMethods+STRING_METHOD_charCodeAt
   ne 8f
-  cmp F,0
-  eq 8f
+  jz(F,8f)
   ld(E,D,-16)
   imm(B,Tag)
   cmp E,B
@@ -273,83 +260,25 @@ Lstring_methods:
   ucomisd xmm0,xmm1
   jne 8f
   jp 8f
-  test H,H
-  js 8f
-  mov G,A
   mov B,A
   shr B,47
-  cmp B,0x1fff4
-  eq 5f
-  cmp B,0x1fff5
-  ne 8f
+  sub B,StrTag>>47&0x1ffff
+  cmp B,1
+  ja 8f
+  mov G,A
   rope_node G
-  mov E,[G+STR_LEFT]
-  test E,E
-  js 4f
-  mov esi,dword ptr [G+STR_COUNTS+4]
-  and esi,0x1fffffff
+  mov E,[G+STR_COUNTS]
+  text_wide E,B,8f
+  mov esi,r8d
   cmp H,B
-  hs 8f
-  test E,E
-  jnz 2f
-  ld(E,G,STR_RIGHT)
-  test E,E
-  jnz 3f
-  cmp esi,dword ptr [G+STR_COUNTS]
-  jne 8f
-  ld(G,G,STR_DATA)
-  movzx eax,byte ptr [G+H]
-  jump 9f
-3:
-  movzx eax,word ptr [E+H*2]
-  jump 9f
-2:
-  cmp qword ptr [G+STR_RIGHT],0
-  jl 3f
-  cmp esi,dword ptr [G+STR_COUNTS]
-  jne 4f
-  mov esi,dword ptr [G+STR_RIGHT]
-  add E,B
-  movzx eax,byte ptr [E+H]
-  jmp 9f
-3:
-  mov B,[G+STR_RIGHT]
-  view_units E,B
-  movzx eax,word ptr [E+H*2]
-  jmp 9f
-4:
-  ld(G,G,STR_DATA)
-  cmp G,0
-  eq 8f
-  imm(B,StrTag)
-  bits(G,B)
-5:
-  ld(B,S,UNITS_SOURCE)
-  cmp B,G
-  ne 6f
-  cmp H,[S+UNITS_COUNT]
-  hs 8f
-  ld(B,S,UNITS_DATA)
-  jump 7f
-6:
-  ld(B,S,VIEW_SOURCE)
-  cmp B,G
-  ne 6f
-  cmp H,[S+VIEW_UNITS]
-  hs 8f
-  ld(B,S,LENGTH_DATA)
+  jae 8f
+  bt A,47
+  jnc 7f
+  mov G,[G+STR_DATA]
+  test G,G
+  jz 8f
 7:
-  movzx eax,word ptr [B+H*2]
-  jump 9f
-6:
-  untag G
-  ld(B,S,ASCII_BASE)
-  cmp B,G
-  ne 8f
-  cmp H,[S+ASCII_COUNT]
-  hs 8f
   movzx eax,byte ptr [G+H]
-9:
   cvtsi2sd xmm0,rax
   movq A,xmm0
   ret
@@ -358,17 +287,11 @@ Lstring_methods:
   entry
   mov R,C
   minus(R,StringMethods)
-  // Indexing, searching, slicing, concat and trim read nodes. Others read
-  // flat text.
-  cmp R,STRING_METHOD_substr
-  ls 1f
-  mov G,R
-  minus(G,STRING_METHOD_indexOf)
-  cmp G,STRING_METHOD_concat-STRING_METHOD_indexOf
-  ls 1f
-  minus(G,STRING_METHOD_match-STRING_METHOD_indexOf)
-  cmp G,STRING_METHOD_search-STRING_METHOD_match
-  ls 1f
+  // These read flat text. The others take any string.
+  cmp R,STRING_METHOD_toLower
+  lo 1f
+  cmp R,STRING_METHOD_matchAll
+  eq 1f
   invoke(Lflatten)
 1:
   imm(E,Tag)
@@ -447,7 +370,7 @@ Lstring_methods:
   cmp R,STRING_METHOD_padStart
   hs Lstring_padding
   cmp R,STRING_METHOD_isWellFormed
-  hs Lstring_decode
+  hs Lstring_ready
   mov A,E
   cmp R,STRING_METHOD_indexOf
   hs Lstring_needle
@@ -456,7 +379,7 @@ Lstring_methods:
   cmp R,STRING_METHOD_repeat
   eq Lstring_repeat
   cmp R,STRING_METHOD_slice
-  lo Lstring_decode
+  lo Lstring_ready
   ld(A,SP,8)
   imm(B,Tag)
   cmp A,B
@@ -464,7 +387,7 @@ Lstring_methods:
   invoke(Lstring_integer)
   jump Lstring_position
 
-Lhtml_quote: .asciz "&quot;"
+  js_text Lhtml_quote,"&quot;"
 .p2align 4
 Lhtml_tags:
   .asciz "<a name=\""

@@ -121,10 +121,27 @@
 #define STR_LEFT 8
 #define STR_RIGHT 16
 #define STR_NODE 32
-#define STR_NODE_MIN 32
+#define STR_SPAN 0x8000000000000000
+#define CHAR_SHIFT 4 // size of a shared one-character string
+#define CHAR_BYTES (256 << CHAR_SHIFT)
+#define SPAN_MIN 24 // shorter text is as small as a node of it
 #ifndef ROPE_MIN
 #define ROPE_MIN 256
 #endif
+// A literal with its counts, so that a tagged string can point to it.
+.macro js_text label,string,units=982f-981f-1
+  .p2align 3
+  .long 982f-981f-1,\units
+\label:
+981:
+  .asciz "\string"
+982:
+.endm
+// A row of a table of strings. The table starts at STR_HEAD in the first row.
+.macro js_text_row label,string
+  js_text \label,"\string"
+  .space (1<<TEXT_ROW_SHIFT)-STR_HEAD-(.-\label)
+.endm
 // Set the zero flag for a string node.
 .macro rope_test reg,tmp
 #ifdef __aarch64__
@@ -146,6 +163,37 @@
   jc \label
 #endif
 .endm
+// Remove STR_SPAN from counts.
+.macro forget_span reg
+#ifdef __aarch64__
+  and \reg,\reg,0x7fffffffffffffff
+#else
+  btr \reg,63
+#endif
+.endm
+// Join the counts of two texts whose surrogates do not meet. All registers
+// differ. LEFT and RIGHT have no STR_SPAN.
+.macro join_counts dst,left,right,tmp
+#ifdef __aarch64__
+  and \dst,\left,0xdfffffffffffffff
+  and \tmp,\right,0xbfffffffffffffff
+  add \dst,\dst,\tmp
+#else
+  mov \dst,\left
+  btr \dst,61
+  mov \tmp,\right
+  btr \tmp,62
+  add \dst,\tmp
+#endif
+.endm
+.macro node_tag reg
+#ifdef __aarch64__
+  mov \reg,CellBase
+  movk \reg,StrTag>>48&65535,lsl 48
+#else
+  mov \reg,StrTag+CellBase
+#endif
+.endm
 .macro rope_node reg
 #ifdef __aarch64__
   and \reg,\reg,0x7fffffffffff
@@ -155,86 +203,29 @@
 #endif
 .endm
 #ifdef __aarch64__
-// Find the bytes and the length of ASCII text that is flat and
-// shorter than ROPE_MIN. TEXT is a tagged node or a flat string pointer.
-// Go to OTHER for the rest, or if a block read could cross a page.
-// Clobbers: B, H, x16, v0, v1
+// Find the bytes and the length of ASCII text shorter than ROPE_MIN. TEXT is
+// a string without its tag. Go to OTHER for the rest, or if a block read
+// could cross a page. Clobbers: B, x16
 .macro ascii_text text,len,bytes,other
-  tbz \text,47,991f
   and \bytes,\text,0x7fffffffffff
-  ldp \len,\bytes,[\bytes,STR_COUNTS]
+  ldur \len,[\bytes,STR_COUNTS]
+  tbz \text,47,994f
+  ldr \bytes,[\bytes,STR_DATA]
   cbz \bytes,\other
-  lsr B,\len,32
-  and x16,\len,0xffffffff
-  cmp B,x16
+994:
+  ubfx B,\len,32,29
+  and \len,\len,0xffffffff
+  cmp B,\len
   b.NE \other
   cmp B,ROPE_MIN
   b.HS \other
-  mov \len,x16
-  and x16,x16,-16
+  and x16,B,-16
   add x16,x16,\bytes
   and x16,x16,4095
   cmp x16,4080
   b.HI \other
-  b 994f
-991:
-  mov \bytes,\text
-  mov \len,0
-992:
-  add H,\bytes,\len
-  and x16,H,4095
-  cmp x16,4080
-  b.HI \other
-  ldr q0,[H]
-  cmeq v1.16b,v0.16b,0
-  cmlt v0.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  shrn v0.8b,v0.8h,4
-  fmov H,d1
-  fmov x16,d0
-  cbnz H,993f
-  cbnz x16,\other
-  add \len,\len,16
-  cmp \len,ROPE_MIN
-  b.HS \other
-  b 992b
-993:
-  // Ignore the bytes after the terminator.
-  sub B,H,1
-  bic B,B,H
-  tst x16,B
-  b.NE \other
-  rbit H,H
-  clz H,H
-  add \len,\len,H,lsr 2
-994:
 .endm
 #endif
-// A view has either raw bytes or a flat parent node. A negative offset
-// word stores the unit offset above the byte offset and selects the node.
-.macro view_bytes parent,offset
-#ifdef __aarch64__
-  tbz \offset,63,991f
-#else
-  test \offset,\offset
-  jns 991f
-#endif
-  ld(\parent,\parent,STR_DATA)
-991:
-  low32 \offset
-  plus(\parent,\offset)
-.endm
-.macro view_units parent,offset
-  ld(\parent,\parent,STR_RIGHT)
-#ifdef __aarch64__
-  ubfx \offset,\offset,32,31
-  add \parent,\parent,\offset,lsl 1
-#else
-  shl \offset,1
-  shr \offset,33
-  lea \parent,[\parent+\offset*2]
-#endif
-.endm
 // Decode a link of a buffer's view list. Zero ends the list.
 .macro view_link reg,tmp
 #ifdef __aarch64__
@@ -787,28 +778,7 @@
   minus(B,1)
   cmp B,0
   ne 990b
-  imm(A,STRING_LENGTHS)
-  plus(A,S)
-  imm(B,32)
-990:
-  st(C,A,0)
-  plus(A,16)
-  minus(B,1)
-  cmp B,0
-  ne 990b
-  imm(A,SHORT_VIEWS)
-  plus(A,S)
-  imm(B,8)
-990:
-  st(C,A,0)
-  plus(A,64)
-  minus(B,1)
-  cmp B,0
-  ne 990b
-  st(C,S,VIEW_SOURCE)
-  st(C,S,GROW_NODE)
-  st(C,S,GROW_DATA)
-  st(C,S,GROW_LAST)
+  st(C,S,GROW_TOP)
   .irp row,0,16,32,48
     st(C,S,SCAN_TIMES+\row)
   .endr
@@ -821,7 +791,6 @@
   minus(B,1)
   cmp B,0
   ne 990b
-  st(C,S,APPEND_RETRY)
 .endm
 
 // Reset the linear heap to REG unless REG points into the pool.
@@ -1041,4 +1010,94 @@
   minus(B,STUB_SIZE)
   jump 988b
 989:
+.endm
+// Make a string of the raw text REG, which can be anywhere. Uses the frame.
+.macro text_value reg,maker=Lcopy_cstring
+.ifnc \reg,A
+  keep(A,A)
+  mov A,\reg
+  invoke(\maker)
+  mov \reg,A
+  ld(A,SP,0)
+  plus(SP,16)
+.else
+  invoke(\maker)
+.endif
+.endm
+// The same for the name of a property or a function.
+.macro key_value reg
+  text_value \reg,Lkey_value
+.endm
+// Set OUT to the UTF-16 units that start in the 16 bytes of WTF-8 text
+// in the first vector register. unit_masks sets up two others.
+.macro unit_masks
+#ifdef __aarch64__
+  movi v2.16b,0xbf
+  movi v3.16b,0xf0
+#else
+  pcmpeqb xmm2,xmm2
+  movdqa xmm3,xmm2
+  movdqa xmm1,xmm2
+  psrlw xmm2,15
+  psllw xmm2,6
+  packuswb xmm2,xmm2
+  pxor xmm2,xmm1
+  psrlw xmm3,12
+  packuswb xmm3,xmm3
+  pxor xmm3,xmm1
+#endif
+.endm
+.macro count_units out
+#ifdef __aarch64__
+  // Each match is -1.
+  cmgt v1.16b,v0.16b,v2.16b
+  cmhs v0.16b,v0.16b,v3.16b
+  add v0.16b,v0.16b,v1.16b
+  neg v0.16b,v0.16b
+  addv b0,v0.16b
+  fmov \out,d0
+#else
+  movdqa xmm1,xmm0
+  pcmpgtb xmm1,xmm2
+  movdqa xmm4,xmm0
+  pmaxub xmm4,xmm3
+  pcmpeqb xmm4,xmm0
+  paddb xmm1,xmm4
+  pxor xmm4,xmm4
+  psubb xmm4,xmm1
+  pxor xmm1,xmm1
+  psadbw xmm4,xmm1
+  pshufd xmm1,xmm4,0x4e
+  paddd xmm1,xmm4
+  movq \out,xmm1
+#endif
+.endm
+
+// Turn a small unsigned integer into a number. Clobbers: d0
+.macro number_value reg
+#ifdef __aarch64__
+  ucvtf d0,\reg
+  fmov \reg,d0
+#else
+  cvtsi2sd xmm0,\reg
+  movq \reg,xmm0
+#endif
+.endm
+// The number of units that COUNTS has.
+.macro text_units dst,counts
+#ifdef __aarch64__
+  ubfx \dst,\counts,32,29
+#else
+  mov \dst,\counts
+  shl \dst,3
+  shr \dst,35
+#endif
+.endm
+// Go to LABEL unless COUNTS are those of ASCII text. Clobbers: TMP
+.macro text_wide counts,tmp,label
+  mov \tmp,\counts
+  shrq(\tmp,32)
+  xorq(\tmp,\counts)
+  low32 \tmp
+  jnz(\tmp,\label)
 .endm

@@ -1,12 +1,12 @@
-Ldecorator_kind: .asciz "kind"
-Ldecorator_static: .asciz "static"
-Ldecorator_private: .asciz "private"
-Ldecorator_access: .asciz "access"
-Ldecorator_has: .asciz "has"
-Ldecorator_get: .asciz "get"
-Ldecorator_set: .asciz "set"
-Ldecorator_init: .asciz "addInitializer"
-Ldecorator_first: .asciz "init"
+  js_text Ldecorator_kind,"kind"
+  js_text Ldecorator_static,"static"
+  js_text Ldecorator_private,"private"
+  js_text Ldecorator_access,"access"
+  js_text Ldecorator_has,"has"
+  js_text Ldecorator_get,"get"
+  js_text Ldecorator_set,"set"
+  js_text Ldecorator_init,"addInitializer"
+  js_text Ldecorator_first,"init"
 Ldecorator_types:
   .asciz "method"
   .zero 9
@@ -119,8 +119,7 @@ Ldecorate_next:
   shlq(A,4)
   addr(B,Ldecorator_types)
   plus(A,B)
-  imm(B,StrTag)
-  bits(A,B)
+  key_value A
   addr(B,Ldecorator_kind)
   invoke(Ladd_property)
   ld(A,R,16)

@@ -22,8 +22,7 @@ Lintl_option_value:
   eq Lthrow_to_object
   mov A,R
   plus(A,8)
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   imm(C,At)
   invoke(Lbinary)
   imm(B,Tag)
@@ -66,13 +65,13 @@ Lintl_option_value:
   eq Lthrow_option
   byte(d,R,6)
   cmp D,7
-  ne Lreturn_string
+  ne Lreturn_text
   byte(d,A,0)
   cmp D,116
   eq Lintl_option_default
   cmp D,102
   eq Lintl_option_default
-  jump Lreturn_string
+  jump Lreturn_text
 
 Lintl_option_default:
   byte(d,R,6)
@@ -128,7 +127,7 @@ Lintl_option_default:
   addr(B,Lintl_values_calendar)
   invoke(Lintl_member)
   cmp A,0
-  ne Lreturn_string
+  ne Lreturn_text
   imm(D,3)
 1:
 3:
@@ -141,7 +140,7 @@ Lintl_option_static:
   cmp D,1
   eq Lreturn_false
   cmp D,2
-  ne Lreturn_string
+  ne Lreturn_text
   mov A,B
   minus(A,48)
   invoke(Ldate_number)
@@ -254,14 +253,14 @@ Lintl_option_type:
   invoke(Lintl_member)
   cmp A,0
   eq Lintl_option_default
-  jump Lreturn_string
+  jump Lreturn_text
 
 Lintl_option_unit:
   mov R,A
   addr(B,Lintl_values_unit)
   invoke(Lintl_member)
   cmp A,0
-  ne Lreturn_string
+  ne Lreturn_text
   mov C,R
 1:
   byte(d,C,0)
@@ -299,7 +298,7 @@ Lintl_option_unit:
   cmp A,0
   eq Lthrow_option
   mov A,R
-  jump Lreturn_string
+  jump Lreturn_text
 
 Lintl_option_zone:
   mov R,A
@@ -333,8 +332,7 @@ Lintl_set_zone:
   imm(B,1)
   st(B,R,480)
   plus(R,INTL_SIZE-48-TEMPORAL_ZONE)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   invoke(Ltemporal_zone)
   ld(A,R,TEMPORAL_ZONE)
   leave

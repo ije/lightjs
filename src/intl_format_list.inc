@@ -526,10 +526,10 @@ Lintl_list_literals:
   .asciz " ne-"
   .asciz ", ne-"
 .p2align 2
-Lintl_element: .asciz "element"
-Lintl_list_e: .asciz " e "
-Lintl_list_u: .asciz " u "
-Lintl_list_vav: .asciz " ו"
+  js_text Lintl_element,"element"
+  js_text Lintl_list_e," e "
+  js_text Lintl_list_u," u "
+  js_text Lintl_list_vav," ו",2
 .p2align 2
 
 Lintl_format_list:

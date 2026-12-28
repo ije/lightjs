@@ -1,10 +1,10 @@
-Ljson_key: .asciz "JSON"
-Ljson_parse_key: .asciz "parse"
-Ljson_stringify_key: .asciz "stringify"
-Ljson_raw_key: .asciz "rawJSON"
-Ljson_is_raw_key: .asciz "isRawJSON"
-Ljson_to_key: .asciz "toJSON"
-Ljson_source_key: .asciz "source"
+  js_text Ljson_key,"JSON"
+  js_text Ljson_parse_key,"parse"
+  js_text Ljson_stringify_key,"stringify"
+  js_text Ljson_raw_key,"rawJSON"
+  js_text Ljson_is_raw_key,"isRawJSON"
+  js_text Ljson_to_key,"toJSON"
+  js_text Ljson_source_key,"source"
 .p2align 2
 
 Ljson_object:

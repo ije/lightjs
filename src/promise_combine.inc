@@ -1,10 +1,10 @@
 // Promise.all, allSettled, any and race.
 
-Lstatus_key: .asciz "status"
-Lreason_key: .asciz "reason"
-Lerrors_key: .asciz "errors"
-Lfulfilled: .asciz "fulfilled"
-Lrejected: .asciz "rejected"
+  js_text Lstatus_key,"status"
+  js_text Lreason_key,"reason"
+  js_text Lerrors_key,"errors"
+  js_text Lfulfilled,"fulfilled"
+  js_text Lrejected,"rejected"
 .p2align 2
 
 // One extra count keeps synchronous thenables from finishing before iteration.

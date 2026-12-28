@@ -12,10 +12,10 @@ Literation_rethrow:
   take(A,B)
   jump Lraise
 
-Literation_async: .asciz "async"
-Literation_next_key: .asciz "next"
-Literation_done_key: .asciz "done"
-Literation_return_key: .asciz "return"
+  js_text Literation_async,"async"
+  js_text Literation_next_key,"next"
+  js_text Literation_done_key,"done"
+  js_text Literation_return_key,"return"
 .p2align 2
 
 // Record layout: cursor, cached next method, source or iterator, kind.

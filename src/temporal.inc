@@ -36,8 +36,7 @@ Ltemporal_object:
 
 Ltemporal_tag:
   entry
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   keep(A,C)
   literal Tag+ToStringTagSymbol
   mov B,A
@@ -283,7 +282,8 @@ Ltemporal_method:
   cmp B,TmCalendarId
   ne 3f
   ld(A,R,TEMPORAL_CAL)
-  leave
+  untag A
+  jump Lreturn_text
 3:
   cmp B,TmSign
   ne 4f

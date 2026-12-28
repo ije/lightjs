@@ -232,9 +232,11 @@ Linterp_string_method:
   ascii_text T,F,E,Linterp_call_slow
   cmp F,16
   b.HS Linterp_call_slow
-  and B,A,0xffffffffffff
-  tbz A,47,2f
   and B,A,0x7fffffffffff
+  ldur wh,[B,STR_COUNTS]
+  cmp H,F
+  b.LO Linterp_call_slow
+  tbz A,47,2f
   ldr B,[B,STR_DATA]
   cbz B,Linterp_call_slow
 2:
@@ -262,13 +264,17 @@ Linterp_string_method:
   sub x16,x13,4 // slice, substring
   cmp x16,1
   b.HI Linterp_call_slow
-  // Copy less than 32 characters of flat ASCII text to a new cell.
+  // Slice ASCII text.
   ldr T,[x11,FRAME_THIS]
-  rope_test T,x16
+  mov x16,StrTag>>48&65535
+  cmp x16,T,lsr 48
   b.NE Linterp_call_slow
-  and T,T,0x7fffffffffff
-  ldp F,E,[T,STR_COUNTS]
+  and E,T,0x7fffffffffff
+  ldur F,[E,STR_COUNTS]
+  tbz T,47,3f
+  ldr E,[E,STR_DATA]
   cbz E,Linterp_call_slow
+3:
   ldp d1,d0,[x11,-16]
   fcvtzu wa,d0
   fcvtzu wh,d1
@@ -277,26 +283,16 @@ Linterp_string_method:
   fcmp d0,d2
   fccmp d1,d3,0,EQ
   b.NE Linterp_call_slow
-  // One byte per character
-  lsl G,F,3
-  lsr G,G,35
+  text_units G,F
   cmp G,wf,uxtw
   ccmp A,H,2,EQ
   ccmp H,G,2,LS
   b.HI Linterp_call_slow
   sub H,H,A
-  add E,E,A
-  and x16,E,4095
-  cmp x16,4096-32
-  ccmp H,31,2,LS
-  b.HI Linterp_call_slow
-  mov B,32
-  reserve_cell Linterp_call_slow
-  ldp q0,q1,[E]
-  stp q0,q1,[C]
-  strb wzr,[C,H]
-  mov x16,StrTag
-  orr A,C,x16
+  add A,A,E
+  orr B,H,H,lsl 32
+  interp_save
+  bl Ltext_view
   b Linterp_native_result
 1:
   ldr T,[x11,FRAME_THIS]
@@ -447,15 +443,20 @@ Linterp_from_chars:
   tst E,0xff00
   b.NE 2f
   and E,E,255
-  ldr we,[F,E,lsl 2]
+  add x16,F,E,lsl CHAR_SHIFT
+  ldr we,[x16]
   str we,[D],1
   cmp E,256
   cinc D,D,HS
   subs G,G,1
   b.NE 1b
-  mov B,32
+  mov H,sp
+  sub E,D,H
+  orr E,E,x10,lsl 32
+  mov B,40
   reserve_cell 2f
   ldp q0,q1,[sp],32
+  str E,[C],STR_HEAD
   stp q0,q1,[C]
   mov A,StrTag
   orr A,A,C
@@ -667,171 +668,61 @@ Linterp_splice:
 // The immutable Latin-1 cells have room for the encoded character
 // and its terminator. Check the open buffer before writing either.
 .macro interp_append_byte prefix,ptr,top,tmp,word,miss,second
-  ldr \top,[S,APPEND_TOP]
+  and \top,\prefix,0xffffffffffff
+  ldur \word,[\top,STR_COUNTS]
+  add \top,\top,\tmp
   ldr \tmp,[S,APPEND_END]
-.ifb \second
-  sub \tmp,\tmp,3
-.else
-  sub \tmp,\tmp,5
-.endif
-  cmp \top,\tmp
-  // A negative limit marks an external buffer or a cached view.
-  b.GT \miss
+  sub \tmp,\tmp,\top
+  // Two characters can have four bytes and write six.
+  cmp \tmp,8
+  b.LT \miss
   ldr \word,[\ptr]
-  stur \word,[\top,-1]
+  str \word,[\top],1
   tst \word,128
-  add \top,\top,1
   cinc \top,\top,NE
 .ifnb \second
   ldr \word,[\second]
-  stur \word,[\top,-1]
+  str \word,[\top],1
   tst \word,128
-  add \top,\top,1
   cinc \top,\top,NE
 .endif
-  str \top,[S,APPEND_TOP]
-  ldr \tmp,[S,LENGTH_SOURCE]
-  cmp \tmp,\prefix
-  b.NE 9910f
-  ldr \tmp,[S,LENGTH_UNITS]
-.ifb \second
-  add \tmp,\tmp,1
-.else
+  and \ptr,\prefix,0xffffffffffff
+  sub \top,\top,\ptr
+  ldr \tmp,[\ptr,STR_COUNTS]
+  lsr \tmp,\tmp,32
+  // The text does not end with a high surrogate now.
+  and \tmp,\tmp,~(1<<29)
+.ifnb \second
   add \tmp,\tmp,2
+.else
+  add \tmp,\tmp,1
 .endif
-  str \tmp,[S,LENGTH_UNITS]
-9910:
+  orr \tmp,\top,\tmp,lsl 32
+  str \tmp,[\ptr,STR_COUNTS]
 .endm
 
-// The active view already establishes the string tag. Zero is an empty cache.
-.macro interp_view_code src,index,word,count,base,miss,oob
-  ldr \count,[S,VIEW_SOURCE]
-  cbz \src,\miss
-  cmp \count,\src
-  b.NE \miss
-  ldr \count,[S,VIEW_UNITS]
-  ldr \base,[S,LENGTH_DATA]
-  cmp \index,\count
-  b.HS \oob
-  ldrh \word,[\base,\index,lsl 1]
-.endm
-
-// A flat string or the cached flat copy of a rope. Return the UTF-16
-// unit and LO on success. HS includes a cache miss or invalid index.
-.macro interp_char_code src,index,word,tmp,count,base,lead,miss=997f,checked
-.ifb \checked
-  interp_view_code \src,\index,\word,\count,\base,9900f,998f
-  b 998f
-9900:
-.endif
-  lsr \tmp,\src,48
-  mov \count,0xfffa
-  cmp \tmp,\count
-  b.NE 997f
-  tbz \src,47,994f
-  and \src,\src,0x7fffffffffff
-  ldr \tmp,[\src,STR_LEFT]
-  cbnz \tmp,993f
-  ldr \tmp,[\src,STR_COUNTS]
-  ubfx \count,\tmp,32,29
-  ldr \base,[\src,STR_RIGHT]
-  cbnz \base,995f
-  and \tmp,\tmp,0xffffffff
-  cmp \count,\tmp
-  b.NE 9915f
-  cmp \index,\count
-  b.HS 998f
-  ldr \base,[\src,STR_DATA]
-  ldrb \word,[\base,\index]
-  b 998f
-993:
-  // A rope or view can keep both its flat bytes and its UTF-16 units.
-  // A rope joining split surrogates must use its normalized flat copy.
-  ldr \tmp,[\src,STR_COUNTS]
-  tbnz \tmp,63,9916f
-  ubfx \count,\tmp,32,29
-9915:
-  cmp \index,\count
-  b.HS 998f
-  orr \src,\src,0x800000000000
-  b \miss
-9916:
-  ldr \src,[\src,STR_DATA]
-  cbz \src,997f
-  mov \tmp,StrTag
-  orr \src,\src,\tmp
-994:
-  ldr \tmp,[S,UNITS_SOURCE]
-  ldr \count,[S,UNITS_COUNT]
-  ldr \base,[S,UNITS_DATA]
-  cmp \tmp,\src
-  b.EQ 995f
-  and \src,\src,0xffffffffffff
-  ldr \tmp,[S,ASCII_BASE]
-  ldr \count,[S,ASCII_COUNT]
-  cmp \tmp,\src
-  b.EQ 992f
-  // Short raw strings can be indexed up to the first non-ASCII byte.
-  and \tmp,\src,4095
-  cmp \tmp,4064
-  mov \count,0
-  b.HI 9911f
-  ldr q31,[\src]
-  cmle v31.16b,v31.16b,0
-  shrn v31.8b,v31.8h,4
-  fmov \tmp,d31
-  cmp \index,16
-  b.LO 9910f
-  cbnz \tmp,9910f
-  ldr q31,[\src,16]
-  cmle v31.16b,v31.16b,0
-  shrn v31.8b,v31.8h,4
-  fmov \tmp,d31
-  mov \count,16
-9910:
-  rbit \tmp,\tmp
-  clz \tmp,\tmp
-  add \count,\count,\tmp,lsr 2
-992:
-  cmp \index,\count
-  b.HS 9911f
-  ldrb \word,[\src,\index]
-  b 998f
-  // Continue a short raw prefix through one- and two-byte sequences.
-  // A two-byte NUL represents a real UTF-16 unit.
-9911:
-  cmp \index,32
-  b.HS \miss
-  add \base,\src,\count
-  sub \tmp,\index,\count
-9912:
-  ldrb \lead,[\base],1
-  cbz \count,997f
-  cmp \count,224
-  b.HS \miss
-  cmp \count,128
-  cbz \tmp,9913f
-  cinc \base,\base,HS
-  sub \tmp,\tmp,1
-  b 9912b
-9913:
-  b.HS 9914f
-  mov \word,\lead
-  b 998f
-9914:
-  and \count,\count,31
-  ldrb \word,[\base]
-  and \word,\word,63
-  orr \word,\word,\lead,lsl 6
-  cmn xzr,xzr
-  b 998f
-995:
-  cmp \index,\count
-  b.HS 998f
-  ldrh \word,[\base,\index,lsl 1]
-  b 998f
+// Read a unit of ASCII text. LO on success, HS if the receiver is no string or
+// the index is out of range. Other strings go to MISS with SRC unchanged.
+.macro interp_char_code src,index,word,tmp,count,base,miss
+  // The tag and bit 47 are -12 or -11.
+  asr \tmp,\src,47
+  add \tmp,\tmp,12
+  cmp \tmp,1
+  b.HI 998f
+  and \base,\src,0x7fffffffffff
+  ldur \count,[\base,STR_COUNTS]
+  cbz \tmp,997f
+  ldr \base,[\base,STR_DATA]
+  cbz \base,\miss
 997:
-  cmp xzr,xzr
+  text_units \tmp,\count
+  cmp \index,\tmp
+  b.HS 998f
+  eor \count,\count,\count,lsr 32
+  tst \count,0xffffffff
+  b.NE \miss
+  ldrb \word,[\base,\index]
+  cmn xzr,xzr
 998:
 .endm
 

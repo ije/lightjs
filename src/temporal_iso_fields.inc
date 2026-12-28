@@ -5,10 +5,10 @@ Ltemporal_fields:
 Lduration_fields:
   .byte TmDays,TmHours,TmMicroseconds,TmMilliseconds,TmMinutes
   .byte TmMonths,TmNanoseconds,TmSeconds,TmWeeks,TmYears,0
-Lcalendar_prop: .asciz "calendar"
-Lzone_prop: .asciz "timeZone"
-Loverflow_prop: .asciz "overflow"
-Lconstrain_option: .asciz "constrain"
+  js_text Lcalendar_prop,"calendar"
+  js_text Lzone_prop,"timeZone"
+  js_text Loverflow_prop,"overflow"
+  js_text Lconstrain_option,"constrain"
 Ltime_max: .byte 23,59,59
 .p2align 2
 
@@ -336,8 +336,7 @@ Ltemporal_next_field:
   ne Ltemporal_next_field
   addr(A,Lzone_prop)
 1:
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   ld(B,SP,0)
   keep(G,H)
   imm(C,At)

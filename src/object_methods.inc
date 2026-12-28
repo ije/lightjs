@@ -70,8 +70,7 @@ Lobject_methods:
   record_cell C,ARR_HEADER+16
   st(H,C,ARR_HEADER+8)
   ld(H,E,0)
-  imm(T,StrTag)
-  bits(H,T)
+  key_value H
   st(H,C,ARR_HEADER)
   imm(H,2)
   st(H,C,ARR_LENGTH)
@@ -316,8 +315,7 @@ Lcopy_own:
   mov C,A
   shrq(C,48)
   jnz(C,11f)
-  imm(C,StrTag)
-  bits(A,C)
+  key_value A
 11:
   plus(B,8)
   keep(B,D)

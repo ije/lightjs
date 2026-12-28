@@ -231,21 +231,18 @@ Lstack_lines:
   system(js_stack_text)
   mov R,A
   mov B,A
-  plus(B,1)
-  // A smaller block would stay in the linear heap for good.
-  cmp B,32
-  hs 1f
-  imm(B,32)
-1:
-  invoke(Lreserve)
+  mov C,A
+  invoke(Ltext_cell)
   mov D,R
   plus(D,1)
   take(B,A)
   mov R,C
   mov A,S
   system(js_stack_text)
-  imm(A,StrTag)
-  bits(A,R)
+  mov A,R
+  invoke(Ltext_seal)
+  imm(B,StrTag)
+  bits(A,B)
   leave
 
 // Find the error whose stack a value has or inherits.
@@ -528,21 +525,8 @@ Lstack_array:
 // Preserves: P, K, J, S, R
 Lstack_file:
   entry
-  mov R,A
-  system(strlen)
-  plus(A,1)
-  keep(A,A)
-  mov B,A
-  // A smaller block would stay in the linear heap for good.
-  cmp B,32
-  hs 1f
-  imm(B,32)
-1:
-  invoke(Lreserve)
-  mov A,C
-  take(C,D)
-  mov B,R
-  system(memcpy)
+  invoke(Lcopy_cstring)
+  untag A
   leave
 
 // Give a new SyntaxError the place in its source as the first frame.

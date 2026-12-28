@@ -84,8 +84,7 @@ Llocale_transformed:
   ld(A,SP,8)
   cmp A,0
   eq Llocale_tfields
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   imm(B,Tag)
   invoke(Llocale_new)
   untag A

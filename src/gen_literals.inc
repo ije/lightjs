@@ -306,8 +306,30 @@ Lgen_string:
   orr A,A,D
 1:
 #endif
-  imm(B,1)
-  jump Lstring_node
+  // One character shares its text with those of the runtime.
+  mov B,A
+  untag B
+  ld(C,B,STR_COUNTS)
+  shrq(C,32)
+  cmp C,1
+  ne 1f
+  byte(c,B,0)
+  cmp C,196
+  hs 1f
+  byte(d,B,1)
+  jz(D,2f)
+  mask(C,3)
+  shlq(C,6)
+  mask(D,63)
+  bits(C,D)
+2:
+  addr(A,Lbyte_strings)
+  shlq(C,CHAR_SHIFT)
+  plus(A,C)
+  imm(B,StrTag)
+  bits(A,B)
+1:
+  ret
 
 // Encode literal arrays in a single constant. A child array points to
 // another payload, so every execution still creates a fresh object.

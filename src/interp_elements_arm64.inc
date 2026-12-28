@@ -1,44 +1,4 @@
-// In-bounds read from a rope. Lstring_data sets EQ for one-byte data.
-Linterp_rope_char:
-  stp x17,x30,[sp,-16]!
-  // Read through a view without flattening or spilling the whole frame.
-  and x30,x16,0x7fffffffffff
-  ldr x30,[x30,STR_LEFT]
-  cmp x30,0
-  b.LE 3f
-  and x16,x16,0x7fffffffffff
-  ldr x17,[x16,STR_RIGHT]
-  tbnz x17,63,4f
-  ldr x17,[x16,STR_COUNTS]
-  eor x17,x17,x17,lsr 32
-  tst x17,0xffffffff
-  b.NE 5f
-  ldr w17,[x16,STR_RIGHT]
-  add x16,x30,x17
-  ldp x17,x30,[sp],16
-  ldrb w16,[x16,x17]
-  b 2f
-4:
-  view_units x30,x17
-  mov x16,x30
-  ldp x17,x30,[sp],16
-  b 1f
-5:
-  orr x16,x16,0x800000000000
-3:
-  mov x17,3
-  bl Lopt_stub_spill
-  ldp x17,x30,[sp],16
-  b.NE 1f
-  ldrb w16,[x16,x17]
-  b 2f
-1:
-  ldrh w16,[x16,x17,lsl 1]
-2:
-  cmn xzr,xzr
-  ret
-
-// x16 = raw array, allocation size or string header.
+// x16 = raw array, allocation size or tagged rope.
 // Spill the live registers of both JIT tiers, including the tag registers.
 
 #include "opt_stubs_arm64.inc"

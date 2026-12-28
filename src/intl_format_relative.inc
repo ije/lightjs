@@ -18,7 +18,7 @@ Lintl_rel_units:
   if_rel_unit quarter,7
   if_rel_unit year,8
   .byte 0
-Lintl_min2: .asciz "min2"
+  js_text Lintl_min2,"min2"
 .p2align 2
 
 Lintl_relative:
@@ -39,9 +39,11 @@ Lintl_relative:
   eq Lthrow_relative_unit
   byte(b,A,0)
   minus(B,1)
-  plus(A,1)
-  st(A,R,16)
   st(B,R,24)
+  plus(A,1)
+  text_value A
+  untag A
+  st(A,R,16)
   ld(A,R,0)
   imm(C,0x7ff0000000000000)
   cmp A,C

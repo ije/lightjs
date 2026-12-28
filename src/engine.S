@@ -13,6 +13,7 @@
 .text
 .p2align 4
 #include "js_macros.inc"
+Lengine_start:
 #include "runtime_callable.inc"
 #include "scope.inc"
 #include "js_compile.inc"
@@ -34,9 +35,9 @@
 #include "dynamic.inc"
 #include "calendar.inc"
 #include "scanner.inc"
+#include "text.inc"
 #include "string_append.inc"
 #include "string_join.inc"
-#include "string_grow.inc"
 #include "class.inc"
 #include "fuse.inc"
 #include "private.inc"
@@ -119,6 +120,8 @@ Lintl_file:
 #include "intl_english.inc"
 Lintl_file_end:
 #endif
+
+Lengine_end:
 
 #ifdef __ELF__
 .section .note.GNU-stack,"",%progbits

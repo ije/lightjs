@@ -1,6 +1,6 @@
 // DOMException carries two strings. Its legacy code depends on the name.
 
-Ldom_code_key: .asciz "code"
+  js_text Ldom_code_key,"code"
 Ldom_codes:
   .asciz "INDEX_SIZE_ERR","IndexSizeError"
   .asciz "DOMSTRING_SIZE_ERR",""
@@ -43,8 +43,8 @@ Ldom_proto:
   st(D,C,PROTO)
   proto_method Lconstructor_key,DomException
   take(G,H)
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   tagged B,ToStringTagSymbol
   invoke(Ladd_property)
   imm(E,CONFIG)

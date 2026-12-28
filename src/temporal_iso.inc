@@ -270,7 +270,7 @@ Liso_end:
   imm(C,0)
   put(c,E,0)
   take(A,B)
-  jump Lreturn_string
+  jump Lreturn_text
 
 Liso_fraction:
   entry
@@ -398,7 +398,7 @@ Ltemporal_input:
   invoke(Ltemporal_from_options)
   leave
 
-Ltemporal_disambiguation: .asciz "disambiguation"
+  js_text Ltemporal_disambiguation,"disambiguation"
 Ltemporal_disambiguations: .asciz "compatible","earlier","later","reject",""
 Ltemporal_offsets: .asciz "reject","prefer","use","ignore",""
 .p2align 2

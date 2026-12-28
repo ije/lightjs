@@ -70,9 +70,9 @@ Lintl_ops:
   intl_op 0,1,0,"[Symbol.iterator]"
   intl_op 0,1,0,"next"
 Lintl_end:
-Lintl_key: .asciz "Intl"
-Lintl_legacy: .asciz "IntlLegacyConstructedSymbol"
-Lintl_default: .asciz "en-US"
+  js_text Lintl_key,"Intl"
+  js_text Lintl_legacy,"IntlLegacyConstructedSymbol"
+  js_text Lintl_default,"en-US"
 .p2align 2
 
 Lintl_object:
@@ -542,8 +542,8 @@ Lintl_strings:
   byte(a,G,0)
   cmp A,0
   eq 2f
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  text_value A
   mov B,R
   imm(C,91)
   keep(G,R)

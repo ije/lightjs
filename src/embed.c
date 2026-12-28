@@ -85,6 +85,8 @@ extern ENGINE_ABI void js_switch(void **, void *, void (ENGINE_ABI *)(void *), v
 #define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
 ROUTINE(flat);
 ROUTINE(alloc);
+ROUTINE(seal);
+ROUTINE(copy);
 ROUTINE(call);
 ROUTINE(eval);
 ROUTINE(frame);
@@ -109,6 +111,11 @@ ROUTINE(collect);
 ROUTINE(cancel);
 ROUTINE(install);
 #define ENGINE(s, name, a, b) js_engine(s, js_op_##name, a, b, 0)
+// A constant string with its counts before the text.
+#define STRING(text) ({ \
+  static const struct { uint32_t bytes, units; char data[sizeof text]; } string = {sizeof text - 1, sizeof text - 1, text}; \
+  StrTag | (uintptr_t)string.data; \
+})
 
 static struct host *host_of(ljs_script *s) {
   return (struct host *)WORD(ROOT(s), HOST_STATE);
@@ -174,13 +181,13 @@ static uint64_t text(ljs_script *s, const char *data, size_t length, int strict)
   int broken = 0;
   size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length, &broken) : length;
   if (strict && broken) return Tag;
-  if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
-  char *out = (char *)ENGINE(s, alloc, size + 1, 0);
+  if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
+  char *out = (char *)ENGINE(s, alloc, size + 9, 0) + 8;
   // Each U+0000 makes the text longer.
   if (size == length && !broken) memcpy(out, data, length);
   else js_text_copy(out, data, length, NULL);
   out[size] = 0;
-  return StrTag | (uintptr_t)out;
+  return ENGINE(s, seal, (uintptr_t)out, 0);
 }
 
 // Walk the external values and give the ones after the first SKIP back to the
@@ -285,7 +292,7 @@ static uint64_t to_script(ljs_script *s, const ljs_value *v) {
       char *buffer = POINTER(value);
       if (v->length) {
         uintptr_t *map = v->length > BUFFER_MAX ? NULL : js_wasm_alloc(s, 16, MAP_EXTERNAL, v->length);
-        if (!map) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+        if (!map) ENGINE(s, raise, STRING(""), RangeErr);
         host_of(s)->taken++;
         map[1] = (uintptr_t)v->data;
         js_buffer_lend(buffer, map);
@@ -331,7 +338,7 @@ static void convert(ljs_script *s, const ljs_value *values, size_t count, uint64
   long status = js_enter(s, convert_all, &c);
   if (!status) return;
   give_back(s, values, count, h->taken);
-  if (status != LJS_THROWN) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+  if (status != LJS_THROWN) ENGINE(s, raise, STRING(""), RangeErr);
   uint64_t error = WORD(s, HOST_ERROR);
   WORD(s, HOST_ERROR) = 0;
   ENGINE(s, throw, error, 0);
@@ -398,7 +405,7 @@ static ENGINE_ABI long describe(ljs_script *s, void *error) {
   uint64_t message = ENGINE(s, flat, ENGINE(s, string, value, 0), 0);
   WORD(s, HOST_VALUE) = message;
   if (value < ArrTag) return LJS_OK;
-  uint64_t stack = ENGINE(s, get, StrTag | (uintptr_t)"stack", value);
+  uint64_t stack = ENGINE(s, get, STRING("stack"), value);
   if (!is_string(stack)) return LJS_OK;
   stack = ENGINE(s, flat, stack, 0);
   size_t length = strlen(POINTER(message));
@@ -407,10 +414,10 @@ static ENGINE_ABI long describe(ljs_script *s, void *error) {
   if (!strncmp(POINTER(stack), POINTER(message), length)) WORD(s, HOST_VALUE) = stack;
   else if (lines) {
     size_t size = strlen(lines) + 1;
-    char *out = (char *)ENGINE(s, alloc, length + size, 0);
+    char *out = (char *)ENGINE(s, alloc, length + size + 8, 0) + 8;
     memcpy(out, POINTER(message), length);
     memcpy(out + length, lines, size);
-    WORD(s, HOST_VALUE) = StrTag | (uintptr_t)out;
+    WORD(s, HOST_VALUE) = ENGINE(s, seal, (uintptr_t)out, 0);
   }
   return LJS_OK;
 }
@@ -423,7 +430,7 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
   if (!c->text) {
     pair[0] = c->value;
     pair[1] = Tag;
-    if (!ENGINE(s, callable, c->value, 0)) ENGINE(s, raise, StrTag | (uintptr_t)"not a function", TypeErr);
+    if (!ENGINE(s, callable, c->value, 0)) ENGINE(s, raise, STRING("not a function"), TypeErr);
     WORD(s, HOST_VALUE) = ENGINE(s, call, c->length, (uintptr_t)slots);
     return LJS_OK;
   }
@@ -437,9 +444,9 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
     if (end) name = end + 1;
   } while (end && f != Tag && f != Tag + 1);
   if (end || !ENGINE(s, callable, f, 0)) {
-    char *message = (char *)ENGINE(s, alloc, strlen(path) + 20, 0);
+    char *message = (char *)ENGINE(s, alloc, strlen(path) + 28, 0) + 8;
     strcat(strcpy(message, path), " is not a function");
-    ENGINE(s, raise, StrTag | (uintptr_t)message, TypeErr);
+    ENGINE(s, raise, ENGINE(s, seal, (uintptr_t)message, 0), TypeErr);
   }
   pair[0] = f;
   pair[1] = strchr(path, '.') ? receiver : Tag;
@@ -556,7 +563,7 @@ static ENGINE_ABI long begin(ljs_script *s, void *data) {
 static ENGINE_ABI long reject(ljs_script *s, void *promise) {
   uint64_t slots[6] = {0};
   uintptr_t p = *(uintptr_t *)promise;
-  slots[4] = ENGINE(s, get, StrTag | (uintptr_t)"__ljsUnhandledRejection", ObjTag | ((uintptr_t)s + GLOBAL_THIS));
+  slots[4] = ENGINE(s, get, STRING("__ljsUnhandledRejection"), ObjTag | ((uintptr_t)s + GLOBAL_THIS));
   if (!ENGINE(s, callable, slots[4], 0)) return LJS_OK;
   slots[5] = Tag;
   slots[2] = WORD(p, PROMISE_VALUE);
@@ -572,7 +579,7 @@ static void note(ljs_script *s, long status, long *first, uint64_t *value) {
   if (status != LJS_THROWN) return;
   uint64_t error = WORD(s, HOST_ERROR);
   WORD(s, HOST_ERROR) = 0;
-  *value = js_enter(s, describe, &error) ? StrTag | (uintptr_t)"uncaught exception" : WORD(s, HOST_VALUE);
+  *value = js_enter(s, describe, &error) ? STRING("uncaught exception") : WORD(s, HOST_VALUE);
 }
 
 // Run microtasks and report rejections until there are none left.
@@ -714,7 +721,7 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   ljs_value few[8], *args = few;
   if (count > sizeof few / sizeof *few) {
     struct block *b = new_block(&frame.blocks, count);
-    if (!b) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+    if (!b) ENGINE(s, raise, STRING(""), RangeErr);
     args = b->values;
   }
   size_t budget = MAX_VALUES;

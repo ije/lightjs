@@ -260,6 +260,5 @@ Lintl_plural_result:
   shlq(H,3)
   addr(A,Lintl_plural_names)
   plus(A,H)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   jump Lintl_result

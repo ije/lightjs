@@ -27,9 +27,9 @@ Ldate_init:
   st(E,D,24)
   leave
 
-Ldate_gmt: .asciz "toGMTString"
-Ldate_invalid_text: .asciz "Invalid Date"
-Ldate_iso_key: .asciz "toISOString"
+  js_text Ldate_gmt,"toGMTString"
+  js_text Ldate_invalid_text,"Invalid Date"
+  js_text Ldate_iso_key,"toISOString"
 .p2align 2
 
 Ldate_construct:

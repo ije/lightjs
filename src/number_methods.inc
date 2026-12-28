@@ -1,10 +1,10 @@
 // Use the shortest decimal for omitted precision. For explicit precision,
 // 800 significant digits cover every binary64 value exactly, including
 // subnormals. Round the magnitude once, with ties away from zero.
-Lfixed_key: .asciz "toFixed"
-Lprecision_key: .asciz "toPrecision"
-Lexponential_key: .asciz "toExponential"
-Lexact_digits: .asciz "%.800e"
+  js_text Lfixed_key,"toFixed"
+  js_text Lprecision_key,"toPrecision"
+  js_text Lexponential_key,"toExponential"
+  js_text Lexact_digits,"%.800e"
 .p2align 3
 Lfixed_limit: .quad 0x444b1ae4d6e2ef50
 

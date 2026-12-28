@@ -7,25 +7,25 @@ Lintl_ymd_regions: .asciz "CA","JP","KR","CN","SE","LT","HU","TW",""
 Lintl_mdy_regions: .asciz "US","PH","FM","PW",""
 Lintl_pad_regions: .asciz "GB","FR","BR","PT","CA","IT","SE",""
 Lintl_dot_regions: .asciz "DE","AT","CH","PL","RU","FI",""
-Lintl_slash: .asciz "/"
-Lintl_colon: .asciz ":"
-Lintl_am: .asciz "AM"
-Lintl_pm: .asciz "PM"
-Lintl_morning: .asciz "in the morning"
-Lintl_noon: .asciz "noon"
-Lintl_noon_short: .asciz "n"
-Lintl_afternoon: .asciz "in the afternoon"
-Lintl_evening: .asciz "in the evening"
-Lintl_night: .asciz "at night"
+  js_text Lintl_slash,"/"
+  js_text Lintl_colon,":"
+  js_text Lintl_am,"AM"
+  js_text Lintl_pm,"PM"
+  js_text Lintl_morning,"in the morning"
+  js_text Lintl_noon,"noon"
+  js_text Lintl_noon_short,"n"
+  js_text Lintl_afternoon,"in the afternoon"
+  js_text Lintl_evening,"in the evening"
+  js_text Lintl_night,"at night"
 Lintl_era_names:
   .asciz "be","BE","ce","AD","bce","BC","roc","Minguo","broc","Before R.O.C."
   .asciz "aa","AA","am","AM","ah","AH","bh","BH","ap","AP","shaka","Śaka"
   .asciz "meiji","Meiji","taisho","Taishō","showa","Shōwa","heisei","Heisei","reiwa","Reiwa",""
-Lintl_related_year: .asciz "relatedYear"
-Lintl_year_name: .asciz "yearName"
-Lintl_year_mark: .asciz "年"
-Lintl_ad: .asciz "AD"
-Lintl_bc: .asciz "BC"
+  js_text Lintl_related_year,"relatedYear"
+  js_text Lintl_year_name,"yearName"
+  js_text Lintl_year_mark,"年",1
+  js_text Lintl_ad,"AD"
+  js_text Lintl_bc,"BC"
 .macro if_word word
   .asciz "\word"
   .p2align 4
@@ -201,20 +201,21 @@ Lintl_de_short_days:
   if_word Do.
   if_word Fr.
   if_word Sa.
-Lintl_fields:
-  if_word weekday
-  if_word era
-  if_word year
-  if_word month
-  if_word day
-  if_word dayPeriod
-  if_word hour
-  if_word minute
-  if_word second
-  if_word fractionalSecond
-  if_word timeZoneName
+.p2align 3
+.set Lintl_fields,.+STR_HEAD
+  js_text_row Lintl_fields_weekday,"weekday"
+  js_text_row Lintl_fields_era,"era"
+  js_text_row Lintl_fields_year,"year"
+  js_text_row Lintl_fields_month,"month"
+  js_text_row Lintl_fields_day,"day"
+  js_text_row Lintl_fields_dayPeriod,"dayPeriod"
+  js_text_row Lintl_fields_hour,"hour"
+  js_text_row Lintl_fields_minute,"minute"
+  js_text_row Lintl_fields_second,"second"
+  js_text_row Lintl_fields_fractionalSecond,"fractionalSecond"
+  js_text_row Lintl_fields_timeZoneName,"timeZoneName"
 
-Lintl_short: .asciz "short"
+  js_text Lintl_short,"short"
 // Fields in pattern order, from weekday to timeZoneName.
 Lintl_date_mask: .ascii "11111000000"
 Lintl_time_mask: .ascii "00000111110"

@@ -1,8 +1,8 @@
-Lintl_range_begin: .asciz "startRange"
-Lintl_range_end: .asciz "endRange"
-Lintl_shared: .asciz "shared"
-Lintl_source: .asciz "source"
-Lintl_dash: .asciz "–"
+  js_text Lintl_range_begin,"startRange"
+  js_text Lintl_range_end,"endRange"
+  js_text Lintl_shared,"shared"
+  js_text Lintl_source,"source"
+  js_text Lintl_dash,"–",1
 // The dash of ranges and the sign of equal endpoints by locale.
 Lintl_range_dashes:
   .asciz "bg"," – ","bs"," – ","ca","-","da","-","es","-","et","‒","eu","-","fil","-"
@@ -14,9 +14,9 @@ Lintl_range_signs:
   .asciz "be","≈","bs","≈","de","≈","dsb","≈","eo","≈","et","≈","fr-CA","≈","fr","≃"
   .asciz "hsb","≈","ja","約","ka","≈","lt","∼","mk","≈","nb","ca.","nn","≈","no","ca."
   .asciz "rm","≈","ru","≈","sq","≈","yo","dáàṣì",""
-Lintl_date_dash: .asciz " – "
-Lintl_approx: .asciz "~"
-Lintl_approx_type: .asciz "approximatelySign"
+  js_text Lintl_date_dash," – ",3
+  js_text Lintl_approx,"~"
+  js_text Lintl_approx_type,"approximatelySign"
 .p2align 2
 
 // An endpoint: its parts, the first ones before the number that are not of a unit,
@@ -217,11 +217,11 @@ Lintl_range_dates:
   ld(A,A,16)
   untag A
   imm(C,1)
-  addr(B,Lintl_fields+64)
+  addr(B,Lintl_fields_day)
   cmp A,B
   eq 3f
   imm(C,2)
-  addr(B,Lintl_fields+48)
+  addr(B,Lintl_fields_month)
   cmp A,B
   eq 3f
   imm(C,4)
@@ -655,7 +655,7 @@ Lintl_date_interval:
   ld(B,B,0)
   ld(B,B,16)
   untag B
-  addr(C,Lintl_fields+96)
+  addr(C,Lintl_fields_hour)
   cmp B,C
   ne 1f
   st(A,R,48)
@@ -692,12 +692,12 @@ Lintl_date_interval:
 2:
   imm(A,-1)
   invoke(Lintl_range_common)
-  addr(B,Lintl_fields+32)
+  addr(B,Lintl_fields_year)
   cmp A,B
   ne Lintl_interval_write
   imm(A,0)
   invoke(Lintl_range_common)
-  addr(B,Lintl_fields+48)
+  addr(B,Lintl_fields_month)
   cmp A,B
   ne Lintl_interval_tail
   imm(A,2)

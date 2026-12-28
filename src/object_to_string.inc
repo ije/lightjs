@@ -1,18 +1,18 @@
 // Object.prototype.toString.
 
-Larray_text: .asciz "[object Array]"
-Largs_text: .asciz "[object Arguments]"
-Lfn_text: .asciz "[object Function]"
-Lnumber_text: .asciz "[object Number]"
-Lstring_class_text: .asciz "[object String]"
-Lbool_text: .asciz "[object Boolean]"
-Lnull_text: .asciz "[object Null]"
-Lundefined_text: .asciz "[object Undefined]"
-Ldate_text: .asciz "[object Date]"
-Lregexp_tag: .asciz "[object RegExp]"
-Lerror_text: .asciz "[object Error]"
-Lclass_open: .asciz "[object "
-Lclass_close: .asciz "]"
+  js_text Larray_text,"[object Array]"
+  js_text Largs_text,"[object Arguments]"
+  js_text Lfn_text,"[object Function]"
+  js_text Lnumber_text,"[object Number]"
+  js_text Lstring_class_text,"[object String]"
+  js_text Lbool_text,"[object Boolean]"
+  js_text Lnull_text,"[object Null]"
+  js_text Lundefined_text,"[object Undefined]"
+  js_text Ldate_text,"[object Date]"
+  js_text Lregexp_tag,"[object RegExp]"
+  js_text Lerror_text,"[object Error]"
+  js_text Lclass_open,"[object "
+  js_text Lclass_close,"]"
 .p2align 2
 Lobject_text_method:
   imm(B,Tag)

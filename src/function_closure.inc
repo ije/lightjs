@@ -24,11 +24,11 @@ Lfunction_source:
   st(B,S,SOURCE_COPY)
   ret
 
-Lempty: .asciz ""
-Larguments_name: .asciz "arguments"
-Lcallee_name: .asciz "callee"
+  js_text Lempty,""
+  js_text Larguments_name,"arguments"
+  js_text Lcallee_name,"callee"
 Largument_keys: .asciz "0","1","2","3","4","5","6","7","8","9"
-Lname_key: .asciz "name"
+  js_text Lname_key,"name"
 .p2align 2
 
 // A new closure lists only this entry. It matches no key and stands for the
@@ -139,8 +139,13 @@ Lclosure_fill:
   ld(C,A,BOUND_NAME)
   jump 2f
 1:
-  imm(F,StrTag)
-  bits(C,F)
+  entry
+  key_value C
+#ifdef __aarch64__
+  take(R,x30)
+#else
+  pop R
+#endif
   formal_length D,A
 #ifdef __aarch64__
   ucvtf d0,D
@@ -230,9 +235,9 @@ Lclosure_expand:
   take(A,B)
   leave
 
-Lsymbol_iterator_name: .asciz "Symbol.iterator"
-Lsymbol_primitive_name: .asciz "Symbol.toPrimitive"
-Lsymbol_tag_name: .asciz "Symbol.toStringTag"
+  js_text Lsymbol_iterator_name,"Symbol.iterator"
+  js_text Lsymbol_primitive_name,"Symbol.toPrimitive"
+  js_text Lsymbol_tag_name,"Symbol.toStringTag"
 .p2align 2
 
 // Computed keys may change on every evaluation. Name the fresh closure,

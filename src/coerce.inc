@@ -1,10 +1,10 @@
-Lvalue_key: .asciz "valueOf"
-Lstring_key: .asciz "toString"
-Ljoin_key: .asciz "join"
-Lget_key: .asciz "get"
-Ldata_key: .asciz "value"
-Ldefault_hint: .asciz "default"
-Ltime_key: .asciz "getTime"
+  js_text Lvalue_key,"valueOf"
+  js_text Lstring_key,"toString"
+  js_text Ljoin_key,"join"
+  js_text Lget_key,"get"
+  js_text Ldata_key,"value"
+  js_text Ldefault_hint,"default"
+  js_text Ltime_key,"getTime"
 .p2align 2
 
 .macro string_key label

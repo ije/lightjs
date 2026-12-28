@@ -26,17 +26,17 @@
 992:
 .endm
 
-Ltemporal_alias_islamic: .asciz "islamicc"
-Ltemporal_alias_ethiopic: .asciz "ethiopic-amete-alem"
-Ltemporal_bce: .asciz "bce"
-Ltemporal_broc: .asciz "broc"
-Ltemporal_bh: .asciz "bh"
-Ltemporal_aa: .asciz "aa"
-Ltemporal_meiji: .asciz "meiji"
-Ltemporal_taisho: .asciz "taisho"
-Ltemporal_showa: .asciz "showa"
-Ltemporal_heisei: .asciz "heisei"
-Ltemporal_reiwa: .asciz "reiwa"
+  js_text Ltemporal_alias_islamic,"islamicc"
+  js_text Ltemporal_alias_ethiopic,"ethiopic-amete-alem"
+  js_text Ltemporal_bce,"bce"
+  js_text Ltemporal_broc,"broc"
+  js_text Ltemporal_bh,"bh"
+  js_text Ltemporal_aa,"aa"
+  js_text Ltemporal_meiji,"meiji"
+  js_text Ltemporal_taisho,"taisho"
+  js_text Ltemporal_showa,"showa"
+  js_text Ltemporal_heisei,"heisei"
+  js_text Ltemporal_reiwa,"reiwa"
 .p2align 2
 
 Ltemporal_find_calendar:

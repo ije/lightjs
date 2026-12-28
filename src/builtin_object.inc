@@ -371,8 +371,8 @@ Lnative_error:
   invoke(Ldate_init)
   jump 7f
 1:
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   addr(B,Lname_key)
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
@@ -494,8 +494,8 @@ Lnative_fields:
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   addr(B,Lname_key)
   invoke(Ladd_property)
   imm(E,CONFIG)

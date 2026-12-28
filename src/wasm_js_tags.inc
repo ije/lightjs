@@ -1,8 +1,8 @@
-Lwasm_tag_tag: .asciz "WebAssembly.Tag"
-Lwasm_exception_tag: .asciz "WebAssembly.Exception"
-Lwasm_parameters: .asciz "parameters"
-Lwasm_is_key: .asciz "is"
-Lwasm_arg_key: .asciz "getArg"
+  js_text Lwasm_tag_tag,"WebAssembly.Tag"
+  js_text Lwasm_exception_tag,"WebAssembly.Exception"
+  js_text Lwasm_parameters,"parameters"
+  js_text Lwasm_is_key,"is"
+  js_text Lwasm_arg_key,"getArg"
 .p2align 2
 
 Lwasm_tag_new:

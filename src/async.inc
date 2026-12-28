@@ -297,9 +297,9 @@ Lasync_attach:
   keep(E,E)
   jump Lpromise_attach
 
-Lasync_gen_name: .asciz "AsyncGenerator"
-Lasync_fn_name: .asciz "AsyncFunction"
-Lasync_gen_fn_name: .asciz "AsyncGeneratorFunction"
+  js_text Lasync_gen_name,"AsyncGenerator"
+  js_text Lasync_fn_name,"AsyncFunction"
+  js_text Lasync_gen_fn_name,"AsyncGeneratorFunction"
 .p2align 2
 Lasync_function:
   entry

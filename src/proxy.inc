@@ -3,8 +3,8 @@
 .p2align 3
 Lproxy_marker:
   .zero 64
-Lproxy_name: .asciz "proxy"
-Lrevoke_name: .asciz "revoke"
+  js_text Lproxy_name,"proxy"
+  js_text Lrevoke_name,"revoke"
 .p2align 2
 
 Lproxy_new:
