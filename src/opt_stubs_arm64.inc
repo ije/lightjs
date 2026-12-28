@@ -41,18 +41,27 @@ Lopt_stub_concat:
   b 3f
 1:
   cmp x17,x13,lsr 48
-  ccmp x13,x16,0,NE
+  b.EQ 6f
+  cmp x13,x16
   b.HI 2f
 3:
+  mov x16,0
+  b 7f
+6:
+  mov x16,2
+7:
   mov A,x13
   mov B,x12
-  mov x16,0
 4:
   stp x24,x30,[sp,-48]!
   stp x26,x27,[sp,16]
   str x28,[sp,32]
   cbz x16,1f
+  tbnz x16,1,8f
   bl Ljoin_values
+  b 5f
+8:
+  bl Lconcat_shared
   b 5f
 1:
   mov C,43
@@ -217,11 +226,16 @@ Lopt_stub_spill:
   bl Lgrow_elements
   b 3f
 5:
-  // Give the rope its text.
-  stp x16,xzr,[sp,-16]!
+  // Linterp_char_view has the index behind this frame.
   mov A,x16
+  ldr D,[sp,416+8]
   bl Ltext_span
-  ldp C,x9,[sp],16
+  text_units E,B
+  mov C,-1
+  cmp D,E
+  b.HS 3f
+  bl Ltext_unit
+  mov C,A
 3:
   mov x16,C
   ldp x14,x15,[sp,400]

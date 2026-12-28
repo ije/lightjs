@@ -213,12 +213,97 @@ Lconcat_text:
   invoke(Lto_text)
   jump Lreturn_string
 
+#ifdef __aarch64__
+// Join two strings, or return the last result for them. Equal operands often come
+// again, and the lookup of a property is faster with the same string.
+// In: A = right, B = left, both tagged strings
+// Out: A = tagged string
+// Clobbers: B, C, D, E, F, G, H, T, x9-x17, vector registers
+// Preserves: P, K, J, S, R
+Lconcat_shared:
+  eor T,A,B,lsr 4
+  and T,T,31
+  mov G,CONCAT_CACHE
+  add G,G,S
+  add G,G,T,lsl 5
+  ldp F,H,[G]
+  cmp F,A
+  ccmp H,B,0,EQ
+  ne 1f
+  ldp F,H,[G,16]
+  ldr T,[S,MEMBER_EPOCH]
+  cmp H,T
+  ne 1f
+  mov A,F
+  ret
+1:
+  stp G,x30,[sp,-32]!
+  stp A,B,[sp,16]
+  mov C,A
+  mov A,B
+  mov B,C
+  bl Lconcat_pair
+  ldp B,C,[sp,16]
+  ldp G,x30,[sp],32
+  ldr H,[S,MEMBER_EPOCH]
+  stp B,C,[G]
+  stp A,H,[G,16]
+  ret
+#endif
+
 // Join two strings. A long result is a rope.
 // In: A = left, B = right, both tagged strings
 // Out: A = tagged string
 // Clobbers: B, C, D, E, F, G, H, T, vector registers
 // Preserves: P, K, J, S, R
 Lconcat_pair:
+#ifdef __aarch64__
+  // Short flat strings need no frame. Their raw addresses are in x9 and x10.
+  orr T,A,B
+  tbnz T,47,1f
+  and x9,A,0xffffffffffff
+  and x10,B,0xffffffffffff
+  ldur G,[x9,STR_COUNTS]
+  ldur H,[x10,STR_COUNTS]
+  cbz wg,1f
+  cbz wh,1f
+  add w11,wg,wh
+  cmp w11,ROPE_MIN
+  b.HS 1f
+  and T,H,G,lsl 1
+  tbnz T,62,1f
+  mov T,B
+  add w12,w11,STR_HEAD+1+7
+  and B,x12,-8
+  mov x12,32
+  cmp B,x12
+  csel B,B,x12,HS
+  reserve_cell 2f
+  add C,C,STR_HEAD
+  join_counts E,G,H,F
+  stur E,[C,STR_COUNTS]
+  // The last word has the NUL, and no old words stay behind the text.
+  add x11,C,x11
+  and x11,x11,-8
+  clear_words C,3
+  str xzr,[x11]
+  mov x17,x30
+  mov A,x9
+  mov wd,wg
+  bl Lbytes_copy
+  mov T,C
+  add C,C,wg,uxtw
+  mov A,x10
+  mov wd,wh
+  bl Lbytes_copy
+  mov x30,x17
+  mov B,StrTag
+  orr A,T,B
+  ret
+2:
+  mov B,T
+1:
+#endif
   entry
   mov R,B
 Lconcat_again:

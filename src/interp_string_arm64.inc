@@ -123,46 +123,21 @@ Linterp_text_at:
 1:
   ret
 
-// Read a unit of a rope, or of text that is not decoded.
+// Read a unit of a rope, or of text that is not decoded. This can allocate.
 // In: x16 = tagged string, x17 = index
-// Out: w16 = unit and LO, or HS if there is none
+// Out: w16 = unit and LO, or HS and x16 unchanged if there is none
 // Clobbers: x17
 // Preserves: all other registers
 Linterp_char_view:
-  tbz x16,47,2f
-  stp x17,x30,[sp,-16]!
-  and x17,x16,0x7fffffffffff
-  ldr x17,[x17,STR_DATA]
-  cbnz x17,1f
+  stp x16,x17,[sp,-32]!
+  str x30,[sp,16]
   mov x17,3
   bl Lopt_stub_spill
-1:
-  ldp x17,x30,[sp],16
-2:
-  stp x0,x1,[sp,-160]!
-  stp x2,x3,[sp,16]
-  stp x4,x5,[sp,32]
-  stp x6,x7,[sp,48]
-  stp x8,x30,[sp,64]
-  stp q0,q1,[sp,80]
-  stp q2,q3,[sp,112]
-  mov A,x16
-  mov D,x17
-  bl Ltext_span
-  text_units E,B
-  cmp D,E
-  b.HS 3f
-  bl Ltext_unit
-  mov w16,wa
-  cmn xzr,xzr
-3:
-  ldp q2,q3,[sp,112]
-  ldp q0,q1,[sp,80]
-  ldp x8,x30,[sp,64]
-  ldp x6,x7,[sp,48]
-  ldp x4,x5,[sp,32]
-  ldp x2,x3,[sp,16]
-  ldp x0,x1,[sp],160
+  ldr x17,[sp]
+  cmp x16,0x10000
+  csel x16,x16,x17,LO
+  ldr x30,[sp,16]
+  add sp,sp,32
   ret
 
 Linterp_string_char:

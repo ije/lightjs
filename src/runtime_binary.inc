@@ -81,53 +81,12 @@ Ljoin_pair:
   leave
 4:
 #ifdef __aarch64__
-  // A read seals the operand before it can reach ordinary addition.
-  // Invalidate cached concatenations with the pool.
-  bic F,D,0x800000000000
-  bic G,E,0x800000000000
-  sub F,F,S
-  sub G,G,S
-  cmp F,SCRIPT_SIZE
-  ccmp G,SCRIPT_SIZE,2,LO
-  hs 2f
-  eor F,D,E,lsr 4
-  and F,F,31
-  mov G,CONCAT_CACHE
-  add G,G,S
-  add G,G,F,lsl 5
-  ldp F,H,[G]
-  cmp F,A
-  ccmp H,B,0,EQ
-  ne 1f
-  ldp F,H,[G,16]
-  ldr T,[S,MEMBER_EPOCH]
-  cmp H,T
-  ne 1f
-  mov A,F
-  leave
-1:
-  keep(A,B)
-  keep(G,G)
-  mov C,A
-  mov A,B
-  mov B,C
-  bl Lconcat_pair
-  take(G,H)
-  take(B,C)
-  ldr H,[S,MEMBER_EPOCH]
-  stp B,C,[G]
-  stp A,H,[G,16]
-  leave
-2:
-  // Both strings can skip ToPrimitive, including ropes and literals
-  // outside the script. Keep the tag only on rope operands.
+  // Both strings can skip ToPrimitive. A read seals the operand before it can
+  // reach ordinary addition.
   orr F,D,E
   tst F,0xffff000000000000
   ne Lcoerce_remainder
-  mov C,A
-  mov A,B
-  mov B,C
-  bl Lconcat_pair
+  bl Lconcat_shared
   leave
 #endif
 Lcoerce_remainder:
