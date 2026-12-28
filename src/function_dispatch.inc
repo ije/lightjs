@@ -336,7 +336,11 @@ Ldispatch_wasm:
   plus(G,FIRST_SLOT)
 #ifndef __aarch64__
   // The interpreter reads parameters from the incoming argument pairs.
+  // They would overwrite context slots here.
   addr(H,Linterp_enter)
+  cmp [E+ENTRY_PC],H
+  je 7f
+  addr(H,Lcompile_lazy_entry)
   cmp [E+ENTRY_PC],H
   je 7f
 #endif

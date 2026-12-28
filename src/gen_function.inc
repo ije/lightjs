@@ -936,9 +936,12 @@ Lgen_function_return:
   ld(A,R,FUNC_LAZY)
   cmp A,LAZY_CHECKED
   lo 89f
-  // The body is valid. Its first call compiles it again.
+  // The body is valid. Its first call compiles it again. The functions
+  // inside still read the bodies of the ones around them.
+  ne 86f
   imm(A,-1)
   st(A,R,FUNC_BODY)
+86:
   ld(A,S,ARENA_TOP)
   cmp A,J
   hs 88f
