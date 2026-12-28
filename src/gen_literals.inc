@@ -285,6 +285,30 @@ Lgen_class:
   invoke(Lgen_restore_flags)
   leave
 
+// In: A = text of a literal
+// Out: A = constant
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_string:
+#ifdef __aarch64__
+  // Eval code can have a text before the same name. The caches of layouts
+  // know only the address of the name.
+  and B,A,0xffffffffffff
+  ldr C,[S,HEAP_START]
+  cbz C,1f
+  cmp B,C
+  lo 1f
+  keep(A,x30)
+  bl Lfind_name
+  take(A,x30)
+  cbz D,1f
+  mov A,StrTag
+  orr A,A,D
+1:
+#endif
+  imm(B,1)
+  jump Lstring_node
+
 // Encode literal arrays in a single constant. A child array points to
 // another payload, so every execution still creates a fresh object.
 Lgen_array_payload:
@@ -313,8 +337,7 @@ Lgen_array_payload:
   ne 11f
   keep(A,D)
   mov A,B
-  imm(B,1)
-  invoke(Lstring_node)
+  invoke(Lgen_string)
   mov B,A
   take(A,D)
 11:

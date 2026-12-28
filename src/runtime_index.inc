@@ -167,8 +167,52 @@ Lget_keyed:
   and C,A,0xffffffffffff
   cmp C,D
   hs Lget_text
-  member_load 7f
+  member_load 71f
   leave
+71:
+  // A name of compiled code. Ask the shared tables about layouts.
+  mov C,StrTag
+  eor C,C,A
+  lsr D,C,47
+  cbnz D,7f
+  eor E,B,OBJECT_TAG
+  sub D,E,S
+  cmp D,SCRIPT_SIZE
+  hs 7f
+  ldr D,[E,OBJ_KIND]
+  lsr E,D,48
+  compare_shape E
+  ne 7f
+  stp A,B,[sp,-16]!
+  mov B,C
+  bl Lshape_find
+  ldr x2,[sp,8]
+  cbz x3,72f
+  and x2,x2,0xffffffffffff
+  bl Linterp_field_offset
+  eq 73f
+  ldr x2,[x2,32]
+73:
+  ldr A,[x2,x3]
+  add sp,sp,16
+  leave
+72:
+  mov x0,x2
+  ldr x1,[sp]
+  and x1,x1,0xffffffffffff
+  bl Linterp_inherited
+  ne 74f
+  add sp,sp,16
+  leave
+74:
+  ldp A,B,[sp]
+  bl 75f
+  ldp x2,x1,[sp],16
+  and x2,x2,0xffffffffffff
+  bl Linterp_inherit_fill
+  leave
+75:
+  entry
 7:
 #endif
   rope_test A,C

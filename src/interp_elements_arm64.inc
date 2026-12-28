@@ -229,6 +229,113 @@ Linterp_dense_miss:
   ret
 Linterp_text_get:
   tbz x14,63,Linterp_dense_miss
+  // An own field of a layout is often in the cache of Lshape_find.
+  mov x15,StrTag
+  eor x15,x14,x15
+  lsr x16,x15,47
+  cbnz x16,3f
+  local_object x13,3f
+  ldr x17,[x16,OBJ_KIND]
+  cbz x17,3f
+  lsr x23,x17,48
+  compare_shape x23
+  b.NE 3f
+4:
+  eor x23,x15,x17,lsr 3
+  eor x23,x23,x23,lsr 12
+  and x23,x23,4095
+  stp x0,x1,[sp,-16]!
+  ldr x0,[S,MEMBER_TABLE]
+  add x23,x0,x23,lsl 5
+  sub x23,x23,SHAPE_CACHE_OFFSET
+  ldp x0,x1,[x23]
+  cmp x0,x15
+  ccmp x1,x17,0,EQ
+  ldp x0,x1,[x23,16]
+  ldr x23,[S,MEMBER_EPOCH]
+  ccmp x1,x23,0,EQ
+  mov x23,x0
+  ldp x0,x1,[sp],16
+  b.NE 5f
+  cbz x23,8f
+  and x15,x17,0xffffffffffff
+  lsr x17,x17,48
+  cmp x17,OUTLINE_KIND
+  b.NE 6f
+  ldr x16,[x16,32]
+  sub x16,x16,32
+6:
+  ldr x17,[x15]
+  cmp x17,MAX_SHAPE_FIELDS*8
+  b.LS 7f
+  ldr x15,[x15,8]
+7:
+  sub x23,x23,x15
+  add x16,x16,24
+  ldr x23,[x16,x23]
+  b Linterp_dense_hit
+5:
+  // The cache has only names of compiled code.
+  sub x23,x15,S
+  cmp x23,COMPACT_SIZE
+  b.LO 3f
+  ldr x23,[S,HEAP_START]
+  cmp x15,x23
+  b.HS 3f
+  stp x0,x1,[sp,-128]!
+  stp x2,x3,[sp,16]
+  stp x4,x5,[sp,32]
+  stp x6,x7,[sp,48]
+  stp x8,x30,[sp,64]
+  stp x12,x13,[sp,80]
+  stp x14,x15,[sp,96]
+  str x16,[sp,112]
+  mov B,x15
+  mov D,x17
+  bl Lshape_find
+  ldr x16,[sp,112]
+  ldp x14,x15,[sp,96]
+  ldp x12,x13,[sp,80]
+  ldp x8,x30,[sp,64]
+  ldp x6,x7,[sp,48]
+  ldp x4,x5,[sp,32]
+  ldp x2,x3,[sp,16]
+  ldp x0,x1,[sp],128
+  ldr x17,[x16,OBJ_KIND]
+  b 4b
+8:
+  // The name is absent or inherited.
+  stp x0,x1,[sp,-128]!
+  stp x2,x3,[sp,16]
+  stp x4,x5,[sp,32]
+  stp x6,x7,[sp,48]
+  stp x8,x9,[sp,64]
+  stp x10,x11,[sp,80]
+  stp x12,x30,[sp,96]
+  stp x13,x14,[sp,112]
+  mov x0,x13
+  mov x1,x15
+  bl Linterp_inherited
+  b.EQ 9f
+  ldp B,A,[sp,112]
+  bl Ltext_get
+  b.NE 9f
+  ldp x1,x2,[sp,112]
+  and x2,x2,0xffffffffffff
+  bl Linterp_inherit_fill
+  cmp x0,x0
+9:
+  mov x23,x0
+  ldp x2,x3,[sp,16]
+  ldp x4,x5,[sp,32]
+  ldp x6,x7,[sp,48]
+  ldp x8,x9,[sp,64]
+  ldp x10,x11,[sp,80]
+  ldp x12,x30,[sp,96]
+  ldp x13,x14,[sp,112]
+  ldp x0,x1,[sp],128
+  ret
+3:
   stp x0,x1,[sp,-112]!
   stp x2,x3,[sp,16]
   stp x4,x5,[sp,32]

@@ -281,8 +281,7 @@ Lgen_expr_string:
   ne Lgen_expr_concat
   ld(A,R,AST_A)
 10:
-  imm(B,1)
-  invoke(Lstring_node)
+  invoke(Lgen_string)
   jump 3b
 Lgen_expr_concat:
   cmp B,AST_CONCAT
