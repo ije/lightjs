@@ -452,9 +452,9 @@ Ljit_call_int:
   bl Ljit_def_i
   ldr x30,[sp],48
   ret
-.macro jit_chars tmp,count,base,relative
+.macro jit_chars tmp,count,low,base,relative
   output_begin
-    interp_char_code x16,x17,w16,\tmp,\count,\base,9918f,\relative
+    interp_char_code x16,x17,w16,\tmp,\count,\low,\base,9918f,\relative
     b .
 9918:
   output_end
@@ -510,10 +510,10 @@ Ljit_char_code:
   cmp w9,StringMethods+STRING_METHOD_at
   b.NE 21f
   jit_emit sxtw x17,w17
-  jit_chars x21,x23,x30,1
+  jit_chars x21,x23,w23,x30,1
   b 22f
 21:
-  jit_chars x21,x23,x30
+  jit_chars x21,x23,w23,x30
 22:
   bl Ljit_base
   mov w0,2

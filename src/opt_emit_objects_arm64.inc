@@ -808,7 +808,7 @@ Lopt_emit_append:
   mov w3,0
   opt_rrr and x17,x0,0xffffffffffff
   output_begin
-    interp_append_byte x16,x17,x12,x13,w13,4f
+    interp_append_byte x16,x17,x12,x13,w13,x14,w14,4f
     b .+8
 4:
   output_end
@@ -912,10 +912,10 @@ Lopt_char_code:
   cmp w0,StringMethods+STRING_METHOD_at
   b.NE 1f
   opt_emit sxtw x17,w17
-  jit_chars x12,x13,x14,1
+  jit_chars x12,x13,w13,x14,1
   b 2f
 1:
-  jit_chars x12,x13,x14
+  jit_chars x12,x13,w13,x14
 2:
   opt_guard HS
   ldr w0,[STA,NODE_IMM]

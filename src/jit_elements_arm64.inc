@@ -431,7 +431,7 @@ Ljit_op_GetText:
   mov w1,16
   mov w2,0
   jit_rrr mov x0,x0
-  jit_chars x21,x23,x30
+  jit_chars x21,x23,w23,x30
   bl Ljit_base
   jit_ins b.HS .
   bl Ljit_bcold

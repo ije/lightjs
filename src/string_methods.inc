@@ -184,7 +184,7 @@ Lstring_code:
   fmov d0,E
   fcvtzs x13,d0
   mov x14,A
-  interp_char_code x14,x13,w10,x10,x11,x12,8f
+  interp_char_code x14,x13,w10,x10,x11,w11,x12,8f
   b.HS 8f
   ucvtf d0,x10
   fmov A,d0

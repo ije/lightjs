@@ -108,7 +108,7 @@ Linterp_element_at:
 // A numeric property read can return an existing one-character string.
 Linterp_text_at:
   stp x21,x30,[sp,-16]!
-  interp_char_code x16,x17,w16,x21,x23,x30,2f
+  interp_char_code x16,x17,w16,x21,x23,w23,x30,2f
   b 3f
 2:
   bl Linterp_char_view

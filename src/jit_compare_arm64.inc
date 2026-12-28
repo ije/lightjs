@@ -312,7 +312,7 @@ Ljit_generic_binary:
   ldr x2,[sp,24]
   jit_rrr and x21,x0,0xffffffffffff
   output_begin
-    interp_append_byte x16,x17,x23,x30,w30,4f,x21
+    interp_append_byte x16,x17,x23,x30,w30,x21,w21,4f,1
     b .+8
 4:
   output_end
@@ -322,12 +322,14 @@ Ljit_generic_binary:
   b 31f
 20:
   output_begin
-    interp_append_byte x16,x17,x23,x30,w30,4f
+    interp_append_byte x16,x17,x23,x30,w30,x21,w21,4f
     b .+8
 4:
   output_end
   jit_ins b .
-  b 3f
+  bl Ljit_bcold
+  bl Ljit_base
+  b 31f
 12:
   // Ordinary addition keeps both inputs immutable. Extend a long rope
   // with the same count and edge flags as Lconcat_pair.
@@ -408,8 +410,7 @@ Ljit_binary_check_add:
   bl Ljit_here
   str x0,[sp,8]
   bl Ljit_cold_begin
-  ldr x0,[CTX,JIT_SKIP]
-  cbz x0,Ljit_binary_slow
+  // An append uses x21.
   bl Ljit_base
 Ljit_binary_slow:
   bl Ljit_save

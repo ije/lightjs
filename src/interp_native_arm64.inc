@@ -707,51 +707,50 @@ Linterp_splice:
   mov ACC,JS_TAG
   ret
 
-// The immutable Latin-1 cells have room for the encoded character
-// and its terminator. Check the open buffer before writing either.
-.macro interp_append_byte prefix,ptr,top,tmp,word,miss,second
+// Append the character of Lbyte_strings at PTR, and with TWO the one at AUX, to the
+// open string. Their counts are added to those of the string. WORD and AUXW are the
+// lower halves of TMP and AUX. The counts are stored before the text: the other order
+// made the CPU wait for the text before it read the counts again.
+// Clobbers: PTR, TOP, TMP, AUX, v30, v31
+.macro interp_append_byte prefix,ptr,top,tmp,word,aux,auxw,miss,two
   and \top,\prefix,0xffffffffffff
-  ldur \word,[\top,STR_COUNTS]
-  add \top,\top,\tmp
-  ldr \tmp,[S,APPEND_END]
-  sub \tmp,\tmp,\top
-  // Two characters can have four bytes and write six.
-  cmp \tmp,8
-  b.LT \miss
-  ldr \word,[\ptr]
-  str \word,[\top],1
-  tst \word,128
-  cinc \top,\top,NE
-.ifnb \second
-  ldr \word,[\second]
-  str \word,[\top],1
-  tst \word,128
-  cinc \top,\top,NE
+  ldur \tmp,[\top,STR_COUNTS]
+  // A high surrogate at the end loses its mark.
+  tbnz \tmp,61,\miss
+  ldur q30,[\ptr,STR_COUNTS]
+.ifnb \two
+  ldur q31,[\aux,STR_COUNTS]
 .endif
-  and \ptr,\prefix,0xffffffffffff
-  sub \top,\top,\ptr
-  ldr \tmp,[\ptr,STR_COUNTS]
-  lsr \tmp,\tmp,32
-  // The text does not end with a high surrogate now.
-  and \tmp,\tmp,~(1<<29)
-.ifnb \second
-  add \tmp,\tmp,2
+  add \ptr,\top,\word,uxtw
+  ldr \aux,[S,APPEND_END]
+  sub \aux,\aux,\ptr
+.ifb \two
+  cmp \aux,8
 .else
-  add \tmp,\tmp,1
+  cmp \aux,10
 .endif
-  orr \tmp,\top,\tmp,lsl 32
-  str \tmp,[\ptr,STR_COUNTS]
+  b.LT \miss
+.ifnb \two
+  fmov \aux,d31
+  add \tmp,\tmp,\aux
+.endif
+  fmov \aux,d30
+  add \tmp,\tmp,\aux
+  stur \tmp,[\top,STR_COUNTS]
+  st1 {v30.d}[1],[\ptr]
+.ifnb \two
+  add \ptr,\ptr,\auxw,uxtw
+  st1 {v31.d}[1],[\ptr]
+.endif
 .endm
 
 // Read a unit of ASCII or decoded text. LO on success, HS if the receiver is no string or
 // the index is out of range. Other strings go to MISS with SRC unchanged.
-// With RELATIVE a negative INDEX counts from the end.
-.macro interp_char_code src,index,word,tmp,count,base,miss,relative
-  // The tag and bit 47 are -12 or -11.
-  asr \tmp,\src,47
-  add \tmp,\tmp,12
-  cmp \tmp,1
-  b.HI 998f
+// With RELATIVE a negative INDEX counts from the end. LOW is the lower half of COUNT.
+.macro interp_char_code src,index,word,tmp,count,low,base,miss,relative
+  mov \tmp,StrTag>>48&65535
+  cmp \tmp,\src,lsr 48
+  b.NE 998f
   and \base,\src,0x7fffffffffff
   ldur \count,[\base,STR_COUNTS]
   text_units \tmp,\count
@@ -760,15 +759,21 @@ Linterp_splice:
   add \index,\index,\tmp
 995:
 .endif
-  cmp \index,\tmp
-  b.HS 998f
   tbz \src,47,997f
   ldr \base,[\base,STR_DATA]
   cbz \base,\miss
 997:
-  eor \count,\count,\tmp
-  tst \count,0xffffffff
-  b.EQ 996f
+  cmp \tmp,\low,uxtw
+  b.NE 996f
+  cmp \index,\tmp
+  b.HS 999f
+994:
+  ldrb \word,[\base,\index]
+  b 999f
+998:
+  cmp xzr,xzr
+  b 999f
+996:
   text_entry \tmp,\base
   ldr \count,[\tmp],TEXT_UNITS_DATA
   cmp \count,\base
@@ -776,13 +781,9 @@ Linterp_splice:
   ldp \base,\count,[\tmp]
   cmp \index,\count
   b.HS \miss
-  tbnz \base,0,996f
+  tbnz \base,0,994b
   ldrh \word,[\base,\index,lsl 1]
-  b 998f
-996:
-  ldrb \word,[\base,\index]
-  cmn xzr,xzr
-998:
+999:
 .endm
 
 #include "interp_string_arm64.inc"
