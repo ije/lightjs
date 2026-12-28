@@ -227,6 +227,57 @@ Lstring_methods:
   movq A,xmm0
   ret
 8:
+  // A slice between two valid places and a search from the start convert nothing.
+  mov G,A
+  shr G,48
+  cmp G,StrTag>>48&65535
+  jne 9f
+  lea T,[C-StringMethods]
+  cmp T,STRING_METHOD_indexOf
+  je 5f
+  sub T,STRING_METHOD_slice
+  cmp T,STRING_METHOD_substring-STRING_METHOD_slice
+  ja 9f
+  cmp F,2
+  jne 9f
+  movsd xmm0,[D-16]
+  movsd xmm1,[D-32]
+  cvttsd2si E,xmm0
+  cvttsd2si T,xmm1
+  cvtsi2sd xmm2,E
+  cvtsi2sd xmm3,T
+  ucomisd xmm0,xmm2
+  jne 9f
+  jp 9f
+  ucomisd xmm1,xmm3
+  jne 9f
+  jp 9f
+  mov G,A
+  rope_node G
+  mov G,[G+STR_COUNTS]
+  text_units H,G
+  cmp E,T
+  ja 9f
+  cmp T,H
+  ja 9f
+  mov D,E
+  mov C,T
+  jmp Ltext_slice
+5:
+  cmp F,1
+  jne 9f
+  mov E,[D-16]
+  mov G,E
+  shr G,48
+  cmp G,StrTag>>48&65535
+  jne 9f
+  entry
+  mov R,STRING_METHOD_indexOf
+  xor H,H
+  keep(A,F)
+  keep(E,H)
+  jmp Lstring_search
+9:
 #endif
   entry
   mov R,C
