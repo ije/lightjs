@@ -32,7 +32,7 @@
 #define GC_PARALLEL 0x4000000 // share the mark of a pool from this size
 #define GC_RECLAIM 0x800000
 // macOS on ARM64: mark a copy of the pool in other threads from this live size (gc_copy_arm64.inc).
-#define GC_COPY 0x800000
+#define GC_COPY 0x10000000
 // struct heap_copy
 #define COPY_SCRIPT 0   // copy of the realm
 #define COPY_START 8    // POOL_START, bytes and tags to mark
