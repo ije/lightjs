@@ -868,6 +868,15 @@ Lparse_declare_owner:
   cmp B,TOK_FUNCTION
   ne 42f
   st32(b,D,VAR_KIND)
+  cmp C,SCOPE_SCRIPT
+  ne 42f
+  ld32(e,D,VAR_WHERE)
+  cmp E,WHERE_EVAL
+  ne 42f
+  // Unlike a var, a function replaces an accessor of the global object.
+  mov G,A
+  mov A,D
+  jump Lparse_declare_global
 42:
   mov A,D
   ret
@@ -994,6 +1003,7 @@ Lparse_declare_new:
   st(E,D,FUNC_NLOCALS)
   ret
 6:
+Lparse_declare_global:
   // A script variable is a global slot. Describe it in the symbol table,
   // which the global object and later scripts read.
   imm(E,WHERE_GLOBAL)
@@ -1028,6 +1038,28 @@ Lparse_declare_new:
   st(E,A,VAR_SLOT)
   leave
 601:
+  cmp B,TOK_VAR
+  ne 602f
+  // A var keeps an accessor of the global object, so its name stays dynamic.
+  mov C,S
+  plus(C,GLOBAL_THIS)
+  ld(E,C,8)
+  cmp E,GlobalThis
+  eq 602f
+  keep(A,B)
+  keep(G,T)
+  ld(B,G,NAME_KEY)
+  invoke(Lscan_own)
+  take(G,T)
+  take(A,B)
+  jz(D,602f)
+  ld(E,D,24)
+  mask(E,ACCESSOR)
+  jz(E,602f)
+  imm(E,WHERE_EVAL)
+  st32(e,A,VAR_WHERE)
+  leave
+602:
 #ifdef __aarch64__
   take(R,x30)
 #else

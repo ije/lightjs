@@ -395,6 +395,18 @@ static void fused_contexts(void) {
   ljs_free(s);
 }
 
+// A script variable that the global object has as an accessor.
+static void accessors(void) {
+  ljs_script *s = start("let log = []; function define(name, own) { Object.defineProperty(globalThis, name, { get: () => 1,\n"
+                        "  set: v => own ? Object.defineProperty(globalThis, name, { value: v, writable: true }) : log.push(v), configurable: true }) }\n"
+                        "define('kept'); define('own', true); define('idle'); define('late')");
+  ljs_value out;
+  CHECK(!eval(s, "var kept = 2, own = 3, idle, late; function late() {} var read = () => [kept, own, idle, typeof late, log].join(); read()", &out) &&
+        is_text(out, "1,3,1,function,2"));
+  CHECK(!eval(s, "[kept, globalThis.kept, own, globalThis.own, read()].join()", &out) && is_text(out, "1,1,3,3,1,3,1,function,2"));
+  ljs_free(s);
+}
+
 // Scripts with a skeleton run in place, from memory that nothing can write.
 static void skeletons(void) {
   static const char source[] =
@@ -414,7 +426,7 @@ static void skeletons(void) {
     "let place; try { bad() } catch (e) { place = e.stack.split('\\n')[1].trim() }\n"
     "var all = [outer(1), list, A.make().f()(), new B().n, new B().m(), c.n, strings(), place, String(bad), outer.length]\n"
     "all.join('|')\n//# sourceURL=app.js";
-  static const char result[] = "true|1,1,4,1|5|B|3|2|a\n<1>|at bad (app.js:10:25)|function bad() { return missing }|1";
+  static const char result[] = "true|1,1,4,1|5|B|3|2|a\n<1>|at bad (app:10:25)|function bad() { return missing }|1";
   size_t length = 0, page = (size_t)getpagesize();
   CHECK(!ljs_skeleton("function f( {", 13, &length));
   CHECK(!ljs_skeleton("'\0'", 3, &length) && !ljs_skeleton("'\xff'", 3, &length));
@@ -2319,7 +2331,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

@@ -205,8 +205,9 @@ static void find(ljs_script *s, const char *text, struct place *place) {
   const char *base = (const char *)(source->base ? source->base : WORD(s, SOURCE_COPY));
   size_t offset = text - base;
   if (!source->lines) index_lines(source, base);
-  if (source->url && *source->url) place->file = source->url;
-  else if (*source->info.name) place->file = source->info.name;
+  // Strings of a script can have lines like a sourceURL comment, so the name of the host comes first.
+  if (*source->info.name) place->file = source->info.name;
+  else if (source->url && *source->url) place->file = source->url;
   else if (source->base) place->flags |= EVAL;
   if (!source->lines) return;
   uint32_t low = 0, high = source->line_count;
