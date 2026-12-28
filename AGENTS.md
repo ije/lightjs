@@ -110,6 +110,13 @@ region checks, exits and representation choices.
   `array_properties` for holes, inherited setters and length changes.
 - Calls enter `Ldispatch` in `function_dispatch`. `native_call` and
   `global_call` select a built-in by its immediate ID. See `builtin_table`.
+- Text is WTF-8. A flat string points to its text, with the bytes, UTF-16 units and edge flags in the word
+  before it (`STR_COUNTS` in `engine.h`). Equal counts mean ASCII. A string with bit 47 is a node: a rope, or
+  a part of another string (`STR_SPAN`) from `SPAN_MIN` bytes, whose text has no NUL at its end. A tagged string
+  always has counts. Tag names of tables and keys with `text_value` or `key_value`.
+- `text` has the shared routines: `Ltext_span` gives the text and counts of any string, `Ltext_seek` finds a unit
+  and `Ltext_unit` reads one. Weak rows (`text_row`) keep the last place in a text and marks of each 64th unit.
+  Weak windows (`text_window`) keep decoded units for reads by index. `LJS_TEXT_CHECK` checks the counts.
 - `gen_text` turns a sum with text into one `OP_Concat`, or `OP_Append` for a
   discarded `s += text`. `string_join` writes the operands to one cell or behind
   the open string (`APPEND_OPEN`). Any other read of the variable closes it
