@@ -326,9 +326,25 @@ Lstring_bytes_find:
   imm(G,-1)
   cmp A,0
   eq 8f
+  // Skip eight ASCII bytes at once. Count the units of other blocks by byte.
+5:
+  mov B,A
+  mov D,A
+  minus(D,C)
+  cmp D,8
+  lo 6f
+  mov B,C
+  plus(B,8)
+  ld(D,C,0)
+  imm(F,0x8080808080808080)
+  mask(D,F)
+  jnz(D,6f)
+  mov C,B
+  plus(H,8)
+  jump 5b
 6:
-  cmp C,A
-  hs 7f
+  cmp C,B
+  hs 9f
   byte(d,C,0)
   plus(C,1)
   mov F,D
@@ -340,6 +356,9 @@ Lstring_bytes_find:
   lo 6b
   plus(H,1)
   jump 6b
+9:
+  cmp C,A
+  lo 5b
 7:
   invoke(Lstring_cursor)
   mov G,H
@@ -385,9 +404,24 @@ Lstring_bytes_last:
   take(E,T)
   imm(G,-1)
   jz(A,8b)
+3:
+  mov B,A
+  mov D,C
+  minus(D,A)
+  cmp D,8
+  lo 4f
+  mov B,C
+  minus(B,8)
+  ld(D,B,0)
+  imm(F,0x8080808080808080)
+  mask(D,F)
+  jnz(D,4f)
+  mov C,B
+  minus(H,8)
+  jump 3b
 4:
-  cmp C,A
-  ls 7b
+  cmp C,B
+  ls 5f
   minus(C,1)
   byte(d,C,0)
   mov F,D
@@ -399,6 +433,10 @@ Lstring_bytes_last:
   lo 4b
   minus(H,1)
   jump 4b
+5:
+  cmp C,A
+  hi 3b
+  jump 7b
 
 Lstring_search:
   ld(C,SP,24)

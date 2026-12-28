@@ -417,6 +417,17 @@ static void long_texts(void) {
   ljs_free(s);
 }
 
+// Searches in text with some characters of several bytes give UTF-16 positions.
+static void text_positions(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ let bad = 0; for (let size = 0; size < 40; size++) {"
+    "let part = 'x'.repeat(size) + ['', '\\u00e9', '\\u20ac', '\\u{1f600}'][size & 3] + 'y'.repeat(size * 7 % 23) + '\\n', text = part.repeat(50), length = part.length;"
+    "for (let i = 0, at = -1; i < 50; i++) if ((at = text.indexOf('\\n', at + 1)) !== length * (i + 1) - 1) bad++;"
+    "for (let i = 50, at = text.length; i > 0; i--) if ((at = text.lastIndexOf('\\n', at - 1)) !== length * i - 1) bad++ } bad }", &out) && out.type == LJS_NUMBER && out.number == 0);
+  ljs_free(s);
+}
+
 // Collections drop the dead views of a buffer. Detaching and resizing it reach all others.
 static void many_views(void) {
   ljs_value out;
@@ -2146,7 +2157,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
