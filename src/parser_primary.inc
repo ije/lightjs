@@ -460,7 +460,7 @@ Lparse_primary_array:
   cmp C,D
   lo 21b
   minus(D,A)
-  mask(E,1023)
+  mask(E,511)
   shlq(E,5)
   ld(R,S,MEMBER_TABLE)
   minus(R,REGEXP_LITERAL_OFFSET)

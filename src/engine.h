@@ -150,7 +150,10 @@
 #define EVAL_TEXT_END (EVAL_TEXT + 8)
 #define EVAL_TEXT_BYTES 512 // most that one string can keep alive
 #define EVAL_TEXT_MAX 128 // longer text gets a cell of its own
+// The first part of the table has SITE_FIRST rows, and each next one twice as
+// many. A lookup goes on to the next part after SITE_PROBES rows in use.
 #define SITE_SHAPES 32768
+#define SITE_FIRST 1024
 #define SITE_PROBES 16
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
 #define NAME_AREA_BYTES 0x400000
@@ -259,21 +262,23 @@
 #define POOL_FRESH 0x2f10
 #define POOL_SMALL 0x2f18
 #define MEMBER_TABLE 0x2f20
+#define ADD_CACHE_OFFSET 0x40000   // additions to layouts
+#define OWN_CACHE_OFFSET 0x80000   // searches of one object
+#define SHAPE_HINT_OFFSET 0x210000 // 1024 sizes of new objects by prototype
+#define EVAL_KEYS_OFFSET 0x630000  // 1024 names of the current compilation
 #define PARENT_TABLE_OFFSET 0x680000
 #define REGEXP_BUFFER_OFFSET (PARENT_TABLE_OFFSET + 0x100000)
-#define METHOD_CACHE_BYTES 0x40000
-#define METHOD_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + METHOD_CACHE_BYTES)
 // 4096 answers of Lshape_find: key, shape, result and epoch.
-#define SHAPE_CACHE_OFFSET (METHOD_CACHE_OFFSET + 0x20000)
+#define SHAPE_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + 0x20000)
 // 4096 inherited or absent reads. ARM64: 128 bytes, see INHERIT_KEY. x64: the
 // learned layouts of FIELD_KEY and ADD_KEY.
 #define INHERIT_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
-// Weak RegExp rows: 8192 replacements, 8192 execs, 1024 literals and
+// Weak RegExp rows: 8192 replacements, 8192 execs, 512 literals and
 // 1 << REGEXP_MEMBER_BITS rows of class members.
 #define REGEXP_REPLACE_OFFSET (INHERIT_OFFSET + 0x80000)
 #define REGEXP_SPANS_OFFSET (REGEXP_REPLACE_OFFSET + 0x200000)
 #define REGEXP_LITERAL_OFFSET (REGEXP_SPANS_OFFSET + 0x8000)
-#define REGEXP_MEMBER_BITS 11
+#define REGEXP_MEMBER_BITS 9
 #define REGEXP_MEMBER_OFFSET (REGEXP_LITERAL_OFFSET + 0x10000)
 // Weak rows of text that is not ASCII: its address, the last place used in it
 // (units, and bytes from bit 32), its marks or 0 and the epoch.
@@ -307,6 +312,18 @@
 #define REGEXP_REPLACE_SLOT 0x2f40
 #define REGEXP_SEARCH_SLOT 0x2f48
 #define POOL_TAG_BASE 0x2f50
+// The tables of MEMBER_EPOCH use the first rows of their space: CACHE_MASK + 1,
+// or half of them if a table has 2048. Once rows of the current epoch replaced
+// half as many others, the number doubles. Rows at old places are only missed.
+#define CACHE_MASK 0x2f58
+#define CACHE_CONFLICTS 0x2f60
+#define CACHE_ROWS 256
+#define CACHE_MAX 4096
+// The same for the replacements and execs of RegExps in one REGEXP_EPOCH.
+#define REGEXP_MASK 0x2f68
+#define REGEXP_CONFLICTS 0x2f80
+#define REGEXP_ROWS 64
+#define REGEXP_MAX 8192
 #define POOL_LARGE 0x2f70
 #define POOL_LARGE_END 0x2f78
 #define SHAPE_FIELDS 8
@@ -330,6 +347,7 @@
 // Fused constructors (fuse.inc) lie below HEAP_START. The end of the next one
 // is behind the cursor of the names, or in the first word without them.
 #define FUSE_BYTES 0x40000
+#define PAGE_MAX 0x4000
 #define FUSE_LIST 0          // record in INSTANCE_LIST of a fused class: the original list
 #define FUSE_CHILDREN 8      // cells with the next cell and a fused subclass
 #define FUSE_RECORD 16
@@ -512,8 +530,10 @@
 #define NAME_HEADS   0x1bf0000
 #define NAME_BUCKETS 0x8000
 #define NAME_CHAIN   0x1c10000
-// Keys that find no place in KEY_CACHE, so that small scripts touch less memory.
+// Keys that find no place in KEY_CACHE: parts of 2048 slots to KEY_MORE_SLOTS/2,
+// each used once a key finds the one before full.
 #define KEY_MORE     0x1d10000
+#define KEY_MORE_FIRST 2048
 #define KEY_MORE_SLOTS 0x10000
 #define COMPILED_START 0x1d90000
 // ARM64 has 16 KB pages, so this one ends where the string area starts.
@@ -643,7 +663,6 @@
 #define FLAGS       24
 #define FN_NAME     32
 #define FAST_ONE    40
-#define FIELD_INIT  0x3000
 #define FN_START    48
 #define FN_SIZE     56
 // A bound function continues with its target, receiver and argument count.

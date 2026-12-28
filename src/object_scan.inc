@@ -193,7 +193,7 @@ Lscan_unsynced:
   ldr E,[S,MEMBER_TABLE]
   cbz E,\list
   member_bucket F,G,B,C,xzr
-  sub F,F,0x80000
+  sub F,F,OWN_CACHE_OFFSET
   ldp G,H,[F]
   cmp G,B
   ccmp H,C,0,EQ
@@ -217,10 +217,10 @@ Lscan_unsynced:
   mov G,F
   shrq(G,12)
   xorq(F,G)
-  mask(F,4095)
+  and F,[S+CACHE_MASK]
   shlq(F,6)
   plus(F,E)
-  minus(F,0x80000)
+  minus(F,OWN_CACHE_OFFSET)
   cmp B,[F]
   ne \miss
   cmp C,[F+8]
@@ -273,6 +273,7 @@ Lscan_remember:
   cmp B,E
   hs Lreturn_value
 3:
+  cache_conflict R,B,E,F
   ldr E,[C,OBJ_HEAD]
   ldr F,[S,MEMBER_EPOCH]
   stp B,C,[R]
@@ -297,6 +298,7 @@ Lscan_remember:
   cmp B,E
   hs Lreturn_value
 3:
+  cache_conflict R,B,E,F
   ld(E,C,OBJ_HEAD)
   ld(F,S,MEMBER_EPOCH)
   st(B,R,0)

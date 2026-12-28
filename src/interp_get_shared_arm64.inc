@@ -82,7 +82,8 @@ Linterp_inherit_entry:
 6:
   eor x9,x1,x10,lsr 3
   eor x9,x9,x9,lsr 12
-  and x9,x9,4095
+  ldr x13,[S,CACHE_MASK]
+  and x9,x9,x13
   ldr x13,[S,MEMBER_TABLE]
   cbz x13,8f
   mov x11,INHERIT_OFFSET&0xffff
@@ -171,9 +172,15 @@ Linterp_inherit_fill:
   cmp x11,x1
   ccmp x12,x10,0,EQ
   ccmp w13,w14,0,EQ
-  ldr x11,[x9,INHERIT_SLOT]
-  ccmp x11,0,0,EQ
+  ldr x12,[x9,INHERIT_SLOT]
+  ccmp x12,0,0,EQ
   b.EQ Linterp_inherit_done
+  cmp w13,w14
+  b.NE 1f
+  cmp x11,x1
+  b.EQ 1f
+  cache_replace x11,x13
+1:
   str x9,[sp,FILL_ENTRY]
   str xzr,[sp,FILL_COUNT]
   stp x1,x10,[x9,INHERIT_KEY]

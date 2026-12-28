@@ -81,6 +81,7 @@ extern ENGINE_ABI long js_enter(ljs_script *, long (ENGINE_ABI *)(ljs_script *, 
 extern ENGINE_ABI long js_begin(ljs_script *);
 extern ENGINE_ABI uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
 extern ENGINE_ABI void js_switch(void **, void *, void (ENGINE_ABI *)(void *), void *);
+extern ENGINE_ABI void js_release_pages(ljs_script *, char *, char *);
 
 #define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
 ROUTINE(flat);
@@ -549,6 +550,13 @@ static ENGINE_ABI long check_module(ljs_script *s, void *data) {
 static ENGINE_ABI long collect(ljs_script *s, void *data) {
   (void)data;
   ENGINE(s, collect, 0, 0);
+  char *table = (char *)WORD(s, MEMBER_TABLE);
+  if (!table || host_of(s)->top) return LJS_OK;
+  // The collection ended the epochs of the weak tables. Only the hints stay.
+  js_release_pages(s, table - REGEXP_MEMBER_OFFSET, table - SHAPE_HINT_OFFSET);
+  js_release_pages(s, table - OWN_CACHE_OFFSET, table + CACHE_MAX * 64);
+  WORD(s, CACHE_MASK) = CACHE_ROWS - 1;
+  WORD(s, REGEXP_MASK) = REGEXP_ROWS - 1;
   return LJS_OK;
 }
 

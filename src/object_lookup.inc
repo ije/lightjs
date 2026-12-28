@@ -254,6 +254,7 @@ Lcache_lookup:
   mov F,StrTag
   orr F,F,B
   member_bucket T,x9,F,G,H
+  cache_conflict T,F,x9,x17
   cache_parents x10,x11,8f
   b 9f
 5:
@@ -275,6 +276,7 @@ Lcache_lookup:
   mov F,StrTag
   orr F,F,B
   member_bucket T,x9,F,G,H
+  cache_conflict T,F,x9,x17
   cache_parents x10,x11,8f
   b 9f
 5:
@@ -284,6 +286,7 @@ Lcache_lookup:
   mov F,StrTag
   orr F,F,B
   member_bucket T,x9,F,G,H
+  cache_conflict T,F,x9,x17
 9:
   ldr x9,[S,MEMBER_EPOCH]
   stp F,G,[T]

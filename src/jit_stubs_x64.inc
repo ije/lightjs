@@ -270,7 +270,7 @@ Ljit_set_field:
   mov T,\dst
   shr T,12
   xor \dst,T
-  and \dst,4095
+  and \dst,[S+CACHE_MASK]
   shl \dst,6
   lea \dst,[G+\dst-ADD_OFFSET]
 .endm
@@ -303,6 +303,7 @@ Ladd_other:
   cmp [B+IC_ADD_EPOCH],r11d
   jne 9f
   add_entry E,A,[B+IC_ADD_PROTO]
+  cache_conflict E,F,A,D,ADD_EPOCH,ADD_KEY
   mov [E+ADD_KEY],F
   mov [E+ADD_EPOCH],H
   mov D,B
@@ -418,7 +419,7 @@ Ljit_instance:
   mov T,\dst
   shr T,12
   xor \dst,T
-  and \dst,4095
+  and \dst,[S+CACHE_MASK]
   shl \dst,6
   lea \dst,[G+\dst-INHERIT_OFFSET]
 .endm
@@ -480,6 +481,7 @@ Lfield_other:
   cmp word ptr [B-2],OP_GetNamed
   jne 9f
 2:
+  cache_conflict E,F,A,D,FIELD_EPOCH,FIELD_KEY
   movdqu xmm0,[B]
   movdqu xmm1,[B+16]
   movdqu xmm2,[B+32]

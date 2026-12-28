@@ -169,6 +169,10 @@ Lcompile_modules:
   st(A,S,LAZY_START)
   st(A,S,LAZY_NEXT)
   plus(A,C)
+  // The pool and its tables start on a page.
+  imm(C,PAGE_MAX-1)
+  plus(A,C)
+  mask(A,-PAGE_MAX)
   st(A,S,LAZY_END)
 #ifdef __aarch64__
   str A,[S,NAME_AREA]

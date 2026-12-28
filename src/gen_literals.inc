@@ -778,11 +778,15 @@ Lgen_object:
   b 64b
 65:
   eor D,D,D,lsr 15
-  mov x9,SITE_PROBES
   ldr x10,[S,NAME_AREA]
+  mov x12,D
+  mov x13,SITE_FIRST-1
+  mov x14,x10
+62:
+  mov x9,SITE_PROBES
 63:
-  and D,D,SITE_SHAPES-1
-  add T,x10,D,lsl 3
+  and D,D,x13
+  add T,x14,D,lsl 3
   add x11,D,1
   ldr D,[T]
   cbz D,67f
@@ -806,6 +810,13 @@ Lgen_object:
   mov D,x11
   subs x9,x9,1
   ne 63b
+  mov D,x12
+  add x14,x14,x13,lsl 3
+  add x14,x14,8
+  add x13,x13,x13
+  add x13,x13,1
+  cmp x13,SITE_SHAPES
+  lo 62b
   b 68f
 67:
   add H,x10,NAME_AREA_NEXT

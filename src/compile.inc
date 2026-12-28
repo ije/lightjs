@@ -273,7 +273,30 @@ Lcompile_abort:
   .endm
   forget_keys KEY_CACHE,KEY_SLOTS
 #ifdef __aarch64__
-  forget_keys KEY_MORE,KEY_MORE_SLOTS
+  mov C,S
+  plus_far C,KEY_MORE
+  mov x9,KEY_MORE_FIRST
+1:
+  mov x10,x9
+  mov F,0
+2:
+  ldr A,[C]
+  cbz A,3f
+  mov F,1
+  cmp A,B
+  ccmp A,D,2,HS
+  hs 3f
+  str xzr,[C]
+3:
+  add C,C,8
+  subs x10,x10,1
+  ne 2b
+  // An empty part is the last one.
+  cbz F,4f
+  add x9,x9,x9
+  cmp x9,KEY_MORE_SLOTS
+  lo 1b
+4:
 #endif
   st(B,S,HEAP)
   ld(A,S,SAVED_NAME)

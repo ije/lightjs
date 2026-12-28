@@ -230,10 +230,10 @@ Lintern_name:
 3:
   // Share other names only within this compilation.
   ldr T,[S,MEMBER_TABLE]
-  sub T,T,0x630000
+  sub T,T,EVAL_KEYS_OFFSET
   ldr x9,[T,-8]
   eor H,H,H,lsr 13
-  and H,H,4095
+  and H,H,1023
   add T,T,H,lsl 4
   ldp D,E,[T]
   cmp E,x9
@@ -551,14 +551,21 @@ Lkey_slot:
   add H,H,1
   subs x9,x9,1
   ne 1b
-  // Only the mask of KEY_MORE has this bit.
-  tbnz x16,15,5f
-  mov x16,KEY_MORE_SLOTS-1
+  // Go on in the next part, which has twice as many slots.
+  add T,T,x16,lsl 3
+  add T,T,8
+  add x16,x16,x16
+  add x16,x16,1
   mov H,x17
+  add x9,S,STRINGS-0x1000
+  cmp T,x9
+  ne 5f
   mov T,S
   plus_far T,KEY_MORE
-  b 0b
+  mov x16,KEY_MORE_FIRST-1
 5:
+  // The mask after the last part.
+  tbz x16,15,0b
   mov D,0
   mov x10,0
 #else

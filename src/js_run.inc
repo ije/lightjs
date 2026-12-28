@@ -85,6 +85,7 @@ Lrun_script:
   sub B,B,0x40000
   str B,[S,MEMBER_TABLE]
   forget_members S,B,1
+  start_caches S,B
 #else
   // Keep constructor layouts outside the collected pool. Each node has its
   // capacity, a sibling and a child link before its immutable key vector.
@@ -107,6 +108,7 @@ Lrun_script:
   minus(B,0x40000)
   st(B,S,MEMBER_TABLE)
   forget_members S,B
+  start_caches S,B
   imm(B,0)
   st(B,S,POOL_SMALL)
   st(B,S,POOL_LARGE)

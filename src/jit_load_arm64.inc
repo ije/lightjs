@@ -38,10 +38,11 @@ Ljit_mega_probe:
   and x2,x2,0xffffffffffff
   mov w1,23
   bl Ljit_imm
-  jit_emit ldr x21,[x22,MEMBER_TABLE]
   jit_emit eor x30,x23,x17,lsr 3
   jit_emit eor x30,x30,x30,lsr 12
-  jit_emit and x30,x30,4095
+  jit_emit ldr x21,[x22,CACHE_MASK]
+  jit_emit and x30,x30,x21
+  jit_emit ldr x21,[x22,MEMBER_TABLE]
   jit_emit add x30,x21,x30,lsl 5
   jit_emit sub x30,x30,SHAPE_CACHE_OFFSET
   jit_emit ldr x21,[x30]

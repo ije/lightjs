@@ -264,7 +264,8 @@ Lshape_find:
   hs Lshape_find_keys
   eor F,B,D,lsr 3
   eor F,F,F,lsr 12
-  and F,F,4095
+  ldr G,[S,CACHE_MASK]
+  and F,F,G
   add E,E,F,lsl 5
   sub E,E,SHAPE_CACHE_OFFSET
   ldp F,G,[E]
@@ -277,6 +278,7 @@ Lshape_find:
   mov D,G
   ret
 1:
+  cache_conflict E,B,F,G
   keep(E,x30)
   keep(D,H)
   bl Lshape_find_keys
@@ -299,7 +301,7 @@ Lshape_find:
   mov G,F
   shr G,12
   xor F,G
-  and F,4095
+  and F,[S+CACHE_MASK]
   shl F,5
   lea E,[E+F-SHAPE_CACHE_OFFSET]
   mov H,[S+MEMBER_EPOCH]
@@ -312,6 +314,7 @@ Lshape_find:
   mov D,[E+16]
   ret
 1:
+  cache_conflict E,B,F,G
   keep(E,D)
   call Lshape_find_keys
   take(F,E)

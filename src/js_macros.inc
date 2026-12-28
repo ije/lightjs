@@ -661,6 +661,8 @@
   ld(\tmp,\script,MEMBER_EPOCH)
   plus(\tmp,1)
   st(\tmp,\script,MEMBER_EPOCH)
+  imm(\tmp,0)
+  st(\tmp,\script,CACHE_CONFLICTS)
 #ifdef __aarch64__
   str xzr,[\script,ARRAY_SPECIES_CACHE]
   str xzr,[\script,ARRAY_SPECIES_CACHE+8]
@@ -672,6 +674,14 @@
   mov qword ptr [\script+ARRAY_SPECIES_CACHE],0
   mov qword ptr [\script+ARRAY_SPECIES_CACHE+8],0
 #endif
+.endm
+
+// Use few rows of the weak tables again.
+.macro start_caches script,tmp
+  imm(\tmp,CACHE_ROWS-1)
+  st(\tmp,\script,CACHE_MASK)
+  imm(\tmp,REGEXP_ROWS-1)
+  st(\tmp,\script,REGEXP_MASK)
 .endm
 
 // The code of any realm can edit an object of another one, and each realm caches
@@ -797,6 +807,38 @@
   ld(\tmp,S,MEMBER_TABLE)
   minus(\tmp,\offset)
   plus(\dst,\tmp)
+.endm
+
+// Count a row that loses another key of this epoch, see CACHE_MASK.
+// Clobbers: \tmp, \tmp2, flags
+.macro cache_replace tmp,tmp2,rows=CACHE_MASK,count=CACHE_CONFLICTS,max=CACHE_MAX
+  ld(\tmp,S,\rows)
+  ld(\tmp2,S,\count)
+  plus(\tmp2,2)
+  cmp \tmp2,\tmp
+  lo 986f
+  shlq(\tmp,1)
+  bits(\tmp,1)
+  mask(\tmp,\max-1)
+  st(\tmp,S,\rows)
+  imm(\tmp2,0)
+986:
+  st(\tmp2,S,\count)
+.endm
+
+// Before KEY takes over a row: count it if the row has another key of this
+// epoch. AT and EPOCH are offsets in the row.
+// Clobbers: \tmp, \tmp2, flags
+.macro cache_conflict row,key,tmp,tmp2,epoch=24,at=0
+  ld(\tmp,S,MEMBER_EPOCH)
+  ld(\tmp2,\row,\epoch)
+  cmp \tmp,\tmp2
+  ne 987f
+  ld(\tmp,\row,\at)
+  cmp \tmp,\key
+  eq 987f
+  cache_replace \tmp,\tmp2
+987:
 .endm
 
 // Set DST to the row of the text KEY, see STRING_CURSOR_BITS. Clobbers TMP, x16.

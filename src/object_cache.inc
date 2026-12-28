@@ -57,7 +57,7 @@
 // Failed evals can rewind the heap. Share names only within a compilation.
 .macro begin_dynamic_keys
   ldr x9,[S,MEMBER_TABLE]
-  sub x9,x9,0x630000
+  sub x9,x9,EVAL_KEYS_OFFSET
   ldr x10,[x9,-8]
   add x10,x10,1
   str x10,[x9,-8]
@@ -67,8 +67,8 @@
 // transition tree, so a cached addition always fits its receiver.
 .macro shape_hint dst,proto,tmp
   ldr \dst,[S,MEMBER_TABLE]
-  ubfx \tmp,\proto,3,12
-  sub \dst,\dst,0x210000
+  ubfx \tmp,\proto,3,10
+  sub \dst,\dst,SHAPE_HINT_OFFSET
   add \dst,\dst,\tmp,lsl 4
 .endm
 
@@ -90,7 +90,8 @@
   eor \dst,\key,\owner,lsr 3
   eor \dst,\dst,\proto,lsr 1
   eor \dst,\dst,\dst,lsr 12
-  and \dst,\dst,4095
+  ldr \tmp,[S,CACHE_MASK]
+  and \dst,\dst,\tmp
   ldr \tmp,[S,MEMBER_TABLE]
   add \dst,\tmp,\dst,lsl 6
 .endm

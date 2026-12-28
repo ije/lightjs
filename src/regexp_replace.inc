@@ -253,11 +253,12 @@ Lregexp_reuse_result:
   xorq(F,T)
   imm(G,0x9e37)
   product F,G
+  ld(G,S,REGEXP_MASK)
   mov T,F
   shrq(T,6)
-  mask(T,8191)
+  mask(T,G)
   shrq(F,19)
-  mask(F,8191)
+  mask(F,G)
 1:
   shlq(F,6)
   ld(G,S,MEMBER_TABLE)
@@ -302,10 +303,12 @@ Lregexp_reuse_result:
   negv Lregexp_result
   jump 4b
 3:
-  jz(T,2f)
+  jz(T,4f)
   mov F,T
   imm(T,0)
   jump 1b
+4:
+  cache_replace B,G,REGEXP_MASK,REGEXP_CONFLICTS,REGEXP_MAX
 2:
   st(F,R,40)
   jump Lregexp_reuse_failed

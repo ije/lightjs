@@ -55,7 +55,7 @@ Lset_property:
 2:
   ldr H,[D,PROTO]
   member_bucket T,x9,B,E,H
-  sub T,T,0x40000
+  sub T,T,ADD_CACHE_OFFSET
   // Keep the original key for a miss.
   ldr x30,[SP,8]
   str R,[SP,8]
@@ -277,6 +277,7 @@ Lset_property_receiver:
   mov F,StrTag
   orr F,F,B
   member_bucket T,G,F,R,xzr
+  cache_conflict T,F,E,G
   ldr G,[S,MEMBER_EPOCH]
   stp F,R,[T]
   stp xzr,G,[T,16]
@@ -479,7 +480,8 @@ Lshape_lookup:
   mov x11,StrTag
   orr x11,x11,B
   member_bucket T,x9,x11,E,H
-  sub T,T,0x40000
+  sub T,T,ADD_CACHE_OFFSET
+  cache_conflict T,x11,x9,x14
   root_proto x9,x13
   cmp x12,x9
   ccmp H,x9,4,NE

@@ -211,8 +211,9 @@ Linterp_text_get:
 4:
   eor x23,x15,x17,lsr 3
   eor x23,x23,x23,lsr 12
-  and x23,x23,4095
   stp x0,x1,[sp,-16]!
+  ldr x0,[S,CACHE_MASK]
+  and x23,x23,x0
   ldr x0,[S,MEMBER_TABLE]
   add x23,x0,x23,lsl 5
   sub x23,x23,SHAPE_CACHE_OFFSET
