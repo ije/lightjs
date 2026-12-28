@@ -21,6 +21,9 @@ Lyoung_open:
   ldr P,[S,POOL_COLD]
   cbz P,1f
   ldp A,B,[P]
+  ldr C,[P,16]
+  cmp C,B
+  b.NE 1f
   add K,P,YOUNG_BYTES
   add C,K,GC_RELEASE
   cmp C,B

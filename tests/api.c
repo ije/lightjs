@@ -396,6 +396,17 @@ static void far_marks(void) {
   ljs_free(s);
 }
 
+// Small and large cells share a pool, and both keep their contents.
+static void long_runs(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ let keep = [], big = [], bad = 0; for (let i = 0; i < 6e5; i++) { keep[i % 2e5] = {i, s: [i]};"
+    "if (i % 2000 === 0) { let b = new Array(1e5 + i % 7 * 3e4).fill(i); b.i = i; big[i / 2000 % 9] = b }"
+    "if (i % 50000 === 0) for (let b of big) if (b && (b[0] !== b.i || b[b.length - 1] !== b.i)) bad++ }"
+    "for (let o of keep) if (o.s[0] !== o.i) bad++; bad }", &out) && is_number(out, 0));
+  ljs_free(s);
+}
+
 // Objects of many literals in runtime code can add fields.
 static void literals(void) {
   ljs_value out;
@@ -2089,7 +2100,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

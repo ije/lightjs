@@ -44,7 +44,8 @@
 #define COPY_WEAK 80    // weak containers whose entries were traced
 // Release the pages of free runs from this size, and use them again in chunks.
 #define GC_RELEASE 0x10000
-#define GC_CHUNK 0x800000
+#define GC_CHUNK 0x40000 // smaller cells take a longer run only once nothing else is free
+#define COLD_RUN (1 << 40) // more than any run
 // Collect while the event loop waits, after a second with less allocation
 // than GC_IDLE_BYTES.
 #define GC_IDLE_MS 1000

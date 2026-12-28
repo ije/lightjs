@@ -92,6 +92,8 @@ Lreserve_large:
   cbz C,5f
   cmp C,1
   b.lt 3f
+  cmp B,GC_CHUNK
+  hs 6f
   ldp x16,D,[C]
   str x16,[S,POOL_FREE]
   add x16,C,B
@@ -192,6 +194,8 @@ Lreserve_tag:
   cmp C,0
   eq 5f
   negv Lpool_refill
+  cmp R,GC_CHUNK
+  hs 8b
   ld(B,C,0)
   st(B,S,POOL_FREE)
   ld(D,C,8)
@@ -481,27 +485,49 @@ Lpool_fresh:
   ld(A,S,POOL_SWEEP)
   cmp A,0
   ne 6f
-  // Released runs count as new space. Take the first one that fits.
+  // Take the shortest long run that fits. One without pages comes last, and
+  // counts as new space.
   ld(E,S,POOL_COLD)
   jz(E,14f)
-  ld(A,S,POOL_USED)
-  ld(B,S,POOL_BUDGET)
-  cmp A,B
-  hs 8f
   mov B,S
   imm(A,POOL_COLD)
   plus(B,A)
+  imm(K,0)
+  imm(J,-1)
 11:
   ld(D,E,8)
   mov C,D
   minus(C,E)
   cmp C,R
+  lo 12f
+  ld(F,E,16)
+  cmp F,D
+  ne 10f
+  imm(F,COLD_RUN)
+  plus(C,F)
+10:
+  cmp C,J
   hs 12f
+  mov J,C
+  mov K,B
+12:
   mov B,E
   ld(E,E,0)
   jnz(E,11b)
-  jump 14f
-12:
+  jz(K,14f)
+  mov C,J
+  imm(F,COLD_RUN)
+  cmp C,F
+  lo 10f
+  minus(C,F)
+  ld(A,S,POOL_USED)
+  ld(B,S,POOL_BUDGET)
+  cmp A,B
+  hs 8f
+10:
+  mov B,K
+  ld(E,B,0)
+  ld(D,E,8)
   ld(F,E,0)
   imm(A,GC_CHUNK)
   cmp A,R
@@ -512,11 +538,12 @@ Lpool_fresh:
   plus(G,A)
   cmp C,G
   lo 13f
-  // The rest of the run has no pages yet.
+  // The third word tells if the rest has no pages.
   plus(A,E)
   st(F,A,0)
   st(D,A,8)
-  st(D,A,16)
+  ld(F,E,16)
+  st(F,A,16)
   mov D,A
   mov F,A
 13:
@@ -705,7 +732,44 @@ Lpool_open:
   ld(A,S,POOL_SWEEP)
   jz(A,2f)
 6:
+  ld(A,S,POOL_FREE)
+  keep(A,A)
   invoke(Lpool_sweep)
+  take(A,B)
+  // Put long runs of a large pool aside. Small cells would split them, and the
+  // next large cell would need new space.
+  ld(B,S,POOL_FRESH)
+  ld(C,S,POOL_START)
+  minus(B,C)
+  imm(C,GC_PARALLEL)
+  imm(G,GC_CHUNK)
+  cmp B,C
+  hs 60f
+  jz(A,2f)
+  imm(G,POOL_BYTES)
+60:
+  ld(K,S,POOL_FREE)
+61:
+  jz(K,64f)
+  ld(J,K,0)
+  ld(D,K,8)
+  minus(D,K)
+  cmp D,G
+  hs 62f
+  st(A,K,0)
+  mov A,K
+  jump 63f
+62:
+  ld(B,S,POOL_COLD)
+  st(B,K,0)
+  imm(B,0)
+  st(B,K,16)
+  st(K,S,POOL_COLD)
+63:
+  mov K,J
+  jump 61b
+64:
+  st(A,S,POOL_FREE)
 2:
   take(J,R)
   take(P,K)
