@@ -379,6 +379,19 @@ static void lazy(void) {
   ljs_free(s);
 }
 
+// Copied initializers and parents read the context of the class, not the one of the constructor.
+static void fused_contexts(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ class A {} class B extends A { #p = #q in this; constructor() { super(); #q in this; () => this } set #q(v) {} }"
+    " for (let i = 0; i < 400; i++) new B }"
+    "(k => { let bad = 0, n = 0; class A { constructor() { this.a = k; n++ } }"
+    " class B extends A { p = k; q = () => k; constructor(a) { super(); this.f = () => a + k + n } }"
+    " for (let i = 0; i < 400; i++) { const o = new B(i); if (o.a !== 3 || o.p !== 3 || o.q() !== 3 || o.f() !== 2 * i + 4) bad++ }"
+    " return bad })(3)", &out) && is_number(out, 0));
+  ljs_free(s);
+}
+
 // The mark of one realm searches the large pool of another one in threads.
 static void far_marks(void) {
   ljs_script *s;
@@ -2231,7 +2244,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"fused contexts", fused_contexts}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

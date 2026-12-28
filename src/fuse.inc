@@ -46,6 +46,7 @@
 #define FU_PRIVATE_END   472      // size of the private record
 #define FU_RECHECK       480      // the jump behind the body of the parent if it did, or 0
 #define FU_CUT           488      // first source unit after super(...)
+#define FU_DEPTH         496      // 1 if the frame has its own context in front of the one of the class
 #define FU_CONSTS        576
 #define FU_CHANGES       568      // code before super(...) could change the parent
 #define FU_MAPS          0x2000
@@ -366,6 +367,7 @@ Lfuse:
   st(A,R,FU_TARGET)
   st(A,R,FU_PRIVATE)
   st(A,R,FU_CUT)
+  st(A,R,FU_DEPTH)
   st(A,R,FU_CHANGES)
   st(A,R,FU_RECHECK)
   st(A,R,FU_REGISTERS)
@@ -1984,14 +1986,14 @@ Lfuse_copy:
 // Preserves: F, G, H, T, K, S, R
 Lfuse_context:
   ld32(b,R,FU_KIND)
-  jz(B,9f)
+  jz(B,7f)
   ld32(b,R,FU_KIND+4)
   cmp A,OP_PushContext
   eq 2f
   cmp A,OP_Closure
   eq 3f
   mask(B,FUSE_PUSHED)
-  jz(B,9f)
+  jz(B,6f)
   imm(C,OP_LdaIn)
   cmp A,OP_LdaContext
   eq 1f
@@ -2022,6 +2024,9 @@ Lfuse_context:
 #else
   jnz(B,Lfuse_fail)
 #endif
+  ld(B,R,FU_DEPTH)
+14:
+  plus(D,B)
   st16(a,J,0)
   st32(d,J,2)
   plus(J,6)
@@ -2044,7 +2049,10 @@ Lfuse_context:
   mask(B,FUSE_PUSHED)
   jnz(B,4f)
   ld(B,R,FU_CLOSURE)
+  jnz(B,31f)
+  ld(B,R,FU_DEPTH)
   jz(B,9f)
+31:
   entry
   imm(C,0)
   invoke(Lfuse_new_context)
@@ -2063,6 +2071,23 @@ Lfuse_context:
 82:
   imm(A,0)
   leave
+6:
+  // The context of the class is behind the one of the frame.
+  ld(B,R,FU_CLOSURE)
+  jnz(B,9f)
+  mov B,G
+  mask(B,FT_ENV)
+  jz(B,9f)
+  ld(B,R,FU_DEPTH)
+  jz(B,9f)
+  entry
+  ld32(d,P,2)
+  jump 14b
+7:
+  cmp A,OP_PushContext
+  ne 9f
+  imm(B,1)
+  st(B,R,FU_DEPTH)
 9:
   ret
 
