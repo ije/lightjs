@@ -381,14 +381,6 @@ Lgen_store_binding:
   entry
   mov R,A
   mov G,B
-  ld(B,R,AST_A)
-  ld32(b,B,NAME_STRICT)
-  jz(B,1f)
-  ld(B,S,PARSE_FN)
-  ld(B,B,FUNC_FLAGS)
-  mask(B,FUNC_FLAG_STRICT)
-  jnz(B,Lreject_strict_store)
-1:
   jz(G,11f)
   imm(D,0)
   invoke(Lgen_reuse_binding)

@@ -19,16 +19,6 @@ Lgen_reserve_arguments:
   st(A,R,FUNC_EVAL_SLOT)
 Lgen_check_parameters:
   ld(A,R,FUNC_FLAGS)
-  mov B,A
-  mask(B,FUNC_FLAG_DUP_PARAMS)
-  jz(B,10f)
-  // A body directive or a later default can forbid a repeated name.
-  imm(B,FUNC_FLAG_ARROW+FUNC_FLAG_METHOD+FUNC_FLAG_STRICT)
-  mask(B,A)
-  jnz(B,Lreject_parameter_names)
-  ld(B,R,FUNC_DEFAULTS)
-  jnz(B,Lreject_parameter_names)
-10:
   // A return can ask for new.target after the slot of an arrow's super is fixed.
   mov B,A
   imm32 C,(FUNC_FLAG_DERIVED+FUNC_FLAG_SUPER_ARROW)

@@ -140,9 +140,12 @@ Lparse_assign:
   ld(B,S,PARSE_SCOPE)
   ld(B,B,SCOPE_REFS)
   ld(C,S,PARSE_FN_TAIL)
+  ld(D,S,PARSE_COVER)
+  keep(D,D)
   keep(B,C)
   invoke(Lparse_conditional)
   take(B,C)
+  take(D,E)
   cmp K,TOK_ARROW
   ne 3f
   // Reparse the head without its provisional references or functions.
@@ -151,6 +154,7 @@ Lparse_assign:
   ld(A,S,PARSE_SCOPE)
   st(B,A,SCOPE_REFS)
   st(C,S,PARSE_FN_TAIL)
+  st(D,S,PARSE_COVER)
   imm(A,0)
   st(A,C,FUNC_NEXT)
   invoke(Lparse_arrow_found)
@@ -189,6 +193,7 @@ Lparse_assign_tail:
   cmp B,AST_IDENT
 #ifdef __aarch64__
   ne 10f
+  invoke(Lparse_strict_target)
   jnz(R,2f)
   ld(C,A,AST_D)
   bits(C,2)
@@ -196,7 +201,10 @@ Lparse_assign_tail:
   jump 2f
 10:
 #else
-  eq 2f
+  ne 10f
+  invoke(Lparse_strict_target)
+  jmp 2f
+10:
 #endif
   cmp B,AST_MEMBER
   eq 2f
@@ -547,6 +555,34 @@ Lparse_unary:
   cmp K,TOK_POW
   eq Lreject_unary_power
   st(A,R,AST_B)
+  ld(B,R,AST_A)
+  cmp B,Delete
+  ne 4f
+  // Strict code can't delete a variable, and no code a private name.
+  ld32(b,A,AST_KIND)
+  cmp B,AST_CHAIN
+  ne 31f
+  ld(A,A,AST_A)
+  ld32(b,A,AST_KIND)
+31:
+  cmp B,AST_INDEX
+  ne 32f
+  ld(C,A,AST_B)
+  ld32(c,C,AST_KIND)
+  cmp C,AST_PRIVATE
+  ne 4f
+  mov R,A
+  jump Lreject_private_delete
+32:
+  cmp B,AST_IDENT
+  ne 4f
+  ld(C,S,PARSE_FN)
+  ld(C,C,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_STRICT)
+  jz(C,4f)
+  mov R,A
+  jump Lreject_strict_delete
+4:
   mov A,R
   leave
 2:
@@ -562,11 +598,26 @@ Lparse_unary:
   mov A,R
   leave
 
+// Strict code can't assign to eval or arguments.
+// In: A = AST_IDENT
+// Clobbers: C, D
+// Preserves: A, B, E, F, G, H, T, P, K, J, S, R
+Lparse_strict_target:
+  ld(C,A,AST_A)
+  ld32(c,C,NAME_STRICT)
+  jz(C,1f)
+  ld(D,S,PARSE_FN)
+  ld(D,D,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_STRICT)
+  jnz(D,Lreject_strict_target)
+1:
+  ret
+
 // A must be a variable or a property.
 Lparse_target:
   ld32(b,A,AST_KIND)
   cmp B,AST_IDENT
-  eq 1f
+  eq Lparse_strict_target
   cmp B,AST_MEMBER
   eq 1f
   cmp B,AST_SUPER_GET

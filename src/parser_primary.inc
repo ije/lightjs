@@ -140,12 +140,16 @@ Lparse_primary_super:
   ld(B,B,FUNC_FLAGS)
   mask(B,FUNC_FLAG_FIELD)
   jnz(B,Lreject_super)
+  imm32 A,FUNC_FLAG_DERIVED
+  invoke(Lparse_super_owner)
   imm(B,AST_SUPER_CALL)
   st32(b,R,AST_KIND)
   invoke(Llex_next)
   invoke(Lparse_arguments)
   jump 14f
 11:
+  imm(A,FUNC_FLAG_CLASS+FUNC_FLAG_METHOD)
+  invoke(Lparse_super_owner)
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_FLAGS)
   mov D,C
@@ -185,6 +189,22 @@ Lparse_primary_super:
   st(A,R,AST_A)
   mov A,R
   leave
+// In: A = flags, one of which the function that owns this must have, R = node
+// Clobbers: B, C
+// Preserves: A, D, E, F, G, H, T, P, K, J, S, R
+Lparse_super_owner:
+  ld(B,S,PARSE_FN)
+1:
+  ld(C,B,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_ARROW)
+  jz(C,2f)
+  ld(B,B,FUNC_PARENT)
+  jump 1b
+2:
+  ld(C,B,FUNC_FLAGS)
+  mask(C,A)
+  jz(C,Lreject_super_node)
+  ret
 Lparse_primary_name:
   cmp K,TOK_NAME
   ne Lparse_primary_number
@@ -556,9 +576,10 @@ Lparse_object_next:
   ne 201f
   cmp K,61
   ne 203f
-  // Shorthand with a default is only valid in a binding pattern.
+  // Shorthand with a default is only valid in a pattern.
   imm(C,-1)
   st(C,B,AST_C)
+  st(C,R,AST_C)
   st(D,S,TOK_VALUE)
   invoke(Lparse_ident)
   keep(A,A)
@@ -605,6 +626,8 @@ Lparse_object_next:
 22:
   imm(A,0)
 221:
+  imm(B,FUNC_FLAG_METHOD)
+  st(B,S,PARSE_METHOD)
   ld(B,SP,0)
   invoke(Lparse_function)
   ld(B,A,AST_A)
@@ -620,9 +643,6 @@ Lparse_object_next:
   mask(D,FUNC_FLAG_REST)
   jnz(D,Lreject_accessor)
 23:
-  ld(C,B,FUNC_FLAGS)
-  bits(C,FUNC_FLAG_METHOD)
-  st(C,B,FUNC_FLAGS)
   ld(D,SP,8)
   invoke(Lparse_method_name)
   jump Lparse_object_value
@@ -645,8 +665,12 @@ Lparse_object_next:
   plus(B,1)
   jnz(C,30b)
   ld(C,SP,24)
+  jz(C,32f)
   // Duplicate prototype setters are allowed in assignment patterns.
+  ld(D,R,AST_C)
+  jnz(D,32f)
   st(C,R,AST_C)
+32:
   ld(B,SP,8)
   imm(C,OwnProto)
   st(C,B,AST_C)
@@ -695,6 +719,14 @@ Lparse_object_value:
   jump Lparse_object_next
 Lparse_object_done:
   plus(SP,16)
+  ld(A,R,AST_C)
+  jz(A,1f)
+  ld(A,S,PARSE_COVER)
+  st(A,J,0)
+  st(R,J,8)
+  st(J,S,PARSE_COVER)
+  plus(J,16)
+1:
   invoke(Llex_next)
   mov A,R
   leave

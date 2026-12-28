@@ -266,7 +266,11 @@ Lparse_function:
   bits(D,FUNC_FLAG_ASYNC)
   bits(D,FUNC_FLAG_PARAMETERS)
 40:
+  ld(B,S,PARSE_METHOD)
+  bits(D,B)
   st(D,R,FUNC_FLAGS)
+  imm(B,0)
+  st(B,S,PARSE_METHOD)
   cmp A,5
   eq 41f
   cmp A,3
@@ -709,6 +713,17 @@ Lparse_function_finish:
   ld32(c,B,NAME_STRICT)
   jnz(C,Lreject_strict_binding)
 64:
+  // A body directive or a later default can forbid a repeated name.
+  mov C,A
+  mask(C,FUNC_FLAG_DUP_PARAMS)
+  jz(C,65f)
+  mov B,R
+  imm(C,FUNC_FLAG_ARROW+FUNC_FLAG_METHOD+FUNC_FLAG_STRICT)
+  mask(C,A)
+  jnz(C,Lreject_parameter_names)
+  ld(C,R,FUNC_DEFAULTS)
+  jnz(C,Lreject_parameter_names)
+65:
   mask(A,FUNC_FLAG_ARGUMENTS)
   jz(A,6f)
   ld(B,R,FUNC_FLAGS)

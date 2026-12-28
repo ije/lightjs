@@ -12,9 +12,6 @@ Lgen_constructor:
   jump 1b
 2:
   ld(B,D,FUNC_FLAGS)
-  mask(B,FUNC_FLAG_DERIVED)
-  jz(B,Lreject_super_node)
-  ld(B,D,FUNC_FLAGS)
   mask(B,FUNC_FLAG_HAS_ARROW)
   jnz(B,3f)
   imm(A,OP_Ldar)
@@ -123,9 +120,6 @@ Lgen_super_this:
   ld(A,A,FUNC_PARENT)
   jump 2b
 3:
-  imm(C,FUNC_FLAG_CLASS+FUNC_FLAG_METHOD)
-  mask(C,B)
-  jz(C,Lreject_super_node)
   mask(B,FUNC_FLAG_DERIVED)
   jz(B,1f)
   invoke(Lgen_derived_this)

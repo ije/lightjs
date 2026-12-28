@@ -529,5 +529,7 @@ Lcompile_eval_program:
   invoke(Lparse_scope_close)
   jump 1b
 2:
-  mov A,R
+  keep(R,R)
+  invoke(Lparse_cover_end)
+  take(A,R)
   leave

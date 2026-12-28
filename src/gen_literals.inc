@@ -683,8 +683,6 @@ Lgen_count_computed:
 #endif
 
 Lgen_object:
-  ld(A,R,AST_C)
-  jnz(A,Lreject_proto_twice)
   invoke(Lgen_literal_names)
   ld(A,S,GEN_TEMP)
   keep(A,A)
@@ -860,9 +858,6 @@ Lgen_object_copy:
   jump Lgen_object_step
 #endif
 Lgen_object_next:
-  ld(B,R,AST_C)
-  cmp B,0
-  negv Lreject_shorthand
   ld32(b,R,AST_KIND)
   cmp B,AST_COMPUTED
   ne 10f

@@ -74,13 +74,6 @@ Lgen_delete:
   invoke(Lgen_op_u16)
   jump Lgen_delete_done
 13:
-  cmp B,AST_INDEX
-  ne 12f
-  ld(C,R,AST_B)
-  ld32(c,C,AST_KIND)
-  cmp C,AST_PRIVATE
-  eq Lreject_private_delete
-12:
   cmp B,AST_MEMBER
   ne 1f
   ld(A,R,AST_A)
@@ -100,11 +93,7 @@ Lgen_delete:
   eq 1f
   cmp B,AST_IDENT
   ne 4f
-  // A declared binding cannot be deleted. Strict code reports the error.
-  ld(A,S,PARSE_FN)
-  ld(A,A,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_STRICT)
-  jnz(A,Lreject_strict_delete)
+  // A declared binding cannot be deleted.
   mov A,R
   imm(B,2)
   invoke(Lgen_eval_check)

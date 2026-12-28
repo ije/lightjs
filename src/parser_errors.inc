@@ -154,9 +154,8 @@ Lreject_for_start:
 Lreject_rest_place:
   mov R,A
   jump Lreject_rest_last
-// R = function
+// B = function
 Lreject_parameter_names:
-  mov B,R
   invoke(Lreject_at_function)
   jump Lreject_parameter_twice
 Lreject_at_function:
@@ -235,8 +234,8 @@ Lreject_redeclared_member:
 Lreject_redeclared_global:
   mov A,G
   jump Lreject_redeclared
-Lreject_strict_store:
-  ld(B,R,AST_A)
+Lreject_strict_target:
+  ld(B,A,AST_A)
 // B = name entry
 Lreject_strict_binding:
   mov A,B
@@ -251,11 +250,6 @@ Lreject_field_arguments_token:
 Lreject_field_arguments:
   ld(A,S,ARGS_NAME)
   jump Lreject_arguments_field
-// A = label or 0, C = 0 for break or 1 for continue, R = node
-Lreject_jump_target:
-  jnz(A,Lreject_label_undefined)
-  jz(C,Lreject_break)
-  jump Lreject_continue
 
 // A lone await is a name outside async functions, so the error is after it.
 Lreject_statement_end:

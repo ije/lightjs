@@ -324,6 +324,8 @@ Lcompile_arena_setup:
   st(A,S,PARSE_SCOPE)
   st(A,S,PARSE_NO_IN)
   st(A,S,PARSE_ARROWS)
+  st(A,S,PARSE_COVER)
+  st(A,S,PARSE_METHOD)
   invoke(Llex_keywords)
   leave
 

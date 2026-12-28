@@ -1363,6 +1363,8 @@ _\name:
 #endif
 #define EVAL_PENDING      0x18e0 // literal eval sites waiting for bytecode
 #define GEN_WITH          0x18e8  // active with environments during code generation
+#define PARSE_COVER       GEN_LOOP // before that: object literals only valid as patterns, [next, node]
+#define PARSE_METHOD      GEN_LABELS // and flags of the next function: FUNC_FLAG_METHOD, _CLASS or _DERIVED
 #define PARSE_WITH        GEN_WITH // before that: with statements around the parser
 #define EVAL_NAME         0x18f0  // name entries of eval and arguments
 #define ARGS_NAME         0x18f8
@@ -1518,7 +1520,7 @@ _\name:
 #define AST_INDEX      17   // A object, B key expression
 #define AST_FUNCTION   18   // A function
 #define AST_ARRAY      19   // A elements, B count
-#define AST_OBJECT     20   // A properties, B count, C duplicate __proto__
+#define AST_OBJECT     20   // A properties, B count, C not 0 if only valid as a pattern
 #define AST_PROPERTY   21   // A key (tagged string or number), B value, C 0 or the Own operator, D raw key
                             // as the name entry of a function. Rest element: A first name, D count
 #define AST_SEQUENCE   22   // A expressions
@@ -1547,7 +1549,8 @@ _\name:
 #define AST_THROW      43   // A expression
 #define AST_DECLARE    44   // A hoisted function or 0 for a lexical binding, B variable
 #define AST_TRY        45   // A block, B catch variable or 0, C catch block or 0, D finally block or 0
-#define AST_LABEL      46   // A name entry, B statement, C enclosing label
+#define AST_LABEL      46   // A name entry, B statement, C enclosing label. During parsing, B is the start of
+                            // the statement, negated for a loop
 #define AST_SWITCH     47   // A discriminant, B cases, C declarations
 #define AST_CASE       48   // A test or 0 for default, B statements, C scratch
 #define AST_FORIN      49   // A target, B object, C body, D enumeration register
@@ -1680,10 +1683,11 @@ _\name:
 #define FUNC_ARG_PREFIX  136  // context slots used by the arguments object and mapped parameters
 #define FUNC_ANNEX       144  // AST_ANNEX nodes, linked by AST_B until the body ends
 #define FUNC_ANNEX_TAIL  152
-#define FUNC_LAZY        160  // one of these for a function of eval code, or 0
+#define FUNC_LAZY        160  // 32 bits, one of these for a function of eval code, or 0
 #define LAZY_NEVER       1        // uses its environment, or runs at once
 #define LAZY_CHECKED     2        // compile to report errors, but keep no code until the first call
 #define LAZY_INNER       3        // inside such a function
+#define FUNC_SWITCH_DEPTH 164 // 32 bits, switch statements around the parser within this function
 // The nearest outer function whose context this one or a function inside it
 // uses, or 0. Closures link straight to that context. During code generation,
 // OUTER_ALL marks functions that link to the context of their parent.

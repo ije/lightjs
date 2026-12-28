@@ -196,10 +196,6 @@ Lgen_expr_private:
   cmp B,AST_PRIVATE
   ne Lgen_expr_ident
   ld(A,R,AST_B)
-  jz(A,Lreject_private_node)
-  ld32(b,A,VAR_KIND)
-  cmp B,VAR_PRIVATE
-  ne Lreject_private_node
   invoke(Lgen_load_var)
   leave
 Lgen_expr_ident:
@@ -542,10 +538,6 @@ Lgen_expr_update:
   ne Lgen_expr_super_get
   invoke(Lgen_shares_this)
   ne 1f
-  ld(A,S,PARSE_FN)
-  ld(A,A,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_DERIVED)
-  jz(A,Lreject_super_node)
   invoke(Lgen_super_call)
   leave
 1:
