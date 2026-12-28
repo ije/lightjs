@@ -116,7 +116,10 @@ region checks, exits and representation choices.
   always has counts. Tag names of tables and keys with `text_value` or `key_value`.
 - `text` has the shared routines: `Ltext_span` gives the text and counts of any string, `Ltext_seek` finds a unit
   and `Ltext_unit` reads one. Weak rows (`text_row`) keep the last place in a text and marks of each 64th unit.
-  Weak windows (`text_window`) keep decoded units for reads by index. `LJS_TEXT_CHECK` checks the counts.
+  Lookups and reads earn credit in the row. They pay for the marks, and reads by index for the decoded units of
+  the whole text (`TEXT_UNITS`, one byte per unit if that is enough). All of this is weak. Machine code reads a unit
+  with `interp_char_code` on ARM64 and `Ltext_code` on x64. On ARM64 a `GetKeyed` that saw a string becomes
+  `GetText`. `LJS_TEXT_CHECK` checks the counts.
 - `gen_text` turns a sum with text into one `OP_Concat`, or `OP_Append` for a
   discarded `s += text`. `string_join` writes the operands to one cell or behind
   the open string (`APPEND_OPEN`). Any other read of the variable closes it
