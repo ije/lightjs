@@ -439,6 +439,25 @@ static void typed_methods(void) {
   ljs_free(s);
 }
 
+// Objects that differ only in their symbols share the cache of an inherited
+// getter, until one of them gets a string with that name.
+static void shared_getters(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "let S = Symbol(), base = {}, proto = Object.create(base); Object.defineProperty(proto, 'near', { get() { return this[S] } });"
+    "Object.defineProperty(base, 'far', { get() { return this[S] * 2 }, configurable: true });"
+    "let list = Array.from({ length: 64 }, (_, i) => Object.defineProperty(Object.create(proto), S, { value: i }));"
+    "let sum = () => { let a, b; for (let n = 0; n < 50; n++) { a = b = 0; for (let o of list) { a += o.near; b += o.far } } print(a, b) }; sum();"
+    "Object.defineProperty(list[1], 'near', { value: 1001 }); sum(); Object.defineProperty(list[2], 'far', { get() { return 2004 } }); sum();"
+    "for (let i = 0; i < 9; i++) list[3][Symbol()] = i; Object.defineProperty(list[3], 'near', { value: 3003 }); sum();"
+    "Object.defineProperty(proto, 'far', { value: 0 }); sum(); Object.setPrototypeOf(list[4], { near: 4004, far: 1 }); sum()", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strcmp(text, "2016 4032\n3016 4032\n3016 6032\n6016 6032\n6016 2004\n10016 2005\n"));
+  ljs_free(s);
+}
+
 // The second arm of a conditional does not leave to a state of the first arm.
 static void arm_exits(void) {
   static char text[256];
@@ -2193,7 +2212,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

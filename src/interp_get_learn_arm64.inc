@@ -26,8 +26,23 @@
   cmp \t1,\t2
 .endm
 
+// \cell = own properties of a dictionary. Clear it if there are only a few and
+// all have symbols, which cannot hide a string.
+.macro skip_symbols cell,t1,t2
+  mov \t1,4
+971:
+  cbz \cell,972f
+  ldr \t2,[\cell,PROP_KEY]
+  tbz \t2,63,972f
+  cbz \t1,972f
+  sub \t1,\t1,1
+  ldr \cell,[\cell,PROP_NEXT]
+  b 971b
+972:
+.endm
+
 // Call the getter that a GetNamed has cached. Its operands hold the epoch,
-// the kind and prototype of receivers without own properties, the
+// the kind and prototype of receivers without own strings, the
 // accessor and a chain record whose slot is the getter. After the kind
 // ACCESSOR_ONE the next word is the only receiver, as in GetNamedOne. More
 // layouts at the site find their accessor in the member cache.
@@ -57,7 +72,8 @@ Linterp_get_accessor:
   ccmp x11,0,4,EQ
   b.EQ 8f
   ldp x9,x12,[PC,8]
-  cmp x9,ACCESSOR_HOME
+  sub x10,x9,ACCESSOR_ONE
+  cmp x10,ACCESSOR_HOME-ACCESSOR_ONE
   b.LS 1f
   eor x10,x0,OBJECT_TAG
   sub x13,x10,S
@@ -71,6 +87,10 @@ Linterp_get_accessor:
   cmp x14,RegExpCtor
   ccmp x15,0,0,EQ
   csel x13,xzr,x13,EQ
+  orr x15,x14,x9
+  cbnz x15,11f
+  skip_symbols x13,x15,x17
+11:
   cmp x14,x9
   ccmp x16,x12,0,EQ
   ccmp x13,0,0,EQ
@@ -909,6 +929,32 @@ Linterp_absent_slot:
   cbz x14,Linterp_get_learn_accessor
   cmp x14,5
   b.EQ Linterp_get_learn_accessor
+  cmp x14,2
+  b.NE Linterp_get_learn_done
+  // Dictionaries with only symbols share a case like those without own
+  // properties. The first guard is the receiver.
+  ldr x15,[sp,24]
+  tbz x15,49,207f
+  ldp x15,x13,[x2]
+  cbnz x13,207f
+  skip_symbols x15,x10,x13
+  cbnz x15,207f
+  sub x11,x11,1
+  add x15,sp,LEARN_GUARDS
+  mov x10,x11
+2062:
+  cbz x10,2063f
+  ldp x12,x13,[x15,24]
+  stp x12,x13,[x15]
+  ldr x12,[x15,40]
+  str x12,[x15,16]
+  add x15,x15,24
+  sub x10,x10,1
+  b 2062b
+2063:
+  mov x12,0
+  ldr x13,[x2,PROTO]
+  b Linterp_get_learn_accessor
 2061:
   cmp x14,2
   b.NE Linterp_get_learn_done
