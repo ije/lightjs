@@ -285,6 +285,7 @@
 #define MARK_SHIFT 6
 #define MARK_UNITS (1 << MARK_SHIFT)
 #define MARK_FAR 1024  // units to walk before a text gets marks
+#define ROW_CREDIT 48  // bits above the address of the marks, see READ_CREDIT_SHIFT
 #define POOL_RANGES 0x10000  // 4096 marked allocation ranges
 // Threads that share the mark of a large pool, and whether they can mark a copy of it.
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
@@ -534,14 +535,16 @@
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
 #define INTERRUPTED      2       // in the root realm once code has stopped
-// Weak windows of decoded units for reads by index in text that is not ASCII: its
-// address, the first unit, the number of units from bit 32, and the units.
-#define TEXT_WINDOWS     CACHE_PAGE
-#define WINDOW_BITS      2
-#define WINDOW_SHIFT     8
-#define WINDOW_UNITS     16
-#define WINDOW_NEAR      120     // a read this close to the last place fills a window
-#define WINDOW_BACK      100     // units before a read that goes backwards
+// Weak entries for reads by index in text that is not ASCII: its address, its
+// decoded units and their number. Units below 256 take a byte each, at an odd address.
+#define TEXT_UNITS       CACHE_PAGE
+#define TEXT_UNITS_BITS  4
+#define TEXT_UNITS_DATA  8
+#define TEXT_UNITS_COUNT 16
+// A read without an entry pays for decoding this many bytes. The row of the text
+// counts them, and the text is decoded when they cover it.
+#define READ_CREDIT_SHIFT 6
+#define READ_CREDIT_MIN  8
 // The caches of a run start with these.
 #define RUN_CACHES       (CACHE_PAGE + 0x600)
 #define NATIVE_TABLE     RUN_CACHES            // objects of NATIVE_CACHE by the low bits of their function

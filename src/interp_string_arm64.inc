@@ -123,7 +123,7 @@ Linterp_text_at:
 1:
   ret
 
-// Read a unit of a rope, or of text without a window at the index.
+// Read a unit of a rope, or of text that is not decoded.
 // In: x16 = tagged string, x17 = index
 // Out: w16 = unit and LO, or HS if there is none
 // Clobbers: x17

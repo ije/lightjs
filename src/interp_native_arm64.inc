@@ -743,7 +743,7 @@ Linterp_splice:
   str \tmp,[\ptr,STR_COUNTS]
 .endm
 
-// Read a unit of ASCII text or of a window. LO on success, HS if the receiver is no string or
+// Read a unit of ASCII or decoded text. LO on success, HS if the receiver is no string or
 // the index is out of range. Other strings go to MISS with SRC unchanged.
 // With RELATIVE a negative INDEX counts from the end.
 .macro interp_char_code src,index,word,tmp,count,base,miss,relative
@@ -769,16 +769,15 @@ Linterp_splice:
   eor \count,\count,\tmp
   tst \count,0xffffffff
   b.EQ 996f
-  text_window \tmp,\base
-  ldr \count,[\tmp],8
+  text_entry \tmp,\base
+  ldr \count,[\tmp],TEXT_UNITS_DATA
   cmp \count,\base
   b.NE \miss
-  ldr \count,[\tmp],WINDOW_UNITS-8
-  and \base,\count,0xffffffff
-  sub \base,\index,\base
-  cmp \base,\count,lsr 32
+  ldp \base,\count,[\tmp]
+  cmp \index,\count
   b.HS \miss
-  ldrh \word,[\tmp,\base,lsl 1]
+  tbnz \base,0,996f
+  ldrh \word,[\base,\index,lsl 1]
   b 998f
 996:
   ldrb \word,[\base,\index]

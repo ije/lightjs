@@ -759,9 +759,9 @@
   cmp B,0
   ne 990b
   mov A,S
-  plus(A,TEXT_WINDOWS)
-  .irp window,0,1,2,3
-  st(C,A,\window<<WINDOW_SHIFT)
+  plus(A,TEXT_UNITS)
+  .irp row,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+  st(C,A,\row*32)
   .endr
   st(C,S,GROW_TOP)
   .irp row,0,16,32,48
@@ -824,19 +824,29 @@
 986:
 .endm
 
-// Set DST to the window of the text at SRC, see TEXT_WINDOWS.
-.macro text_window dst,src
+// Keep the address of the marks from the last word of a row.
+.macro row_marks reg
 #ifdef __aarch64__
-  ubfx \dst,\src,CHAR_SHIFT,WINDOW_BITS
-  add \dst,S,\dst,lsl WINDOW_SHIFT
+  and \reg,\reg,(1<<ROW_CREDIT)-1
+#else
+  shl \reg,64-ROW_CREDIT
+  shr \reg,64-ROW_CREDIT
+#endif
+.endm
+
+// Set DST to the entry of the text at SRC, see TEXT_UNITS.
+.macro text_entry dst,src
+#ifdef __aarch64__
+  ubfx \dst,\src,CHAR_SHIFT,TEXT_UNITS_BITS
+  add \dst,S,\dst,lsl 5
 #else
   mov \dst,\src
   shrq(\dst,CHAR_SHIFT)
-  mask(\dst,(1<<WINDOW_BITS)-1)
-  shlq(\dst,WINDOW_SHIFT)
+  mask(\dst,(1<<TEXT_UNITS_BITS)-1)
+  shlq(\dst,5)
   plus(\dst,S)
 #endif
-  plus(\dst,TEXT_WINDOWS)
+  plus(\dst,TEXT_UNITS)
 .endm
 
 // Set WORDS words at AT to zero. The mark reads whole cells, so old words behind

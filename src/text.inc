@@ -995,6 +995,7 @@ Ltext_seek:
   cmp E,2*MARK_UNITS
   ls 4f
   ld(G,T,16)
+  row_marks G
   jz(G,2f)
   ld32(a,G,0)
   mov E,D
@@ -1163,119 +1164,204 @@ Ltext_unit:
   byte(a,A,0)
   ret
 1:
-  text_window C,A
+  text_entry C,A
   ld(E,C,0)
   cmp E,A
-  ne 4f
-  ld(E,C,8)
-  mov F,D
-  mov G,E
-  low32 G
-  minus(F,G)
-  shrq(E,32)
-  cmp F,E
-  hs 4f
-  shlq(F,1)
-  plus(F,C)
-  plus(F,WINDOW_UNITS)
+  ne 2f
+  ld(E,C,TEXT_UNITS_COUNT)
+  cmp D,E
+  hs 2f
+  ld(E,C,TEXT_UNITS_DATA)
+  mov F,E
+  plus(F,D)
+  mov C,E
+  mask(C,1)
+  jz(C,3f)
+  byte(a,F,0)
+  ret
+3:
+  plus(F,D)
   read16(a,F)
   ret
-4:
+2:
   entry
-  mov E,B
-  shlq(E,3)
-  shrq(E,35)
-  cmp E,STRING_CURSOR_MIN
-  lo 5f
   text_row T,A,G
-  ld(H,T,8)
+  ld(G,T,16)
+  mov E,G
+  shrq(E,ROW_CREDIT)
+  plus(E,1)
+  cmp E,READ_CREDIT_MIN
+  lo 4f
+  cmp E,0xf000
+  hs 5f
+  mov F,E
+  shlq(F,READ_CREDIT_SHIFT)
+  mov H,B
   low32 H
-  jz(H,6f)
-  // Fill a window if this read is near the last place.
-  mov G,D
-  minus(G,H)
-  plus(G,WINDOW_NEAR)
-  cmp G,2*WINDOW_NEAR
-  ls 5f
-6:
+  cmp F,H
+  hs 5f
+4:
+  imm(F,1<<ROW_CREDIT)
+  plus(G,F)
+  st(G,T,16)
   invoke(Ltext_seek)
   mov G,E
   invoke(Ltext_decode)
   mov C,E
   shrq(C,16)
-  jz(C,3f)
-  jnz(G,2f)
+  jz(C,6f)
+  jnz(G,7f)
   // The high half: 0xd800 + ((code - 0x10000) >> 10)
   shrq(E,10)
   imm(C,0xd7c0)
   plus(E,C)
-  jump 3f
-2:
+  jump 6f
+7:
   mask(E,1023)
   imm(C,0xdc00)
   bits(E,C)
-3:
+6:
   mov A,E
   leave
 5:
-  keep(B,D)
-  mov R,A
-  cmp E,STRING_CURSOR_MIN
-  hs 7f
-  imm(D,0)
-  jump 9f
-7:
-  cmp D,H
-  hs 9f
-  minus(D,WINDOW_BACK)
-  cmp D,0
-  negv 8f
-  jump 9f
-8:
-  imm(D,0)
-9:
-  invoke(Ltext_seek)
-  // G = first unit of the window, H = its units
-  mov G,D
-  minus(G,E)
-  text_window H,R
-  mov B,A
-  mov C,H
-  plus(C,1<<WINDOW_SHIFT)
-  plus(H,WINDOW_UNITS)
-  mov D,H
-  invoke(Lstring_decode_bytes)
-  jz(A,1f)
-  mov B,C
-1:
-  mov E,B
-  st(R,H,-WINDOW_UNITS)
-  minus(D,H)
-  shrq(D,1)
-  mov C,D
-  shlq(D,32)
-  bits(D,G)
-  st(D,H,8-WINDOW_UNITS)
-  take(B,D)
-  // The next window starts behind this one.
-  plus(C,G)
-  mov F,B
-  shlq(F,3)
-  shrq(F,35)
-  cmp C,F
-  hs 2f
-  text_row T,R,A
-  minus(E,R)
-  shlq(E,32)
-  bits(E,C)
-  st(E,T,8)
-2:
-  mov E,D
-  minus(E,G)
-  shlq(E,1)
-  plus(E,H)
-  read16(a,E)
+  row_marks G
+  st(G,T,16)
+  keep(D,D)
+  invoke(Ltext_decoded)
+  take(D,C)
+  invoke(Ltext_unit)
   leave
+
+// Decode a text for reads by index. Do nothing if there is no room.
+// In: A = text, B = its counts
+// Out: an entry of TEXT_UNITS
+// Clobbers: C, D, E, F, G, H, T, vector registers
+// Preserves: A, B, P, K, J, S, R
+Ltext_decoded:
+  entry
+  mov R,A
+  keep(A,B)
+  invoke(Lshared_units)
+  ld(C,SP,8)
+  text_units E,C
+  jz(A,1f)
+  // The text can have grown since then.
+  cmp B,E
+  hs 5f
+1:
+  shlq(E,1)
+  // The decoder leaves the top of the heap alone if H is above it.
+  ld(H,S,HEAP)
+  keep(H,H)
+  plus(H,8)
+  mov C,H
+  plus(C,E)
+  plus(C,4)
+  mov D,S
+  plus(D,SCRIPT_SIZE)
+  minus(D,64)
+  cmp C,D
+  hs 7f
+  mov B,R
+  mov D,H
+  keep(E,E)
+  invoke(Lstring_decode_bytes)
+  take(E,F)
+  mov F,H
+  plus(F,E)
+  // It can write one character more.
+  clear_words F,2
+  mov D,H
+#ifdef __aarch64__
+  movi v0.16b,0
+1:
+  ldr q1,[D],16
+  orr v0.16b,v0.16b,v1.16b
+  cmp D,F
+  b.LO 1b
+  umaxv h0,v0.8h
+  fmov wc,s0
+  tst wc,0xff00
+  b.NE 3f
+  mov D,H
+  add C,H,1
+2:
+  ldp q0,q1,[D],32
+  uzp1 v0.16b,v0.16b,v1.16b
+  str q0,[C],16
+  cmp D,F
+  b.LO 2b
+#else
+  pxor xmm0,xmm0
+1:
+  movdqu xmm1,[D]
+  por xmm0,xmm1
+  add D,16
+  cmp D,F
+  jb 1b
+  psrlw xmm0,8
+  pxor xmm1,xmm1
+  pcmpeqw xmm0,xmm1
+  pmovmskb edx,xmm0
+  cmp edx,0xffff
+  jne 3f
+  mov D,H
+  lea C,[H+1]
+2:
+  movdqu xmm0,[D]
+  movdqu xmm1,[D+16]
+  packuswb xmm0,xmm1
+  movdqu [C],xmm0
+  add D,32
+  add C,16
+  cmp D,F
+  jb 2b
+#endif
+  mov D,E
+  shrq(D,1)
+  plus(D,H)
+  plus(D,1)
+  imm(G,1)
+  jump 4f
+3:
+  mov D,F
+  imm(G,0)
+4:
+  st(D,S,HEAP)
+  mov A,H
+  invoke(Lpool_bytes)
+  take(H,F)
+  st(H,S,HEAP)
+  ld(D,S,POOL_MARK)
+  cmp A,D
+  hs 6f
+  plus(A,G)
+  jnz(G,5f)
+  // Share units of 16 bits with regular expressions. They expect the whole text.
+  ld(B,SP,8)
+  mov C,R
+  mov D,B
+  low32 D
+  plus(C,D)
+  byte(d,C,0)
+  jnz(D,5f)
+  text_units D,B
+  mov B,D
+  mov F,R
+  invoke(Lshare_units)
+5:
+  text_entry T,R
+  st(R,T,0)
+  st(A,T,TEXT_UNITS_DATA)
+  ld(B,SP,8)
+  text_units D,B
+  st(D,T,TEXT_UNITS_COUNT)
+6:
+  take(A,B)
+  leave
+7:
+  take(H,F)
+  jump 6b
 
 // Decode the character at A.
 // Out: A = next character, E = code point or lone surrogate
@@ -1538,7 +1624,7 @@ Lunit_string:
   jump Lreturn_string
 
 #ifdef __x86_64__
-// Read a unit of ASCII text or of a window, as interp_char_code does.
+// Read a unit of ASCII or decoded text, as interp_char_code does.
 // In: C = value, D = index as a number
 // Out: CF = 1 and A = unit, or CF = 0 for another receiver, index or text
 // Clobbers: A, T, xmm0, xmm14, and C and D if CF = 1
@@ -1574,15 +1660,19 @@ Ltext_code:
   stc
   ret
 2:
-  text_window D,C
+  text_entry D,C
   cmp [D],C
   jne 8f
-  mov eax,[D+8]
-  sub T,A
-  mov eax,[D+12]
-  cmp T,A
+  cmp T,[D+TEXT_UNITS_COUNT]
   jae 8f
-  movzx eax,word ptr [D+T*2+WINDOW_UNITS]
+  mov C,[D+TEXT_UNITS_DATA]
+  test C,1
+  jnz 3f
+  movzx eax,word ptr [C+T*2]
+  stc
+  ret
+3:
+  movzx eax,byte ptr [C+T]
   stc
   ret
 8:
