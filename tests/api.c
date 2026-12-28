@@ -379,6 +379,20 @@ static void lazy(void) {
   ljs_free(s);
 }
 
+// Objects of many literals in runtime code can add fields.
+static void literals(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ let n = 4000, code = '['; for (let i = 0; i < n; i++) code += `() => ({'data-${i % 700}': ${i}, b: {}, 'c': '${i}'}),`;"
+    "let bad = 0; for (let round = 0; round < 3; round++) (0, eval)(code + ']').forEach((make, i) => { let o = make(), p = make(); o.b.x = i; o.more = round; o['late' + i % 9] = 1;"
+    "let {b, ...rest} = {...o, 'aria-x': i}; if (o['data-' + i % 700] !== i || o.c !== '' + i || b.x !== i || p.b.x !== undefined || 'more' in p || rest.more !== round"
+    "|| Object.keys(rest).join() !== `data-${i % 700},c,more,late${i % 9},aria-x`) bad++ }); bad }", &out) && is_number(out, 0));
+  // A descriptor keeps its fields.
+  CHECK(!eval(s, "{ let d = {value: 3, enumerable: true}, o = {}; for (let i = 0; i < 3; i++) Object.defineProperty(o, 'k' + i, d); d.get = undefined; let name;"
+    "try { Object.defineProperty(o, 'x', d) } catch (e) { name = e.name } JSON.stringify([o, d.value, name]) }", &out) && is_text(out, "[{\"k0\":3,\"k1\":3,\"k2\":3},3,\"TypeError\"]"));
+  ljs_free(s);
+}
+
 static void arrays(void) {
   ljs_value out;
   ljs_script *s = start("");
@@ -2058,7 +2072,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

@@ -224,7 +224,10 @@ Linterp_set_field:
 11:
   stp x12,x30,[sp,-32]!
   stp x1,x2,[sp,16]
+  and x9,x1,0xffffffffffff
+  str x9,[S,NAMED_STORE]
   bl Ldefine_field
+  str xzr,[S,NAMED_STORE]
   ldr x12,[sp]
   b 0f
 1:

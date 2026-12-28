@@ -181,8 +181,11 @@ interp_op DefineNamed,OP_DefineNamed
   interp_const x1
   interp_save
   mov x0,ACC
+  and x9,x1,0xffffffffffff
+  str x9,[S,NAMED_STORE]
   mov x2,OwnData
   bl Lbinary
+  str xzr,[S,NAMED_STORE]
   interp_next
 interp_op GetNamedOwn,OP_GetNamedOwn
   ldrsh x9,[PC]

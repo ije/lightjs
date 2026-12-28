@@ -715,21 +715,37 @@ Lgen_object:
   ldr F,[F,16]
   sub H,F,T
   cmp H,G
-  hs 68f
+  lo 61f
+  // A quoted key is not a name yet.
+  stp B,F,[sp,-16]!
+  mov B,F
+  bl Lintern_key
+  mov F,B
+  ldr B,[sp],16
+  cbz F,68f
+  add G,A,E
+  str F,[G,16]
+  ldr G,[S,HEAP_START]
+  add T,S,COMPACT_SIZE
+  sub G,G,T
+61:
   add D,D,D,lsl 5
   eor D,D,F
   add E,E,8
   b 64b
 65:
-  eor D,D,D,lsr 10
+  eor D,D,D,lsr 15
+  mov x9,SITE_PROBES
+  ldr x10,[S,NAME_AREA]
+63:
   and D,D,SITE_SHAPES-1
-  ldr T,[S,NAME_AREA]
-  add T,T,D,lsl 3
+  add T,x10,D,lsl 3
+  add x11,D,1
   ldr D,[T]
   cbz D,67f
   ldur F,[D,-16]
   cmp F,C
-  ne 68f
+  ne 60f
   sub D,D,8
   mov E,B
 66:
@@ -738,14 +754,19 @@ Lgen_object:
   add G,D,E
   ldr G,[G,8]
   cmp F,G
-  ne 68f
+  ne 60f
   subs E,E,8
   b.PL 66b
   mov A,D
   b 68f
+60:
+  mov D,x11
+  subs x9,x9,1
+  ne 63b
+  b 68f
 67:
-  ldr H,[S,NAME_AREA]
-  ldr D,[H,NAME_AREA_NEXT]
+  add H,x10,NAME_AREA_NEXT
+  ldr D,[H]
   add D,D,15
   and D,D,-8
   add F,D,B
@@ -753,7 +774,7 @@ Lgen_object:
   ldr G,[S,HEAP_START]
   cmp F,G
   hi 68f
-  str F,[H,NAME_AREA_NEXT]
+  str F,[H]
   str C,[D,-8]
   add E,D,8
   str E,[T]

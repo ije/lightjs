@@ -160,15 +160,16 @@
 #define EVAL_TEXT_END (EVAL_TEXT + 8)
 #define EVAL_TEXT_BYTES 512 // most that one string can keep alive
 #define EVAL_TEXT_MAX 128 // longer text gets a cell of its own
-#define SITE_SHAPES 1024
+#define SITE_SHAPES 32768
+#define SITE_PROBES 16
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
-#define NAME_AREA_BYTES 0x80000
+#define NAME_AREA_BYTES 0x400000
 #define EVAL_NAMES 16384 // keep room in the key table, so that a miss is short
 // Limits for keys that no named store adds, such as those of maps.
 #define RUNTIME_NAMES 12288
 #define NAME_FIELDS 32
-#define MAX_KEYED_LAYOUTS 512
-#define NAME_BRANCHES 32
+#define MAX_KEYED_LAYOUTS 4096
+#define NAME_BRANCHES 128
 #define NAME_SHAPE_BYTES 0x800000
 // Functions of the main script that wait for their first call put their
 // bytecode here, one after another. The code stays across runs.

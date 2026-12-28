@@ -118,6 +118,29 @@ Ldescribe_fields:
 // HasProperty, then Get. Only a proxy on the chain can observe both.
 Ldescriptor_lookup:
   entry
+#ifdef __aarch64__
+  // An own field is read without giving up the layout of the object.
+  eor C,R,OBJECT_TAG
+  sub F,C,S
+  cmp F,SCRIPT_SIZE
+  hs 4f
+  ldr D,[C,OBJ_KIND]
+  lsr F,D,48
+  compare_shape F
+  ne 4f
+  and B,B,0xffffffffffff
+  bl Lshape_slot
+  cbz D,4f
+  ldr A,[D]
+  mov F,Tag
+  add F,F,ArrayHole
+  cmp A,F
+  eq 4f
+  leave
+4:
+  mov F,StrTag
+  orr B,B,F
+#endif
   mov C,R
   mov E,R
   if_proxy C,D,F,2f
@@ -347,8 +370,11 @@ Lapply_descriptor:
   sealed_object E,C
   ne Lreturn_false
   invoke(Ladd_property)
-  imm(E,0)
-  jump Ldescriptor_commit
+  // No cache can know the new property.
+  ld(A,R,DESC_VALUE)
+  ld(B,R,DESC_SETTER)
+  ld(E,R,DESC_FLAGS)
+  jump Ldescriptor_write
 1:
   invoke(Lown_stack)
   ld(E,S,REALM_ROOT)
@@ -490,6 +516,7 @@ Ldescriptor_commit:
   forget_descriptors T,H
 6:
   invalidate_iteration D,T
+Ldescriptor_write:
   st(A,D,PROP_VALUE)
   st(B,D,PROP_SETTER)
   st(E,D,PROP_FLAGS)
