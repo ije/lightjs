@@ -8,7 +8,6 @@
 #define ACCESS_CALLEE 24    // ids of the getter and the receiver
 #define ACCESS_SIZE   32
 
-// Receivers without a shape have no guard here.
 // In:  BCP = GetNamed
 // Out: x0 = accessor cell or 0 if the site has not cached one
 // Clobbers: x1, x2 and flags
@@ -22,6 +21,8 @@ Lopt_accessor_at:
   b.NE 1f
   ldur x1,[x0,10]
   ldur x0,[x0,26]
+  // Receivers with only symbols have no layout. Their read is a call.
+  cbz x1,2f
   sub x2,x1,ACCESSOR_ONE
   cmp x2,ACCESSOR_HOME-ACCESSOR_ONE
   b.LS 2f
@@ -36,6 +37,8 @@ Lopt_accessor_at:
 
 // In: BCP = GetNamed, x0 = accessor cell
 Lopt_get_accessor:
+  ldur x1,[BCP,10]
+  cbz x1,Lopt_invoke
   ldr x0,[x0,16]
   bl Lopt_function_target
   cbz x11,Lopt_invoke
