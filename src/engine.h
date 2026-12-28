@@ -267,8 +267,7 @@
 #define OWN_CACHE_OFFSET 0x80000   // searches of one object
 #define SHAPE_HINT_OFFSET 0x210000 // 1024 sizes of new objects by prototype
 #define EVAL_KEYS_OFFSET 0x630000  // 1024 names of the current compilation
-#define PARENT_TABLE_OFFSET 0x680000
-#define REGEXP_BUFFER_OFFSET (PARENT_TABLE_OFFSET + 0x100000)
+#define REGEXP_BUFFER_OFFSET 0x780000
 #define SHAPE_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + 0x20000)
 // The fields of layouts by (key, layout). Neither changes nor goes away, so a
 // row stays until another one takes its place. FIELD_AT is the offset of the

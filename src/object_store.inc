@@ -27,8 +27,9 @@ Lset_property:
   cmp B,F
   lo Lset_expand_index
 #ifdef __aarch64__
-  // A cached addition is valid only while the receiver is extensible
-  // and neither prototype has acquired a shadowing property.
+  // A row of (key, layout, prototype) tells the next layout, which never
+  // changes. The receiver has to be extensible, and the prototypes must not
+  // have a setter or a read-only property.
   lsr F,E,48
   sub F,F,SHAPE_KIND
   cmp F,1
@@ -65,64 +66,37 @@ Lshape_probe:
   cmp F,B
   ccmp G,E,0,EQ
   ne Lshape_slow
-Lshape_check:
-  ldp H,x10,[D,PROTO]
-  ldr x11,[D,OBJ_HEAD]
   ldp F,G,[T,16]
-  ldr x9,[S,MEMBER_EPOCH]
+  cmp F,H
+  ne Lshape_slow
+  ldr x10,[D,NONEXT]
+  ldr x11,[D,OBJ_HEAD]
   // A private record does not affect other properties.
   and x10,x10,7
   orr x10,x10,x11
-  cmp F,H
-  ccmp G,x9,0,EQ
-  ccmp x10,0,0,EQ
+  cbnz x10,Lshape_slow
+  untag_key B
+  mov x10,H
+  str x30,[SP]
+  bl Lchain_place
+  ldr x30,[SP]
   ne Lshape_slow
-  ldr x12,[T,32]
-  tbnz x12,63,6f
-  and x10,H,0xffffffffffff
-  ldp F,x13,[x10]
-  ldr x11,[x10,PROTO]
-  ldr G,[T,40]
-  add x9,S,OBJECT_PROTO
-  orr x9,x9,OBJECT_TAG
-  prototype_state F,x13,Lshape_slow
-  lsr x17,x12,60
-  cbnz x17,Lshape_parents
-  cmp H,x9
-  ccmp x11,x9,4,NE
-  ne Lshape_slow
-Lshape_root_check:
-  ldr x9,[S,OBJECT_PROTO]
-  ldr x11,[T,56]
-  cmp F,x12
-  ccmp G,x9,0,EQ
-  ne Lshape_slow
-  cbz x11,6f
-  ldr x11,[x11,24]
-  cmp x11,WRITABLE+ENUMERABLE+CONFIG
-  ne Lshape_slow
-6:
-  ldr x10,[T,48]
-  and H,x10,0xffffffffffff
-  ldr H,[H]
-  str x10,[D,OBJ_KIND]
+  tbnz x16,0,Lshape_slow
+  tbnz x16,2,Lshape_slow
+  and x9,G,0xffffffffffff
+  ldr H,[x9]
+  str G,[D,OBJ_KIND]
   add D,D,H
   str A,[D,24]
-  and x9,x10,0xffffffffffff
   str x30,[SP]
   bl Lfact_join
   ldr x30,[SP]
   mov D,0
   add SP,SP,16
   ret
-Lshape_parents:
-  and x12,x12,0xfffffffffffffff
-  lsl x17,x17,4
-  check_parents x11,x9,T,x10,Lshape_slow
-  b Lshape_root_check
 Lshape_slow:
   ldr B,[SP,8]
-  str x30,[SP,8]
+  stp R,x30,[SP]
   mov R,C
 7:
 #endif
@@ -455,48 +429,16 @@ Lshape_lookup:
   orr G,G,T
   cmn D,1
   eq 7f
-  mov T,ObjTag
-  eor x9,H,T
-  sub x10,x9,S
-  cmp x10,SCRIPT_SIZE
-  hs 7f
-  ldp x10,x11,[x9]
-  prototype_state x10,x11,7f
-  ldr x12,[x9,PROTO]
   mov x11,StrTag
   orr x11,x11,B
   member_bucket T,x9,x11,E,H
   sub T,T,ADD_CACHE_OFFSET
-  cache_conflict T,x11,x9,x14
-  root_proto x9,x13
-  cmp x12,x9
-  ccmp H,x9,4,NE
-  eq 6f
-  cache_parents x9,x10,7f,56
+  ldr x9,[T]
+  cbz x9,6f
+  cache_replace x9,x14
 6:
-  // On an absent key, nonempty plain dictionaries can guard the whole
-  // chain through MEMBER_EPOCH. An insertion clears WATCHED_PROTO.
-  cbnz D,62f
-  mov x12,H
-61:
-  eor x13,x12,OBJECT_TAG
-  ldp x14,x15,[x13]
-  cbz x14,62f
-  cbnz x15,62f
-  ldp x12,x14,[x13,PROTO]
-  orr x14,x14,WATCHED_PROTO
-  str x14,[x13,NONEXT]
-  sub x13,x13,S
-  cmp x13,OBJECT_PROTO
-  b.NE 61b
-  orr x10,x10,0x8000000000000000
-62:
-  ldr x9,[S,MEMBER_EPOCH]
   stp x11,E,[T]
-  stp H,x9,[T,16]
-  ldr x11,[S,OBJECT_PROTO]
-  stp x10,x11,[T,32]
-  stp G,D,[T,48]
+  stp H,G,[T,16]
 7:
   and x9,G,0xffffffffffff
   bl Lfact_join

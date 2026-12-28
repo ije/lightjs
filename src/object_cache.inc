@@ -170,61 +170,6 @@
 972:
 .endm
 
-// A dictionary changes its head on insertion. A prototype with a layout,
-// also an empty one, changes its kind and has no separate descriptors.
-.macro prototype_state head,kind,miss
-  cbz \kind,976f
-  cbnz \head,\miss
-  lsr \head,\kind,48
-  sub \head,\head,SHAPE_KIND
-  cmp \head,OUTLINE_KIND-SHAPE_KIND
-  hi \miss
-  mov \head,\kind
-976:
-.endm
-
-// Store up to four extra guards. Stores reserve bits 48..59 for
-// the first shape kind and put the count in bits 60..62.
-.macro cache_parents stop,head,miss,shift=48
-  str xzr,[T]
-  sub x13,T,PARENT_TABLE_OFFSET
-  add x14,x13,64
-975:
-  cmp x13,x14
-  hs \miss
-  eor x15,x12,OBJECT_TAG
-  sub x16,x15,S
-  cmp x16,SCRIPT_SIZE
-  hs \miss
-  ldp x16,x17,[x15]
-  prototype_state x16,x17,\miss
-  stp x12,x16,[x13],16
-  ldr x12,[x15,PROTO]
-  cmp x12,\stop
-  ne 975b
-  sub x13,x13,x14
-  add x13,x13,64
-  orr \head,\head,x13,lsl \shift
-.endm
-
-.macro check_parents link,stop,slot,ptr,miss
-  sub \ptr,\slot,PARENT_TABLE_OFFSET
-975:
-  ldp x13,x14,[\ptr],16
-  cmp \link,x13
-  ne \miss
-  and x13,x13,0xffffffffffff
-  ldp x15,x16,[x13]
-  prototype_state x15,x16,\miss
-  cmp x14,x15
-  ne \miss
-  ldr \link,[x13,PROTO]
-  subs x17,x17,16
-  ne 975b
-  cmp \link,\stop
-  ne \miss
-.endm
-
 #endif
 
 #ifndef __aarch64__
