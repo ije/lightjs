@@ -516,7 +516,7 @@ Lgen_eval_heap:
 1:
   entry
   mov C,A
-  plus(C,16)
+  plus(C,24)
   ld(B,S,EVAL_BLOCK)
   cmp B,-1
   eq 11f
@@ -547,6 +547,8 @@ Lgen_eval_heap:
   imm(C,4096)
 2:
   invoke(Lgen_block)
+  // The collector would take the address behind the block for the next cell.
+  minus(B,8)
   st(B,S,EVAL_END)
   ld(D,S,EVAL_BLOCK)
   st(C,S,EVAL_BLOCK)

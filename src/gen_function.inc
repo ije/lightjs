@@ -180,6 +180,7 @@ Lgen_lazy:
 Lgen_trim_block:
   ld(A,S,EVAL_BLOCK)
   ld(B,S,EVAL_END)
+  plus(B,8)
   minus(A,8)
   mov C,B
   minus(C,A)
@@ -194,7 +195,7 @@ Lgen_trim_block:
   hs 1f
   ld(C,S,EVAL_POS)
   minus(C,A)
-  plus(C,7)
+  plus(C,8+7)
   shrq(C,3)
   cmp C,127
   hs 2f
@@ -203,7 +204,9 @@ Lgen_trim_block:
   st(C,A,0)
   shlq(C,3)
   plus(C,A)
-  st(C,S,EVAL_END)
+  mov A,C
+  minus(A,8)
+  st(A,S,EVAL_END)
   ld(D,S,POOL_LARGE)
   cmp D,B
   ne 1f
