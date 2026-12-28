@@ -223,6 +223,9 @@ Linterp_replace_entry:
   mov A,2
   b Linterp_rx_slow
 Linterp_regexp_exec:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  ldur A,[x11,-8]
   ldr B,[x11,FRAME_THIS]
   interp_save
   bl Linterp_exec_entry

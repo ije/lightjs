@@ -108,59 +108,50 @@ Linterp_call_generic:
   ldr x12,[x11,FRAME_CALLEE]
   // Check the resolved function, including when called through an alias.
   sub C,x12,JS_TAG
-  sub x13,C,StringMethods
-  cmp x13,64
-  b.LO Linterp_string_method
-  cmp C,NativeCall
-  b.EQ Linterp_forward_native
-  cmp C,NativeApply
-  ccmp x10,2,0,EQ
-  b.EQ Linterp_forward_native
-  cmp C,ArrayMethods+2 // pop
-  ccmp x10,0,0,EQ
-  b.EQ Linterp_array_method
-  cmp x10,1
-  b.NE Linterp_binary_math
-  cmp C,ArrayMethods // push
-  b.EQ Linterp_array_method
-  cmp C,ArrayMethods+11 // indexOf
-  b.EQ Linterp_array_method
-  sub x13,C,CollectionMethods
-  cmp x13,CollectionNext-CollectionMethods
-  b.LO Linterp_collection
-  ldur A,[x11,-8]
-  cmp C,NativeOwn
-  b.EQ Linterp_has_own
-  cmp C,NativeRef+RegExpExec
-  b.EQ Linterp_regexp_exec
-  cmp C,NativeRef+ParseInt
-  b.EQ Linterp_parse_int
-  sub C,C,NativeRef
-  cmp C,ToString
-  b.EQ Linterp_string_value
-  cmp A,JS_TAG
+  cmp C,NATIVE_COUNT
   b.HS Linterp_call_slow
-  cmp C,IsInteger
-  b.EQ Linterp_is_integer
-  cmp C,IsNaN
-  mov x13,GlobalNaN
-  ccmp C,x13,4,NE
-  b.EQ Linterp_is_nan
-  cmp C,IsFinite
-  mov x13,GlobalFinite
-  ccmp C,x13,4,NE
-  b.EQ Linterp_is_finite
-  cmp C,FromChar
-  b.EQ Linterp_from_char
-  sub x13,C,Abs
-  cmp x13,Exp-Abs
-  b.LS 1f
-  sub x13,C,MathBase+7
-  cmp x13,Clz32-MathBase-7
-  b.HI Linterp_call_slow
-1:
+  far_addr x13,Lnative_direct
+  ldrsw x14,[x13,C,lsl 2]
+  add x13,x13,x14
+  br x13
+
+// Direct entries, see native_direct.
+.macro interp_number reg
+  ldur \reg,[x11,-8]
+  cmp \reg,JS_TAG
+  b.HS Linterp_call_slow
+.endm
+Linterp_apply:
+  cmp x10,2
+  b.EQ Linterp_forward_native
+  b Linterp_call_slow
+Linterp_array_none:
+  cbz x10,Linterp_array_method
+  b Linterp_call_slow
+Linterp_array_one:
+  cmp x10,1
+  b.EQ Linterp_array_method
+  b Linterp_call_slow
+Linterp_math:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
+  sub C,C,NativeRef
   bl Lmath_number
   b Linterp_native_result
+Linterp_from_char_code:
+  cmp x10,1
+#ifdef __ARM_FEATURE_JCVT
+  b.NE Linterp_from_chars
+#else
+  b.NE Linterp_call_slow
+#endif
+  interp_number A
+  b Linterp_from_char
+Linterp_own:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  ldur A,[x11,-8]
 // In: A = key, x11 = callee frame
 Linterp_has_own:
   mov B,A
@@ -180,6 +171,9 @@ Linterp_has_key:
   b Linterp_call_slow
 // A string converts to itself.
 Linterp_string_value:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  ldur A,[x11,-8]
   mov x16,StrTag>>48&65535
   cmp x16,A,lsr 48
   b.EQ Linterp_native_result
@@ -190,15 +184,24 @@ Linterp_string_value:
   b Linterp_native_result
 // Tests of the number A. The difference is NaN for an infinity.
 Linterp_is_nan:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
   fmov d0,A
   fcmp d0,d0
   cset A,VS
   b 1f
 Linterp_is_finite:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
   fmov d0,A
   fsub d1,d0,d0
   b 2f
 Linterp_is_integer:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
   fmov d0,A
   frintz d1,d0
   fsub d1,d0,d1
@@ -237,8 +240,9 @@ Linterp_string_search:
   keep(B,x16)
   b Lstring_search
 // Lower case, trimmed or tested text often needs no new string.
-// In: C = native, x13 = string method, x10 = argc, x11 = callee frame
+// In: C = native, x10 = argc, x11 = callee frame
 Linterp_string_method:
+  sub x13,C,StringMethods
   cmp x10,1
   b.HI 3f
   b.LO 1f
@@ -383,55 +387,15 @@ Linterp_string_method:
   bics xzr,G,H
   b.NE Linterp_call_slow
   b Linterp_native_result
-// has, and the get of a map, search the entries without a native call.
-Linterp_collection:
-  and C,x13,15
-  lsr x13,x13,4
-  cmp C,1
-  b.EQ 1f
-  cmp C,8
-  b.NE Linterp_call_slow
-  tbz x13,0,Linterp_call_slow
-1:
-  ldr B,[x11,FRAME_THIS]
-  eor B,B,OBJECT_TAG
-  sub x9,B,S
-  cmp x9,x24
-  b.HS Linterp_call_slow
-  ldr x9,[B,OBJ_KIND]
-  sub x9,x9,SetCtor
-  cmp x9,x13
-  b.NE Linterp_call_slow
-  interp_save
-  ldur E,[x11,-8]
-  bl 2f
-  b Linterp_native_result
-2:
-  entry
-  keep(K,D)
-  mov R,SP
-  b Lcollection_key
-Linterp_binary_math:
-#ifdef __ARM_FEATURE_JCVT
-  cmp C,NativeRef+FromChar
-  b.EQ Linterp_from_chars
-#endif
+// Math.pow, min, max and imul of two numbers
+Linterp_math_pair:
   cmp x10,2
   b.NE Linterp_call_slow
-  cmp C,NativeRef+ParseInt
-  b.EQ Linterp_parse_radix
-  cmp C,NativeRef+HasOwn
-  b.EQ Linterp_object_has_own
-  sub C,C,NativeRef+Pow
-  cmp C,Max-Pow
-  b.LS 4f
-  cmp C,Imul-Pow
-  b.NE Linterp_call_slow
-4:
   ldp A,B,[x11,-16]
   cmp A,JS_TAG
   ccmp B,JS_TAG,2,LO
   b.HS Linterp_call_slow
+  sub C,C,NativeRef+Pow
   cbz C,1f
   cmp C,Imul-Pow
   b.EQ 5f
@@ -453,6 +417,8 @@ Linterp_binary_math:
   entry
   b Lbinary_power
 Linterp_object_has_own:
+  cmp x10,2
+  b.NE Linterp_call_slow
   ldp B,A,[x11,-16]
   b Linterp_has_key
 5:
@@ -508,10 +474,16 @@ Linterp_from_chars:
   b Linterp_call_slow
 #endif
 Linterp_parse_int:
+  cmp x10,1
+  b.HI Linterp_parse_radix
+  b.LO Linterp_call_slow
+  ldur A,[x11,-8]
   mov B,A
   mov A,JS_TAG
   b 1f
 Linterp_parse_radix:
+  cmp x10,2
+  b.NE Linterp_call_slow
   ldp A,B,[x11,-16]
   cmp A,JS_TAG
   b.HI Linterp_call_slow

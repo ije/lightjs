@@ -1,6 +1,10 @@
 // Call built-in functions through the table of native_table.
 
 #include "native_table.inc"
+#include "native_direct.inc"
+#ifndef __aarch64__
+#include "native_direct_x64.inc"
+#endif
 
 Lnative_call:
   cmp F,0

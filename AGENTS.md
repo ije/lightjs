@@ -112,8 +112,9 @@ region checks, exits and representation choices.
   See `Lgrow_elements` for growth, `array_storage` for sparse storage and
   `array_properties` for holes, inherited setters and length changes.
 - Calls enter `Ldispatch` in `function_dispatch`. `native_table` has the entry and flags of each
-  built-in by its immediate ID, and `Lnative_method` in `native_call` goes there. Add a row in the
-  order of the IDs for a new one. `builtin_table` has the names.
+  built-in by its immediate ID, and `Lnative_method` in `native_call` goes there. A direct entry
+  (`native_direct`) reads the arguments in the frame of the caller and runs no code of the
+  script. Add a row in the order of the IDs for a new one. `builtin_table` has the names.
 - Text is WTF-8. A flat string points to its text, with the bytes, UTF-16 units and edge flags in the word
   before it (`STR_COUNTS` in `engine.h`). Equal counts mean ASCII. A string with bit 47 is a node: a rope, or
   a part of another string (`STR_SPAN`) from `SPAN_MIN` bytes, whose text has no NUL at its end. A tagged string
