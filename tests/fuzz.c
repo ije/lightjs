@@ -47,9 +47,12 @@ int main(int argc, char **argv) {
       ljs_script *child;
       ljs_set_print(script, print, &out);
       if (ljs_start(script, NULL) || !(child = ljs_new_realm(script, NULL))) return 2;
-      status = ljs_eval(child, NULL, source, size, &value);
+      ljs_code code = {NULL, source, size, NULL, 0};
+      code.skeleton = ljs_skeleton(source, size, &code.skeleton_length);
+      status = ljs_eval_code(child, &code, &value);
       if (!status) status = ljs_run(script, NULL);
       ljs_free(script);
+      free((void *)code.skeleton);
     } else if (!status) {
       ljs_set_print(script, print, &out);
       status = ljs_run(script, NULL);

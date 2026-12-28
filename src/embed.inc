@@ -183,9 +183,12 @@ wasm_entry js_op_call
   jump Ldispatch
 
 // A = raw source of a later script.
+// A = raw text, D = 0, SKELETON_ONLY to return the skeleton and run nothing, or
+// the skeleton of a text that stays in place
 wasm_entry js_op_eval
   imm(C,0)
   st(C,S,APPEND_OPEN)
+  mov C,D
   imm(B,-3)
   jump Lcompile_global_eval
 

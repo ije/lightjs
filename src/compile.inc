@@ -363,7 +363,6 @@ Lcompile_arena_setup:
   st(A,S,PARSE_ARROWS)
   st(A,S,PARSE_COVER)
   st(A,S,PARSE_METHOD)
-  st(A,S,PARSE_SKIP)
   st(A,S,PARSE_SKELETON)
   invoke(Llex_keywords)
   leave

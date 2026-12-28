@@ -137,8 +137,9 @@ enum {
   LJS_REF,      // From the host only: the value that ljs_hold keeps. length: the ljs_ref
   LJS_SCRIPT,   // For ljs_resume only: a classic script. The host call runs it like
                 // ljs_eval, and gives its value or throws its error.
-  LJS_SHARED    // From the host only: a new SharedArrayBuffer, WebAssembly.Memory or WebAssembly.Module
+  LJS_SHARED,   // From the host only: a new SharedArrayBuffer, WebAssembly.Memory or WebAssembly.Module
                 // for the ljs_shared in data. The script takes a reference of its own.
+  LJS_CODE      // For ljs_resume only: data is a const ljs_code *. Like LJS_SCRIPT, see ljs_eval_code.
 };
 
 // Text from script is WTF-8 with U+0000 as C0 80, and NUL-terminated. Text
@@ -252,6 +253,26 @@ int ljs_call_ref(ljs_script *script, ljs_ref function, const ljs_value *args, si
 // Run SOURCE as a later classic script in the global scope. The debugger and
 // profiles show NAME, which can be NULL. The same nesting rules apply.
 int ljs_eval(ljs_script *script, const char *name, const char *source, size_t length, ljs_value *out);
+
+// The skeleton of a classic script lists its functions. With it, the engine reads
+// a function only when something calls it, and runs the text in place without a copy.
+// Make it when you build your program. It depends on the version of the engine, not on
+// the CPU. Returns NULL for a syntax error, invalid UTF-8 or a text with U+0000. Free
+// the result with free().
+void *ljs_skeleton(const char *source, size_t length, size_t *skeleton_length);
+
+// A script with its skeleton. The source has a NUL byte behind its LENGTH bytes. Source and
+// skeleton must stay valid and unchanged until ljs_free of the main script. They can be
+// read-only, and all scripts and threads can share them. The skeleton is aligned to 4 bytes.
+// If it is NULL or made from another text or by another version of the engine, this is
+// the same as ljs_eval, which copies the source. The same applies to debug code.
+typedef struct {
+  const char *name, *source;
+  size_t length;
+  const void *skeleton;
+  size_t skeleton_length;
+} ljs_code;
+int ljs_eval_code(ljs_script *script, const ljs_code *code, ljs_value *out);
 
 // Stop the script that a started SCRIPT runs now. This is the only entry that any
 // thread may call at any time before ljs_free. Pass the main script. Script code

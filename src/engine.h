@@ -1366,7 +1366,6 @@ _\name:
 #define PARSE_COVER       GEN_LOOP // before that: object literals only valid as patterns, [next, node]
 #define GEN_UNIT          TOK_NL // code generation: UNIT_* record of the text, or 0
 #define PARSE_METHOD      GEN_LABELS // and flags of the next function: FUNC_FLAG_METHOD, _CLASS or _DERIVED
-#define PARSE_SKIP        GEN_CODE_BASE // before that: last place in the skeleton, or 0
 #define PARSE_WITH        GEN_WITH // before that: with statements around the parser
 #define EVAL_NAME         0x18f0  // name entries of eval and arguments
 #define ARGS_NAME         0x18f8
@@ -1629,6 +1628,10 @@ _\name:
 // The skeleton of a text, see skeleton.inc. The names of all functions follow the
 // functions: 32 bits for the place of a reference with its VAR_STRING, VAR_APPEND
 // and the mark of a call or plain store in bit 31.
+// Raise the version when the parser or the generator changes what a record or a name
+// says, or FUNC_FLAG_* or VAR_* bits change. ljs_skeleton gives the data to hosts.
+#define SKELETON_VERSION "1"
+#define SKELETON_ONLY   1    // see js_op_eval
 #define SKELETON_COUNT  0    // 32 bits, functions
 #define SKELETON_LIST   8
 #define SKIP_AT         0    // 32 bits, FUNC_AT

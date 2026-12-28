@@ -2,10 +2,8 @@
 
 Lfunction_source:
   ld(B,S,SOURCE)
-#ifdef __aarch64__
-  ldr D,[S,HEAP_START]
-  cbnz D,3f
-#endif
+  ld(D,S,HEAP_START)
+  jnz(D,3f)
   mov D,S
   plus(D,STRINGS)
   cmp C,D
@@ -15,7 +13,7 @@ Lfunction_source:
   cmp C,D
   hs 2f
 3:
-  // Eval source is already owned by the script.
+  // Modules and later code stay in place.
   imm(D,StrTag)
   bits(C,D)
   jump 1f

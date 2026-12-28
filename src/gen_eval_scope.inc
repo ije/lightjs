@@ -516,10 +516,8 @@ Lgen_enclosing:
   st(B,A,UNIT_SKELETON)
   // The text of the main script moves, see Lfunction_source.
   ld(C,S,SOURCE)
-#ifdef __aarch64__
   ld(D,S,HEAP_START)
   jnz(D,3f)
-#endif
   mov D,S
   plus(D,STRINGS)
   cmp C,D

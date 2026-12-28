@@ -61,6 +61,16 @@ Lcompile_eval:
   bits(B,2)
   cmp B,-1
   ne 111f
+  ld(C,S,EVAL_SITE)
+  ld(D,C,-24)
+  ld(C,C,-16)
+  cmp C,-3
+  ne 110f
+  cmp D,SKELETON_ONLY
+  ls 110f
+  imm(A,0)
+  jump 111f
+110:
   ld(C,S,SOURCE)
   ld(D,S,POOL_START)
   minus(C,D)
@@ -110,6 +120,12 @@ Lcompile_eval:
   ld(B,B,-16)
   cmp B,-3
   ne 11f
+  ld(B,S,EVAL_SITE)
+  ld(B,B,-24)
+  cmp B,SKELETON_ONLY
+  ls 23f
+  st(B,S,PARSE_SKELETON)
+23:
   ld(P,S,SOURCE)
   invoke(Lparse_program)
   jump 12f

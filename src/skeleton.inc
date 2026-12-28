@@ -49,13 +49,15 @@ Lskeleton_waits:
 9:
   ret
 
-// Write the skeleton of the parsed text.
-// In: PARSE_FUNCTIONS
+// Write the skeleton of the parsed text, unless the parser had one.
+// In: PARSE_FUNCTIONS, PARSE_SKELETON
 // Out: PARSE_SKELETON = skeleton (SKELETON_*), or 0 without such a function
 // Clobbers: A, B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lskeleton_write:
   entry
+  ld(A,S,PARSE_SKELETON)
+  jnz(A,9f)
   // G functions with H names.
   imm(G,0)
   imm(H,0)
@@ -163,8 +165,7 @@ Lskeleton_write:
 9:
   leave
 
-// Find a function that the parser can skip. The parser moves forward except for
-// the heads of arrows, so the last place is close.
+// Find a function that the parser can skip.
 // In: A = offset of its first token (FUNC_AT)
 // Out: A = record (SKIP_*), or 0
 // Clobbers: B, C, D, E
@@ -172,40 +173,31 @@ Lskeleton_write:
 Lskeleton_find:
   ld(C,S,PARSE_SKELETON)
   jz(C,9f)
+  // The first of B records from C on that is not before A.
   ld32(b,C,SKELETON_COUNT)
-  skip_index B,E
   plus(C,SKELETON_LIST)
-  plus(B,C)
-  ld(D,S,PARSE_SKIP)
-  jnz(D,1f)
-  mov D,C
 1:
-  cmp D,B
-  hs 2f
+  jz(B,9f)
+  mov D,B
+  shrq(D,1)
+  mov E,D
+  skip_index D,E
+  plus(D,C)
   ld32(e,D,SKIP_AT)
   cmp E,A
-  hs 2f
-  plus(D,SKIP_SIZE)
+  eq 3f
+  hs 11f
+  mov C,D
+  plus(C,SKIP_SIZE)
+  minus(B,1)
+11:
+  shrq(B,1)
   jump 1b
-2:
-  cmp D,C
-  ls 3f
-  ld32(e,D,SKIP_AT-SKIP_SIZE)
-  cmp E,A
-  lo 3f
-  minus(D,SKIP_SIZE)
-  jump 2b
-3:
-  st(D,S,PARSE_SKIP)
-  cmp D,B
-  hs 9f
-  ld32(e,D,SKIP_AT)
-  cmp E,A
-  ne 9f
-  mov A,D
-  ret
 9:
   imm(A,0)
+  ret
+3:
+  mov A,D
   ret
 
 // Skip a function.

@@ -77,6 +77,14 @@ Lcompile_global_eval:
   take(K,B)
   leave
 5:
+  ld(C,SP,8)
+  cmp C,SKELETON_ONLY
+  ne 51f
+  ld(A,S,PARSE_SKELETON)
+  plus(SP,16)
+  take(K,B)
+  leave
+51:
   // Validate all declarations before publishing any of them.
   mov R,A
   ld(A,S,NEXT_NAME)

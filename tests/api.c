@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -390,6 +393,78 @@ static void fused_contexts(void) {
     " for (let i = 0; i < 400; i++) { const o = new B(i); if (o.a !== 3 || o.p !== 3 || o.q() !== 3 || o.f() !== 2 * i + 4) bad++ }"
     " return bad })(3)", &out) && is_number(out, 0));
   ljs_free(s);
+}
+
+// Scripts with a skeleton run in place, from memory that nothing can write.
+static void skeletons(void) {
+  static const char source[] =
+    "const k = 2; let list = ''\n"
+    "class A { #p = 3; static make = () => new this; get p() { return this.#p }\n"
+    "  constructor() { this.f = () => () => this.p + k } }\n"
+    "class B extends A { constructor(...a) { super(...a); this.n = (() => new.target.name)() }\n"
+    "  m() { return (() => super.p)() } }\n"
+    "function outer(a, b = () => a, {c} = {c: 4}) {\n"
+    "  function self(n) { return n ? self(n - 1) : /[)}]/.test('}') }\n"
+    "  function* gen() { yield* [a, b(), c, arguments.length] }\n"
+    "  list += [...gen(1)].join(); return self(3) }\n"
+    "function bad() { return missing }\n"
+    "function strings() { return 'a\\n' + `<${[1].map(v => `${v}`)}>` }\n"
+    "function counter() { let n = 0; return { next: () => ++n, get n() { return n } } }\n"
+    "const c = counter(); c.next(); c.next()\n"
+    "let place; try { bad() } catch (e) { place = e.stack.split('\\n')[1].trim() }\n"
+    "var all = [outer(1), list, A.make().f()(), new B().n, new B().m(), c.n, strings(), place, String(bad), outer.length]\n"
+    "all.join('|')\n//# sourceURL=app.js";
+  static const char result[] = "true|1,1,4,1|5|B|3|2|a\n<1>|at bad (app.js:10:25)|function bad() { return missing }|1";
+  size_t length = 0, page = (size_t)getpagesize();
+  CHECK(!ljs_skeleton("function f( {", 13, &length));
+  CHECK(!ljs_skeleton("'\0'", 3, &length) && !ljs_skeleton("'\xff'", 3, &length));
+  void *skeleton = ljs_skeleton(source, sizeof source - 1, &length);
+  CHECK(skeleton && length < sizeof source && sizeof source < page && length < page);
+#ifdef _WIN32
+  char *map = malloc(2 * page);
+  CHECK(map);
+#else
+  char *map = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  CHECK(map != MAP_FAILED);
+#endif
+  memcpy(map, source, sizeof source);
+  memcpy(map + page, skeleton, length);
+  free(skeleton);
+#ifndef _WIN32
+  CHECK(!mprotect(map, 2 * page, PROT_READ));
+#endif
+  ljs_code code = {"app", map, sizeof source - 1, map + page, length};
+  ljs_script *s = start("function run() { return host() }");
+  ljs_value out;
+  for (int i = 0; i < 2; i++) {
+    ljs_script *realm = ljs_new_realm(s, NULL);
+    CHECK(realm && !ljs_eval_code(realm, &code, &out) && is_text(out, result));
+    ljs_gc(s);
+    CHECK(!eval(realm, "[outer(5), list, new B().m(), String(strings).length].join('|')", &out) &&
+          is_text(out, "true|1,1,4,15,5,4,1|3|65"));
+  }
+  CHECK(ljs_eval_code(s, &(ljs_code){NULL, "", 0, NULL, 0}, &out) == LJS_OK);
+  CHECK(ljs_eval_code(s, NULL, &out) == LJS_INVALID);
+  // The skeleton of another text has no effect.
+  static const char other[] = "function f() { return 1 } f()";
+  code.source = other;
+  code.length = sizeof other - 1;
+  CHECK(!ljs_eval_code(s, &code, &out) && is_number(out, 1));
+  code.source = map;
+  code.length = sizeof source - 1;
+  CHECK(ljs_call(s, "run", NULL, 0, &out) == LJS_HOST);
+  CHECK(!ljs_resume(s, &(ljs_value){.type = LJS_CODE, .data = (char *)&code}, &out) && is_text(out, result));
+  ljs_free(s);
+  // If this fails, the parser gives other skeletons: raise SKELETON_VERSION and update the sum.
+  uint32_t sum = 0;
+  for (size_t i = 24; i < length; i++) sum = sum * 31 + (unsigned char)map[page + i];
+#ifdef __aarch64__
+  uint32_t expected = 3580644887;
+#else
+  uint32_t expected = 1198411031;
+#endif
+  if (sum != expected) fprintf(stderr, "sum %u\n", sum);
+  CHECK(sum == expected);
 }
 
 // The mark of one realm searches the large pool of another one in threads.
@@ -2244,7 +2319,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"fused contexts", fused_contexts}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
