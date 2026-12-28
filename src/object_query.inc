@@ -135,9 +135,32 @@ Lfor_next_end:
   if_proxy C,D,E,Lfor_in_chain
   // Most prototypes have no enumerable properties.
 1:
+  // A plain local object has its prototype in its cell.
   mov A,C
+  mov D,C
+  shrq(D,48)
+  imm(E,0xfffd)
+  cmp D,E
+  ne 2f
+  untag C
+  mov D,C
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  hs 2f
+  ld(D,C,OBJ_KIND)
+  jz(D,3f)
+  shrq(D,48)
+  cmp D,SHAPE_KIND+1
+  eq 3f
+  compare_shape D
+  ne 2f
+3:
+  ld(A,C,PROTO)
+  jump 4f
+2:
   imm(C,GetProto)
   invoke(Lunary)
+4:
   invoke(Lfor_in_empty)
   ne Lfor_in_chain
   cmp C,0
@@ -156,7 +179,7 @@ Lfor_next_end:
   mov E,D
   shrq(E,48)
   compare_shape E
-  ne 5f
+  ne 6f
   untag D
   ld(E,D,0)
 #ifdef __aarch64__
@@ -165,6 +188,8 @@ Lfor_next_end:
   plus(D,8)
   plus(E,D)
   mov F,D
+  cmp D,E
+  eq Lreturn_undefined
 7:
   ld(G,F,0)
   byte(g,G,0)
@@ -181,6 +206,14 @@ Lfor_next_end:
   st(D,R,0)
   st(E,R,8)
   jump Lfor_next_key
+6:
+  // A plain object without properties
+  cmp E,SHAPE_KIND+1
+  eq Lreturn_undefined
+  cmp D,0
+  ne 5f
+  ld(D,C,OBJ_HEAD)
+  jz(D,Lreturn_undefined)
 5:
   imm(C,Keys)
   invoke(Lunary)
