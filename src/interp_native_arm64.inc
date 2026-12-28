@@ -209,6 +209,33 @@ Linterp_is_integer:
   add A,A,2
   add A,A,JS_TAG
   b Linterp_native_result
+// Search in a string for another one.
+// In: x13 = string method, x16 = position if there is one, x10 = argc,
+//   x11 = callee frame
+Linterp_string_search:
+  sub x14,x13,8 // indexOf to includes
+  cmp x14,4
+  b.HI Linterp_call_slow
+  ldr A,[x11,FRAME_THIS]
+  ldur B,[x11,-8]
+  lsr x14,A,48
+  cmp x14,B,lsr 48
+  mov x15,StrTag>>48&65535
+  ccmp x14,x15,0,EQ
+  b.NE Linterp_call_slow
+  // Without a position, indexOf and includes start at 0.
+  tst x13,3
+  ccmp x10,1,0,EQ
+  csel x16,xzr,x16,EQ
+  interp_save
+  bl 1f
+  b Linterp_native_result
+1:
+  entry
+  mov R,x13
+  keep(A,x10)
+  keep(B,x16)
+  b Lstring_search
 // Lower case, trimmed or tested text often needs no new string.
 // In: C = native, x13 = string method, x10 = argc, x11 = callee frame
 Linterp_string_method:
@@ -217,8 +244,9 @@ Linterp_string_method:
   b.LO 1f
   cmp x13,1
   b.LS Linterp_string_char
+  mov x16,0x7fffffff
   cmp x13,10 // startsWith
-  b.NE Linterp_call_slow
+  b.NE Linterp_string_search
   // Compare the first bytes of flat text with a short ASCII prefix.
   ldur T,[x11,-8]
   ldr A,[x11,FRAME_THIS]
@@ -263,8 +291,14 @@ Linterp_string_method:
   b.EQ Linterp_string_replace
   sub x16,x13,4 // slice, substring
   cmp x16,1
-  b.HI Linterp_call_slow
-  // Slice ASCII text.
+  b.LS 2f
+  ldur d0,[x11,-16]
+  fcvtzu w16,d0
+  ucvtf d1,w16
+  fcmp d0,d1
+  b.EQ Linterp_string_search
+  b Linterp_call_slow
+2:
   ldr T,[x11,FRAME_THIS]
   mov x16,StrTag>>48&65535
   cmp x16,T,lsr 48
@@ -284,15 +318,23 @@ Linterp_string_method:
   fccmp d1,d3,0,EQ
   b.NE Linterp_call_slow
   text_units G,F
-  cmp G,wf,uxtw
-  ccmp A,H,2,EQ
+  cmp A,H
   ccmp H,G,2,LS
   b.HI Linterp_call_slow
+  cmp G,wf,uxtw
+  b.NE 4f
   sub H,H,A
   add A,A,E
   orr B,H,H,lsl 32
   interp_save
   bl Ltext_view
+  b Linterp_native_result
+4:
+  mov D,A
+  mov C,H
+  mov A,T
+  interp_save
+  bl Ltext_slice
   b Linterp_native_result
 1:
   ldr T,[x11,FRAME_THIS]

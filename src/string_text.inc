@@ -375,6 +375,27 @@ Lbytes_equal:
   cmp D,0
   ret
 
+// Set F to the places in the block at A with the first and the second byte, or
+// the first one twice if H is 0: four bits for each on ARM64, else one.
+.macro find_block
+#ifdef __aarch64__
+  ldr q0,[A]
+  ldr q1,[A,H]
+  cmeq v0.16b,v0.16b,v2.16b
+  cmeq v1.16b,v1.16b,v3.16b
+  and v0.16b,v0.16b,v1.16b
+  shrn v0.8b,v0.8h,4
+  fmov F,d0
+#else
+  movdqu xmm0,[A]
+  movdqu xmm1,[A+H]
+  pcmpeqb xmm0,xmm2
+  pcmpeqb xmm1,xmm3
+  pand xmm0,xmm1
+  pmovmskb F,xmm0
+#endif
+.endm
+
 // Find bytes. Test the first two in blocks and switch to a rolling hash when
 // most of the time goes to false candidates.
 // In: A = text, D = its end, B = needle, C = its size, at least 1
@@ -414,31 +435,36 @@ Lbytes_find:
 Lfind_scan:
   cmp A,J
   hi Lfind_missing
-  mov F,A
-  plus(F,15)
-  cmp F,J
-  hi 3f
-#ifdef __aarch64__
-  ldr q0,[A]
-  ldr q1,[A,H]
-  cmeq v0.16b,v0.16b,v2.16b
-  cmeq v1.16b,v1.16b,v3.16b
-  and v0.16b,v0.16b,v1.16b
-  shrn v0.8b,v0.8h,4
-  fmov F,d0
-  cbnz F,2f
-#else
-  movdqu xmm0,[A]
-  movdqu xmm1,[A+H]
-  pcmpeqb xmm0,xmm2
-  pcmpeqb xmm1,xmm3
-  pand xmm0,xmm1
-  pmovmskb F,xmm0
-  test F,F
-  jnz 2f
-#endif
+  mov G,J
+  minus(G,A)
+  cmp G,15
+  lo 3f
+1:
+  find_block
+  jnz(F,2f)
   plus(A,16)
   jump Lfind_scan
+3:
+  // The block goes over the end of the text. It must stay in the page.
+  mov F,A
+  mask(F,4095)
+  cmp F,4079
+  hi 31f
+  find_block
+  // Drop the places behind the last one.
+#ifdef __aarch64__
+  mov E,-16
+  lsl G,G,2
+  lsl E,E,G
+  bics F,F,E
+#else
+  mov ecx,r10d
+  mov E,-2
+  shl E,cl
+  not E
+  and F,E
+#endif
+  eq Lfind_missing
 2:
 #ifdef __aarch64__
   rbit F,F
@@ -448,17 +474,20 @@ Lfind_scan:
   bsf F,F
   add A,F
 #endif
+  // The block has compared the first two bytes.
+  cmp C,2
+  ls Lfind_done
   jump 4f
-3:
+31:
   // The last places
   byte(d,B,0)
-31:
+32:
   byte(e,A,0)
   cmp D,E
   eq 4f
   plus(A,1)
   cmp A,J
-  ls 31b
+  ls 32b
   jump Lfind_missing
 4:
   imm(G,0)

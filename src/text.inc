@@ -860,13 +860,31 @@ Ltext_advance:
   ne 1b
   plus(A,1)
   jump 5b
+3:
+  // Eight ASCII characters. The text has at least as many bytes as units.
+  ld(G,A,0)
+#ifdef __aarch64__
+  tst G,0x8080808080808080
+  ne 6f
+#else
+  push F
+  mov F,0x8080808080808080
+  test G,F
+  pop F
+  jnz 6f
+#endif
+  plus(A,8)
+  minus(E,8)
 4:
+  cmp E,8
+  hs 3b
+6:
   jz(E,2f)
   byte(g,A,0)
   plus(A,1)
   minus(E,1)
   cmp G,128
-  lo 4b
+  lo 6b
   plus(A,1)
   cmp G,224
   lo 4b
@@ -874,34 +892,67 @@ Ltext_advance:
   cmp G,240
   lo 4b
   plus(A,1)
-  jz(E,3f)
+  jz(E,7f)
   minus(E,1)
   jump 4b
-3:
+7:
   imm(E,1)
 2:
   ret
 
 // Move A back over E units in the same way. A split pair leaves A at its start
 // and E = 1.
-// Clobbers: G
+// Clobbers: G, vector registers
 Ltext_retreat:
+  unit_masks
+  jump 4f
+5:
+  // Characters that start before the block are not in its count.
+  minus(A,16)
+#ifdef __aarch64__
+  ldr q0,[A]
+#else
+  movdqu xmm0,[A]
+#endif
+  count_units G
+  minus(E,G)
+4:
+  cmp E,18
+  hs 5b
+3:
+  cmp E,8
+  lo 6f
+  ld(G,A,-8)
+#ifdef __aarch64__
+  tst G,0x8080808080808080
+  ne 6f
+#else
+  push F
+  mov F,0x8080808080808080
+  test G,F
+  pop F
+  jnz 6f
+#endif
+  minus(A,8)
+  minus(E,8)
+  jump 3b
+6:
   jz(E,2f)
 1:
   minus(A,1)
   byte(g,A,0)
   cmp G,128
-  lo 3f
+  lo 7f
   cmp G,192
   lo 1b
   cmp G,240
-  lo 3f
+  lo 7f
   cmp E,1
   eq 2f
   minus(E,1)
-3:
+7:
   minus(E,1)
-  jump Ltext_retreat
+  jump 6b
 2:
   ret
 
@@ -1107,6 +1158,7 @@ Ltext_slice:
   leave
 1:
   // Find the bytes. Surrogates of split pairs go in front and behind.
+  keep(F,F)
   keep(A,B)
   shlq(E,32)
   bits(E,B)
@@ -1142,10 +1194,15 @@ Ltext_slice:
   mov B,A
   minus(B,C)
   mov A,C
+  take(F,G)
   mov C,D
   bits(C,R)
   jnz(C,4f)
-  invoke(Ltext_counts)
+  invoke(Lstring_edges)
+  shlq(C,61)
+  shlq(F,32)
+  bits(B,F)
+  bits(B,C)
   jump Ltext_sliced
 4:
   keep(D,A)
