@@ -55,8 +55,8 @@ Lsuper_read:
   // Plain data on the home object's prototype chain is cached like a
   // read that starts there.
   ldr B,[R,16]
-  bl Lmember_read
-  cbz B,1f
+  bl Lplace_load
+  ne 1f
   leave
 1:
 #endif

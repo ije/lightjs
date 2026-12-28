@@ -268,15 +268,17 @@ Linterp_text_get:
   stp x13,x14,[sp,112]
   mov x0,x13
   mov x1,x15
-  bl Linterp_inherited
-  b.EQ 9f
+  bl Lproperty_place
+  b.NE 81f
+  mov x0,JS_TAG
+  cbz x16,9f
+  tbnz x16,0,81f
+  and x16,x16,-8
+  ldr x0,[x16]
+  b 9f
+81:
   ldp B,A,[sp,112]
   bl Ltext_get
-  b.NE 9f
-  ldp x1,x2,[sp,112]
-  and x2,x2,0xffffffffffff
-  bl Linterp_inherit_fill
-  cmp x0,x0
 9:
   mov x23,x0
   ldp x2,x3,[sp,16]

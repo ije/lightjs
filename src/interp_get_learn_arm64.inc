@@ -169,16 +169,17 @@ Linterp_call_getter:
   cmp x0,x0
   ret
 9:
-  mov B,x0
   ldrh w10,[PC,2]
   ldr x11,[K,FRAME_CONSTS]
-  ldr A,[x11,x10,lsl 3]
-  member_slot 7f
-  mov x11,D
-  mov x0,B
+  ldr x1,[x11,x10,lsl 3]
+  untag_key x1
+  str x30,[sp,-16]!
+  bl Lproperty_place
+  ldr x30,[sp],16
+  b.NE 8f
+  tbz x16,0,8f
+  sub x11,x16,PROP_VALUE+PLACE_PROPERTY+PLACE_ACCESSOR
   b 4b
-7:
-  mov x0,B
 8:
   cmp sp,0
   ret

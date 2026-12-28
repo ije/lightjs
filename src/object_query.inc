@@ -720,7 +720,9 @@ Lset_proto:
   imm(B,0)
   invoke(Literation_inherit)
   take(A,B)
-  forget_descriptors C,D
+  mov C,B
+  invoke(Lplace_changed)
+  forget_descriptors C,D,0,0
   ld(C,S,REALM_ROOT)
 7:
   mov D,B

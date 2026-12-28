@@ -163,8 +163,6 @@ Lset_plain:
   lo Lset_ordinary_index
 #ifdef __aarch64__
 Lset_member:
-  ldr E,[S,MEMBER_TABLE]
-  cbz E,Lset_property_receiver
   asr E,B,47
   cmn E,CELL_SIGN
   ne 2f
@@ -176,7 +174,35 @@ Lset_member:
   and D,C,0xffffffffffff
   b 3f
 2:
-  own_member Lset_property_receiver
+  // Only the names of compiled code are worth a row.
+  lsr E,B,48
+  mov wf,StrTag>>48&65535
+  cmp E,F
+  ne Lset_property_receiver
+  and E,B,0xffffffffffff
+  place_key E,F,G,Lset_property_receiver
+  and x9,C,0xffffffffffff
+  sub F,x9,S
+  cmp F,SCRIPT_SIZE
+  hs Lset_property_receiver
+  cmp C,FUNCTION_TAG
+  hs 21f
+  ldr F,[x9,OBJ_KIND]
+  cmp C,OBJECT_TAG
+  ccmp F,0,0,HS
+  ne Lset_property_receiver
+21:
+  stp B,C,[sp,-16]!
+  mov B,E
+  mov C,x9
+  bl Lscan_short
+  mov x9,C
+  ldp B,C,[sp],16
+  add E,D,1
+  cmp E,1
+  ls Lset_property_receiver
+  mov E,D
+  mov D,x9
 3:
   ldr G,[E,24]
   orr G,G,ENUMERABLE+CONFIG
@@ -219,15 +245,6 @@ Lset_property_receiver:
   mask(F,ACCESSOR+WRITABLE)
   cmp F,ACCESSOR
   ne 1f
-#ifdef __aarch64__
-  and x16,R,0xffffffffffff
-  cmp x16,C
-  ne 4f
-  cache_member_key 4f
-  mov x16,R
-  bl Lcache_lookup
-4:
-#endif
   ld(F,D,PROP_SETTER)
   imm(B,Tag)
   cmp F,B
@@ -252,37 +269,6 @@ Lset_property_receiver:
   invalidate_method_write C,D
   invalidate_iteration D,F
   st(A,D,PROP_VALUE)
-#ifdef __aarch64__
-  // Publish the same own slot for later reads and writes. Only a local
-  // plain receiver or function and an immutable key can use the shared cache.
-  sub G,C,S
-  cmp G,SCRIPT_SIZE
-  hs Lstored_property
-  mov F,FnTag
-  eor F,F,R
-  cmp F,C
-  eq 4f
-  mov F,ObjTag
-  eor F,F,R
-  cmp F,C
-  ne Lstored_property
-  ldr G,[C,OBJ_KIND]
-  cbnz G,Lstored_property
-4:
-  cache_member_key Lstored_property
-  ldr G,[D,PROP_FLAGS]
-  orr G,G,ENUMERABLE+CONFIG
-  cmp G,WRITABLE+ENUMERABLE+CONFIG
-  ne Lstored_property
-  mov F,StrTag
-  orr F,F,B
-  member_bucket T,G,F,R,xzr
-  cache_conflict T,F,E,G
-  ldr G,[S,MEMBER_EPOCH]
-  stp F,R,[T]
-  stp xzr,G,[T,16]
-  stp D,xzr,[T,32]
-#endif
   jump Lstored_property
 Lset_array_length:
   invoke(Lset_prototype_length)

@@ -82,8 +82,7 @@
 .endm
 
 // A primitive cell as a key, like a symbol: the sign bits of Tag+CellBase,
-// negated. The cache keeps a symbol with the bits of StrTag too, as this is
-// how it makes its keys from raw names.
+// negated.
 #define CELL_SIGN 13
 
 .macro member_bucket dst,tmp,key,owner,proto
@@ -96,66 +95,10 @@
   add \dst,\tmp,\dst,lsl 6
 .endm
 
-// For shared shapes the prototype supplies the descriptor. Other
-// receivers must match the exact object that owns the descriptor.
-// In: A = tagged key, B = receiver
-// Out: D = cached descriptor, data or accessor
-// Clobbers: C, E, F, G, H, x12-x17
-.macro member_slot miss
-  cmp B,OBJECT_TAG
-  lo \miss
-  and C,B,0xffffffffffff
-  sub D,C,S
-  cmp D,SCRIPT_SIZE
-  hs \miss
-  ldp D,E,[C,8]
-  lsr F,D,48
-  compare_shape F
-  eq 981f
-  cmp F,SHAPE_KIND+1
-  ne 982f
-  ldr F,[C]
-  cbz F,981f
-982:
-  mov D,B
-  mov E,0
-981:
-  member_bucket F,G,A,D,E
-  ldp G,H,[F]
-  cmp G,A
-  ccmp H,D,0,EQ
-  ne \miss
-  ldp G,H,[F,16]
-  ldr C,[S,MEMBER_EPOCH]
-  cmp G,E
-  ccmp H,C,0,EQ
-  ne \miss
-  ldp D,H,[F,32]
-  cbz H,983f
-  // An intermediate prototype may shadow the cached property.
-  cbnz E,984f
-  and E,B,0xffffffffffff
-  ldr G,[E]
-  b 985f
-984:
-  and E,E,0xffffffffffff
-  ldp G,x12,[E]
-  prototype_state G,x12,\miss
-  and G,G,0xffffffffffff
-985:
-  ldr C,[F,48]
-  ldr E,[E,PROTO]
-  cmp G,C
-  ccmp E,H,0,EQ
-  eq 983f
-  // A deeper chain records the number of bytes of parent guards in C.
-  lsr x17,C,48
-  cbz x17,\miss
-  and C,C,0xffffffffffff
-  cmp G,C
-  ne \miss
-  check_parents E,H,F,x12,\miss
-983:
+// Set ROW to the row of Lscan_prototype for raw KEY in raw OBJECT.
+.macro own_row row,key,object,tmp
+  member_bucket \row,\tmp,\key,\object,xzr
+  sub \row,\row,OWN_CACHE_OFFSET
 .endm
 
 // Look for the same key in the first properties of a list.
@@ -227,16 +170,6 @@
 972:
 .endm
 
-// Load the data property of B with key A into A.
-.macro member_load miss
-  member_slot \miss
-  ldp E,H,[D,16]
-  orr H,H,ENUMERABLE+CONFIG
-  cmp H,WRITABLE+ENUMERABLE+CONFIG
-  ne \miss
-  mov A,E
-.endm
-
 // A dictionary changes its head on insertion. A prototype with a layout,
 // also an empty one, changes its kind and has no separate descriptors.
 .macro prototype_state head,kind,miss
@@ -292,37 +225,6 @@
   ne \miss
 .endm
 
-// D is the array or string prototype. Reload writable method values.
-.macro builtin_slot key,miss
-  member_bucket F,G,\key,D,xzr
-  ldp G,H,[F]
-  cmp G,\key
-  ccmp H,D,0,EQ
-  ne \miss
-  ldr E,[S,MEMBER_EPOCH]
-  ldp G,H,[F,24]
-  cmp G,E
-  ne \miss
-  ldp D,E,[H,16]
-  cmp E,WRITABLE+CONFIG
-  ne \miss
-.endm
-
-// Return a cached own descriptor for key B and receiver C in E.
-.macro own_member miss
-  member_bucket T,F,B,C,xzr
-  ldp E,F,[T]
-  cmp E,B
-  ccmp F,C,0,EQ
-  ne \miss
-  ldp E,F,[T,16]
-  ldr G,[S,MEMBER_EPOCH]
-  cmp E,0
-  ccmp F,G,0,EQ
-  ne \miss
-  ldp E,G,[T,32]
-  cbnz G,\miss
-.endm
 #endif
 
 #ifndef __aarch64__

@@ -116,13 +116,6 @@ Ldispatch_super:
   mov x9,E
   bl Linterp_invoke
   b Lderived_result
-// Return cached plain data of B in A, or 0 in B.
-Lmember_read:
-  member_load 1f
-  ret
-1:
-  mov B,0
-  ret
 #else
   // Ordinary local calls need only a stack environment. Preserve the
   // general path for boxing, lazy functions and rest parameters.

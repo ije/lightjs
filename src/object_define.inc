@@ -481,7 +481,7 @@ Lproperty_init:
   eq 1f
   bic E,E,WATCHED_PROTO
   str E,[C,NONEXT]
-  forget_descriptors E,x16
+  forget_descriptors E,x16,0,0
 1:
   // An own @@hasInstance replaces the one that InstanceOf caches rely on.
   cmp B,JS_TAG
@@ -490,20 +490,20 @@ Lproperty_init:
   sub E,E,IteratorSymbol & 0xffff000
   cmp E,(IteratorSymbol+3) & 0xfff
   ne 1f
-  forget_descriptors E,x16
+  forget_descriptors E,x16,0,0
 1:
 #else
   // An absent property cached above this dictionary may now exist.
   test byte ptr [C+NONEXT],WATCHED_PROTO
   jz 1f
   xor qword ptr [C+NONEXT],WATCHED_PROTO
-  forget_descriptors E,F
+  forget_descriptors E,F,0,0
 1:
   // An own @@hasInstance replaces the one that Ljit_instance relies on.
   tagged E,IteratorSymbol+3
   cmp B,E
   jne 1f
-  forget_descriptors E,F
+  forget_descriptors E,F,0,0
 1:
 #endif
 Lproperty_fresh:

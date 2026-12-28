@@ -332,17 +332,23 @@ Ljit_op_Mov:
   cmp \tmp,0
   b.NE 998f
   ldr x17,[x22,ROOT_ENV+RECEIVER]
-  member_bucket \bucket,\tmp,x16,x17,xzr
+  and x16,x16,0xffffffffffff
+  and x17,x17,0xffffffffffff
+  own_row \bucket,x16,x17,\tmp
   ldp \tmp,\epoch,[\bucket]
   cmp \tmp,x16
   ccmp \epoch,x17,0,EQ
   b.NE 998f
-  ldr \tmp,[\bucket,24]
-  ldr \epoch,[x22,MEMBER_EPOCH]
-  ldp x16,x17,[\bucket,32]
+  ldr \epoch,[x17,OBJ_HEAD]
+  ldp \tmp,x16,[\bucket,16]
   cmp \tmp,\epoch
-  ccmp x17,0,0,EQ
+  ldr \epoch,[x22,MEMBER_EPOCH]
+  ccmp x16,\epoch,0,EQ
+  ldr x16,[\bucket,32]
   b.NE 998f
+  // No property leaves NE.
+  cmp x16,1
+  b.LO 998f
   ldp x16,x17,[x16,16]
   tst x17,-1-WRITABLE-ENUMERABLE-CONFIG
 998:
@@ -403,9 +409,11 @@ Ljit_op_LdaLate:
   ldr x1,[sp,8]
   ldr x1,[x1,16]
   add x10,S,GLOBAL_THIS
-  mov x2,ObjTag
-  orr x2,x10,x2
-  own_member 2f
+  and x1,x1,0xffffffffffff
+  mov x2,x10
+  bl Lscan_prototype
+  cbz x3,2f
+  mov x4,x3
   ldr x0,[x4,24]
   tst x0,-1-WRITABLE-ENUMERABLE-CONFIG
   b.NE 2f

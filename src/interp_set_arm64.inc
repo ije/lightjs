@@ -106,10 +106,10 @@ Linterp_set_learn:
   ldurh w11,[PC,-2]
   cmp w11,OP_SetNamed
   b.NE 1f
-  ldr x11,[S,MEMBER_TABLE]
-  cbz x11,1f
-  own_member 7f
-8:
+  str x30,[sp,-16]!
+  bl Linterp_set_scan
+  ldr x30,[sp],16
+  b.NE 1f
   ldr x11,[x4,24]
   tbnz x11,0,4f
   orr x11,x11,ENUMERABLE+CONFIG
@@ -127,18 +127,6 @@ Linterp_set_record:
   tbnz x11,63,2f
   mov w15,0x80000000
   ret
-7:
-  // Search a small object if the cache holds another property in its place.
-  ldr x9,[x8,24]
-  ldr x11,[S,MEMBER_EPOCH]
-  cmp x9,x11
-  b.NE 1f
-  ldr x3,[x10]
-  and x9,x1,0xffffffffffff
-  first_property x9
-  mov x4,x3
-  b.EQ 8b
-  b 1f
 4:
   ldr x11,[x4,PROP_SETTER]
   cmp x11,FUNCTION_TAG
@@ -151,24 +139,18 @@ Linterp_set_record:
   ldurh w11,[PC,-2]
   cmp w11,OP_SetNamed
   b.NE 1f
-  mov x9,x0
-  mov x10,x2
-  mov x11,x1
-  mov x0,x1
-  mov x1,x2
-  member_slot 5f
-  mov x4,x3
-  ldr x13,[x4,PROP_FLAGS]
-  mov x0,x9
-  mov x1,x11
-  mov x2,x10
-  tbnz x13,0,4b
-  b 6f
+  stp x0,x1,[sp,-32]!
+  str x30,[sp,16]
+  mov x0,x2
+  untag_key x1
+  bl Lproperty_place
+  ldr x30,[sp,16]
+  ldp x0,x1,[sp],32
+  b.NE 5f
+  and x4,x16,-8
+  sub x4,x4,PROP_VALUE
+  tbnz x16,0,4b
 5:
-  mov x0,x9
-  mov x1,x11
-  mov x2,x10
-6:
   eor x10,x2,OBJECT_TAG
   ldr x12,[x10,8]
   b 1f
@@ -195,15 +177,40 @@ Linterp_set_record:
 2:
   mov w15,0
   ret
+// Find an own property of a dictionary or a function for a store.
+// In: x1 = key, x10 = raw object
+// Out: EQ with x4 = property, or NE
+// Clobbers: x3-x7, x9, x11, x13 and flags
+// Preserves: all others
+Linterp_set_scan:
+  stp x1,x2,[sp,-32]!
+  stp x10,x30,[sp,16]
+  untag_key x1
+  mov x2,x10
+  bl Lscan_short
+  ldp x10,x30,[sp,16]
+  ldp x1,x2,[sp],32
+  mov x4,x3
+  sub x3,x3,1
+  cmn x3,3
+  cset x3,HS
+  cmp x3,0
+  ret
+
 // A property of a function, like a static field. Caches depend on its
 // prototype and on its methods.
 Linterp_set_static:
   ldurh w11,[PC,-2]
   cmp w11,OP_SetNamed
   b.NE 1f
-  ldr x11,[S,MEMBER_TABLE]
-  cbz x11,1f
-  own_member 1f
+  eor x10,x2,FUNCTION_TAG
+  sub x11,x10,S
+  cmp x11,x24
+  b.HS 1f
+  str x30,[sp,-16]!
+  bl Linterp_set_scan
+  ldr x30,[sp],16
+  b.NE 1f
   ldr x11,[x4,PROP_KEY]
   adr x13,Lproto_key
   cmp x11,x13

@@ -167,90 +167,33 @@ Lget_keyed:
   and C,A,0xffffffffffff
   cmp C,D
   hs Lget_text
-  member_load 71f
-  leave
-71:
-  // A name of compiled code. Ask the shared tables about layouts.
-  mov C,StrTag
-  eor C,C,A
-  lsr D,C,47
-  cbnz D,7f
-  eor E,B,OBJECT_TAG
-  sub D,E,S
-  cmp D,SCRIPT_SIZE
-  hs 7f
-  ldr D,[E,OBJ_KIND]
-  lsr E,D,48
-  compare_shape E
+  lsr D,A,48
+  mov we,StrTag>>48&65535
+  cmp D,E
   ne 7f
-  stp A,B,[sp,-16]!
+  mov R,A
+  mov A,B
   mov B,C
-  ldr C,[sp,8]
-  untag C
-  bl Lshape_slot
-  cbz D,72f
-  ldr A,[D]
-  add sp,sp,16
+  bl Lproperty_place
+  mov B,A
+  mov A,R
+  ne 7f
+  mov C,A
+  mov A,JS_TAG
+  cbz x16,71f
+  tbnz x16,0,72f
+  and x16,x16,-8
+  ldr A,[x16]
+71:
   leave
 72:
-  ldr x0,[sp,8]
-  ldr x1,[sp]
-  and x1,x1,0xffffffffffff
-  bl Linterp_inherited
-  ne 74f
-  add sp,sp,16
-  leave
-74:
-  ldp A,B,[sp]
-  bl 75f
-  ldp x2,x1,[sp],16
-  and x2,x2,0xffffffffffff
-  bl Linterp_inherit_fill
-  leave
-75:
-  entry
+  mov A,C
 7:
 #endif
   rope_test A,C
   ne Lindex_flat
   invoke(Lflatten)
 Lindex_flat:
-  ld(C,S,READ_OWNER)
-  cmp B,C
-  ne 1f
-  cmp C,0
-  eq 1f
-  ld(C,S,READ_KEY)
-  cmp A,C
-  ne 1f
-  ld(F,S,READ_PROTO)
-  cmp F,0
-  eq 2f
-  mov C,B
-  untag C
-  ld(D,C,OBJ_HEAD)
-  cmp D,0
-  ne 1f
-  ld(D,C,PROTO)
-  cmp D,F
-  ne 1f
-2:
-  ld(D,S,READ_SLOT)
-  ld(E,D,PROP_FLAGS)
-  cmp F,0
-  ne 3f
-  cmp E,WRITABLE+ENUMERABLE+CONFIG
-  ne 1f
-  jump 4f
-3:
-  cmp E,WRITABLE+CONFIG
-  ne 1f
-4:
-  ld(A,D,PROP_VALUE)
-  tagged E,ArrayHole
-  cmp A,E
-  eq Lthrow_uninitialized_property
-  leave
 1:
   addr(D,Llength_name)
   imm(E,StrTag)
@@ -493,23 +436,6 @@ Lindex_array:
   imm(C,Tag)
   cmp A,C
   lo Larray_number
-  ld(C,S,READ_OWNER)
-  imm(E,ArrTag)
-  cmp C,E
-  ne 1f
-  ld(C,S,READ_KEY)
-  cmp A,C
-  ne 1f
-  ld(C,D,ARR_BACKING)
-  cmp C,0
-  ne 1f
-  ld(D,S,READ_SLOT)
-  ld(E,D,PROP_FLAGS)
-  cmp E,WRITABLE+CONFIG
-  ne 1f
-  ld(A,D,PROP_VALUE)
-  leave
-1:
   if_private A,C,Lprivate_read
 Lindex_array_slow:
   mov C,B

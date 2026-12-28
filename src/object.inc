@@ -6,6 +6,10 @@
 #include "object_prototype.inc"
 #include "object_layout.inc"
 #include "object_scan.inc"
+#include "object_place.inc"
+#ifdef __aarch64__
+#include "object_place_arm64.inc"
+#endif
 #include "object_lookup.inc"
 #include "object_store.inc"
 #include "object_define.inc"

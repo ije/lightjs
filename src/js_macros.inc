@@ -709,13 +709,17 @@
 
 // The code of any realm can edit an object of another one, and each realm caches
 // lookups in its own objects.
-.macro forget_descriptors tmp,realm,indexes=0
+.macro forget_descriptors tmp,realm,indexes=0,places=1
   ld(\realm,S,REALM_ROOT)
 986:
+.if \places
+  ld(\tmp,\realm,PROPERTY_EPOCH)
+  plus(\tmp,1)
+  st(\tmp,\realm,PROPERTY_EPOCH)
+.endif
   forget_members \realm,\tmp,\indexes
   imm(\tmp,0)
   st(\tmp,\realm,INDEX_OWNER)
-  st(\tmp,\realm,READ_OWNER)
   ld(\realm,\realm,REALM_NEXT)
   jnz(\realm,986b)
 .endm

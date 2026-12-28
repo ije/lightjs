@@ -271,15 +271,13 @@ pool_scan copy,8,0,x17
 #endif
 
 .macro pool_forget
-  forget_descriptors A,B,1
+  // Lplace_forget looks for the dead places.
+  forget_descriptors A,B,1,0
   ld(A,S,GC_COUNT)
   plus(A,1)
   st(A,S,GC_COUNT)
   forget_views
   imm(A,0)
-  st(A,S,READ_OWNER)
-  st(A,S,READ_SLOT)
-  st(A,S,READ_PROTO)
   st(A,S,INDEX_OWNER)
   st(A,S,INDEX_HEAD)
   st(A,S,SITE_KEY)
@@ -744,6 +742,7 @@ Lcode_forget:
 #ifdef __aarch64__
   bl Lfeedback_forget
 #endif
+  invoke(Lplace_forget)
   take(P,K)
   leave
 

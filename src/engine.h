@@ -280,12 +280,27 @@
 #define FIELD_AT      24
 #define FIELD_INLINE  1
 #define FIELD_OUTLINE 2
-// 4096 inherited or absent reads. ARM64: 128 bytes, see INHERIT_KEY. x64: the
-// learned layouts of LEARNED_KEY and ADD_KEY.
-#define INHERIT_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
+// 4096 places of names by (name, prototype), see object_place.
+#define PLACE_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
+#define PLACE_KEY    0
+#define PLACE_START  8
+#define PLACE_EPOCH  16  // 32 bits
+#define PLACE_COUNT  20  // bytes of the guards, 32 bits
+#define PLACE_AT     24
+#define PLACE_GUARDS 32  // objects with their first two words
+#define PLACE_GUARD  24
+#define PLACE_LIMIT  4
+#define PLACE_SHIFT  7
+// A byte for each group of objects that is nonzero if a row can depend on one
+#define PLACE_HOLDERS (PLACE_OFFSET - (CACHE_MAX<<PLACE_SHIFT))
+#define HOLDER_GROUPS 4096
+#define PLACE_NONE     -1
+#define PLACE_ACCESSOR 1 // the value is the getter
+#define PLACE_PROPERTY 2 // the value belongs to a property, see PROP_VALUE
+#define PLACE_FIXED    4 // the value is read-only
 // Weak RegExp rows: 8192 replacements, 8192 execs, 512 literals and
 // 1 << REGEXP_MEMBER_BITS rows of class members.
-#define REGEXP_REPLACE_OFFSET (INHERIT_OFFSET + 0x80000)
+#define REGEXP_REPLACE_OFFSET (PLACE_OFFSET + 0x80000)
 #define REGEXP_SPANS_OFFSET (REGEXP_REPLACE_OFFSET + 0x200000)
 #define REGEXP_LITERAL_OFFSET (REGEXP_SPANS_OFFSET + 0x8000)
 #define REGEXP_MEMBER_BITS 9
@@ -317,6 +332,7 @@
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28
+#define PROPERTY_EPOCH 0x2f88 // counts changes of properties that no guard notices
 #define REGEXP_EXEC_SLOT 0x2f30
 #define REGEXP_MATCH_SLOT 0x2f38
 #define REGEXP_REPLACE_SLOT 0x2f40
@@ -2568,6 +2584,7 @@ _\name:
 #define PromiseAllSettledKeyed 887
 #define MathObject 272
 #define IteratorSymbol 0x10001
+#define WELL_KNOWN 15 // number of symbols from there
 #define ToStringTagSymbol 0x10002
 #define FunctionProto 255
 #define Do 259

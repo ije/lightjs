@@ -340,12 +340,18 @@ Lhas_property_chain:
 Lbuiltin_get:
 #ifdef __aarch64__
   // The caller has already ruled out own indices and length.
-  add D,S,ARRAY_PROTO
-  add E,S,STRING_PROTO
+  add x9,S,ARRAY_PROTO
+  add x10,S,STRING_PROTO
   cmp C,ArrayProto
-  csel D,D,E,EQ
-  builtin_slot B,1f
-  mov A,D
+  csel x9,x9,x10,EQ
+  keep(A,B)
+  mov A,B
+  orr B,x9,OBJECT_TAG
+  bl Lplace_load
+  mov x9,A
+  take(A,B)
+  ne 1f
+  mov A,x9
   leave
 1:
 #endif
