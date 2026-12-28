@@ -1,3 +1,15 @@
+// Compile constructor x14 if this is its first call. Clobbers: x0-x8, x16
+.macro new_compiled
+  ldr x16,[x14,ENTRY_PC]
+  addr(x8,Lcompile_lazy_entry)
+  cmp x16,x8
+  b.NE 991f
+  str x30,[sp,-16]!
+  bl Linterp_new_lazy
+  ldr x30,[sp],16
+991:
+.endm
+
 // new: the callee frame is laid out as for a call.
 Linterp_new:
   ldrsh x9,[PC],2
@@ -389,6 +401,9 @@ Linterp_validate_this:
   cmp x14,x24
   b.HS Linterp_new_miss
   ldr x14,[x13,8]
+  cbz x11,1f
+  new_compiled
+1:
   ldr x15,[x14,ENTRY_PC]
   adr x16,Linterp_enter
   adr x0,Linterp_class_enter
@@ -634,6 +649,26 @@ Linterp_new_miss:
   cmp S,0
   ret
 
+// Compile the constructor of a new before its first call. The generic path would
+// give the objects after the first one another layout.
+// In: x14 = descriptor
+// Clobbers: x0-x8, x16
+// Preserves: all others
+Linterp_new_lazy:
+  stp x9,x10,[sp,-64]!
+  stp x11,x13,[sp,16]
+  stp x14,x15,[sp,32]
+  stp x17,x12,[sp,48]
+  str x30,[sp,-16]!
+  mov E,x14
+  bl Lcompile_lazy
+  ldr x30,[sp],16
+  ldp x17,x12,[sp,48]
+  ldp x14,x15,[sp,32]
+  ldp x11,x13,[sp,16]
+  ldp x9,x10,[sp],64
+  ret
+
 // Count a construction with a class and fuse it when it is warm.
 // In: x13 = closure, x14 = descriptor
 // Out: x14 = descriptor, EQ if the class is fused now
@@ -678,7 +713,7 @@ Linterp_new_derived:
   b.LO Linterp_new_miss
   cmp x15,x24
   b.HS Linterp_new_miss
-  if_lazy x14,x15,x16,Linterp_new_miss
+  new_compiled
   ldr x15,[x14,FLAGS]
   tst x15,IS_CLASS
   b.EQ 1f
@@ -729,6 +764,7 @@ Linterp_super_this:
   cmp x14,x24
   b.HS Linterp_new_miss
   ldr x14,[x13,8]
+  new_compiled
   ldr x9,[x14,ENTRY_PC]
   adr x16,Linterp_enter
   adr x17,Linterp_class_enter
