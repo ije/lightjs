@@ -407,6 +407,16 @@ static void long_runs(void) {
   ljs_free(s);
 }
 
+// Short texts do not push a long decoded one out of its list.
+static void long_texts(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ let part = 'diff \\u00e9 ' + 'line \\u20ac of text\\n'.repeat(200), rest = part.repeat(60), bad = 0, n = 0;"
+    "for (let at; (at = rest.indexOf('diff', 1)) > 0; n++) { let file = rest.slice(0, at); rest = rest.slice(at); if (file !== part || rest.charCodeAt(5) !== 233) bad++;"
+    "for (let i = 0; i < 12; i++) { let t = file.slice(i * 200, i * 200 + 290) + i; if (t.length !== 290 + ('' + i).length || t[289] !== part[i * 200 + 289]) bad++ } } [n, bad].join() }", &out) && is_text(out, "59,0"));
+  ljs_free(s);
+}
+
 // Objects of many literals in runtime code can add fields.
 static void literals(void) {
   ljs_value out;
@@ -2100,7 +2110,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

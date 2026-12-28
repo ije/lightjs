@@ -444,16 +444,31 @@ Lshare_units:
   cmp E,F
   eq 1f
   ld(D,S,UNIT_NEXT)
+  keep(G,H)
+  // Do not replace a text that is much longer, except if several follow each
+  // other. A collection clears the list.
+  imm(H,4)
+2:
   mov E,S
   plus(E,0x2000)
   plus(E,UNIT_VIEWS-0x2000)
   plus(E,D)
+  plus(D,32)
+  mask(D,255)
+  minus(H,1)
+  jz(H,3f)
+  ld(G,E,0)
+  jz(G,3f)
+  ld(G,E,16)
+  shrq(G,4)
+  cmp G,B
+  hi 2b
+3:
+  take(G,H)
   st(F,E,0)
   st(A,E,8)
   st(B,E,16)
   st(C,E,24)
-  plus(D,32)
-  mask(D,255)
   st(D,S,UNIT_NEXT)
 1:
   ret
