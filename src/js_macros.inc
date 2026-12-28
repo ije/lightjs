@@ -839,6 +839,20 @@
   plus(\dst,TEXT_WINDOWS)
 .endm
 
+// Set WORDS words at AT to zero. The mark reads whole cells, so old words behind
+// the text of a new string would keep other cells alive.
+.macro clear_words at,words
+  .irp word,0,1,2,3
+  .if \word<\words
+#ifdef __aarch64__
+  str xzr,[\at,\word*8]
+#else
+  mov qword ptr [\at+\word*8],0
+#endif
+  .endif
+  .endr
+.endm
+
 // An engine descriptor inherits nothing from Object.prototype.
 .macro drop_proto object,tmp,null
   mov \tmp,\object

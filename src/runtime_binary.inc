@@ -49,6 +49,7 @@ Lbinary:
   mov T,F
   mov R,J
   add C,C,STR_HEAD
+  clear_words C,4
   add J,C,wf,uxtw
   str q0,[C]
   mov F,C

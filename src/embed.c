@@ -186,6 +186,9 @@ static uint64_t text(ljs_script *s, const char *data, size_t length, int strict)
   if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
   char *out = (char *)ENGINE(s, alloc, size + STR_HEAD + 1, 0) + STR_HEAD;
   WORD(out, STR_COUNTS) = counts;
+  // The mark reads whole cells. Old words behind the text would keep others alive.
+  memset(out, 0, 32 - STR_HEAD);
+  WORD((uintptr_t)(out + size) & ~(uintptr_t)7, 0) = 0;
   // Each U+0000 makes the text longer.
   if (size == length && !broken) memcpy(out, data, length);
   else js_text_copy(out, data, length, NULL);

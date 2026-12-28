@@ -204,6 +204,7 @@ Lregexp_get_flags:
 Lregexp_flags_string:
   regexp_alloc B,24,C,D
   plus(B,STR_HEAD)
+  clear_words B,3
   mov D,B
   addr(E,Lregexp_letters)
 1:

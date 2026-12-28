@@ -369,6 +369,9 @@ Ltext_own:
   plus(C,EVAL_TEXT_BYTES)
   st(C,S,EVAL_TEXT_END)
   invoke(Lgen_keep)
+  imm(B,0)
+  imm(C,EVAL_TEXT_BYTES)
+  system(memset)
   take(A,C)
   ld(B,S,EVAL_TEXT)
 1:

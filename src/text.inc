@@ -264,17 +264,8 @@ Ltext_cell:
   plus(C,STR_HEAD)
   plus(R,C)
   mask(R,-8)
-  // The mark reads whole cells. Old words behind the text would keep others alive.
-#ifdef __aarch64__
-  stp xzr,xzr,[C]
-  str xzr,[C,16]
-  str xzr,[R]
-#else
-  mov qword ptr [C],0
-  mov qword ptr [C+8],0
-  mov qword ptr [C+16],0
-  mov qword ptr [R],0
-#endif
+  clear_words C,3
+  clear_words R,1
   leave
 
 // Copy exactly D bytes from A to C. They do not overlap.
@@ -410,7 +401,11 @@ Lpool_string:
   imm(D,POOL_LIMIT)
   cmp E,D
   hi 2f
+  ld(D,S,HEAP)
+  clear_words D,4
   st(A,S,HEAP)
+  plus(E,7)
+  mask(E,-8)
   mov C,E
   plus(C,STR_HEAD)
   invoke(Lallocate_cell)

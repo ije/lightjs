@@ -338,7 +338,11 @@ Lpool_bytes:
   imm(D,POOL_LIMIT)
   cmp C,D
   hi 2f
+  ld(D,S,HEAP)
+  clear_words D,4
   st(A,S,HEAP)
+  plus(C,7)
+  mask(C,-8)
   keep(A,C)
   mov B,C
   cmp B,32
