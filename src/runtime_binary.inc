@@ -46,21 +46,19 @@ Lbinary:
   mov T,B
   mov B,40
   reserve_cell 6f
+  mov T,F
   mov R,J
   add C,C,STR_HEAD
   add J,C,wf,uxtw
   str q0,[C]
-  sub H,F,J
   mov F,C
   mov B,G
   bl Lwrite_int
   strb wzr,[J]
   // The digits add as many units as bytes.
-  add H,H,J
   sub B,J,F
-  ldur C,[E,STR_COUNTS]
-  sub B,B,wc,uxtw
-  add C,C,B
+  sub B,B,w8,uxtw
+  add C,T,B
   add C,C,B,lsl 32
   and C,C,0xdfffffffffffffff
   stur C,[F,STR_COUNTS]
