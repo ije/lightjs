@@ -468,35 +468,44 @@ Literation_next:
   jump Literation_yield
 
 Literation_string:
-  ld(B,R,0)
-  byte(c,B,0)
+  ld(E,R,0)
+  byte(c,E,0)
   cmp C,0
   eq Literation_done
-  ld(A,S,HEAP)
-  mov D,A
-  mov E,S
-  plus(E,SCRIPT_SIZE)
+  // The lead byte tells the length. Units below 256 have shared strings.
+  mov A,C
+  imm(B,1)
+  cmp C,0x80
+  lo 1f
+  imm(B,2)
+  cmp C,0xc4
+  hs 2f
+  byte(d,E,1)
+  mask(A,3)
+  shlq(A,6)
+  mask(D,63)
+  bits(A,D)
 1:
-  cmp D,E
-  hs Lthrow_limit
-  put(c,D,0)
-  plus(D,1)
-  plus(B,1)
-  byte(c,B,0)
-  mov F,C
-  mask(F,192)
-  cmp F,128
-  eq 1b
-  cmp D,E
-  hs Lthrow_limit
-  imm(C,0)
-  put(c,D,0)
-  plus(D,1)
-  st(D,S,HEAP)
-  st(B,R,0)
-  invoke(Lpool_string)
+  plus(E,B)
+  st(E,R,0)
+  addr(B,Lbyte_strings)
+  shlq(A,CHAR_SHIFT)
+  plus(A,B)
   imm(B,StrTag)
   bits(A,B)
+  jump Literation_yield
+2:
+  cmp C,0xe0
+  lo 3f
+  imm(B,3)
+  cmp C,0xf0
+  lo 3f
+  imm(B,4)
+3:
+  mov A,E
+  plus(E,B)
+  st(E,R,0)
+  invoke(Ltext_piece)
   jump Literation_yield
 
 Literation_object:
