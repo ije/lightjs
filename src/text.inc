@@ -1536,3 +1536,74 @@ Lunit_string:
   mov A,C
   invoke(Ltext_seal)
   jump Lreturn_string
+
+#ifdef __x86_64__
+// Read a unit of ASCII text or of a window, as interp_char_code does.
+// In: C = value, D = index as a number
+// Out: CF = 1 and A = unit, or CF = 0 for another receiver, index or text
+// Clobbers: A, T, xmm0, xmm14, and C and D if CF = 1
+// Preserves: all other registers
+Ltext_code:
+  movq xmm0,D
+  mov A,C
+  shr A,47
+  sub eax,StrTag>>47&0x1ffff
+  cmp eax,1
+  ja 9f
+  cvttsd2si T,xmm0
+  cvtsi2sd xmm14,T
+  ucomisd xmm0,xmm14
+  jne 9f
+  jp 9f
+  movq xmm14,C
+  shl C,17
+  shr C,17
+  mov D,[C+STR_COUNTS]
+  test eax,eax
+  jz 1f
+  mov C,[C+STR_DATA]
+  test C,C
+  jz 8f
+1:
+  text_units A,D
+  cmp T,A
+  jae 8f
+  cmp eax,ecx
+  jne 2f
+  movzx eax,byte ptr [C+T]
+  stc
+  ret
+2:
+  text_window D,C
+  cmp [D],C
+  jne 8f
+  mov eax,[D+8]
+  sub T,A
+  mov eax,[D+12]
+  cmp T,A
+  jae 8f
+  movzx eax,word ptr [D+T*2+WINDOW_UNITS]
+  stc
+  ret
+8:
+  movq C,xmm14
+  movq D,xmm0
+9:
+  clc
+  ret
+// The same for the string of a unit below 256.
+// Out: CF = 1 and A = string, or CF = 0
+Ltext_char:
+  call Ltext_code
+  jnc 9b
+  cmp eax,256
+  jae 8b
+Ltext_byte:
+  shl eax,CHAR_SHIFT
+  lea T,[rip+Lbyte_strings]
+  add A,T
+  mov T,StrTag
+  or A,T
+  stc
+  ret
+#endif

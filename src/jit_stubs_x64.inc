@@ -515,6 +515,13 @@ Ljit_text_length:
 Ljit_get_element:
   movsx T,word ptr [J+2]
   mov B,[K+T*8]
+  mov C,B
+  mov D,R
+  call Ltext_char
+  jnc 1f
+  mov R,A
+  ret
+1:
   call Linterp_argument_value
   jne Ljit_step
   ret

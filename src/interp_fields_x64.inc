@@ -1150,6 +1150,10 @@ Linterp_op_GetKeyed:
   jmp Linterp_dispatch
 1:
   interp_reg B
+  mov C,B
+  mov D,R
+  call Ltext_char
+  jc Linterp_result
   call Linterp_argument_value
   je Linterp_dispatch
   interp_view B,OP_GetTyped,4

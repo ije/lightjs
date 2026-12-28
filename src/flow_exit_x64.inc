@@ -1125,17 +1125,48 @@ Lflow_run_extreme:
   ret
 
 // In: C = string, D = index as a number
-// Out: D = number for the code unit
+//     A = id of charAt, charCodeAt, codePointAt or at
+// Out: D = result
 Lflow_run_char:
+  push A
+  call Ltext_code
+  jnc 2f
+  pop T
+  cmp edi,ID_CHAR_CODE
+  jb 3f
+  je 1f
+  cmp edi,ID_CHAR_AT
+  je 3f
+  mov ecx,eax
+  shr ecx,10
+  cmp ecx,0xd800>>10
+  je 4f
+1:
+  cvtsi2sd xmm0,eax
+  movq D,xmm0
+  ret
+3:
+  cmp eax,256
+  jae 4f
+  call Ltext_byte
+  mov D,A
+  ret
+4:
+  // The runtime needs the string and the index again.
+  movq C,xmm14
+  movq D,xmm0
+  push T
+2:
+  pop A
   flow_save
-  mov A,C
   mov E,D
-  mov B,Tag
   push E
   push E
+  mov D,C
+  mov C,A
+  mov A,D
   lea D,[SP+16]
   mov F,1
-  mov C,ID_CHAR_CODE
   call Lstring_methods
   add SP,16
   mov D,A
@@ -1584,6 +1615,12 @@ Lflow_run_length:
   jmp Lflow_run_end
 // In: C = string, D = index as a number. Out: as above
 Lflow_run_element:
+  call Ltext_char
+  jnc 1f
+  mov D,A
+  cmp A,A
+  ret
+1:
   cmp qword ptr [S+INDEXED_PROTO],0
   jne 9b
   movq xmm0,D

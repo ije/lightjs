@@ -208,40 +208,22 @@ Lstring_methods:
   ret
 8:
 #else
-  // The same test as Lstring_code. Keep A, C, D and F.
   cmp C,StringMethods+STRING_METHOD_charCodeAt
-  ne 8f
-  jz(F,8f)
-  ld(E,D,-16)
-  imm(B,Tag)
-  cmp E,B
-  hs 8f
-  movq xmm0,E
-  cvttsd2si H,xmm0
-  cvtsi2sd xmm1,H
-  ucomisd xmm0,xmm1
   jne 8f
-  jp 8f
-  mov B,A
-  shr B,47
-  sub B,StrTag>>47&0x1ffff
-  cmp B,1
-  ja 8f
-  mov G,A
-  rope_node G
-  mov E,[G+STR_COUNTS]
-  text_wide E,B,8f
-  mov esi,r8d
-  cmp H,B
-  jae 8f
-  bt A,47
-  jnc 7f
-  mov G,[G+STR_DATA]
-  test G,G
+  test F,F
   jz 8f
+  mov G,A
+  mov E,D
+  mov C,A
+  mov D,[D-16]
+  call Ltext_code
+  jc 7f
+  mov A,G
+  mov D,E
+  mov C,StringMethods+STRING_METHOD_charCodeAt
+  jmp 8f
 7:
-  movzx eax,byte ptr [G+H]
-  cvtsi2sd xmm0,rax
+  cvtsi2sd xmm0,eax
   movq A,xmm0
   ret
 8:
