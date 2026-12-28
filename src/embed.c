@@ -1062,7 +1062,7 @@ int ljs_eval_code(ljs_script *s, const ljs_code *code, ljs_value *out) {
 void *ljs_skeleton(const char *source, size_t length, size_t *skeleton_length) {
   int broken = 0;
   // Only a text that needs no copy can stay in place.
-  if (!source || length > LJS_MAX_SOURCE || js_text_copy(NULL, source, length, &broken) != length || broken) return NULL;
+  if (!source || length > LJS_MAX_SOURCE || (uint32_t)js_text_copy(NULL, source, length, &broken) != length || broken) return NULL;
   ljs_script *s;
   if (ljs_compile(&s, "", NULL)) return NULL;
   struct skeleton *k = NULL;
