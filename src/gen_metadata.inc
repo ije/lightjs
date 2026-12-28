@@ -24,12 +24,10 @@ Lgen_function_metadata:
   mask(C,-1-OUTER_ALL)
   jump 1b
 3:
-  st(B,R,FNDESC_SKIP)
+  st32(b,R,FNDESC_SKIP)
   ld(C,SP,0)
   ld(A,C,FUNC_NPARAMS)
   st(A,R,FNDESC_NPARAMS)
-  ld(D,C,FUNC_HOME)
-  st(D,R,FNDESC_HOME)
   mov B,A
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_REST)

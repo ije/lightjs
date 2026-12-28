@@ -2311,7 +2311,7 @@ Lfuse_build:
   ld(B,R,FU_NCONST)
   shlq(B,3)
   plus(A,B)
-  plus(A,24)
+  plus(A,CODE_HDR_SIZE)
   cmp A,R
   hs Lfuse_fail
   keep(A,D)
@@ -2329,22 +2329,26 @@ Lfuse_build:
   imm(A,0)
   st(A,H,FNDESC_JIT)
   st(A,H,FNDESC_DEOPTS)
-  st(A,H,FNDESC_NOSPEC)
+#ifdef __aarch64__
+  str wzr,[H,FNDESC_WORK]
+#else
+  st(A,H,FNDESC_DIRECT)
+#endif
+  mov C,K
+  plus(K,CODE_HDR_SIZE)
+1:
+  st(A,C,0)
+  plus(C,8)
+  cmp C,K
+  lo 1b
   // Only the constructor itself can read super here.
-  ld(B,H,FNDESC_HOME)
+  ld(B,H,FNDESC_CONSTS)
+  ld(B,B,CODE_HDR_HOME)
   jz(B,11f)
   ld(C,R,FU_REST_SHIFT)
   minus(B,C)
-  st(B,H,FNDESC_HOME)
+  st(B,K,CODE_HDR_HOME)
 11:
-#ifdef __aarch64__
-  str wzr,[H,FNDESC_WORK]
-  st(A,H,FNDESC_ENTRIES)
-#else
-  st(A,H,FNDESC_DIRECT)
-  st(A,H,FNDESC_BASE)
-  st(A,H,FNDESC_BASE_JIT)
-#endif
   imm(A,JIT_CALL_THRESHOLD)
   st(A,H,FNDESC_COUNTER)
   ld(A,H,FLAGS)
@@ -2379,11 +2383,8 @@ Lfuse_build:
   ld(A,R,FU_OUT)
   st(A,H,FNDESC_CODE)
   st(J,H,FNDESC_CODE_END)
-  st(H,K,0)
-  st(A,K,8)
-  imm(A,0)
-  st(A,K,16)
-  plus(K,24)
+  st(H,K,CODE_HDR_DESC)
+  st(A,K,CODE_HDR_CODE)
   st(K,H,FNDESC_CONSTS)
   ld(B,R,FU_NCONST)
   mov C,R
@@ -2501,7 +2502,8 @@ Lunfuse:
   // One that changes its parent once can do so again.
   imm(A,-1)
   st(A,C,FNDESC_FUSED)
-  st(A,D,FNDESC_UNFUSED)
+  ld(D,D,FNDESC_CONSTS)
+  st(A,D,CODE_HDR_UNFUSED)
   st(C,R,8)
   ld(B,R,INSTANCE_LIST)
   ld(A,B,FUSE_LIST)

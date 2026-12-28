@@ -383,9 +383,9 @@ Lopt_debug:
 // The same if a class of the fused code gets another parent.
 Lopt_fused:
   ldr x4,[CTX,OPT_DESC]
-  ldr x0,[x4,FNDESC_UNFUSED]
+  ldr x4,[x4,FNDESC_CONSTS]
+  ldr x0,[x4,CODE_HDR_UNFUSED]!
   cbnz x0,Lopt_fail
-  add x4,x4,FNDESC_UNFUSED
   str x4,[sp,-16]!
   bl Lopt_checkpoint
   ldr x4,[sp],16

@@ -182,11 +182,13 @@ Linterp_leave_function:
   sub PC,K,x12
   br x11
 2:
-  ldr x10,[x9,FNDESC_ENTRIES]
+  ldr x10,[x9,FNDESC_CONSTS]
+  ldr x10,[x10,CODE_HDR_ENTRIES]
   cbnz x10,3f
   mov x15,(JIT_ENTRIES+1)*4
   interp_pool x10,x15,x13,x14,Linterp_dispatch
-  str x10,[x9,FNDESC_ENTRIES]
+  ldr x13,[x9,FNDESC_CONSTS]
+  str x10,[x13,CODE_HDR_ENTRIES]
 3:
   mov x15,0
 4:

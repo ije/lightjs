@@ -925,7 +925,7 @@ Lgen_function_return:
   plus(C,B)
 90:
   shlq(C,3)
-  plus(C,32)
+  plus(C,CODE_HDR_SIZE+8)
   plus(A,C)
   jz(R,91f)
   invoke(Lgen_heap)
@@ -951,7 +951,7 @@ Lgen_function_return:
 92:
   take(B,C)
   plus(B,A)
-  plus(B,24)
+  plus(B,CODE_HDR_SIZE)
   st(B,R,FNDESC_CONSTS)
   st(A,R,FNDESC_CODE)
   ld(C,S,GEN_CODE_BASE)
@@ -1008,6 +1008,18 @@ Lgen_function_return:
   st(G,A,CODE_HDR_HANDLERS)
   ld(B,R,FNDESC_CODE)
   st(B,A,CODE_HDR_CODE)
+  ld(B,SP,0)
+  ld(B,B,FUNC_HOME)
+  st(B,A,CODE_HDR_HOME)
+  imm(B,0)
+  st(B,A,CODE_HDR_UNFUSED)
+  st(B,A,CODE_HDR_NOSPEC)
+#ifdef __aarch64__
+  st(B,A,CODE_HDR_ENTRIES)
+#else
+  st(B,A,CODE_HDR_BASE)
+  st(B,A,CODE_HDR_BASE_JIT)
+#endif
   ld(C,S,GEN_CONSTS)
   ld(D,S,GEN_NCONSTS)
 3:

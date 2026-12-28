@@ -1784,7 +1784,7 @@ _\name:
 // OUTER_ALL marks functions that link to the context of their parent.
 #define FUNC_OUTER       168
 #define OUTER_ALL        1
-#define FUNC_HOME        176  // FNDESC_HOME
+#define FUNC_HOME        176  // CODE_HDR_HOME
 #define FUNC_RECORD      184  // during code generation, its ENCLOSING_* record or 0
 #define FUNC_FREE        192  // names that it uses from outside (FREE_*)
 #define FUNC_UP          200  // 32 bits, for an arrow: FUNC_FLAGS that the function around it needs
@@ -1831,44 +1831,33 @@ _\name:
 #define ARGS_SLOTS   3    // context slots in front of mapped parameters
 
 // Bytecode fields follow the common function descriptor and fill its gaps.
-#define FNDESC_HOME      40   // register slot that only holds the home object's prototype, or 0
+#define FNDESC_SKIP      40   // 32 bits: contexts between a new closure and the one that it links to
+#ifdef __aarch64__
+#define FNDESC_WORK      44   // 32 bits: bytes that loops ran and no compilation has used up
+#endif
 #define FNDESC_FUSED     64   // see fuse.inc
-#define FNDESC_UNFUSED   72   // the class left this fused code
+#define FNDESC_SUPER     72   // arrow's method depth/slot or derived this slot + 1
+#define FNDESC_CTOR_FIELDS FNDESC_SUPER // functions and base classes only, expected inline field count
 #define FNDESC_JIT       80   // machine code of the whole function, or 0
 #define FNDESC_CONSTS    88   // calls load both
 #define FNDESC_FRAME     96   // frame bytes below K, a multiple of 16
 #define FNDESC_NPARAMS   104
-#define FNDESC_SUPER     112  // arrow's method depth/slot or derived this slot + 1
-#define FNDESC_CTOR_FIELDS FNDESC_SUPER // functions and base classes only, expected inline field count
-#define FNDESC_COUNTER   120
+#define FNDESC_COUNTER   112
 #ifdef __aarch64__
 // Offset from FNDESC_JIT. Low bits 00 select loop continuations, 10 selects
 // a leaf reading argument homes, bit 0 selects a numeric entry (bit 1 checks scope).
-#define FNDESC_RESUME    124
+#define FNDESC_RESUME    116
 #endif
-#define FNDESC_CODE_END  128
-#define FNDESC_CODE      136  // bytecode
-#define FNDESC_DEOPTS    144  // 32 bits: exits from its machine code
-#define FNDESC_RECOMPILES 148 // 32 bits
+#define FNDESC_CODE_END  120
+#define FNDESC_CODE      128  // bytecode
+#define FNDESC_DEOPTS    136  // 32 bits: exits from its machine code
+#define FNDESC_RECOMPILES 140 // 32 bits
 #ifdef __aarch64__
-#define FNDESC_NOSPEC    152  // pointer to two bitmaps from Lfunction_record, or 0, one bit per bytecode unit:
-                          // even bytes mark failed speculations, odd bytes cold arms that
-                          // may not leave again. Set by Linterp_nospec_mark
+#define FNDESC_SIZE      144
 #else
-#define FNDESC_DIRECT    152  // baseline: continuation offset << 1 | local frame
+#define FNDESC_DIRECT    144  // baseline: continuation offset << 1 | local frame
                           // optimized: FNDESC_JIT for a pure leaf, FNDESC_JIT | 2 for a caller
-#endif
-#define FNDESC_SKIP      168  // 32 bits: contexts between a new closure and the one that it links to
-#ifdef __aarch64__
-#define FNDESC_WORK      172  // 32 bits: bytes that loops ran and no compilation has used up
-#define FNDESC_ENTRIES   160  // JIT_ENTRIES bytecode offsets where optimized code often leaves, from
-                          // Lfunction_record, or 0. The last word is 1 if the baseline lacks one
-#define FNDESC_SIZE      176
-#else
-#define FNDESC_BASE      160  // FNDESC_DIRECT and code of the baseline below object code
-#define FNDESC_BASE_JIT  176
-#define FNDESC_NOSPEC    184  // failed guesses, two bits per bytecode unit, or 0
-#define FNDESC_SIZE      192
+#define FNDESC_SIZE      152
 #endif
 // Until the first call, fields that only code needs say how to compile it.
 #define LAZY_OUTER       FNDESC_FRAME    // ENCLOSING_* record of the function around it
@@ -1890,7 +1879,21 @@ _\name:
 #define FRAME_BYTES     80
 #define FRAME_BCP       72   // ARM64 bytecode PC for a throw from native code
 
-// Header before the constant pool.
+// Header before the constant pool. It also has what only compiled functions need.
+#ifdef __aarch64__
+#define CODE_HDR_ENTRIES   -56 // JIT_ENTRIES bytecode offsets where optimized code often leaves, from
+                               // Lfunction_record, or 0. The last word is 1 if the baseline lacks one
+#define CODE_HDR_SIZE      56
+#else
+#define CODE_HDR_BASE      -64 // FNDESC_DIRECT and code of the baseline below object code
+#define CODE_HDR_BASE_JIT  -56
+#define CODE_HDR_SIZE      64
+#endif
+// Memory from Lfunction_record or 0, two bits per bytecode unit. ARM64: even bytes
+// mark failed speculations, odd bytes cold arms that may not leave again.
+#define CODE_HDR_NOSPEC    -48
+#define CODE_HDR_HOME      -40 // register slot that only holds the home object's prototype, or 0
+#define CODE_HDR_UNFUSED   -32 // the class left this fused code
 #define CODE_HDR_DESC      -24
 #define CODE_HDR_CODE      -16
 #define CODE_HDR_HANDLERS  -8

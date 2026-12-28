@@ -120,10 +120,11 @@ Ljit_continue:
   cmp C,1
   ja 1f
   // Code of the object tier continues in the baseline.
-  cmp qword ptr [E+FNDESC_BASE_JIT],0
-  je Linterp_dispatch
-  mov C,[E+FNDESC_BASE]
-  mov A,[E+FNDESC_BASE_JIT]
+  mov C,[E+FNDESC_CONSTS]
+  mov A,[C+CODE_HDR_BASE_JIT]
+  test A,A
+  jz Linterp_dispatch
+  mov C,[C+CODE_HDR_BASE]
 1:
   mov T,C
   and T,-3
@@ -514,16 +515,17 @@ Ljit_publish:
   cmp B,D
   jne 3f
   mov C,[R+JIT_LOCAL]
-  mov qword ptr [P+FNDESC_BASE_JIT],0
+  mov E,[P+FNDESC_CONSTS]
+  mov qword ptr [E+CODE_HDR_BASE_JIT],0
   cmp qword ptr [B],0
   je 4f
   or C,A
   cmp qword ptr [R+JIT_FLOW],0
   je 4f
   mov D,[B]
-  mov [P+FNDESC_BASE_JIT],D
+  mov [E+CODE_HDR_BASE_JIT],D
   mov C,[P+FNDESC_DIRECT]
-  mov [P+FNDESC_BASE],C
+  mov [E+CODE_HDR_BASE],C
   and C,1
   lea D,[P+FNDESC_JIT]
 4:

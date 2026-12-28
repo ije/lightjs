@@ -45,7 +45,7 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 
 | Stage | Files and entry points |
 |---|---|
-| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. A nested function waits for its first call: `Lgen_lazy` writes a descriptor with the entry `Lcompile_lazy_entry`, and calls branch to `Lcompile_lazy`, which parses the function again between the scopes that `NAMES_*` and `ENCLOSING_*` describe. `skeleton` lists these functions, so that the parser skips those inside. `ljs_skeleton` gives this list to the host, and `ljs_eval_code` runs a text in place with it. Raise `SKELETON_VERSION` when a skeleton changes, also through the parser: `make api` fails then. See `compile_eval` for code of evals and hosts. |
+| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. A nested function waits for its first call: `Lgen_lazy` writes a descriptor with the entry `Lcompile_lazy_entry`, and calls branch to `Lcompile_lazy`, which parses the function again between the scopes that `NAMES_*` and `ENCLOSING_*` describe. What only compiled functions need is in the header before their constants (`CODE_HDR_*`), so that the descriptor of a waiting function stays small. `skeleton` lists these functions, so that the parser skips those inside. `ljs_skeleton` gives this list to the host, and `ljs_eval_code` runs a text in place with it. Raise `SKELETON_VERSION` when a skeleton changes, also through the parser: `make api` fails then. See `compile_eval` for code of evals and hosts. |
 | Parse | `Lparse_program` in `parser_statements` calls `Llex_next` in `parser_lexer`. See `parser_scope` for names, `parser_control` and `parser_pattern` for statements, and `parser_module` for imports and exports. |
 | Emit | `Lgen_functions` in `gen_function` → `gen_statements` / `gen_expr`. `gen_control` handles finally and exception ranges. |
 | Run | `host.c` → `js_run` → `Linterp_main` in `interp`. `Linterp_caught` selects a handler. Both CPUs include `interp_{context,class,eval}.inc`. |
@@ -104,6 +104,9 @@ region checks, exits and representation choices.
 
 - Reads follow `runtime_index` → `object_lookup`. `Lfind_own` normalizes keys,
   `Lscan_own` searches one object and `Lfind_property` walks prototypes.
+- The weak tables below `MEMBER_TABLE` start with few rows. A lookup that replaces a row of the same
+  epoch counts it (`cache_conflict`, `cache_replace`), and enough of them double the mask in the realm.
+  `ljs_gc` empties the tables (`collect` in `embed.c`).
 - Writes follow `runtime_store` → `object_store` / `object_define`.
   `PROP_*` stores properties. `DESC_*` in `object_descriptor` tracks changes.
   See `Lgrow_elements` for growth, `array_storage` for sparse storage and

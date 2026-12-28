@@ -842,9 +842,8 @@ Linterp_data:
 // Clobbers: H, T
 Linterp_super_site:
   mov H,[K+FRAME_CONSTS]
-  mov H,[H+CODE_HDR_DESC]
   movsx T,word ptr [J]
-  cmp T,[H+FNDESC_HOME]
+  cmp T,[H+CODE_HDR_HOME]
   ret
 Linterp_super_value:
   interp_reg C

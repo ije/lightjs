@@ -520,7 +520,8 @@ Linterp_nospec_mark:
   ldr x9,[x9,CODE_HDR_DESC]
 // The same for an instruction of the function with descriptor x9.
 Linterp_nospec_function:
-  ldr x10,[x9,FNDESC_NOSPEC]
+  ldr x10,[x9,FNDESC_CONSTS]
+  ldr x10,[x10,CODE_HDR_NOSPEC]
   cbnz x10,1f
   ldr x11,[x9,FNDESC_CODE]
   ldr x12,[x9,FNDESC_CODE_END]
@@ -530,7 +531,8 @@ Linterp_nospec_function:
   and x12,x12,-8
   lsl x12,x12,1
   interp_pool x10,x12,x13,x14,2f
-  str x10,[x9,FNDESC_NOSPEC]
+  ldr x11,[x9,FNDESC_CONSTS]
+  str x10,[x11,CODE_HDR_NOSPEC]
 1:
   ldr x11,[x9,FNDESC_CODE]
   sub x11,x15,x11

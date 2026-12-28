@@ -20,9 +20,8 @@
 // getter gets this of the frame.
 .macro super_site t1,t2
   ldr \t2,[K,FRAME_CONSTS]
-  ldr \t2,[\t2,CODE_HDR_DESC]
   ldrsh \t1,[PC]
-  ldr \t2,[\t2,FNDESC_HOME]
+  ldr \t2,[\t2,CODE_HDR_HOME]
   cmp \t1,\t2
 .endm
 
@@ -285,10 +284,9 @@ Linterp_get_generation:
   mov w15,1
   str x15,[PC,24]
   ldr x15,[K,FRAME_CONSTS]
-  ldr x15,[x15,CODE_HDR_DESC]
-  ldr x17,[x15,FNDESC_NOSPEC]
+  ldr x17,[x15,CODE_HDR_NOSPEC]
   cbz x17,2f
-  ldr x15,[x15,FNDESC_CODE]
+  ldr x15,[x15,CODE_HDR_CODE]
   sub x15,PC,x15
   sub x15,x15,2
   lsr x16,x15,4

@@ -220,11 +220,10 @@ Lflow_tag_values:
 // The stack is too deep for the code. J = start of the region
 Lflow_deep:
   mov E,[K+FRAME_CONSTS]
-  mov E,[E+CODE_HDR_DESC]
-  mov A,[E+FNDESC_BASE_JIT]
+  mov A,[E+CODE_HDR_BASE_JIT]
   test A,A
   jz Linterp_dispatch
-  cmp J,[E+FNDESC_CODE]
+  cmp J,[E+CODE_HDR_CODE]
   jne Linterp_dispatch
   jmp A
 
@@ -328,7 +327,8 @@ Lflow_count:
   push C
   mov G,[K+FRAME_CONSTS]
   mov G,[G+CODE_HDR_DESC]
-  mov A,[G+FNDESC_NOSPEC]
+  mov A,[G+FNDESC_CONSTS]
+  mov A,[A+CODE_HDR_NOSPEC]
   test A,A
   jnz 1f
   flow_map_size
@@ -336,7 +336,8 @@ Lflow_count:
   call Lflow_feedback
   test A,A
   jz 2f
-  mov [G+FNDESC_NOSPEC],A
+  mov C,[G+FNDESC_CONSTS]
+  mov [C+CODE_HDR_NOSPEC],A
 1:
   call Lflow_remember
   mov C,J
@@ -380,7 +381,8 @@ Lflow_count:
   lea C,[F+FNDESC_JIT]
   cmp B,C
   jne 5f
-  mov C,[F+FNDESC_BASE]
+  mov C,[F+FNDESC_CONSTS]
+  mov C,[C+CODE_HDR_BASE]
   mov [F+FNDESC_DIRECT],C
 5:
   mov dword ptr [H],2

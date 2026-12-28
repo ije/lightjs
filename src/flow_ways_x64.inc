@@ -138,7 +138,8 @@ Lflow_find_ways:
   call Lflow_add_way
   mov D,[R+FL_FRAME]
   mov G,[D+FR_DESC]
-  mov A,[G+FNDESC_NOSPEC]
+  mov A,[G+FNDESC_CONSTS]
+  mov A,[A+CODE_HDR_NOSPEC]
   test A,A
   jz 9f
   flow_map_size

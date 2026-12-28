@@ -573,8 +573,7 @@ interp_op IsType,OP_IsType
   interp_next
 interp_op JmpFused,OP_JmpFused
   ldr x9,[K,FRAME_CONSTS]
-  ldr x9,[x9,CODE_HDR_DESC]
-  ldr x9,[x9,FNDESC_UNFUSED]
+  ldr x9,[x9,CODE_HDR_UNFUSED]
   cbz x9,Linterp_op_Jmp
   add PC,PC,4
   interp_next

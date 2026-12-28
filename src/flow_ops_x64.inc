@@ -86,7 +86,8 @@ Lflow_next:
 Lflow_nospec:
   mov D,[R+FL_FRAME]
   mov T,[D+FR_DESC]
-  mov C,[T+FNDESC_NOSPEC]
+  mov C,[T+FNDESC_CONSTS]
+  mov C,[C+CODE_HDR_NOSPEC]
   xor eax,eax
   xor ecx,ecx
   test C,C
@@ -981,7 +982,8 @@ Lflow_op_debug:
 Lflow_op_fused:
   mov C,[R+FL_FRAME]
   mov C,[C+FR_DESC]
-  add C,FNDESC_UNFUSED
+  mov C,[C+FNDESC_CONSTS]
+  add C,CODE_HDR_UNFUSED
   mov A,RG_A
   call Lflow_const
   flow_mem FX_LOAD,RG_A,RG_A,0
