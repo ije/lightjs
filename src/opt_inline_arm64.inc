@@ -910,7 +910,7 @@ Lopt_native_target:
   mov w2,0
   b 3f
 20:
-  cmp w4,StringMethods+1
+  cmp w4,StringMethods+STRING_METHOD_at
   b.HI 21f
   opt_mark x1,NODE_INDEX
   ldur w2,[x9,-8]

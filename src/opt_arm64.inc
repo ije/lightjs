@@ -429,6 +429,8 @@ Ljit_candidate_scan:
   b.EQ 3f
   // These have no better code in the baseline.
   cmp w3,OP_GetKeyed
+  mov w7,OP_GetText
+  ccmp w3,w7,4,NE
   mov w7,OP_SetKeyed
   ccmp w3,w7,4,NE
   mov w7,OP_GetNamedMega

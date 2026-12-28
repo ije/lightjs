@@ -660,6 +660,7 @@ Lopt_quick_access:
 2:
   mov x2,0
   quick_access OP_GetKeyed,Linterp_dense_get
+  quick_access OP_GetText,Linterp_dense_get
   quick_access OP_SetKeyed,Linterp_dense_set
   quick_access OP_AddAny,Lquick_AddAny
   quick_access OP_SubAny,Lquick_SubAny
@@ -685,6 +686,8 @@ Lopt_quick_access:
 Lopt_access_token:
   mov x2,At
   cmp w11,OP_GetKeyed
+  mov w0,OP_GetText
+  ccmp w11,w0,4,NE
   b.EQ 1f
   ldr x2,[STA,NODE_IMM]
   ldrh w0,[x2,2]

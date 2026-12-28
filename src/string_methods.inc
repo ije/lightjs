@@ -6,44 +6,6 @@
 #define he r8w
 #endif
 
-#define STRING_METHOD_charAt 0
-#define STRING_METHOD_charCodeAt 1
-// Linvoke_builtin_one knows this number.
-#define STRING_METHOD_codePointAt 2
-#define STRING_METHOD_at 3
-#define STRING_METHOD_slice 4
-#define STRING_METHOD_substring 5
-#define STRING_METHOD_substr 6
-#define STRING_METHOD_repeat 7
-#define STRING_METHOD_indexOf 8
-#define STRING_METHOD_lastIndexOf 9
-#define STRING_METHOD_startsWith 10
-#define STRING_METHOD_endsWith 11
-#define STRING_METHOD_includes 12
-#define STRING_METHOD_trim 13
-#define STRING_METHOD_trimStart 14
-#define STRING_METHOD_trimEnd 15
-#define STRING_METHOD_concat 16
-#define STRING_METHOD_isWellFormed 17
-#define STRING_METHOD_toWellFormed 18
-#define STRING_METHOD_toString 19
-#define STRING_METHOD_valueOf 20
-#define STRING_METHOD_padStart 21
-#define STRING_METHOD_padEnd 22
-#define STRING_METHOD_split 23
-#define STRING_METHOD_match 24
-#define STRING_METHOD_search 25
-#define STRING_METHOD_replace 26
-#define STRING_METHOD_replaceAll 27
-#define STRING_METHOD_toLower 28
-#define STRING_METHOD_toUpper 29
-#define STRING_METHOD_toLocaleLower 30
-#define STRING_METHOD_toLocaleUpper 31
-#define STRING_METHOD_localeCompare 32
-#define STRING_METHOD_matchAll 33
-#define STRING_METHOD_normalize 34
-#define STRING_METHOD_html 35
-
 #include "string_text.inc"
 #include "case.inc"
 #include "normalize.inc"

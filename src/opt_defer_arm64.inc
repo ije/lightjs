@@ -83,7 +83,7 @@ Lopt_can_defer:
   cmp w1,OP_ShrAny-OP_BitOrAny
   b.LS 5f
   opt_defer_ops 10f,OP_Debug,OP_Inc,OP_Dec,OP_Neg,OP_Not,OP_ToNumeric,OP_TDZ,OP_IsNumber,OP_IsType,OP_Undefs
-  opt_defer_ops 5f,OP_GetKeyed,OP_InitField,OP_NewResult
+  opt_defer_ops 5f,OP_GetKeyed,OP_GetText,OP_InitField,OP_NewResult
   opt_defer_ops 6f,OP_SetNamedOwn,OP_SetNamedAdd,OP_SetNamedPoly
   opt_defer_ops 7f,OP_Jmp,OP_JmpIfTrue,OP_JmpIfFalse,OP_JmpIfPresent,OP_JmpIfNullish
   cmp w0,OP_Return

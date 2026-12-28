@@ -268,9 +268,10 @@ Lopt_append:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 
-// A failed array read before an append can use guarded charAt.
-// On a miss, resume at the property read, including inherited indices.
+// A read of a string is a guarded charAt. On a miss, resume at the property
+// read, including inherited indices.
 Lopt_text_index:
+  mov w28,OP_GetKeyed
   bl Lopt_element_key
   bl Lopt_checkpoint
   bl Lopt_operand

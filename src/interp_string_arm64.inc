@@ -173,9 +173,15 @@ Linterp_string_char:
   bl Lstring_code
   mov x11,B
   cbnz x15,1f
-  cmp C,StringMethods+1
+  cmp C,StringMethods+STRING_METHOD_charCodeAt
   b.EQ Linterp_native_result
-  b 2f
+  cmp C,StringMethods+STRING_METHOD_codePointAt
+  b.NE 2f
+  // The first unit of a pair needs the next one too.
+  lsr x15,x10,10
+  cmp x15,0xd800>>10
+  b.NE Linterp_native_result
+  b 1f
 Linterp_from_char:
   fmov d0,A
 #ifdef __ARM_FEATURE_JCVT

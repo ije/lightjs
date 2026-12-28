@@ -445,7 +445,7 @@ Lopt_intrinsic:
 9:
   cmp w0,ArrayMethods+11
   b.LS Lopt_array_call
-  cmp w0,StringMethods+1
+  cmp w0,StringMethods+STRING_METHOD_at
   b.LS Lopt_char_code
   cmp w0,NativeRef+FromChar
   b.EQ Lopt_from_char
@@ -881,10 +881,10 @@ Lopt_byte_char:
   opt_guard HS
   mov w1,17
   adr x2,Lbyte_strings
+  mov x0,StrTag
+  orr x2,x2,x0
   bl Ljit_imm
   opt_emit add x16,x17,x16,lsl CHAR_SHIFT
-  opt_emit mov x17,StrTag
-  opt_emit orr x16,x16,x17
   b Lopt_tagged
 
 Lopt_char_code:
@@ -908,11 +908,26 @@ Lopt_char_code:
   mov w1,16
   mov w2,0
   opt_rrr mov x0,x0
+  ldr w0,[STA,NODE_IMM]
+  cmp w0,StringMethods+STRING_METHOD_at
+  b.NE 1f
+  opt_emit sxtw x17,w17
+  jit_chars x12,x13,x14,1
+  b 2f
+1:
   jit_chars x12,x13,x14
+2:
   opt_guard HS
   ldr w0,[STA,NODE_IMM]
   cmp w0,StringMethods
+  mov w1,StringMethods+STRING_METHOD_at
+  ccmp w0,w1,4,NE
   b.EQ Lopt_byte_char
+  cmp w0,StringMethods+STRING_METHOD_codePointAt
+  b.NE 3f
+  jit_high_surrogate
+  opt_guard EQ
+3:
   mov w1,w24
   mov w2,0
   mov w3,16

@@ -242,7 +242,7 @@ Linterp_string_method:
   cmp x10,1
   b.HI 3f
   b.LO 1f
-  cmp x13,1
+  cmp x13,STRING_METHOD_at
   b.LS Linterp_string_char
   mov x16,0x7fffffff
   cmp x13,10 // startsWith
@@ -745,7 +745,8 @@ Linterp_splice:
 
 // Read a unit of ASCII text or of a window. LO on success, HS if the receiver is no string or
 // the index is out of range. Other strings go to MISS with SRC unchanged.
-.macro interp_char_code src,index,word,tmp,count,base,miss
+// With RELATIVE a negative INDEX counts from the end.
+.macro interp_char_code src,index,word,tmp,count,base,miss,relative
   // The tag and bit 47 are -12 or -11.
   asr \tmp,\src,47
   add \tmp,\tmp,12
@@ -753,14 +754,19 @@ Linterp_splice:
   b.HI 998f
   and \base,\src,0x7fffffffffff
   ldur \count,[\base,STR_COUNTS]
-  cbz \tmp,997f
+  text_units \tmp,\count
+.ifnb \relative
+  tbz \index,63,995f
+  add \index,\index,\tmp
+995:
+.endif
+  cmp \index,\tmp
+  b.HS 998f
+  tbz \src,47,997f
   ldr \base,[\base,STR_DATA]
   cbz \base,\miss
 997:
-  text_units \tmp,\count
-  cmp \index,\tmp
-  b.HS 998f
-  eor \count,\count,\count,lsr 32
+  eor \count,\count,\tmp
   tst \count,0xffffffff
   b.EQ 996f
   text_window \tmp,\base

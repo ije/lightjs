@@ -16,7 +16,9 @@
   cmp w0,SSAOP_INTRINSIC
   b.NE 3f
   ldr x1,[x1,NODE_IMM]
-  cmp x1,StringMethods+1
+  cmp x1,StringMethods+STRING_METHOD_charCodeAt
+  mov w0,StringMethods+STRING_METHOD_codePointAt
+  ccmp x1,x0,4,NE
   b.NE Lopt_fail
   b 2f
 3:

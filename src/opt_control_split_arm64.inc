@@ -368,7 +368,7 @@ Lopt_cold_arm:
   // The counted exits already ran out here with the same feedback.
   bl Lopt_cold_spent
   cbz w0,5f
-  .irp op,OP_GetNamed,OP_SetNamed,OP_GetKeyed,OP_SetKeyed
+  .irp op,OP_GetNamed,OP_SetNamed,OP_GetKeyed,OP_GetText,OP_SetKeyed
     cmp w28,\op
     b.EQ Lopt_invoke
   .endr

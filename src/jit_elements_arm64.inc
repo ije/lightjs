@@ -374,6 +374,8 @@ Ljit_getkeyed_cold:
   jit_rrr mov x0,x0
   ldr x0,[sp,40]
   bl Ljit_patch
+// All misses went to Ljit_bcold and the result is in x24.
+Ljit_keyed_runtime:
   bl Ljit_here
   str x0,[sp,24]
   bl Ljit_cold_begin
@@ -406,6 +408,38 @@ Ljit_getkeyed_cold:
   bl Ljit_def_g
   ldr x30,[sp],48
   ret
+// A unit of a string. Another key, receiver or character calls the runtime.
+Ljit_op_GetText:
+  str x30,[sp,-48]!
+  bl Ljit_nospec
+  cbz w0,1f
+  ldr x30,[sp],48
+  b Ljit_op_GetKeyed
+1:
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_key_number
+  str x0,[sp,16]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr w1,[sp,16]
+  bl Ljit_element_index
+  ldr w3,[sp,8]
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  jit_chars x21,x23,x30
+  bl Ljit_base
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit cmp w16,256
+  jit_ins b.HS .
+  bl Ljit_bcold
+  bl Ljit_byte_string
+  b Ljit_keyed_runtime
 // The key in the accumulator, or in slot w0 for Ljit_key_slot. Returns a
 // float register, 64 + a tagged register, 128 + an integer register,
 // or a nonnegative int32 constant with bit 31 set.
@@ -452,13 +486,11 @@ Ljit_index_value:
   jit_exact_int w4,0
   ret
 
+// Leave an exact nonnegative key in w17. A miss goes to Ljit_bcold.
 // 128 + a general register is an int32: any negative one fails the bound.
-// Leave an exact nonnegative key in x17. LO means x16 is a local array.
-Ljit_element:
-  stp x30,x1,[sp,-32]!
-  str x0,[sp,24]
-  bl Ljit_next_stub
-  ldr w1,[sp,8]
+// In: w1 = key from Ljit_key_number
+Ljit_element_index:
+  str x30,[sp,-16]!
   sub w2,w1,128
   cmp w2,16
   b.HS 1f
@@ -477,6 +509,16 @@ Ljit_element:
   jit_ins b.NE .
   bl Ljit_bcold
 3:
+  ldr x30,[sp],16
+  ret
+// The same with an array. LO at run time means that x16 is a local array.
+// In: w0 = receiver, w1 = key
+Ljit_element:
+  stp x30,x1,[sp,-32]!
+  str x0,[sp,24]
+  bl Ljit_next_stub
+  ldr w1,[sp,8]
+  bl Ljit_element_index
   ldr x2,[sp,24]
   mov w1,0
   mov w3,0

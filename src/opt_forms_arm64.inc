@@ -101,6 +101,8 @@ Lopt_forms:
   cmp w0,NativeRef+FromChar
   b.EQ Lopt_tagged_form
   cmp w0,StringMethods
+  mov w1,StringMethods+STRING_METHOD_at
+  ccmp w0,w1,4,NE
   b.EQ Lopt_tagged_form
   cmp w0,ArrayCtor
   b.EQ Lopt_tagged_form
@@ -114,7 +116,9 @@ Lopt_forms:
   b.HS Lopt_set_rep
   cmp w0,ArrayMethods
   b.EQ Lopt_set_rep
-  cmp w0,StringMethods+1
+  cmp w0,StringMethods+STRING_METHOD_charCodeAt
+  mov w1,StringMethods+STRING_METHOD_codePointAt
+  ccmp w0,w1,4,NE
   b.EQ Lopt_set_rep
   b 95f
 93:

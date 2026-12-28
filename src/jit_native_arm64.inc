@@ -13,7 +13,7 @@
   cmp \id,ArrayMethods+11
   b.EQ \match
   sub \tmp,\id,StringMethods
-  cmp \tmp,1
+  cmp \tmp,STRING_METHOD_at
   b.LS \match
   cmp \id,NativeRef+FromChar
   b.EQ \match
@@ -452,13 +452,18 @@ Ljit_call_int:
   bl Ljit_def_i
   ldr x30,[sp],48
   ret
-.macro jit_chars tmp,count,base
+.macro jit_chars tmp,count,base,relative
   output_begin
-    interp_char_code x16,x17,w16,\tmp,\count,\base,9918f
+    interp_char_code x16,x17,w16,\tmp,\count,\base,9918f,\relative
     b .
 9918:
   output_end
   bl Ljit_char_view
+.endm
+// EQ if the unit in w16 can be the first of a pair.
+.macro jit_high_surrogate
+  jit_emit lsr w17,w16,10
+  jit_emit cmp w17,0xd800>>10
 .endm
 Ljit_char_view:
   sub x0,J,4
@@ -501,13 +506,29 @@ Ljit_char_code:
   mov w1,16
   mov w2,0
   jit_rrr mov x0,x0
+  ldr w9,[sp,16]
+  cmp w9,StringMethods+STRING_METHOD_at
+  b.NE 21f
+  jit_emit sxtw x17,w17
+  jit_chars x21,x23,x30,1
+  b 22f
+21:
   jit_chars x21,x23,x30
+22:
   bl Ljit_base
   mov w0,2
   bl Ljit_guard
   ldr w9,[sp,16]
   cmp w9,StringMethods
+  mov w0,StringMethods+STRING_METHOD_at
+  ccmp w9,w0,4,NE
   b.EQ 3f
+  cmp w9,StringMethods+STRING_METHOD_codePointAt
+  b.NE 23f
+  jit_high_surrogate
+  mov w0,0
+  bl Ljit_guard
+23:
   mov w1,w24
   mov w2,0
   mov w3,16
@@ -530,18 +551,23 @@ Ljit_from_char:
   jit_emit cmp w16,256
   mov w0,2
   bl Ljit_guard
-  mov w1,17
-  adr x2,Lbyte_strings
-  bl Ljit_imm
-  jit_emit add x16,x17,x16,lsl CHAR_SHIFT
-  jit_emit mov x17,StrTag
-  mov w1,w24
-  mov w2,16
-  mov w3,17
-  jit_rrr orr x0,x0,x0
+  bl Ljit_byte_string
   mov w0,JIT_VAL_FLAG_BYTE
   bl Ljit_def_g
   ldr x30,[sp],48
+  ret
+// Load the string of the unit in w16, below 256, into register w24.
+Ljit_byte_string:
+  str x30,[sp,-16]!
+  mov w1,17
+  adr x2,Lbyte_strings
+  mov x0,StrTag
+  orr x2,x2,x0
+  bl Ljit_imm
+  jit_ins add x0,x17,x16,lsl CHAR_SHIFT
+  orr w0,w0,w24
+  str w0,[J],4
+  ldr x30,[sp],16
   ret
 Ljit_call_array:
   ldr x0,[sp,8]

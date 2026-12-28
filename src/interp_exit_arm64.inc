@@ -295,8 +295,8 @@ Linterp_cold_exit:
 3:
   bl Linterp_retire
   b Linterp_loop_end
-// The baseline had no feedback for the keyed access at PC. A typed array
-// gives the instruction another form, which has not failed yet.
+// The baseline had no feedback for the keyed access at PC. A typed array or a
+// string gives the instruction another form, which has not failed yet.
 Linterp_deopt_keyed:
   ldrh w9,[PC]
   cmp w9,OP_GetKeyed
@@ -305,6 +305,9 @@ Linterp_deopt_keyed:
   b.NE 1f
   ldrsh x9,[PC,2]
   ldr x9,[K,x9,lsl 3]
+  mov x10,StrTag>>48&65535
+  cmp x10,x9,lsr 48
+  b.EQ 1f
   eor x9,x9,OBJECT_TAG
   sub x10,x9,S
   cmp x10,x24

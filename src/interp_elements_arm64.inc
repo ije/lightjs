@@ -40,10 +40,13 @@ Linterp_get_keyed:
   bl Linterp_typed_form
   // Not a plain element read: machine code gets the generic cold path.
   ldurh w14,[PC,-4]
+  cmp w14,OP_GetText
+  b.EQ 3f
   cmp w14,OP_GetKeyed
   b.NE 1f
   sub x15,PC,4
   bl Linterp_nospec_mark
+3:
   // The fast read uses the register of the accumulator.
   mov x0,ACC
   fmov d0,x0
@@ -178,9 +181,14 @@ Linterp_dense_hit:
   cmp x0,x0
   ret
 1:
-  local_object x13,Linterp_dense_miss
   mov x15,x30
+  local_object x13,2f
   bl Linterp_view_at
+  b 3f
+2:
+  mov x16,x13
+  bl Linterp_text_at
+3:
   mov x23,x16
   mov x30,x15
   b.LO Linterp_dense_hit

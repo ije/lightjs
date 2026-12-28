@@ -2170,7 +2170,8 @@ _\name:
 #define OP_Append (OP_UNOPTIMIZED+7)        // the same, but only this instruction can still read the first one
 #ifdef __aarch64__
 #define OP_CopyFields (OP_UNOPTIMIZED+8)    // k names, i flags, cache: object spread or rest of acc
-#define OP_COUNT (OP_UNOPTIMIZED+9)
+#define OP_GetText (OP_UNOPTIMIZED+9)      // GetKeyed that saw a string
+#define OP_COUNT (OP_UNOPTIMIZED+10)
 #else
 #define OP_COUNT (OP_UNOPTIMIZED+8)
 #endif
@@ -2348,6 +2349,43 @@ _\name:
 #define StringProto 569
 #define ArrayMethods 640
 #define StringMethods 704
+#define STRING_METHOD_charAt 0
+#define STRING_METHOD_charCodeAt 1
+// Linvoke_builtin_one knows this number.
+#define STRING_METHOD_codePointAt 2
+#define STRING_METHOD_at 3
+#define STRING_METHOD_slice 4
+#define STRING_METHOD_substring 5
+#define STRING_METHOD_substr 6
+#define STRING_METHOD_repeat 7
+#define STRING_METHOD_indexOf 8
+#define STRING_METHOD_lastIndexOf 9
+#define STRING_METHOD_startsWith 10
+#define STRING_METHOD_endsWith 11
+#define STRING_METHOD_includes 12
+#define STRING_METHOD_trim 13
+#define STRING_METHOD_trimStart 14
+#define STRING_METHOD_trimEnd 15
+#define STRING_METHOD_concat 16
+#define STRING_METHOD_isWellFormed 17
+#define STRING_METHOD_toWellFormed 18
+#define STRING_METHOD_toString 19
+#define STRING_METHOD_valueOf 20
+#define STRING_METHOD_padStart 21
+#define STRING_METHOD_padEnd 22
+#define STRING_METHOD_split 23
+#define STRING_METHOD_match 24
+#define STRING_METHOD_search 25
+#define STRING_METHOD_replace 26
+#define STRING_METHOD_replaceAll 27
+#define STRING_METHOD_toLower 28
+#define STRING_METHOD_toUpper 29
+#define STRING_METHOD_toLocaleLower 30
+#define STRING_METHOD_toLocaleUpper 31
+#define STRING_METHOD_localeCompare 32
+#define STRING_METHOD_matchAll 33
+#define STRING_METHOD_normalize 34
+#define STRING_METHOD_html 35
 #define NativeRef 1024
 #define ARRAY_METHOD_push 640
 #define ARRAY_METHOD_join 641

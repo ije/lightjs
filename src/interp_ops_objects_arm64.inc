@@ -712,6 +712,25 @@ interp_op CopyFields,OP_CopyFields
   mov ACC,A
   add PC,PC,IC_COPY
   interp_next
+interp_op GetText,OP_GetText
+  ldrsh x9,[PC]
+  ldr x16,[K,x9,lsl 3]
+  // Another receiver keeps the form for the next string and for machine code.
+  asr x9,x16,47
+  add x9,x9,12
+  cmp x9,1
+  b.HI Linterp_op_GetKeyed
+  fmov d0,ACC
+  fcvtzu x17,d0
+  ucvtf d1,x17
+  fcmp d0,d1
+  b.NE Linterp_get_keyed
+  mov x0,ACC
+  bl Linterp_text_at
+  csel ACC,x16,x0,LO
+  b.HS Linterp_get_keyed
+  add PC,PC,2
+  interp_next
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:
 // The slots must match the opcode numbers in engine.h.

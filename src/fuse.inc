@@ -154,6 +154,11 @@
       .set Lfuse_flags,FT_MATH
     .endif
   .endr
+#ifdef __aarch64__
+  .if (\id) == OP_GetText
+    .set Lfuse_flags,FT_MATH
+  .endif
+#endif
   .irp op,OP_TestSeq,OP_TestSne,OP_TestSeqAny,OP_TestSneAny,OP_InitField,OP_NewResult
     .if (\id) == \op
       .set Lfuse_flags,FT_OK+FT_R1
