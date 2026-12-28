@@ -155,6 +155,71 @@ Ljoin_values:
   entry
   keep(P,K)
   keep(J,J)
+  cmp C,JOIN_NEW
+  ne 9f
+  // Short flat strings: the sum of their counts gives the size of the result.
+  mov P,A
+  mov K,B
+  mov H,A
+  mov J,B
+  imm(G,0)
+  calendar_const F,StrTag>>47&0x1ffff
+2:
+  ld(D,H,0)
+  minus(H,8)
+  mov E,D
+  shrq(E,47)
+  cmp E,F
+  ne 9f
+  untag D
+  ld(D,D,STR_COUNTS)
+  mov E,D
+  shrq(E,61)
+  jnz(E,9f)
+  plus(G,D)
+  mov E,G
+  low32 E
+  cmp E,ROPE_MIN
+  hs 9f
+  minus(J,1)
+  jnz(J,2b)
+  jz(E,9f)
+  mov C,E
+  invoke(Ltext_cell)
+  st(G,C,STR_COUNTS)
+  mov T,C
+  mov H,P
+  mov G,K
+3:
+  ld(A,H,0)
+  minus(H,8)
+  untag A
+  ld32(d,A,STR_COUNTS)
+  mov J,D
+  invoke(Lbytes_copy)
+  plus(C,J)
+  minus(G,1)
+  jnz(G,3b)
+  imm(A,StrTag)
+  bits(A,T)
+#ifdef __aarch64__
+  cmp K,3
+  ne 4f
+  ldp F,E,[P,-16]
+  ldr D,[P]
+  eor T,D,E,lsr 4
+  and T,T,31
+  mov G,CONCAT_CACHE
+  add G,G,S
+  add T,G,T,lsl 5
+  stp D,E,[T]
+  stp A,F,[T,16]
+4:
+#endif
+  take(J,B)
+  take(P,K)
+  leave
+9:
   minus(SP,JOIN_FRAME)
   st(A,SP,JOIN_FIRST)
   st(B,SP,JOIN_COUNT)
