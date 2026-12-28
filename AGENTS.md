@@ -45,7 +45,7 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 
 | Stage | Files and entry points |
 |---|---|
-| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. A nested function waits for its first call: `Lgen_lazy` writes a descriptor with the entry `Lcompile_lazy_entry`, and calls branch to `Lcompile_lazy`, which parses the function again between the scopes that `NAMES_*` and `ENCLOSING_*` describe. `skeleton` lists these functions, so that the parser skips those inside. See `compile_eval` for code of evals and hosts. |
+| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. A nested function waits for its first call: `Lgen_lazy` writes a descriptor with the entry `Lcompile_lazy_entry`, and calls branch to `Lcompile_lazy`, which parses the function again between the scopes that `NAMES_*` and `ENCLOSING_*` describe. `skeleton` lists these functions, so that the parser skips those inside. `ljs_skeleton` gives this list to the host, and `ljs_eval_code` runs a text in place with it. Raise `SKELETON_VERSION` when a skeleton changes, also through the parser: `make api` fails then. See `compile_eval` for code of evals and hosts. |
 | Parse | `Lparse_program` in `parser_statements` calls `Llex_next` in `parser_lexer`. See `parser_scope` for names, `parser_control` and `parser_pattern` for statements, and `parser_module` for imports and exports. |
 | Emit | `Lgen_functions` in `gen_function` → `gen_statements` / `gen_expr`. `gen_control` handles finally and exception ranges. |
 | Run | `host.c` → `js_run` → `Linterp_main` in `interp`. `Linterp_caught` selects a handler. Both CPUs include `interp_{context,class,eval}.inc`. |
@@ -171,7 +171,8 @@ On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 syste
   the tests run without the data file, and tests of other languages fail.
 - `make fuzz` compares random programs with V8 in Node.js for `FUZZ_SECONDS` (30) in `FUZZ_JOBS` (4).
   It writes reduced failures to `build/fuzz`. Repeat one with `node tests/fuzz.mjs numbers:1234`.
-  Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code.
+  Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code, with
+  `FUZZ_REALM=1` it runs the programs in a new realm with their skeletons.
 - Run `make bench` before and after performance changes on the same CPU.
   After building, run the V8 subset with `node tests/bench.mjs v8-v7`.
 - Verify generated tables manually. Make does not rebuild them.
