@@ -24,7 +24,7 @@
 #define TEXT(s) ((ljs_value){.type = LJS_STRING, .data = (s), .length = sizeof(s) - 1})
 
 static int is_text(ljs_value v, const char *text) {
-  int same = v.type == LJS_STRING && v.length == strlen(text) && !strcmp(v.data, text);
+  int same = v.type == LJS_STRING && v.length == strlen(text) && !memcmp(v.data, text, v.length);
   if (!same) fprintf(stderr, "type %u number %g: %s\n", v.type, v.number, v.type == LJS_STRING ? v.data : "");
   return same;
 }
@@ -2253,7 +2253,7 @@ static void snapshots(void) {
     "class Item { constructor(i) { this.id = i; this.label = 'item ' + i } }\n"
     "var items = Array.from({length: 1000}, (_, i) => new Item(i));\n"
     "class Vault { #gold; constructor(v) { this.#gold = v } has(o) { return #gold in o } }\n"
-    "let secret = {deep: {text: 'n\\u00e9edle \\ud83d\\ude00 \\ud800 \"'.repeat(1)}};\n"
+    "let secret = {deep: {text: ['n\\u00e9edle', '\\ud83d\\ude00', '\\ud800 \"'].join(' ')}};\n"
     "var wide = {}; for (let i = 0; i < 300; i++) wide['k' + i] = {i};\n"
     "var getter = {get now() { return secret }, 1: [1.5, 2.5]};\n"
     "var closure = (() => { const hidden = {inside: [secret]}; return () => hidden })();\n"

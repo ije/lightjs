@@ -841,8 +841,8 @@ Lflatten:
 Ltext_advance:
   unit_masks
 1:
-  // A block never has more units than bytes.
-  cmp E,16
+  // The last byte of a block can start a pair of units.
+  cmp E,17
   lo 4f
 #ifdef __aarch64__
   ldr q0,[A],16

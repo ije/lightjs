@@ -1075,6 +1075,30 @@
 #define Tag 0xfff9000000000000
 #define IntTag 0xfff9000100000000
 #define StrTag 0xfffa000000000000
+
+// A tagged string points behind its counts: the bytes in the low half, the
+// UTF-16 units from bit 32, bit 61 for a high surrogate at the end and bit 62
+// for a low one at the start. Text is ASCII if it has as many bytes as units.
+// A high surrogate never meets a low one inside a string.
+// Bit 47 of the pointer is clear for flat text, which has a NUL at its end and
+// U+0000 as C0 80. It is set for a node. A node with STR_DATA has its text there.
+// It is a part of another string with STR_SPAN in the counts, and then has no
+// NUL and no counts of its own. A node without it is a rope of two tagged strings.
+// Names in PROP_KEY, FN_NAME and tables of the engine are raw flat text that can
+// lack counts. key_value and text_value make strings of them.
+#define STR_HEAD 8
+#define STR_COUNTS -8
+#define STR_DATA 0
+#define STR_LEFT 8
+#define STR_RIGHT 16
+#define STR_NODE 32
+#define STR_SPAN 0x8000000000000000
+#define SPAN_MIN 24 // shorter text is as small as a node of it
+#ifndef ROPE_MIN
+#define ROPE_MIN 256
+#endif
+#define CHAR_SHIFT 4 // size of a shared one-character string
+#define CHAR_BYTES (256 << CHAR_SHIFT)
 #define ArrTag 0xfffb000000000000
 #define NaNValue 0x7ff8000000000000
 #define ErrorTag 0xfffc000000000000

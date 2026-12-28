@@ -179,15 +179,18 @@ static void free_blocks(struct block **list) {
 // With STRICT, return undefined for a text with invalid sequences.
 static uint64_t text(ljs_script *s, const char *data, size_t length, int strict) {
   int broken = 0;
-  size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length, &broken) : length;
+  if (length >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
+  uint64_t counts = js_text_copy(NULL, data, length, &broken);
+  size_t size = (uint32_t)counts;
   if (strict && broken) return Tag;
   if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
-  char *out = (char *)ENGINE(s, alloc, size + 9, 0) + 8;
+  char *out = (char *)ENGINE(s, alloc, size + STR_HEAD + 1, 0) + STR_HEAD;
+  WORD(out, STR_COUNTS) = counts;
   // Each U+0000 makes the text longer.
   if (size == length && !broken) memcpy(out, data, length);
   else js_text_copy(out, data, length, NULL);
   out[size] = 0;
-  return ENGINE(s, seal, (uintptr_t)out, 0);
+  return StrTag | (uintptr_t)out;
 }
 
 // Walk the external values and give the ones after the first SKIP back to the
@@ -355,10 +358,14 @@ static ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_
   } else if (v < Tag + 4) {
     out = (ljs_value){.type = v == Tag ? LJS_UNDEFINED : v == Tag + 1 ? LJS_NULL : LJS_BOOLEAN, .number = v == Tag + 3};
   } else if (is_string(v)) {
+    int node = v >> 47 & 1;
+    p = (char *)(v & (CellBase - 1));
+    if (node && !WORD(p, STR_DATA)) ENGINE(s, flat, v, 0);
+    uint64_t counts = WORD(p, STR_COUNTS);
     out.type = LJS_STRING;
-    if (v >> 47 & 1) p = POINTER(ENGINE(s, flat, v, 0));
-    out.data = p;
-    out.length = strlen(p);
+    out.data = node ? (const char *)WORD(p, STR_DATA) : p;
+    out.length = (uint32_t)counts;
+    if (out.length == (counts >> 32 & 0x1fffffff)) out.flags = LJS_ASCII;
   } else if (v >= ArrTag && v < ErrorTag) {
     size_t length = WORD(p, ARR_LENGTH), backing = WORD(p, ARR_BACKING);
     if (depth == MAX_DEPTH || length > *budget ||
@@ -764,6 +771,11 @@ ENGINE_ABI uint64_t js_host_encode(ljs_script *s, const uint64_t *pair) {
   if (to.type != LJS_BYTES || from.length > to.length) return Tag;
   const char *p = from.data, *end = p + from.length;
   char *out = (char *)to.data;
+  if (from.flags & LJS_ASCII) {
+    memcpy(out, p, from.length);
+    p = end;
+    out += from.length;
+  }
   while (p < end) {
     // U+0000 is C0 80, and a lone surrogate starts with ED A0 or higher.
     const char *zero = memchr(p, 0xc0, end - p), *stop = zero ? zero : end;

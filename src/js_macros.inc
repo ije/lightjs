@@ -108,26 +108,6 @@
 981:
 #endif
 .endm
-// Bit 47 selects a string node. The pointer is STR_HEAD bytes behind the
-// start of its cell. STR_LEFT distinguishes a rope (tagged left string),
-// view (parent bytes) or flat string (zero). STR_RIGHT holds the right
-// string, view range or UTF-16 data. STR_COUNTS has the byte and unit
-// counts and STR_DATA the flat bytes.
-// Flags from bit 61 indicate a trailing high surrogate, a leading low
-// surrogate and a high and low surrogate meeting inside a rope.
-#define STR_HEAD 8
-#define STR_COUNTS -8
-#define STR_DATA 0
-#define STR_LEFT 8
-#define STR_RIGHT 16
-#define STR_NODE 32
-#define STR_SPAN 0x8000000000000000
-#define CHAR_SHIFT 4 // size of a shared one-character string
-#define CHAR_BYTES (256 << CHAR_SHIFT)
-#define SPAN_MIN 24 // shorter text is as small as a node of it
-#ifndef ROPE_MIN
-#define ROPE_MIN 256
-#endif
 // A literal with its counts, so that a tagged string can point to it.
 .macro js_text label,string,units=982f-981f-1
   .p2align 3

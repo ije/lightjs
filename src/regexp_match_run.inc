@@ -136,9 +136,10 @@ Lregexp_run:
   st(A,K,48)
   ld(B,R,24)
   st(B,K,56)
+  if_rope A,Lregexp_rope
+Lregexp_flat:
   cmp C,RegExpReplace
   eq Lregexp_reuse_result
-  if_rope A,Lregexp_rope
 Lregexp_reuse_failed:
 #ifdef __aarch64__
   str xzr,[R]
@@ -439,7 +440,7 @@ Lregexp_rope:
   invoke(Lflatten)
   st(A,K,48)
   st(A,R,16)
-  jump Lregexp_reuse_failed
+  jump Lregexp_flat
 
 Lregexp_attempt:
   ld(B,K,8)

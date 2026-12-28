@@ -142,10 +142,11 @@ enum {
   LJS_CODE      // For ljs_resume only: data is a const ljs_code *. Like LJS_SCRIPT, see ljs_eval_code.
 };
 
-// Text from script is WTF-8 with U+0000 as C0 80, and NUL-terminated. Text
+// Text from script is WTF-8 with U+0000 as C0 80. It has no NUL at its end. Text
 // from the host is UTF-8 of any bytes. Invalid sequences become U+FFFD.
+#define LJS_ASCII 1  // The text only has the characters U+0001 to U+007F.
 typedef struct ljs_value {
-  uint32_t type, flags;  // flags are zero
+  uint32_t type, flags;  // From script: LJS_ASCII for text. The host can leave it out.
   double number;         // LJS_NUMBER, and 0 or 1 for LJS_BOOLEAN
   const char *data;
   size_t length;

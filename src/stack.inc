@@ -465,8 +465,7 @@ Lstack_sites_limit:
   st(A,D,0)
   ld(E,C,ARR_ELEMENTS)
   ld(A,SP,0)
-  imm(D,StrTag)
-  bits(A,D)
+  text_value A
   st(A,E,0)
   keep(E,E)
   ld(A,SP,24)

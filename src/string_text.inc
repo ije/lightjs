@@ -186,15 +186,18 @@ Lstring_search:
   low32 G
   plus(F,G)
   low32 K
-  // A = place in the text, F = its end, E = 1 behind half of a pair
+  // A = character at the position, F = end of the text, E = 1 behind half of
+  // a pair
   cmp R,STRING_METHOD_startsWith
   eq 4f
   cmp R,STRING_METHOD_endsWith
   eq 4f
   cmp R,STRING_METHOD_lastIndexOf
   eq 5f
-  // Without half a pair, the search goes on behind it.
+  // Behind half of a pair, the search starts after the pair.
   plus(C,E)
+  shlq(E,2)
+  plus(A,E)
   keep(A,C)
   keep(T,T)
   mov D,F
@@ -238,10 +241,6 @@ Lsearch_true:
   tagged A,3
   jump Lsearch_done
 5:
-  // Behind half a pair, the last place is the pair.
-  jz(E,6f)
-  minus(A,4)
-6:
   minus(F,K)
   cmp A,F
   ls 7f
@@ -250,7 +249,9 @@ Lsearch_true:
   mov B,P
   mov C,K
   mov D,J
+  keep(T,T)
   invoke(Lsearch_bytes_last)
+  take(T,E)
   jz(A,Lsearch_missing)
   mov C,A
   minus(C,J)
