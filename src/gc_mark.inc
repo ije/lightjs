@@ -494,6 +494,33 @@ Lrealm_pool:
   ld(B,K,POOL_FREE)
   cmp B,-1
   eq Lreturn_value
+#if POOL_WORKERS
+  ldr B,[K,POOL_FRESH]
+  ldr G,[K,POOL_START]
+  sub B,B,G
+  mov G,GC_PARALLEL
+  cmp B,G
+  lo 1f
+  keep(A,A)
+  mov B,A
+  mov A,K
+  mark_system js_realm_refs,1
+  take(G,H)
+  cbz A,2f
+  keep(A,A)
+  cbnz G,3f
+  invoke(Lpool_words)
+  b 4f
+3:
+  invoke(Lwasm_scan)
+4:
+  take(A,B)
+  mark_system js_refs_free,1
+  leave
+2:
+  mov A,G
+1:
+#endif
   keep(P,J)
   keep(A,A)
   ld(P,K,POOL_MARK)

@@ -1840,6 +1840,7 @@ REALM_CALL void js_apply(size_t count, void *data, void (*work)(void *, size_t))
   size_t started = 0;
   size_t most = cpu_count();
   if (most > count) most = count;
+  if (most > POOL_WORKERS) most = POOL_WORKERS;
   pthread_attr_t attr;
   if (most > 1 && !pthread_attr_init(&attr)) {
     pthread_attr_setstacksize(&attr, 0x40000);
@@ -1853,6 +1854,106 @@ REALM_CALL void js_apply(size_t count, void *data, void (*work)(void *, size_t))
   }
   apply_run(&a);
   while (started) pthread_join(threads[--started], NULL);
+}
+#endif
+
+#if POOL_WORKERS
+#define REFS_STEP 0x80000 // tags that one call of refs_scan reads
+#define REFS_BATCH 1024
+
+// The words in the pool of another realm that can point into one of two ranges.
+struct refs {
+  const uint8_t *tags, *sweep;
+  char *pool;
+  size_t count;
+  uintptr_t low, span, top;
+  pthread_mutex_t lock;
+  uintptr_t *found;
+  size_t used, room;
+  int failed;
+};
+
+struct ref_range {
+  uintptr_t *start, *end;
+};
+
+static void refs_add(struct refs *r, const uintptr_t *words, size_t count) {
+  pthread_mutex_lock(&r->lock);
+  if (r->used + count > r->room) {
+    size_t room = 2 * r->room + REFS_BATCH;
+    uintptr_t *found = realloc(r->found, room * 8);
+    if (found) r->found = found, r->room = room;
+    else r->failed = 1;
+  }
+  if (!r->failed) {
+    memcpy(r->found + r->used, words, count * 8);
+    r->used += count;
+  }
+  pthread_mutex_unlock(&r->lock);
+}
+
+// Only the first word of a block has a tag.
+static void refs_scan(void *data, size_t step) {
+  struct refs *r = data;
+  uintptr_t batch[REFS_BATCH], seen[256] = {0}, low = r->low, span = r->span, top = r->top;
+  size_t n = 0, i = step * REFS_STEP, end = i + REFS_STEP < r->count ? i + REFS_STEP : r->count;
+  while (i < end) {
+    uint8_t tag = r->tags[i];
+    if (!tag) {
+      uint64_t next;
+      i++;
+      while (i + 8 <= end && (memcpy(&next, r->tags + i, 8), !next)) i += 8;
+      continue;
+    }
+    const uintptr_t *p = (void *)(r->pool + i * 8);
+    size_t size = tag & 127;
+    if (size == 127) size = *(const uint32_t *)p;
+    // The sweep has not freed the dead blocks from here on.
+    int live = tag & 128 || !r->sweep || r->tags + i < r->sweep;
+    i += size;
+    if (!live) continue;
+    for (const uintptr_t *stop = p + size; p < stop; p++) {
+      uintptr_t word = *p;
+      if ((word & top) - low >= span || seen[word >> 3 & 255] == word) continue;
+      seen[word >> 3 & 255] = word;
+      batch[n++] = word;
+      if (n == REFS_BATCH) refs_add(r, batch, n), n = 0;
+    }
+  }
+  if (n) refs_add(r, batch, n);
+}
+
+// Find the words in the pool of K that can point to the pool of S or, with GUESTS, to its
+// guests. The caller frees the list. It has no start if there is no memory for it.
+REALM_CALL struct ref_range js_realm_refs(ljs_script *s, ljs_script *k, size_t guests) {
+  uintptr_t start = REALM_WORD(k, POOL_START);
+  struct refs r = {.tags = (void *)REALM_WORD(k, POOL_MARK), .sweep = (void *)REALM_WORD(k, POOL_SWEEP),
+    .pool = (char *)start, .count = (REALM_WORD(k, POOL_FRESH) - start) / 8, .lock = PTHREAD_MUTEX_INITIALIZER,
+    .low = REALM_WORD(s, POOL_START), .top = UINTPTR_MAX >> 16};
+  r.span = REALM_WORD(s, POOL_FRESH) - r.low;
+  if (guests) {
+    struct wasm_state *w = (void *)REALM_WORD(s, WASM_STATE);
+    r.low = w->low, r.span = w->high - w->low, r.top = UINTPTR_MAX;
+  }
+  r.found = malloc(REFS_BATCH * 8);
+  if (!r.found) return (struct ref_range){0};
+  r.room = REFS_BATCH;
+  size_t steps = (r.count + REFS_STEP - 1) / REFS_STEP;
+#if POOL_COPY
+  dispatch_apply_f(steps, DISPATCH_APPLY_AUTO, &r, refs_scan);
+#else
+  js_apply(steps, &r, refs_scan);
+#endif
+  if (r.failed) {
+    free(r.found);
+    return (struct ref_range){0};
+  }
+  return (struct ref_range){r.found, r.found + r.used};
+}
+
+REALM_CALL void js_refs_free(ljs_script *s, void *found) {
+  (void)s;
+  free(found);
 }
 #endif
 

@@ -379,6 +379,23 @@ static void lazy(void) {
   ljs_free(s);
 }
 
+// The mark of one realm searches the large pool of another one in threads.
+static void far_marks(void) {
+  ljs_script *s;
+  ljs_value out;
+  CHECK(!ljs_compile(&s, "var page = createRealm(), take = page.eval(`var fill = Array.from({length: 2e6}, (_, i) => ({i})), far;"
+    "(list => { far = list.map((v, i) => i % 2 ? {v} : new Map([[i, [v]]])) })`);"
+    "take(Array.from({length: 5000}, (_, i) => ({i, s: ['x' + i]})));"
+    "var check = page.eval(`() => far.filter((o, i) => { let v = i % 2 ? o.v : o.get(i)[0]; return v.i === i && v.s[0] === 'x' + i }).length + fill.length`);", NULL));
+  ljs_set_realm_host(s, "globalThis");
+  CHECK(!ljs_start(s, NULL));
+  for (int i = 0; i < 3; i++) {
+    ljs_gc(s);
+    CHECK(!eval(s, "var other = Array.from({length: 2e5}, (_, i) => ({i: -i, s: [i]})); check()", &out) && is_number(out, 2005000));
+  }
+  ljs_free(s);
+}
+
 // Objects of many literals in runtime code can add fields.
 static void literals(void) {
   ljs_value out;
@@ -2072,7 +2089,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
