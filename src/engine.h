@@ -283,8 +283,8 @@
 #define REGEXP_MEMBER_OFFSET (REGEXP_LITERAL_OFFSET + 0x10000)
 // Weak rows of text that is not ASCII: its address, the last place used in it
 // (units, and bytes from bit 32), its marks or 0 and the epoch.
-#define STRING_CURSOR_BITS 10
-#define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x8000)
+#define STRING_CURSOR_BITS 9
+#define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x4000)
 #define STRING_CURSOR_MIN 32
 // Marks have the place of each 64th unit: their number, then the bytes before the
 // character with the unit, shifted by one, and 1 if it is the second half of a pair.
