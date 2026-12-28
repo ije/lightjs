@@ -196,14 +196,10 @@ Linterp_get_mega:
   mov R,x1
   mov x1,x0
   untag_key x1
-  bl Lshape_find
+  bl Lshape_slot
   mov x1,R
   cbz x3,3f
-  bl Linterp_field_offset
-  b.EQ 1f
-  ldr x2,[x2,32]
-1:
-  ldr x0,[x2,x3]
+  ldr x0,[x3]
   leave
 6:
   // Many small objects do not fit in the shared cache.

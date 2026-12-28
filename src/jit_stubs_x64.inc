@@ -410,8 +410,8 @@ Ljit_instance:
 // In: B = operands of the site, C = raw object, F = constants of its function
 // Out: ZF = 1 and B = operands to use, or ZF = 0
 // Clobbers: A, D, E, F, G, H, T. Preserves: C, P, K, J, S, R
-#define FIELD_KEY    48
-#define FIELD_EPOCH  56
+#define LEARNED_KEY    48
+#define LEARNED_EPOCH  56
 .macro field_entry dst,kind
   mov \dst,\kind
   shr \dst,3
@@ -433,9 +433,9 @@ Lfield_other:
   mov H,[S+MEMBER_EPOCH]
   mov A,[C+OBJ_KIND]
   field_entry E,A
-  cmp F,[E+FIELD_KEY]
+  cmp F,[E+LEARNED_KEY]
   jne 1f
-  cmp H,[E+FIELD_EPOCH]
+  cmp H,[E+LEARNED_EPOCH]
   jne 1f
   cmp A,[E+8]
   jne 1f
@@ -481,15 +481,15 @@ Lfield_other:
   cmp word ptr [B-2],OP_GetNamed
   jne 9f
 2:
-  cache_conflict E,F,A,D,FIELD_EPOCH,FIELD_KEY
+  cache_conflict E,F,A,D,LEARNED_EPOCH,LEARNED_KEY
   movdqu xmm0,[B]
   movdqu xmm1,[B+16]
   movdqu xmm2,[B+32]
   movdqu [E],xmm0
   movdqu [E+16],xmm1
   movdqu [E+32],xmm2
-  mov [E+FIELD_KEY],F
-  mov [E+FIELD_EPOCH],H
+  mov [E+LEARNED_KEY],F
+  mov [E+LEARNED_EPOCH],H
 9:
   test SP,SP
   ret

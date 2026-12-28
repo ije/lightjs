@@ -185,19 +185,15 @@ Lget_keyed:
   ne 7f
   stp A,B,[sp,-16]!
   mov B,C
-  bl Lshape_find
-  ldr x2,[sp,8]
-  cbz x3,72f
-  and x2,x2,0xffffffffffff
-  bl Linterp_field_offset
-  eq 73f
-  ldr x2,[x2,32]
-73:
-  ldr A,[x2,x3]
+  ldr C,[sp,8]
+  untag C
+  bl Lshape_slot
+  cbz D,72f
+  ldr A,[D]
   add sp,sp,16
   leave
 72:
-  mov x0,x2
+  ldr x0,[sp,8]
   ldr x1,[sp]
   and x1,x1,0xffffffffffff
   bl Linterp_inherited

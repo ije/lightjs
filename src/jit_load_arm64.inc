@@ -26,7 +26,7 @@ Ljit_op_GetNamedMega:
   bl Ljit_get_end
   ldr x30,[sp],16
   ret
-// Resolve a load or store through the shared Lshape_find cache. Restore
+// Resolve a load or store through the rows of Lshape_find. Restore
 // the frame base in x21 before taking the slow path.
 Ljit_mega_slot:
   mov x8,x30
@@ -49,25 +49,14 @@ Ljit_mega_probe:
   jit_emit cmp x23,x21
   jit_emit ldr x21,[x30,8]
   jit_emit ccmp x17,x21,0,EQ
-  jit_emit ldp x23,x30,[x30,16]
-  jit_emit ldr x21,[x22,MEMBER_EPOCH]
-  jit_emit ccmp x21,x30,0,EQ
+  jit_emit ldr x23,[x30,FIELD_AT]
   jit_emit ccmp x23,0,4,EQ
   bl Ljit_base
   mov w0,0x54000000
   bl Ljit_bcold
-  jit_emit and x30,x17,0xffffffffffff
-  jit_emit lsr x17,x17,48
-  jit_emit cmp x17,OUTLINE_KIND
-  jit_emit b.NE .+12
-  jit_emit ldr x16,[x16,32]
-  jit_emit sub x16,x16,32
-  jit_emit ldr x17,[x30]
-  jit_emit cmp x17,MAX_SHAPE_FIELDS*8
-  jit_emit b.LS .+8
-  jit_emit ldr x30,[x30,8]
-  jit_emit sub x23,x23,x30
-  jit_emit add x16,x16,24
+  jit_emit tbnz x23,0,.+8
+  jit_emit ldr x16,[x16,OBJ_HEADER]
+  jit_emit and x23,x23,-8
   ldr x30,[sp],16
   ret
 Ljit_op_GetArrayLength:

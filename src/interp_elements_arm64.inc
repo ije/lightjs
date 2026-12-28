@@ -220,34 +220,18 @@ Linterp_text_get:
   ldp x0,x1,[x23]
   cmp x0,x15
   ccmp x1,x17,0,EQ
-  ldp x0,x1,[x23,16]
-  ldr x23,[S,MEMBER_EPOCH]
-  ccmp x1,x23,0,EQ
-  mov x23,x0
   ldp x0,x1,[sp],16
   b.NE 5f
-  cbz x23,8f
-  and x15,x17,0xffffffffffff
-  lsr x17,x17,48
-  cmp x17,OUTLINE_KIND
-  b.NE 6f
-  ldr x16,[x16,32]
-  sub x16,x16,32
-6:
-  ldr x17,[x15]
-  cmp x17,MAX_SHAPE_FIELDS*8
-  b.LS 7f
-  ldr x15,[x15,8]
+  ldr x23,[x23,FIELD_AT]
 7:
-  sub x23,x23,x15
-  add x16,x16,24
+  cbz x23,8f
+  tbnz x23,0,6f
+  ldr x16,[x16,OBJ_HEADER]
+6:
+  and x23,x23,-8
   ldr x23,[x16,x23]
   b Linterp_dense_hit
 5:
-  // The cache has only names of compiled code.
-  sub x23,x15,S
-  cmp x23,COMPACT_SIZE
-  b.LO 3f
   ldr x23,[S,HEAP_START]
   cmp x15,x23
   b.HS 3f
@@ -262,6 +246,7 @@ Linterp_text_get:
   mov B,x15
   mov D,x17
   bl Lshape_find
+  mov x23,x4
   ldr x16,[sp,112]
   ldp x14,x15,[sp,96]
   ldp x12,x13,[sp,80]
@@ -270,8 +255,7 @@ Linterp_text_get:
   ldp x4,x5,[sp,32]
   ldp x2,x3,[sp,16]
   ldp x0,x1,[sp],128
-  ldr x17,[x16,OBJ_KIND]
-  b 4b
+  b 7f
 8:
   // The name is absent or inherited.
   stp x0,x1,[sp,-128]!

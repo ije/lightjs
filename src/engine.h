@@ -269,10 +269,19 @@
 #define EVAL_KEYS_OFFSET 0x630000  // 1024 names of the current compilation
 #define PARENT_TABLE_OFFSET 0x680000
 #define REGEXP_BUFFER_OFFSET (PARENT_TABLE_OFFSET + 0x100000)
-// 4096 answers of Lshape_find: key, shape, result and epoch.
 #define SHAPE_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + 0x20000)
+// The fields of layouts by (key, layout). Neither changes nor goes away, so a
+// row stays until another one takes its place. FIELD_AT is the offset of the
+// value in the object plus FIELD_INLINE, or in its vector plus FIELD_OUTLINE,
+// or zero if the layout has no such field.
+#define FIELD_KEY     0
+#define FIELD_LAYOUT  8
+#define FIELD_NAME    16  // address of the key in the layout, or zero
+#define FIELD_AT      24
+#define FIELD_INLINE  1
+#define FIELD_OUTLINE 2
 // 4096 inherited or absent reads. ARM64: 128 bytes, see INHERIT_KEY. x64: the
-// learned layouts of FIELD_KEY and ADD_KEY.
+// learned layouts of LEARNED_KEY and ADD_KEY.
 #define INHERIT_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
 // Weak RegExp rows: 8192 replacements, 8192 execs, 512 literals and
 // 1 << REGEXP_MEMBER_BITS rows of class members.
