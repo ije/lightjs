@@ -263,10 +263,17 @@ Ltext_cell:
   invoke(Lallocate_cell)
   plus(C,STR_HEAD)
   plus(R,C)
+  mask(R,-8)
+  // The mark reads whole cells. Old words behind the text would keep others alive.
 #ifdef __aarch64__
-  strb wzr,[R]
+  stp xzr,xzr,[C]
+  str xzr,[C,16]
+  str xzr,[R]
 #else
-  mov byte ptr [R],0
+  mov qword ptr [C],0
+  mov qword ptr [C+8],0
+  mov qword ptr [C+16],0
+  mov qword ptr [R],0
 #endif
   leave
 
