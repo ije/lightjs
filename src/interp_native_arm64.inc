@@ -774,6 +774,9 @@ Linterp_splice:
   cmp xzr,xzr
   b 999f
 996:
+  // The decoded text can be longer than a string that shares its start.
+  cmp \index,\tmp
+  b.HS 999f
   text_entry \tmp,\base
   ldr \count,[\tmp],TEXT_UNITS_DATA
   cmp \count,\base
