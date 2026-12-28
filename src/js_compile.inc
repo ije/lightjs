@@ -136,9 +136,13 @@ Lcompile_modules:
   mov D,S
   plus(D,SCRIPT_SIZE)
   cmp R,D
-  hi Lthrow_limit
+  hs Lthrow_limit
   system(memcpy)
+  // The parser reads the token behind a waiting function.
+  imm(B,0)
+  put(b,R,0)
   mov A,R
+  plus(A,1)
 3:
   st(A,S,HEAP)
   mov B,S

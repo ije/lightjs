@@ -28,12 +28,6 @@ Lgen_check_parameters:
   bits(A,FUNC_FLAG_TARGET)
   st(A,R,FUNC_FLAGS)
 101:
-  ld(B,R,FUNC_BODY)
-  cmp B,-1
-  ne 102f
-  ld(R,R,FUNC_DESC)
-  jump Lgen_function_metadata
-102:
   mask(A,FUNC_FLAG_HAS_ARROW)
   jz(A,1f)
   ld(A,R,FUNC_NCONTEXT)

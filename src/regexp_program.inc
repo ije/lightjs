@@ -83,8 +83,7 @@ Lregexp_program:
   mask(A,-8)
   ld(J,P,RX_SIZE)
   plus(J,A)
-  mov B,S
-  plus(B,SCRIPT_SIZE)
+  heap_end B
   cmp J,B
   hi Lthrow_limit
   keep(J,A)

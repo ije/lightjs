@@ -363,7 +363,7 @@ Lparse_primary_function:
   keep(B,B)
   invoke(Llex_next)
   take(B,C)
-  imm(A,16)
+  imm(A,0)
   invoke(Lparse_function)
   leave
 Lparse_primary_array:

@@ -221,8 +221,7 @@ Lreserve_tag:
 
 Lreserve_heap:
   plus(B,C)
-  mov D,S
-  plus(D,SCRIPT_SIZE)
+  heap_end D
   cmp B,D
   hi Lthrow_limit
   st(B,S,HEAP)

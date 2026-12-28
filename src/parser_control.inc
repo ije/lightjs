@@ -415,10 +415,14 @@ Lparse_stmt_try:
   st(A,C,SCOPE_HOISTED_TAIL)
   keep(C,C)
   invoke(Lparse_scope_close)
+  // The names of the block are not visible to functions in the pattern.
+  imm(A,SCOPE_BLOCK)
+  invoke(Lparse_scope_open)
   take(C,D)
-  imm(A,0)
-  st(A,C,SCOPE_REFS)
-  st(C,S,PARSE_SCOPE)
+  ld(B,C,SCOPE_VARS)
+  st(B,A,SCOPE_VARS)
+  ld(B,C,SCOPE_DECLS)
+  st(B,A,SCOPE_DECLS)
   jump 13f
 12:
   cmp K,TOK_NAME

@@ -85,9 +85,14 @@ Lthrow_syntax_error:
   jump Lcompile_syntax_error
 Lcall_overflow:
 Lthrow_stack:
+  // A helper of the compiler can fail too.
+  ld(A,S,ARENA)
+  jnz(A,Lcompile_deep)
   addr(P,Ltext_stack)
   jump Lraise_limit
 Lthrow_limit:
+  ld(A,S,ARENA)
+  jnz(A,Lcompile_limit)
   addr(P,Ltext_memory)
   jump Lraise_limit
 

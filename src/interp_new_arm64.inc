@@ -32,28 +32,7 @@ Linterp_record_target:
   ldur x15,[x15,-8]
   ldur x16,[x14,-8]
   cmp x15,x16
-  b.EQ 1f
-  tbz x16,0,2f
-  // Link a cell with this closed function to the blocks of the caller. A
-  // caller in an imported module has none.
-  ands x15,x15,-2
-  b.EQ 2f
-  stp x9,x10,[sp,-64]!
-  stp x11,x12,[sp,16]
-  stp x13,x14,[sp,32]
-  str x15,[sp,48]
-  mov C,32
-  bl Lallocate_cell
-  ldr x15,[sp,48]
-  ldp x13,x14,[sp,32]
-  ldp x11,x12,[sp,16]
-  ldp x9,x10,[sp],64
-  ldr x16,[x15,8]
-  stp x15,x16,[C]
-  stp x14,xzr,[C,16]
-  str C,[x15,8]
-  cbz x16,1f
-  str C,[x16]
+  b.NE 2f
 1:
   str x14,[x9]
   b Linterp_call
@@ -699,6 +678,7 @@ Linterp_new_derived:
   b.LO Linterp_new_miss
   cmp x15,x24
   b.HS Linterp_new_miss
+  if_lazy x14,x15,x16,Linterp_new_miss
   ldr x15,[x14,FLAGS]
   tst x15,IS_CLASS
   b.EQ 1f

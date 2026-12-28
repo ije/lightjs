@@ -227,6 +227,7 @@ Ldispatch_wasm:
   addr(F,Lproxy_marker)
   cmp E,F
   eq Lproxy_function
+  if_lazy E,F,G,Ldispatch_lazy
   jnz(H,1f)
   mov T,B
   ld(B,D,8)
@@ -338,9 +339,6 @@ Ldispatch_wasm:
   // The interpreter reads parameters from the incoming argument pairs.
   // They would overwrite context slots here.
   addr(H,Linterp_enter)
-  cmp [E+ENTRY_PC],H
-  je 7f
-  addr(H,Lcompile_lazy_entry)
   cmp [E+ENTRY_PC],H
   je 7f
 #endif
@@ -654,6 +652,9 @@ Ldispatch_done:
   mov SP,R
   take(K,D)
   leave
+Ldispatch_lazy:
+  invoke(Lcompile_lazy)
+  jump Ldispatch_target
 Ldispatch_derived:
   ld(T,E,ENTRY_PC)
   jump Lderived_body

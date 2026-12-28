@@ -1343,7 +1343,7 @@ static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
   // Skip the realm list, compiler state that can refer to an unmapped arena,
   // and POOL_TAG_BASE, which only looks like an address.
   static const unsigned spans[][2] = {
-    {0, REALM_NEXT}, {REALM_NEXT + 8, ARENA}, {RT_DISPATCH, GEN_WITH}, {LAZY_CACHE, ARENA_TOP},
+    {0, REALM_NEXT}, {REALM_NEXT + 8, ARENA}, {RT_DISPATCH, GEN_WITH}, {COMPILE_LAZY, ARENA_TOP},
     {ARENA_TOP + 8, PARSE_ARROWS}, {PARSE_ARROWS + 16, POOL_TAG_BASE}, {POOL_TAG_BASE + 8, HEADER_BYTES},
   };
   for (size_t i = 0; i < sizeof spans / sizeof *spans; i++) realm_words(t, p + spans[i][0], p + spans[i][1], 8);

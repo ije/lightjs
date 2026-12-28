@@ -105,8 +105,6 @@ Llex_keyword_list:
   .asciz "public"
   .short 3
   .asciz "static"
-// Only these words can have special meaning in a preparsed script function.
-Llex_lazy_keywords:
   .short TOK_FUNCTION
   .asciz "function"
   .short TOK_RETURN
@@ -131,14 +129,6 @@ Llex_keywords:
   entry
   keep(P,K)
   addr(P,Llex_keyword_list)
-  ld(B,S,EVAL_SITE)
-  jz(B,1f)
-  ld(B,B,-16)
-  cmp B,-5
-  ne 1f
-  ld(B,S,EVAL_BLOCK)
-  jnz(B,1f)
-  addr(P,Llex_lazy_keywords)
 1:
   ld16(a,P,0)
   jz(A,2f)

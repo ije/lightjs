@@ -19,6 +19,7 @@ Ltail_target:
   lo Ltail_wrap
   cmp T,SCRIPT_SIZE
   hs Ltail_wrap
+  if_lazy E,T,H,Ltail_copy
   // Small strict calls with no captures need only a fresh stack frame.
   // Read the receiver before the new frame overlaps the old callee slot.
   ld(T,E,FLAGS)

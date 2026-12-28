@@ -353,7 +353,7 @@ Lparse_stmt_function:
   cmp R,1
   ne Lreject_generator_place
 21:
-  imm(A,17)
+  imm(A,1)
   invoke(Lparse_function)
   cmp R,2
   ne 3f

@@ -200,6 +200,8 @@ Lcompile_limit:
   st(A,S,SYNTAX_MESSAGE)
   imm(R,RangeErr)
 Lcompile_abort:
+  ld(A,S,COMPILE_LAZY)
+  jnz(A,Lcompile_lazy_fail)
   ld(A,S,EVAL_SITE)
   jz(A,1f)
   ld(A,S,EVAL_PENDING)
@@ -295,6 +297,41 @@ Lcompile_abort:
   cmp R,-1
   eq Lreport_syntax_error
   jump Lthrow_limit
+
+// In: R = length of the text
+// Out: ARENA, J = place for the syntax tree
+// Clobbers: A, B, C, D, E, F, G, H, T, K, R
+// Preserves: P, S
+Lcompile_arena:
+  entry
+  ld(B,S,REALM_ROOT)
+  plus(B,CACHE_PAGE)
+  ld(A,B,ARENA_CACHE-CACHE_PAGE)
+  jz(A,1f)
+  imm(C,0)
+  st(C,B,ARENA_CACHE-CACHE_PAGE)
+  jump 2f
+1:
+  imm(A,ARENA_SIZE)
+  system(js_vm_arena)
+  jz(A,Lcompile_limit)
+2:
+  st(A,S,ARENA)
+  mov J,A
+  // Reserve one slot per two source bytes, plus keywords and short
+  // names. The table stays at most half full.
+  plus(R,256)
+  imm(B,512)
+  imm(A,NAME_SLOTS)
+3:
+  cmp B,R
+  hs 4f
+  shlq(B,1)
+  cmp B,A
+  lo 3b
+4:
+  invoke(Lcompile_arena_setup)
+  leave
 
 // J = the new arena, B = name table capacity.
 Lcompile_arena_setup:

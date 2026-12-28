@@ -8,20 +8,21 @@ Lgen_functions:
   ld(B,S,EVAL_BLOCK)
   // The block identifies this compilation even when evals share a string.
   st(B,S,SCRIPT_DESC)
-#ifdef __aarch64__
-  // Set bit 0 for a closed function that was compiled by its first call.
-  // Other evals share it, so a call site can keep it (Linterp_record_target).
-  jz(B,1f)
-  ld(A,S,EVAL_SITE)
-  ld(A,A,-16)
-  cmp A,-5
-  ne 1f
-  plus(B,1)
-  st(B,S,SCRIPT_DESC)
-1:
-  ld(B,S,EVAL_BLOCK)
-#endif
+  ld(A,S,COMPILE_LAZY)
   ld(R,S,PARSE_FUNCTIONS)
+  st(A,R,FUNC_DESC)
+  jz(A,11f)
+#ifdef __aarch64__
+  ldur B,[A,-8]
+  str B,[S,SCRIPT_DESC]
+#endif
+  ld(A,A,LAZY_OUTER)
+  ld(A,A,ENCLOSING_UNIT)
+  st(A,S,GEN_UNIT)
+  ld(R,R,FUNC_NEXT)
+  jump 1f
+11:
+  st(A,S,GEN_UNIT)
   // Allocate the descriptor of a dynamic script with its bytecode.
   // Its inner functions can then outlive their enclosing script.
   jz(B,1f)
@@ -33,15 +34,8 @@ Lgen_functions:
   mov R,B
 1:
   jz(R,2f)
-  ld(A,S,EVAL_BLOCK)
-  jz(A,10f)
   invoke(Lgen_choose_lazy)
-  ld(A,R,FUNC_LAZY)
-  cmp A,LAZY_INNER
-  ne 10f
-  imm(A,0)
-  jump 12f
-10:
+  jz(A,12f)
 #ifdef __aarch64__
   // Before every descriptor: the block of its compilation, or 0 for code that
   // lives as long as the realm. Linterp_record_target compares these words.
@@ -63,6 +57,9 @@ Lgen_functions:
   // keep the whole chain. The program of a direct eval has a parent too.
   // The debugger shows the variables of all functions around the code.
   ld(R,S,PARSE_FUNCTIONS)
+  imm(D,0)
+  ld(A,S,COMPILE_LAZY)
+  jnz(A,21f)
   ld(D,R,FUNC_PARENT)
   ld(A,S,DEBUG_STATE)
   bits(D,A)
@@ -88,7 +85,16 @@ Lgen_functions:
   ld(R,S,PARSE_FUNCTIONS)
 3:
   jz(R,4f)
+  ld(A,R,FUNC_BODY)
+  cmp A,-1
+  eq 31f
   invoke(Lgen_function)
+  jump 32f
+31:
+  ld(A,R,FUNC_DESC)
+  jz(A,32f)
+  invoke(Lgen_lazy)
+32:
   ld(R,R,FUNC_NEXT)
   jump 3b
 4:
@@ -99,8 +105,9 @@ Lgen_functions:
   jnz(B,7f)
   ld(B,S,HEAP_START)
   jnz(B,8f)
-  // Keep lazy bytecode in the script arena across runs. A named load is
-  // the largest operation here (50 bytes for at least two chars).
+  // Reserve memory for the code of waiting functions, which stays across runs.
+  // A named load takes 50 bytes for at least two characters, and a character of
+  // a pattern more than 100. Unused memory costs nothing.
   ld(R,S,PARSE_FUNCTIONS)
   ld(C,S,LAZY_END)
 5:
@@ -108,9 +115,10 @@ Lgen_functions:
   cmp B,-1
   ne 6f
   ld(A,R,FUNC_DESC)
+  jz(A,6f)
   ld(B,A,FN_SIZE)
-  shlq(B,5)
-  plus(B,512)
+  shlq(B,8)
+  plus(B,4096)
   plus(C,B)
 6:
   ld(R,R,FUNC_NEXT)
@@ -119,68 +127,87 @@ Lgen_functions:
 8:
   leave
 7:
+  ld(A,S,GEN_UNIT)
+  jnz(A,71f)
   invoke(Lgen_trim_block)
   leave
+71:
+  gen_unit_save A,B
+  leave
 
-// Decide if a function of eval code waits for its first call. It must
-// compile to the same code from its own source text.
+// Decide if a function waits for its first call.
 // In: R = function (FUNC_*) after its parent
-// Out: FUNC_LAZY
-// Clobbers: A, B
-// Preserves: C, D, E, F, G, H, T, P, K, J, S, R
+// Out: A = 0 if it is inside of one that waits and needs no descriptor,
+//   FUNC_BODY = -1 if it waits
+// Clobbers: B, C
+// Preserves: D, E, F, G, H, T, P, K, J, S, R
 Lgen_choose_lazy:
-  ld(B,S,DEBUG_STATE)
-  jnz(B,9f)
   ld(B,R,FUNC_PARENT)
   jz(B,9f)
-  ld(A,B,FUNC_LAZY)
-  cmp A,LAZY_CHECKED
-  hs 3f
-  ld(A,R,FUNC_LAZY)
-  jnz(A,9f)
-  // Compiling twice takes longer, so do it only to save memory.
-  ld(A,S,POOL_FRESH)
-  ld(B,S,POOL_START)
-  minus(A,B)
-  imm(B,LAZY_POOL)
-  cmp A,B
-  lo 9f
-  ld(A,R,FUNC_FLAGS)
-  imm(B,-1-FUNC_FLAG_STRICT-FUNC_FLAG_ARGUMENTS-FUNC_FLAG_HAS_ARROW-FUNC_FLAG_REST)
-  mask(A,B)
-  jnz(A,9f)
-  ld(A,R,FUNC_WITH)
-  jnz(A,9f)
-  // The first call compiles all of a function.
-  ld(A,S,EVAL_SITE)
-  ld(A,A,-16)
-  cmp A,-5
-  eq 9f
-  // Code elsewhere in the script may inspect the arguments object.
-  ld(A,R,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_ARGUMENTS)
-  jz(A,1f)
-  ld(A,S,PARSE_FUNCTIONS)
-  ld(A,A,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_REFLECT)
-  jnz(A,9f)
+  imm(A,0)
+  ld(C,B,FUNC_BODY)
+  cmp C,-1
+  eq 3f
+  ld(C,S,DEBUG_STATE)
+  jnz(C,9f)
+  ld32(c,R,FUNC_AT)
+  jz(C,9f)
+  shrq(C,31)
+  jnz(C,9f)
+  // Evals and with find names at run time.
+  ld(C,R,FUNC_WITH)
+  jnz(C,9f)
+  ld(C,R,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_EVAL)
+  jnz(C,9f)
+  ld(C,S,EVAL_SITE)
+  jz(C,1f)
+  ld(C,C,-16)
+  cmp C,0
+  negv 1f
+  jump 9f
 1:
-  // A name can turn up in the eval object of an outer function.
-  ld(B,R,FUNC_PARENT)
-2:
-  ld(A,B,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_EVAL_CALL)
-  jnz(A,9f)
+  ld(C,B,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_EVAL_CALL)
+  jnz(C,9f)
+  ld(C,B,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_WITH)
+  jnz(C,9f)
   ld(B,B,FUNC_PARENT)
-  jnz(B,2b)
-  imm(A,LAZY_CHECKED)
-  jump 4f
+  jnz(B,1b)
+  imm(A,1)
 3:
-  imm(A,LAZY_INNER)
-4:
-  st(A,R,FUNC_LAZY)
-9:
+  imm(C,-1)
+  st(C,R,FUNC_BODY)
   ret
+9:
+  imm(A,1)
+  ret
+
+// Write the descriptor of a function that waits for its first call.
+// In: R = function (FUNC_*) after its parent
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_lazy:
+  entry
+  keep(R,R)
+  ld(A,R,FUNC_PARENT)
+  invoke(Lgen_enclosing)
+  ld(B,R,FUNC_DESC)
+  st(A,B,LAZY_OUTER)
+  ld(A,R,FUNC_SCOPE)
+  ld(A,A,SCOPE_PARENT)
+  invoke(Lgen_lazy_names)
+  ld(B,R,FUNC_DESC)
+  st(A,B,LAZY_NAMES)
+  ld32(a,R,FUNC_AT)
+  st32(a,B,LAZY_AT)
+  ld(A,R,FUNC_FLAGS)
+  st32(a,B,LAZY_FLAGS)
+  ld32(a,R,FUNC_CREATED)
+  st32(a,B,LAZY_CREATED)
+  mov R,B
+  jump Lgen_function_metadata
 
 // Return the unused end of the last block of an eval compilation.
 // Clobbers: A, B, C, D
@@ -255,42 +282,6 @@ Lgen_function:
   st(A,S,GEN_LABELS)
   ld(A,S,GEN_HANDLERS)
   st(A,S,GEN_HANDLER_POS)
-  // In a dynamic script defer closed functions with ordinary parameters
-  // even when their statements required the full parser. A -5 site is
-  // already compiling the body for its first invocation.
-  ld(A,S,DEBUG_STATE)
-  jnz(A,90f)
-  ld(A,S,EVAL_BLOCK)
-  jz(A,90f)
-  ld(A,R,FUNC_LAZY)
-  cmp A,LAZY_NEVER
-  eq 90f
-  ld(A,R,FUNC_FLAGS)
-  cmp A,FUNC_FLAG_STRICT
-  hi 90f
-  ld(A,R,FUNC_DEFAULTS)
-  jnz(A,90f)
-  ld(A,R,FUNC_NCONTEXT)
-  jnz(A,90f)
-  ld(A,R,FUNC_WITH)
-  jnz(A,90f)
-  ld(A,R,FUNC_SCOPE)
-  ld(A,A,SCOPE_HOISTED)
-  jnz(A,90f)
-  ld(A,S,EVAL_SITE)
-  ld(A,A,-16)
-  cmp A,-5
-  eq 90f
-  ld(A,R,FUNC_BODY)
-  cmp A,-1
-  eq 90f
-  imm(C,-1)
-  mov D,R
-  invoke(Lgen_check_body)
-  jz(A,90f)
-  imm(A,-1)
-  st(A,R,FUNC_BODY)
-90:
   // Other variables are in the context. The prologue also moves simple
   // parameters there, before their registers serve as temporaries.
   ld(A,R,FUNC_NLOCALS)
@@ -933,24 +924,6 @@ Lgen_function_return:
   gen_op OP_Return
 81:
   ld(R,SP,0)
-  ld(A,R,FUNC_LAZY)
-  cmp A,LAZY_CHECKED
-  lo 89f
-  // The body is valid. Its first call compiles it again. The functions
-  // inside still read the bodies of the ones around them.
-  ne 86f
-  imm(A,-1)
-  st(A,R,FUNC_BODY)
-86:
-  ld(A,S,ARENA_TOP)
-  cmp A,J
-  hs 88f
-  st(J,S,ARENA_TOP)
-88:
-  ld(J,S,GEN_CODE_BASE)
-  ld(R,R,FUNC_DESC)
-  jump Lgen_function_metadata
-89:
   // Move the code, its source positions and the constants to the compile heap.
   ld(R,R,FUNC_DESC)
   ld(B,S,ARENA)
@@ -1111,20 +1084,5 @@ Lgen_function_return:
   plus(A,15)
   mask(A,-16)
   st(A,R,FNDESC_FRAME)
-
-  // First call of a script function. Keep its original source and name.
-  ld(B,R,ENTRY_PC)
-  jz(B,Lgen_function_metadata)
-  take(C,A)
-  ld(A,C,FUNC_FLAGS)
-  mask(A,FUNC_FLAG_TAIL)
-  jz(A,7f)
-  ld(A,R,FLAGS)
-  bits(A,RETURNS_CALL)
-  st(A,R,FLAGS)
-7:
-  addr(A,Linterp_enter)
-  st(A,R,ENTRY_PC)
-  leave
 
 #include "gen_metadata.inc"

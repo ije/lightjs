@@ -49,23 +49,6 @@ Lparse_expression:
 3:
   leave
 
-// A checked expression statement starts with a name. Only that name
-// can be an assignment target, and postfix updates were ruled out.
-// In: K = first name of a preparsed statement
-// Out: A = expression node, K = next token
-// Clobbers: B, C, D, E, F, G, H, T, P, J
-// Preserves: S, R
-Lparse_lazy_expression:
-  entry
-  invoke(Lparse_call)
-  cmp K,61
-  eq Lparse_assign_tail
-  cmp K,TOK_ASSIGN_OP
-  eq Lparse_assign_tail
-  imm(B,0)
-  keep(B,B)
-  jump Lparse_binary_next
-
 // In: K = first token
 // Out: A = AssignmentExpression node, K = next token
 // Clobbers: B, C, D, E, F, G, H, T, P, J
@@ -255,16 +238,21 @@ Lparse_arrow_found:
   entry
   ld(A,S,PARSE_ARROWS)
   jnz(A,1f)
-  // The text behind a lazy function is not part of it.
-  ld(B,S,EVAL_SITE)
+  // At the first call of a function, the map only covers its text.
+  imm(E,0)
+  ld(B,S,COMPILE_LAZY)
   jz(B,11f)
-  ld(C,B,-16)
-  ld(A,B,-24)
-  cmp C,-5
-  eq 12f
+  ld(A,B,FN_SIZE)
+  ld(E,S,PARSE_FUNCTIONS)
+  ld(E,E,FUNC_START)
+  ld(B,S,SOURCE)
+  minus(E,B)
+  jump 12f
 11:
+  keep(E,E)
   ld(A,S,SOURCE)
   system(strlen)
+  take(E,F)
 12:
   mov B,J
   plus(J,A)
@@ -274,6 +262,7 @@ Lparse_arrow_found:
   cmp J,A
   hs Lcompile_limit
   mov A,B
+  minus(A,E)
   st(A,S,PARSE_ARROWS)
 1:
   ld(B,S,SOURCE)

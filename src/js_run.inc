@@ -210,7 +210,6 @@ Lrun_script:
   minus(C,1)
   jnz(C,1b)
   st(B,S,MODULE_SOURCE_PROTO)
-  st(B,S,LAZY_CACHE)
   st(B,S,HOSTED_METHODS)
   st(B,S,INDIRECT_SOURCE)
   st(B,S,INDIRECT_CODE)

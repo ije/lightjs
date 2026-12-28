@@ -707,8 +707,7 @@ Lregexp_source:
 1:
   ld(B,S,HEAP)
   mov C,B
-  mov D,S
-  plus(D,SCRIPT_SIZE)
+  heap_end D
   minus(D,8)
   imm(E,0)
   imm(F,0)

@@ -1,5 +1,6 @@
 // Fill the function descriptor used by closures and both JITs.
 
+// In: R = descriptor or 0, SP = function (FUNC_*) and the frame of the caller
 Lgen_function_metadata:
   jz(R,9f)
   // Count the contexts between the parent and the one that is used.
@@ -147,6 +148,9 @@ Lgen_function_metadata:
   mask(D,FUNC_FLAG_DERIVED)
   jz(D,51f)
   bits(A,DERIVED)
+  ld(D,C,FUNC_BODY)
+  cmp D,-1
+  eq 52f
   ld(D,C,FUNC_FLAGS)
   mask(D,FUNC_FLAG_HAS_ARROW)
   jz(D,52f)
@@ -162,6 +166,9 @@ Lgen_function_metadata:
   jz(D,51f)
   bits(A,DEFAULT_CTOR)
 51:
+  ld(D,C,FUNC_BODY)
+  cmp D,-1
+  eq 5f
   st(B,R,ENTRY_PC)
 5:
   ld(B,C,FUNC_FLAGS)
@@ -174,11 +181,22 @@ Lgen_function_metadata:
   jz(B,5f)
   bits(A,RETURNS_CALL)
 5:
+  // Lhosted_function marks its closures before their first call.
+  ld(B,R,FLAGS)
+  imm(D,HOSTED_METHOD)
+  mask(B,D)
+  bits(A,B)
   st(A,R,FLAGS)
 #ifdef __aarch64__
   // Count this.x assignments. Each capacity has its own transition tree, so
   // later additions always check the right limit. One below the default
   // needs a body with nothing else. T marks other statements.
+  ldr E,[R,FNDESC_CTOR_FIELDS]
+  cmn E,1
+  b.NE 70f
+  str xzr,[R,FNDESC_CTOR_FIELDS]
+  b 7f
+70:
   ld(D,C,FUNC_FLAGS)
   .irp flag,FUNC_FLAG_STRICT,FUNC_FLAG_CLASS,FUNC_FLAG_METHOD,FUNC_FLAG_CLASS_CONTEXT
   bic D,D,\flag
@@ -219,6 +237,10 @@ Lgen_function_metadata:
   st(E,R,FNDESC_CTOR_FIELDS)
 7:
 #endif
+  // A first call keeps the name and the source of the closure.
+  ld(A,S,COMPILE_LAZY)
+  cmp A,R
+  eq 9f
   addr(A,Lempty)
   ld(B,C,FUNC_NAME)
   jz(B,6f)

@@ -90,6 +90,9 @@ Lconstruct_cold:
   mov D,C
   untag D
   ld(E,D,8)
+  // The size of the first object also depends on the code.
+  if_lazy E,F,G,Lconstruct_lazy
+Lconstruct_compiled:
   addr(F,Lrealm_descriptor)
   cmp E,F
 #ifdef __aarch64__
@@ -522,6 +525,9 @@ Lconstruct_local:
   invoke(Lspecial_function_constructor)
   mov D,R
   leave
+Lconstruct_lazy:
+  invoke(Lcompile_lazy)
+  jump Lconstruct_compiled
 9:
   cmp D,Object
   eq 8f

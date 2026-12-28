@@ -27,8 +27,7 @@ Lgen_with_capture:
   st(C,A,32)
   leave
 
-// With C = -1 verify that D is a closed body safe to defer. Otherwise
-// check uses of arguments. C is its local alias and D its declaration.
+// Check uses of arguments. C is its local alias and D its declaration.
 // Chain the reads in E and rewrite only after the entire walk.
 Lgen_check_body:
   entry
@@ -42,73 +41,6 @@ Lgen_check_node:
   jump Lgen_check_next
 0:
   ld32(b,R,AST_KIND)
-  cmp C,-1
-  ne 10f
-  // Keep syntax checked during lowering on the eager path, including
-  // unresolved labels, invalid deletes and object cover grammar.
-  cmp B,AST_BREAK
-  eq Lgen_check_fail
-  cmp B,AST_CONTINUE
-  eq Lgen_check_fail
-  cmp B,AST_IDENT
-  ne 11f
-  ld(F,R,AST_A)
-  ld32(a,F,NAME_STRICT)
-  jnz(A,Lgen_check_fail)
-  ld(A,R,AST_B)
-  jz(A,15f)
-  ld(F,A,VAR_FN)
-  cmp F,D
-  ne Lgen_check_fail
-  ld32(f,A,VAR_WHERE)
-  jnz(F,Lgen_check_fail)
-  jump Lgen_check_next
-15:
-  // A late name still uses the global object after reparsing. A named
-  // declaration, however, would gain its own immutable name binding.
-  ld(A,D,FUNC_NAME)
-  cmp A,F
-  eq Lgen_check_fail
-  ld16(a,R,AST_D+6)
-  jnz(A,Lgen_check_fail)
-  ld(A,D,FUNC_PARENT)
-16:
-  jz(A,Lgen_check_next)
-  ld(F,A,FUNC_FLAGS)
-  mask(F,FUNC_FLAG_EVAL_CALL)
-  jnz(F,Lgen_check_fail)
-  ld(A,A,FUNC_PARENT)
-  jump 16b
-11:
-  cmp B,AST_NUMBER
-  ne 12f
-  ld(A,R,AST_A)
-  imm(F,Tag)
-  cmp A,F
-  hs Lgen_check_fail
-  jump Lgen_check_next
-12:
-  cmp B,AST_UNARY
-  ne 13f
-  ld(A,R,AST_A)
-  cmp A,Delete
-  eq Lgen_check_fail
-  imm(H,2)
-  jump Lgen_check_children
-13:
-  cmp B,AST_OBJECT
-  eq 14f
-  cmp B,AST_PROPERTY
-  ne Lgen_check_mask
-14:
-  ld(A,R,AST_C)
-  jnz(A,Lgen_check_fail)
-  imm(H,1)
-  cmp B,AST_OBJECT
-  eq Lgen_check_children
-  imm(H,2)
-  jump Lgen_check_children
-10:
   cmp B,AST_IDENT
   ne 2f
   ld(A,R,AST_B)
@@ -212,16 +144,12 @@ Lgen_check_mask:
   cmp B,AST_DECLARE
   ne 34f
   // A lexical binding of a block, but not a function.
-  cmp C,-1
-  eq Lgen_check_fail
   ld(A,R,AST_A)
   jnz(A,Lgen_check_fail)
   jump Lgen_check_next
 34:
   cmp B,AST_RETURN
   ne 35f
-  cmp C,-1
-  eq 35f
   // Saved arguments can move the frame. A tail call has to reuse it, so
   // its new kind fails below.
   ld(A,R,AST_A)

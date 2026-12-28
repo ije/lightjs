@@ -51,7 +51,6 @@
 #define GC_IDLE_MS 1000
 #define GC_IDLE_BYTES 0x100000
 // Functions of eval code wait for their first call once the pool has this size.
-#define LAZY_POOL 0x8000000
 #if defined(__aarch64__) && defined(__ASSEMBLER__)
 #define SCRIPT_SIZE x24
 #else
@@ -1364,11 +1363,12 @@ _\name:
 #define EVAL_PENDING      0x18e0 // literal eval sites waiting for bytecode
 #define GEN_WITH          0x18e8  // active with environments during code generation
 #define PARSE_COVER       GEN_LOOP // before that: object literals only valid as patterns, [next, node]
+#define GEN_UNIT          TOK_NL // code generation: UNIT_* record of the text, or 0
 #define PARSE_METHOD      GEN_LABELS // and flags of the next function: FUNC_FLAG_METHOD, _CLASS or _DERIVED
 #define PARSE_WITH        GEN_WITH // before that: with statements around the parser
 #define EVAL_NAME         0x18f0  // name entries of eval and arguments
 #define ARGS_NAME         0x18f8
-#define LAZY_CACHE        0x1900  // recently compiled closed function bodies from eval
+#define COMPILE_LAZY      0x1900  // descriptor that is compiled for its first call, or 0
 #define EVAL_BLOCK        0x1908  // current block of runtime bytecode, or 0 at compile time
 #define EVAL_POS          0x1910
 #define EVAL_END          0x1918
@@ -1602,12 +1602,35 @@ _\name:
 #define NAMES_COUNT     8    // 32 bits
 #define NAMES_UP        12   // 32 bits, context hops to the function of the parent
 #define NAMES_MASK      16   // 32 bits, slots of the index less one
-#define NAMES_LIST      24
+#define NAMES_FN        24   // ENCLOSING_* record of the function, or 0 if only evals use the names
+#define NAMES_LIST      32
 #define EVAL_NAME_TEXT  0
 #define EVAL_NAME_SLOT  8    // 32 bits, a global slot number for WHERE_GLOBAL and WHERE_IMPORT
-#define EVAL_NAME_KIND  12   // 16 bits, VAR_KIND
-#define EVAL_NAME_WHERE 14   // 16 bits, VAR_WHERE
-#define EVAL_NAME_SIZE  16
+#define EVAL_NAME_KIND  12   // 16 bits, VAR_KIND as eval sees it
+#define EVAL_NAME_WHERE 14   // 16 bits, VAR_WHERE and the real VAR_KIND from bit 4
+#define EVAL_NAME_HOME  16   // 32 bits, VAR_HOME
+#define EVAL_NAME_INIT  20   // 32 bits, VAR_INIT
+#define EVAL_NAME_SIZE  24
+
+// A function around others that wait for their first call. The parser gets a
+// function with these properties when it reads one of them again.
+#define ENCLOSING_PARENT   0
+#define ENCLOSING_OUTER    8    // record of FUNC_OUTER and its OUTER_ALL
+#define ENCLOSING_UNIT     16
+#define ENCLOSING_FLAGS    24   // 32 bits
+#define ENCLOSING_NCONTEXT 28   // 32 bits
+#define ENCLOSING_NITER    32   // 32 bits
+#define ENCLOSING_ONCE     36   // 32 bits, see Lgen_binds_once
+#define ENCLOSING_SIZE     40
+
+// A compiled text with functions that wait. Their code joins its last block.
+#define UNIT_BLOCK      0    // EVAL_BLOCK, EVAL_POS and EVAL_END, or 0 for the linear heap
+#define UNIT_POS        8
+#define UNIT_END        16
+#define UNIT_MODULE     24   // MODULE_CURRENT
+#define UNIT_TEXT       32   // the text, or 0 for SOURCE_COPY
+#define UNIT_FLAGS      40   // FUNC_FLAG_REFLECT of the script
+#define UNIT_SIZE       48
 
 // The record of a direct eval (see Lgen_snapshot).
 #define SITE_STRICT     0    // 1 in strict code, 2 for an invalid literal, or the descriptor of a literal
@@ -1660,7 +1683,7 @@ _\name:
 // Function being compiled.
 #define FUNC_PARENT     0
 #define FUNC_SCOPE      8
-#define FUNC_BODY       16   // statement list, -1 for a preparsed body
+#define FUNC_BODY       16   // statement list, -1 to wait for the first call
 #define FUNC_NAME       24   // name entry or 0
 #define FUNC_NPARAMS    32
 #define FUNC_NLOCALS    40   // registers for parameters and variables
@@ -1683,10 +1706,8 @@ _\name:
 #define FUNC_ARG_PREFIX  136  // context slots used by the arguments object and mapped parameters
 #define FUNC_ANNEX       144  // AST_ANNEX nodes, linked by AST_B until the body ends
 #define FUNC_ANNEX_TAIL  152
-#define FUNC_LAZY        160  // 32 bits, one of these for a function of eval code, or 0
-#define LAZY_NEVER       1        // uses its environment, or runs at once
-#define LAZY_CHECKED     2        // compile to report errors, but keep no code until the first call
-#define LAZY_INNER       3        // inside such a function
+#define FUNC_AT          160  // 32 bits, see LAZY_AT
+#define LAZY_NOW         0x80000000 // or needs its code together with the function around it
 #define FUNC_SWITCH_DEPTH 164 // 32 bits, switch statements around the parser within this function
 // The nearest outer function whose context this one or a function inside it
 // uses, or 0. Closures link straight to that context. During code generation,
@@ -1694,7 +1715,8 @@ _\name:
 #define FUNC_OUTER       168
 #define OUTER_ALL        1
 #define FUNC_HOME        176  // FNDESC_HOME
-#define FUNC_BYTES       184
+#define FUNC_RECORD      184  // during code generation, its ENCLOSING_* record or 0
+#define FUNC_BYTES       192
 #define FUNC_FLAG_STRICT    1
 #define FUNC_FLAG_SCRIPT    2
 #define FUNC_FLAG_ARGUMENTS 4    // the body uses the arguments object
@@ -1779,6 +1801,12 @@ _\name:
 #define FNDESC_UNFUSED   216  // the class left this fused code
 #define FNDESC_SIZE      224
 #endif
+// Until the first call, fields that only code needs say how to compile it.
+#define LAZY_OUTER       FNDESC_FRAME    // ENCLOSING_* record of the function around it
+#define LAZY_CREATED     FNDESC_COUNTER  // 32 bits, FUNC_CREATED
+#define LAZY_NAMES       FNDESC_CODE_END // names (NAMES_*) around it, or 0
+#define LAZY_AT          FNDESC_DEOPTS   // 32 bits, offset of its own name in an expression, else of the parameters
+#define LAZY_FLAGS       FNDESC_RECOMPILES // 32 bits, FUNC_FLAGS
 
 // Interpreter frame, relative to K. Register i is at K-8-8i.
 #define FRAME_CONTEXT   0

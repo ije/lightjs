@@ -7,231 +7,77 @@ Lparse_async_function:
   invoke(Lparse_function)
   leave
 
-// Validate expression statements and a final return without building an AST.
-// Restart at the first token for captures or more complex syntax.
-// In: R = ordinary function, K = first body token
-// Out: A = -1 at the closing brace, or 0 at the first token
+// Note where the function starts to be parsed for its first call. An
+// expression in the head of a for statement can end at an in.
+// In: R = function, TOK_START
+// Clobbers: A, B
+.macro function_place
+  ld(A,S,TOK_START)
+  ld(B,S,SOURCE)
+  minus(A,B)
+  ld(B,S,PARSE_NO_IN)
+  jz(B,981f)
+  imm(B,LAZY_NOW)
+  bits(A,B)
+981:
+  st32(a,R,FUNC_AT)
+.endm
+
+// Parse a function again, from its own name or its parameters.
+// In: COMPILE_LAZY = descriptor, PARSE_FN and PARSE_SCOPE = what is around it
+// Out: A = AST_FUNCTION
 // Clobbers: B, C, D, E, F, G, H, T, P, K, J
 // Preserves: S, R
-Lparse_preparse_body:
+Lparse_lazy_function:
   entry
-  ld(A,S,TOK_START)
-  ld(B,R,FUNC_SCOPE)
-  ld(C,B,SCOPE_PARENT)
-  ld(B,B,SCOPE_VARS)
-  // Only a direct child of the script can resolve free names without
-  // capturing a scope. A prelude has a separate set of globals.
-  imm(D,0)
-  ld(C,C,SCOPE_KIND)
-  cmp C,SCOPE_SCRIPT
-  ne 1f
-  ld(C,S,EVAL_SITE)
-  jnz(C,1f)
-  ld(C,S,MODULE_CURRENT)
-  jnz(C,1f)
-  ld(C,S,MODULE_HOST)
-  jz(C,2f)
-  ld(C,C,80)
-  jnz(C,1f)
-2:
-  mov D,R
-1:
-  keep(D,D)
-  keep(A,B)
-  // Two bits per group (0), call (1), or index (2). Roots end in 3.
-  // 3 = return, 7 = statement head, 11 = rest of statement.
-Lparse_preparse_statement:
-  cmp K,TOK_NAME
-  ne 1f
-  imm(R,7)
-  jump Lparse_preparse_operand
-1:
-  cmp K,TOK_RETURN
-  ne Lparse_preparse_fallback
-  imm(R,3)
-  invoke(Llex_next)
-  ld(B,S,TOK_NL)
-  jnz(B,Lparse_preparse_fallback)
-Lparse_preparse_operand:
-  cmp K,TOK_NAME
-  ne 2f
-  ld(A,S,TOK_VALUE)
-  ld32(b,A,NAME_STRICT)
-  jnz(B,Lparse_preparse_fallback)
-  ld(B,SP,8)
-11:
-  jz(B,13f)
-  ld(C,B,VAR_NAME)
-  cmp C,A
-  eq 12f
-  ld(B,B,VAR_NEXT)
-  jump 11b
-12:
-  ld32(c,B,VAR_KIND)
-  jnz(C,Lparse_preparse_fallback)
-  jump 4f
-13:
-  // A declaration's own name would bind differently as an expression.
-  ld(B,SP,16)
-  jz(B,Lparse_preparse_fallback)
-  ld(C,B,FUNC_NAME)
-  cmp A,C
-  eq Lparse_preparse_fallback
-  jump 4f
-2:
-  cmp K,TOK_NUMBER
-  ne 20f
-  // A BigInt literal uses the current run's compact allocation cursor.
-  byte(a,P,-1)
-  cmp A,110
-  eq Lparse_preparse_fallback
-  jump 4f
-20:
-  cmp K,TOK_STRING
-  eq 4f
-  mov A,K
-  minus(A,TOK_THIS)
-  cmp A,TOK_FALSE-TOK_THIS
-  ls 4f
-  cmp K,40
-  ne 21f
-  mov A,R
-  shrq(A,62)
-  jnz(A,Lparse_preparse_fallback)
-  shlq(R,2)
-  jump Lparse_preparse_operator
-21:
-  cmp K,33
-  eq Lparse_preparse_operator
-  cmp K,126
-  eq Lparse_preparse_operator
-  cmp K,43
-  eq Lparse_preparse_operator
-  cmp K,45
-  ne Lparse_preparse_fallback
-Lparse_preparse_operator:
-  invoke(Llex_next)
-  jump Lparse_preparse_operand
-4:
-  invoke(Llex_next)
-  // Only a bare name at the start of a statement can be assigned here.
-  cmp R,7
-  ne 40f
-  imm(R,11)
-  cmp K,61
-  eq Lparse_preparse_operator
-  cmp K,TOK_ASSIGN_OP
-  eq Lparse_preparse_operator
-40:
-  cmp K,59
-  eq 60f
-  cmp K,41
-  ne 401f
-  mov A,R
-  mask(A,3)
-  cmp A,1
-  ls 53f
-  jump Lparse_preparse_fallback
-401:
-  cmp K,46
-  ne 41f
-  invoke(Llex_next)
-  cmp K,TOK_NAME
-  ne Lparse_preparse_fallback
-  // The full parser records uses of caller and arguments for reflection.
-  ld(A,S,TOK_VALUE)
-  ld(B,S,ARGS_NAME)
-  cmp A,B
-  eq Lparse_preparse_fallback
-  ld32(b,A,NAME_LENGTH)
-  cmp B,6
-  ne 4b
-  ld(A,A,NAME_KEY)
-  addr(B,Lcaller_key)
-  system(strcmp)
-  jnz(A,4b)
-  jump Lparse_preparse_fallback
-41:
-  cmp K,40
-  eq 42f
-  cmp K,91
-  ne 5f
-42:
-  mov A,R
-  shrq(A,62)
-  jnz(A,Lparse_preparse_fallback)
-  shlq(R,2)
-  cmp K,40
-  eq 43f
-  bits(R,2)
-  jump Lparse_preparse_operator
-43:
-  bits(R,1)
-  invoke(Llex_next)
-  cmp K,41
-  ne Lparse_preparse_operand
-  jump 53f
-5:
-  mov A,R
-  mask(A,3)
-  cmp K,44
-  ne 52f
-  cmp A,1
-  eq Lparse_preparse_operator
-  jump Lparse_preparse_fallback
-52:
-  cmp K,93
-  ne 6f
-  cmp A,2
-  ne Lparse_preparse_fallback
-53:
-  shrq(R,2)
-  jump 4b
-6:
-  cmp K,255
-  hi 60f
-  // Nullish coalescing and exponentiation have extra grammar restrictions.
-  cmp K,TOK_NULLISH
-  eq Lparse_preparse_fallback
-  cmp K,TOK_POW
-  eq Lparse_preparse_fallback
-  addr(A,Llex_precedence)
-  plus(A,K)
-  byte(a,A,0)
-  jnz(A,Lparse_preparse_operator)
-60:
-  mov A,R
-  mask(A,3)
-  cmp A,3
-  ne Lparse_preparse_fallback
-  cmp K,59
-  ne 61f
-  invoke(Llex_next)
-  jump 62f
-61:
-  cmp K,125
-  eq 63f
-  ld(A,S,TOK_NL)
-  jz(A,Lparse_preparse_fallback)
-62:
-  cmp K,125
-  eq 63f
-  cmp R,11
-  eq Lparse_preparse_statement
-  jump Lparse_preparse_fallback
-63:
-  plus(SP,32)
-  imm(A,-1)
-  leave
-Lparse_preparse_fallback:
-  take(P,B)
-  plus(SP,16)
-  invoke(Llex_next)
   imm(A,0)
-  leave
+  keep(A,A)
+  parse_alloc FUNC_BYTES
+  mov R,A
+  ld(B,S,PARSE_FN)
+  st(B,R,FUNC_PARENT)
+  st(R,S,PARSE_FUNCTIONS)
+  st(R,S,PARSE_FN_TAIL)
+  ld(D,S,COMPILE_LAZY)
+  ld32(c,D,LAZY_AT)
+  ld(A,S,SOURCE)
+  mov P,A
+  plus(P,C)
+  ld(B,D,FN_START)
+  imm(C,StrTag)
+  cmp B,C
+  lo 1f
+  untag B
+  jump 2f
+1:
+  plus(B,A)
+2:
+  st(B,R,FUNC_START)
+  ld32(c,D,LAZY_CREATED)
+  st32(c,R,FUNC_CREATED)
+  ld32(c,D,LAZY_FLAGS)
+  // The parser finds the others again.
+  imm32 B,(FUNC_FLAG_STRICT+FUNC_FLAG_METHOD+FUNC_FLAG_ARROW+FUNC_FLAG_CLASS+FUNC_FLAG_DERIVED+FUNC_FLAG_GENERATOR+FUNC_FLAG_ASYNC+FUNC_FLAG_ANONYMOUS)
+  mask(C,B)
+  imm32 B,(FUNC_FLAG_ARROW+FUNC_FLAG_GENERATOR+FUNC_FLAG_ASYNC)
+  mask(B,C)
+  jz(B,3f)
+  bits(C,FUNC_FLAG_PARAMETERS)
+3:
+  st(C,R,FUNC_FLAGS)
+  invoke(Llex_next)
+  cmp K,40
+  eq Lparse_function_scope
+  ld(C,R,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_ARROW)
+  jnz(C,Lparse_function_scope)
+  ld(A,S,TOK_VALUE)
+  st(A,R,FUNC_NAME)
+  invoke(Llex_next)
+  jump Lparse_function_scope
 
 // A = 1 declaration, 2 arrow, 3 field, 4 static block, 5 generator method,
-// 0 expression. Add 8 for async or 16 for an ordinary function keyword.
+// 0 expression. Add 8 for async.
 // B is the source start. K follows function or starts the arrow head.
 Lparse_function:
   entry
@@ -249,14 +95,6 @@ Lparse_function:
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_FLAGS)
   ld(A,SP,0)
-  // Only an ordinary function has self-contained source that can be
-  // parsed again as an expression. Methods can start with the same token.
-  cmp A,16
-  lo 401f
-  st(A,R,FUNC_BODY)
-  minus(A,16)
-  st(A,SP,0)
-401:
   mov D,C
   mask(D,FUNC_FLAG_STRICT)
   cmp A,8
@@ -329,6 +167,7 @@ Lparse_function:
   st(G,R,FUNC_NAME)
   ld(A,SP,0)
   jnz(A,45f)
+  function_place
   ld32(b,G,NAME_TOKEN)
   ld(C,R,FUNC_FLAGS)
   cmp B,TOK_AWAIT
@@ -364,6 +203,10 @@ Lparse_function:
   ld(A,SP,0)
   jnz(A,Lreject_no_function_name)
 Lparse_function_scope:
+  ld32(a,R,FUNC_AT)
+  jnz(A,1f)
+  function_place
+1:
   st(R,S,PARSE_FN)
   imm(A,SCOPE_FUNCTION)
   invoke(Lparse_scope_open)
@@ -592,17 +435,6 @@ Lparse_parameters_done:
   ld(B,R,FUNC_FLAGS)
   mask(B,FUNC_FLAG_ANONYMOUS)
   jnz(B,6f)
-  // The body of a lazy function doesn't use the name.
-  ld(B,S,EVAL_SITE)
-  jz(B,55f)
-  ld(B,B,-16)
-  cmp B,-5
-  ne 55f
-  ld(B,R,FUNC_PARENT)
-  ld(C,S,PARSE_FUNCTIONS)
-  cmp B,C
-  eq 6f
-55:
   imm(B,VAR_SELF)
   invoke(Lparse_declare)
 6:
@@ -615,12 +447,9 @@ Lparse_parameters_done:
   invoke(Lparse_arguments_binding)
 601:
   invoke(Lparse_scope_close)
+  // Keep the parameter environment for evals and functions in initializers.
+  // Body declarations extend the same list without appearing there.
   ld(A,R,FUNC_SCOPE)
-  ld(B,R,FUNC_FLAGS)
-  mask(B,FUNC_FLAG_EVAL)
-  jz(B,602f)
-  // Keep the parameter environment for eval sites in initializers. Body
-  // declarations extend the same list without appearing in that snapshot.
   imm(B,SCOPE_PARAMS)
   st(B,A,SCOPE_KIND)
   ld(B,A,SCOPE_VARS)
@@ -629,12 +458,10 @@ Lparse_parameters_done:
   invoke(Lparse_scope_open)
   take(B,C)
   st(B,A,SCOPE_VARS)
-  st(R,A,SCOPE_EVAL)
+  ld(B,R,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_EVAL)
+  st(B,A,SCOPE_EVAL)
   st(A,R,FUNC_SCOPE)
-602:
-  imm(B,0)
-  st(B,A,SCOPE_REFS)
-  st(A,S,PARSE_SCOPE)
 60:
   ld(A,R,FUNC_FLAGS)
   mask(A,-1-FUNC_FLAG_PARAMETERS)
@@ -669,32 +496,8 @@ Lparse_function_block:
   imm(A,0)
   st(A,S,PARSE_NO_IN)
   parse_expect 123
-  cmp K,TOK_RETURN
-  eq 619f
-  cmp K,TOK_NAME
-  ne 621f
-619:
-  ld(B,R,FUNC_BODY)
-  jz(B,621f)
-  ld(B,R,FUNC_FLAGS)
-  cmp B,FUNC_FLAG_STRICT
-  hi 621f
-  ld(B,R,FUNC_DEFAULTS)
-  jnz(B,621f)
-  ld(B,S,EVAL_SITE)
-  jz(B,620f)
-  ld(B,B,-16)
-  cmp B,-5
-  eq 621f
-620:
-  ld(B,S,DEBUG_STATE)
-  jnz(B,621f)
-  invoke(Lparse_preparse_body)
-  jnz(A,622f)
-621:
   imm(A,125)
   invoke(Lparse_statements)
-622:
   st(A,R,FUNC_BODY)
   st(P,R,FUNC_END)
   // The token after a closing brace uses the outer await/yield context.

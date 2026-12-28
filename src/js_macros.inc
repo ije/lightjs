@@ -449,6 +449,36 @@
 .endif
 .endm
 
+// Keep the block that a unit adds code to.
+.macro gen_unit_save unit,tmp
+  ld(\tmp,S,EVAL_BLOCK)
+  st(\tmp,\unit,UNIT_BLOCK)
+  ld(\tmp,S,EVAL_POS)
+  st(\tmp,\unit,UNIT_POS)
+  ld(\tmp,S,EVAL_END)
+  st(\tmp,\unit,UNIT_END)
+.endm
+
+// The end of the linear heap. The code of a waiting function has less room.
+.macro heap_end reg
+  ld(\reg,S,COMPILE_LAZY)
+  jz(\reg,981f)
+  ld(\reg,S,COMPILE_HEAP_LIMIT)
+  jump 982f
+981:
+  mov \reg,S
+  plus(\reg,SCRIPT_SIZE)
+982:
+.endm
+
+// Branch if function descriptor DESC has no code yet.
+.macro if_lazy desc,tmp,other,label
+  ld(\tmp,\desc,ENTRY_PC)
+  addr(\other,Lcompile_lazy_entry)
+  cmp \tmp,\other
+  eq \label
+.endm
+
 // Clear the unwound stack below C after the RangeError of a full pool. Later
 // frames can leave words of it unset, which would keep the old values alive.
 // Clobbers: B, D, flags

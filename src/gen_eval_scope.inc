@@ -414,16 +414,9 @@ Lgen_scope_names:
   imm(G,0)
 1:
   jz(R,9f)
-  imm(H,1)
-  ld(A,R,SCOPE_NAMES)
-  jnz(A,2f)
   keep(F,G)
-  mov A,R
   invoke(Lgen_scope_list)
   take(F,G)
-  st(A,R,SCOPE_NAMES)
-  imm(H,0)
-2:
   cmp A,1
   eq 5f
   st(A,F,NAMES_PARENT)
@@ -439,8 +432,6 @@ Lgen_scope_names:
   minus(C,G)
   st32(c,F,NAMES_UP)
 4:
-  // Known names already have their parents.
-  jnz(H,9f)
   mov G,B
   mov F,A
 5:
@@ -448,6 +439,124 @@ Lgen_scope_names:
   jump 1b
 9:
   take(A,B)
+  leave
+
+// The names from scope A outwards that a waiting function can use.
+// In: A = scope
+// Out: A = names of the innermost scope that has any, or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_lazy_names:
+  entry
+  mov R,A
+  imm(A,0)
+  keep(A,A)
+1:
+  jz(R,9f)
+  invoke(Lgen_scope_list)
+  cmp A,1
+  eq 3f
+  ld(B,SP,8)
+  jnz(B,11f)
+  st(A,SP,0)
+  jump 12f
+11:
+  st(A,B,NAMES_PARENT)
+12:
+  st(A,SP,8)
+  // Known names already have their parents.
+  ld(B,A,NAMES_FN)
+  jnz(B,9f)
+  ld(A,R,SCOPE_FN)
+  invoke(Lgen_enclosing)
+  ld(B,SP,8)
+  st(A,B,NAMES_FN)
+3:
+  ld(R,R,SCOPE_PARENT)
+  jump 1b
+9:
+  take(A,B)
+  leave
+
+// Record what the parser needs to know about a function around waiting ones.
+// In: A = function
+// Out: A = record (ENCLOSING_*)
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_enclosing:
+  ld(B,A,FUNC_RECORD)
+  jz(B,1f)
+  mov A,B
+  ret
+1:
+  entry
+  check_stack 0,Lcompile_limit
+  mov R,A
+  imm(B,0)
+  ld(A,R,FUNC_PARENT)
+  jz(A,2f)
+  invoke(Lgen_enclosing)
+  mov B,A
+  ld(C,B,ENCLOSING_UNIT)
+  st(C,S,GEN_UNIT)
+2:
+  keep(B,B)
+  ld(C,S,GEN_UNIT)
+  jnz(C,4f)
+  imm(A,UNIT_SIZE)
+  invoke(Lgen_heap)
+  st(A,S,GEN_UNIT)
+  ld(B,S,MODULE_CURRENT)
+  st(B,A,UNIT_MODULE)
+  ld(B,S,PARSE_FUNCTIONS)
+  ld(B,B,FUNC_FLAGS)
+  mask(B,FUNC_FLAG_REFLECT)
+  st(B,A,UNIT_FLAGS)
+  // The text of the main script moves, see Lfunction_source.
+  ld(C,S,SOURCE)
+#ifdef __aarch64__
+  ld(D,S,HEAP_START)
+  jnz(D,3f)
+#endif
+  mov D,S
+  plus(D,STRINGS)
+  cmp C,D
+  lo 4f
+  mov D,S
+  plus(D,SCRIPT_SIZE)
+  cmp C,D
+  hs 4f
+3:
+  st(C,A,UNIT_TEXT)
+4:
+  imm(A,ENCLOSING_SIZE)
+  invoke(Lgen_heap)
+  st(A,R,FUNC_RECORD)
+  take(B,C)
+  st(B,A,ENCLOSING_PARENT)
+  ld(B,S,GEN_UNIT)
+  st(B,A,ENCLOSING_UNIT)
+  ld(B,R,FUNC_FLAGS)
+  st32(b,A,ENCLOSING_FLAGS)
+  ld(B,R,FUNC_NCONTEXT)
+  st32(b,A,ENCLOSING_NCONTEXT)
+  ld32(b,R,FUNC_NITER)
+  st32(b,A,ENCLOSING_NITER)
+  ld(B,R,FUNC_OUTER)
+  mov C,B
+  mask(C,OUTER_ALL)
+  mask(B,-1-OUTER_ALL)
+  jz(B,5f)
+  ld(B,B,FUNC_RECORD)
+  bits(C,B)
+5:
+  st(C,A,ENCLOSING_OUTER)
+  mov D,R
+  invoke(Lgen_binds_once)
+  ne 6f
+  imm(B,1)
+  st32(b,A,ENCLOSING_ONCE)
+6:
   leave
 
 // Branch if eval doesn't need variable A of scope R. Clobbers: B
@@ -471,14 +580,17 @@ Lgen_scope_names:
   eq \label
 .endm
 
-// List the names of one scope for direct eval.
-// In: A = scope
-// Out: A = names without a parent, or 1 if there are none
+// List the names of one scope for code that is compiled later.
+// In: R = scope
+// Out: A = its SCOPE_NAMES
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lgen_scope_list:
+  ld(A,R,SCOPE_NAMES)
+  jz(A,1f)
+  ret
+1:
   entry
-  mov R,A
   imm(G,0)
   ld(A,R,SCOPE_VARS)
 1:
@@ -501,7 +613,9 @@ Lgen_scope_list:
   lo 4b
   keep(G,H)
   mov A,G
-  shlq(A,4)
+  shlq(A,1)
+  plus(A,G)
+  shlq(A,3)
   shlq(H,2)
   plus(A,H)
   plus(A,NAMES_LIST)
@@ -514,7 +628,10 @@ Lgen_scope_list:
   mov F,A
   plus(F,NAMES_LIST)
   // The index follows the entries.
-  shlq(G,4)
+  mov C,G
+  shlq(G,1)
+  plus(G,C)
+  shlq(G,3)
   plus(G,F)
   imm(T,0)
   ld(A,R,SCOPE_VARS)
@@ -544,6 +661,7 @@ Lgen_scope_list:
 8:
   take(A,B)
 9:
+  st(A,R,SCOPE_NAMES)
   leave
 
 // Write the entry of variable A at F.
@@ -568,8 +686,15 @@ Lgen_eval_name:
   plus(B,E)
 2:
   st32(b,F,EVAL_NAME_SLOT)
-  st16(c,F,EVAL_NAME_WHERE)
+  ld32(b,A,VAR_HOME)
+  st32(b,F,EVAL_NAME_HOME)
+  ld32(b,A,VAR_INIT)
+  st32(b,F,EVAL_NAME_INIT)
   ld32(b,A,VAR_KIND)
+  mov E,B
+  shlq(E,4)
+  bits(C,E)
+  st16(c,F,EVAL_NAME_WHERE)
   // A sloppy eval inside the parameter list cannot redeclare a parameter
   // or the arguments binding. Both remain writable after initialization.
   ld(C,R,SCOPE_KIND)
