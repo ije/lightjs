@@ -417,6 +417,24 @@ static void long_texts(void) {
   ljs_free(s);
 }
 
+static void collect(const char *text, int last, void *context) {
+  strcat(strcat(context, text), last ? "\n" : " ");
+}
+
+// The second arm of a conditional does not leave to a state of the first arm.
+static void arm_exits(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "var g = 5; function f(p) { return g == 9 ? p + typeof 1 : (p + 1) + typeof g }"
+    "function run(f, x, y) { let step = a => { try { return f(a) } catch {} }; for (let i = 0; i < 200; i++) step(x);"
+    "print(step(y)); for (let i = 0; i < 300; i++) step(x) } run(() => f(false), 0); run(a => f(a), undefined, 1);", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strcmp(text, "1number\n2number\n"));
+  ljs_free(s);
+}
+
 // Searches in text with some characters of several bytes give UTF-16 positions.
 static void text_positions(void) {
   ljs_value out;
@@ -2157,7 +2175,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

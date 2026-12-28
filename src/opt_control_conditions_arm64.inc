@@ -445,9 +445,20 @@ Lopt_return:
   mov x0,1
   str x0,[CTX,OPT_BRANCH]
   ldr x0,[CTX,OPT_RECORD]
-  cbz x0,1f
+  cbz x0,11f
   ldr x0,[CTX,OPT_BEGIN]
   str x0,[CTX,OPT_RESTART]
+  b 1f
+11:
+  // This arm can resume before the condition, but not inside the other arm.
+  ldr x0,[CTX,OPT_RESTART]
+  cbz x0,1f
+  add x0,CTX,x0
+  ldur x0,[x0,-8]
+  ldr x1,[CTX,OPT_RESULT]
+  cmp x0,x1
+  b.LO 1f
+  str xzr,[CTX,OPT_RESTART]
 1:
   mov BCP,x9
   ldr STA,[CTX,OPT_SPLIT]
@@ -456,13 +467,24 @@ Lopt_return:
   ldr x4,[CTX,OPT_RESULT]
   bl Lopt_input
   ldr x4,[CTX,OPT_SHORT]
-  cbz x4,Lopt_bytecode
+  cbz x4,12f
   str xzr,[CTX,OPT_SHORT]
   mov w0,SSAOP_CONST
   bl Lopt_input
   mov w1,NODE_PRE
   strb w1,[x5,NODE_FLAGS]
   mov x24,x0
+12:
+  // An inlined function takes its position from BCP at the next checkpoint.
+  ldr x0,[CTX,OPT_RESTART]
+  ldr x1,[CTX,OPT_DEPTH]
+  orr x0,x0,x1
+  cbnz x0,Lopt_bytecode
+  ldr x0,[CTX,JIT_CODE]
+  sub x0,BCP,x0
+  stp x0,x0,[CTX,JIT_POS]
+  bl Lopt_checkpoint
+  str xzr,[CTX,OPT_SNAPSHOT]
   b Lopt_bytecode
 2:
   str xzr,[CTX,OPT_BRANCH]
