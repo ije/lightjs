@@ -3,82 +3,11 @@
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lconstruct:
-#ifdef __aarch64__
-  // A cached field initializer is a leaf. Keep the result stack pointer
-  // in D and build a call frame only for a miss or a regular constructor.
-  add D,B,A,lsl 4
-  ldr C,[D]
-  constructor_plan x9,C,x10
-  ldp E,F,[x9]
-  ldr G,[S,MEMBER_EPOCH]
-  cmp E,C
-  ccmp F,G,0,EQ
-  ne Lconstruct_cold
-  ldp E,F,[x9,16]
-  cmp E,A
-  ne Lconstruct_cold
-  ldp H,x17,[x9,32]
-  ldr E,[F,16]
-  eor F,H,OBJECT_TAG
-  ldp x10,x11,[x9,48]
-  ldr G,[F]
-  ldr T,[S,OBJECT_PROTO]
-  cmp E,H
-  ccmp G,x10,0,EQ
-  ccmp T,x11,0,EQ
-  ne Lconstruct_cold
-  // A forwarding constructor also depends on two writable methods.
-  ldp E,F,[x9,64]
-  cbz E,1f
-  ldp x10,x11,[x9,80]
-  ldr E,[E,16]
-  and G,F,0xffffffffffff
-  ldr G,[G]
-  ldr T,[x10,16]
-  add x12,JS_TAG,NativeApply
-  cmp E,F
-  ccmp G,x11,0,EQ
-  ccmp T,x12,0,EQ
-  ne Lconstruct_cold
-1:
-  cmp x17,1
-  ls Lconstruct_frame
-  // Reserve a small object in the current pool run. Only publish it
-  // after the call-free initializer has checked all its arguments.
-  ldp T,G,[x9,96]
-  ldr C,[S,POOL_TOP]
-  ldr E,[S,POOL_END]
-  add F,C,G
-  cmp F,E
-  hi Lconstruct_cold
-  mov E,x30
-  blr x17
-  mov x30,E
-  cbz T,Lconstruct_cold
-  str xzr,[C]
-  stp H,xzr,[C,PROTO]
-  str F,[S,POOL_TOP]
-  ldr E,[S,POOL_TAG_BASE]
-  add E,E,C,lsr 3
-  lsr G,G,3
-  strb wg,[E]
-  orr A,C,OBJECT_TAG
-  ret
-Lconstruct_frame:
-  entry
-  mov R,D
-  b Lconstruct_direct
-Lconstruct_cold:
-  entry
-  mov R,D
-  ldr C,[R]
-#else
   entry
   mov R,A
   shlq(R,4)
   plus(R,B)
   ld(C,R,0)
-#endif
   imm(D,FnTag)
   cmp C,D
   lo Lconstruct_local
@@ -129,173 +58,12 @@ Lconstruct_prototype:
   ldr T,[E,FLAGS]
   tst T,DERIVED
   ne Lconstruct_derived
-  tst T,IS_CLASS
-  eq 6f
-  ldr T,[D,INSTANCE_LIST]
-  cbnz T,Lconstruct_dispatch
-6:
-  // The initializers and plans have no new.target.
-  ldr T,[E,FLAGS]
-  tst T,NEED_TARGET
-  ne Lconstruct_dispatch
-  ldr T,[D,40]
-  mov x13,F
-  mov x16,0
-  lsr F,T,48
-  cmp F,FIELD_INIT
-  eq Lconstruct_fields
-  cmp F,4096
-  ne Lconstruct_plain
-  // Fresh instances share the initializer and apply lookups. Validate
-  // both descriptors before entering the initializer with this frame.
-  and x14,T,0xffffffffffff
-  mov E,H
-  member_bucket x16,T,x14,E,xzr
-  sub x16,x16,0xc0000
-  ldp F,G,[x16]
-  ldp D,H,[x16,16]
-  ldr T,[S,MEMBER_EPOCH]
-  cmp F,x14
-  ccmp G,E,0,EQ
-  ccmp D,T,0,EQ
-  ne Lconstruct_dispatch
-  ldp C,x17,[x16,32]
-  ldp E,F,[H,16]
-  orr F,F,ENUMERABLE+CONFIG
-  cmp E,C
-  ccmp F,WRITABLE+ENUMERABLE+CONFIG,0,EQ
-  ne Lconstruct_dispatch
-  and B,C,0xffffffffffff
-  ldp F,G,[x16,48]
-  ldr T,[B,PROTO]
-  ldr H,[B]
-  cmp T,F
-  ccmp H,G,0,EQ
-  ne Lconstruct_dispatch
-  ldp E,F,[x17,16]
-  add T,JS_TAG,NativeApply
-  orr F,F,ENUMERABLE+CONFIG
-  cmp E,T
-  ccmp F,WRITABLE+ENUMERABLE+CONFIG,0,EQ
-  ne Lconstruct_dispatch
-  ldr T,[B,40]
-  lsr F,T,48
-  cmp F,FIELD_INIT
-  eq Lconstruct_fields
-Lconstruct_plain:
-  // A normal entry can use the original argument area. A forwarding
-  // wrapper may discard the initializer's return value.
-  and F,F,0x3fff
-  sub F,F,1
-  cmp A,16
-  ccmp F,A,0,LS
-  ne Lconstruct_dispatch
-  eor F,x15,OBJECT_TAG
-  sub F,F,S
-  cmp F,SCRIPT_SIZE
-  hs Lconstruct_dispatch
-  mov x17,1
-  cbz x16,1f
-  ldr x17,[x14,16]
-  cmp x17,0
-  cset x17,NE
-1:
-  mov H,x15
-  b Lconstruct_cache
-Lconstruct_fields:
-  add F,sp,CALL_BUDGET
-  cmp F,BP
-  lo Lconstruct_dispatch
-  and x9,T,0xffffffffffff
-  ldr x9,[x9]
-  init_layout F,B
-  keep(x13,x16)
-  keep(x15,T)
-  keep(B,B)
-  bl Lreserve
-  ldp H,T,[sp,16]
-  // On a miss this remains a plain object. Only a full-size allocation
-  // can take transitions that grow the set of inline fields.
-  stp xzr,xzr,[C]
-  stp H,xzr,[C,PROTO]
-  orr F,C,OBJECT_TAG
-  str F,[R,8]
-  ldr A,[sp,48]
-  mov D,R
-  bl Linit_fresh
-  ldr x11,[sp],16
-  take(H,x17)
-  take(x13,x16)
-  cbz T,Lconstruct_call
-  // The layout and its capacity stay valid if a later instance grows.
-  add x17,x17,24
-Lconstruct_cache:
-  ldr C,[R]
-  constructor_plan x9,C,x10
-  ldr E,[S,MEMBER_EPOCH]
-  stp C,E,[x9]
-  stp A,x13,[x9,16]
-  and x17,x17,0xffffffffffff
-  stp H,x17,[x9,32]
-  // Cache the positional arity and the mask of numeric defaults.
-  mov x10,0
-  cmp x17,1
-  ls 2f
-  stp T,x11,[x9,96]
-  ldurh w10,[x17,-14]
-2:
-  str x10,[x9,112]
-  and F,H,0xffffffffffff
-  ldr G,[F]
-  ldr T,[S,OBJECT_PROTO]
-  stp G,T,[x9,48]
-  str xzr,[x9,64]
-  cbz x16,1f
-  ldp F,G,[x16,24]
-  ldr E,[x16,40]
-  ldr T,[x16,56]
-  stp F,G,[x9,64]
-  stp E,T,[x9,80]
-1:
-  take(A,B)
-  cmp x17,1
-  ls Lconstruct_direct
-  mov D,R
-  ldr A,[R,8]
-  leave
-Lconstruct_direct:
-  add T,sp,CALL_BUDGET
-  cmp T,BP
-  lo 1f
-  ldp E,F,[x9,64]
-  cmp E,0
-  csel C,C,F,EQ
-  keep(C,x17)
-  mov x15,H
-  bl Lfresh_instance
-  mov H,C
-  ldr C,[sp]
-  and B,C,0xffffffffffff
-  ldr E,[B,40]
-  and E,E,0xffffffffffff
-  mov D,R
-  blr E
-  take(B,T)
-  cbnz T,Lconstruct_result
-  ldr A,[R,8]
-  mov D,R
-  leave
-1:
-  keep(A,B)
-  mov x15,H
 Lconstruct_dispatch:
   bl Lfresh_instance
-Lconstruct_call:
   ldr C,[R]
   str C,[S,NEW_TARGET]
   take(A,B)
   bl Ldispatch_new
-Lconstruct_result:
   mov D,R
   invoke(Lis_object)
   hs 7f
@@ -310,8 +78,7 @@ Lconstruct_derived:
   ldp A,B,[sp]
   bl Linvoke_ctor
   bl Llearn_layout
-  ldr B,[sp],16
-  bl Lplan_template
+  add sp,sp,16
   mov D,R
   leave
 
