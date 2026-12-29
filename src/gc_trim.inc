@@ -45,17 +45,25 @@ Lpool_trim:
   mov P,B
   jump 5f
 40:
-  // Give back the whole pages of a shorter run when idle. It stays in the list.
+  // Give back the whole pages of a shorter run when idle. It stays in the list. Its third
+  // word is the end plus 1 once the pages are gone.
   ld(A,SP,24)
   jnz(A,4f)
   mov B,K
-  plus(B,15)
+  plus(B,23)
   plus(B,PAGE_MAX)
   mask(B,-PAGE_MAX)
   mov C,P
   mask(C,-PAGE_MAX)
   cmp B,C
   hs 4f
+  ld(A,K,16)
+  minus(A,1)
+  cmp A,P
+  eq 4f
+  mov A,P
+  plus(A,1)
+  st(A,K,16)
   mov A,S
   system(js_release_pages)
 4:
@@ -106,16 +114,22 @@ Lpool_trim:
   system(js_release_pages)
   st(P,K,16)
 63:
-  // The next mark reads all tags again, so give them back only when idle.
+  // The next mark reads all tags again, so give back whole pages of them only when idle.
   ld(A,SP,24)
   jnz(A,64f)
   ld(A,S,POOL_TAG_BASE)
   mov B,K
   shrq(B,3)
   plus(B,A)
+  plus(B,PAGE_MAX)
+  minus(B,1)
+  mask(B,-PAGE_MAX)
   mov C,P
   shrq(C,3)
   plus(C,A)
+  mask(C,-PAGE_MAX)
+  cmp B,C
+  hs 64f
   mov A,S
   system(js_release_pages)
 64:
