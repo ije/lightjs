@@ -255,7 +255,7 @@ Linterp_text_get:
   ldp x4,x5,[sp,32]
   ldp x2,x3,[sp,16]
   ldp x0,x1,[sp],128
-  b 7f
+  b 7b
 8:
   // The name is absent or inherited.
   stp x0,x1,[sp,-128]!
