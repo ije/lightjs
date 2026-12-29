@@ -164,6 +164,11 @@ region checks, exits and representation choices.
 - The next mark depends on the bytes of the cells opened since the last one (`POOL_USED`), also in pages with
   memory. `js_gc_budget` allows more to a script that allocates fast or fills many RegExp rows again. Host memory
   (`ljs_charge`) counts as cells. The free space that survivors leave in their pages is about as large.
+- That budget is the limit inside a task. A host calls `ljs_slack` where a stop delays nothing: after it showed a
+  frame, or before its loop waits. A realm marks there once it opened half of its live bytes and at least
+  `GC_SLACK_LEAST`, in cells and in mapped buffers (`js_opened`). `ljs_next_event` also reports the idle time
+  (`idle_time` in `threads.c`), so that the `ljs_poll` of a host runs `Lcollect_idle` a second after the last
+  work. It marks the realms that opened memory (`js_idle_marks`) and gives all free pages back.
 - `pages.c` handles whole pages: open, close, sweep and return them. What happens for each cell is in
   assembly. Marking follows `gc_mark` (roots) → `gc_drain` (references) → `js_page_sweep`. `mark_cell` in
   `gc_cells` finds the cell of an address, also from the inside. Weak containers get a record (`POOL_WAIT`) only for
