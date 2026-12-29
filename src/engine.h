@@ -318,7 +318,6 @@
 // character with the unit, shifted by one, and 1 if it is the second half of a pair.
 #define MARK_SHIFT 6
 #define MARK_UNITS (1 << MARK_SHIFT)
-#define MARK_FAR 1024  // units to walk before a text gets marks
 #define ROW_CREDIT 48  // bits above the address of the marks, see READ_CREDIT_SHIFT
 // Threads that share the mark of a large pool, and whether they can mark a copy of it.
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))

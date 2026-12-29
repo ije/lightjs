@@ -975,10 +975,22 @@ Ltext_seek:
   jnz(E,1f)
   plus(A,D)
   ret
+2:
+  // The end of the text
+  mov C,B
+  low32 C
+  plus(A,C)
+3:
+  imm(E,0)
+  ret
 1:
+  // Both ends are known, and the last place stays.
+  jz(D,3b)
   mov H,B
   shlq(H,3)
   shrq(H,35)
+  cmp D,H
+  eq 2b
   cmp H,STRING_CURSOR_MIN
   lo 1f
   text_row T,A,G
@@ -1097,7 +1109,24 @@ Ltext_seek:
   mov A,H
   minus(A,D)
 32:
-  cmp A,MARK_FAR
+  // A walk pays for the marks by its length.
+  shrq(A,READ_CREDIT_SHIFT)
+  jz(A,4f)
+  ld(G,T,16)
+  mov E,G
+  shrq(E,ROW_CREDIT)
+  plus(A,E)
+  cmp A,0xf000
+  hs 33f
+  row_marks G
+  mov E,A
+  shlq(E,ROW_CREDIT)
+  bits(G,E)
+  st(G,T,16)
+  cmp A,READ_CREDIT_MIN
+  lo 4f
+  shlq(A,READ_CREDIT_SHIFT)
+  cmp A,R
   lo 4f
 33:
   invoke(Lmark_text)
