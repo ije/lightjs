@@ -633,7 +633,7 @@ Lnum_leave_debug:
   ldr w10,[x9,FNDESC_RECOMPILES]
   mov w17,0x7fffffff
   mov w11,OPT_LOOP_THRESHOLD
-  cmp w10,JIT_RECOMPILES
+  cmp w10,OPT_TRIES
   csel w17,w11,w17,LO
   cinc w10,w10,LO
   str w10,[x9,FNDESC_RECOMPILES]

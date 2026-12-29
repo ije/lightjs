@@ -674,7 +674,7 @@ Lnum_share_views:
   ldr w2,[x2,FNDESC_RECOMPILES]
   ldr x3,[x14,NV_FAILED]
   tst x3,NF_FAILED
-  ccmp w2,JIT_RECOMPILES/4,0,NE
+  ccmp w2,OPT_TRIES/2,0,NE
   b.HI 8f
   stp x0,x1,[x14,NV_MEMORY]
   add x12,x24,NUM_VIEWS

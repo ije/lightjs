@@ -130,7 +130,7 @@ Ljit_private_single:
   cbz x1,1f
   tbnz x1,0,1f
   str x30,[sp,-16]!
-  bl Ljit_nospec
+  bl Ljit_checked
   eor w0,w0,1
   ldr x30,[sp],16
 1:

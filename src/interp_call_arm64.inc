@@ -188,7 +188,7 @@ Linterp_tier:
   // Numeric code needs no feedback from the baseline, but after too many
   // exits only the baseline can stop them.
   ldr w1,[x14,FNDESC_RECOMPILES]
-  cmp w1,JIT_RECOMPILES
+  cmp w1,OPT_TRIES
   b.HS 2f
   ldr x1,[x14,FNDESC_CODE]
   ldr x2,[x14,FNDESC_CODE_END]
@@ -329,7 +329,7 @@ Linterp_opt_tier:
 2:
   // A loop without a fallback comes back at once after each exit.
   ldr w9,[x0,FNDESC_RECOMPILES]
-  cmp w9,JIT_RECOMPILES
+  cmp w9,OPT_TRIES
   b.HS 3f
   stp x12,x15,[sp,-16]!
   mov x1,PC
@@ -354,11 +354,6 @@ Linterp_opt_tier:
   b.EQ 21f
   ldr x10,[x9,FNDESC_JIT]
   cbz x10,21f
-  ldr w10,[x9,FNDESC_RECOMPILES]
-  cmp w10,JIT_RECOMPILES
-  b.HS 21f
-  add w10,w10,1
-  str w10,[x9,FNDESC_RECOMPILES]
   str xzr,[x9,FNDESC_JIT]
   mov w10,1
   str w10,[x9,FNDESC_COUNTER]

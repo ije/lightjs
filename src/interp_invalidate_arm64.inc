@@ -73,6 +73,19 @@ Linterp_invalidate:
   str x10,[x13]
   mov x0,1
   str wzr,[x16,JIT_BLOCK_VALID]
+  // The next baseline of a function relies on no prototype.
+  ldr x10,[x16,JIT_BLOCK_FALLBACK]
+  cbnz x10,32f
+  ldr x10,[x16,JIT_BLOCK_SLOT]
+  ldr x11,[x16,JIT_BLOCK_COUNTER]
+  cbz x10,32f
+  add x11,x11,FNDESC_JIT-FNDESC_COUNTER
+  cmp x10,x11
+  b.NE 32f
+  ldr w11,[x10,FNDESC_DEOPTS-FNDESC_JIT]
+  orr w11,w11,FN_CHECKED
+  str w11,[x10,FNDESC_DEOPTS-FNDESC_JIT]
+32:
   mov w17,OPT_CALL_THRESHOLD
   bl Linterp_retire_block
   b 3b
@@ -123,7 +136,7 @@ Linterp_retire:
   ldr x11,[K,FRAME_CONSTS]
   ldr x11,[x11,CODE_HDR_DESC]
   ldr w12,[x11,FNDESC_RECOMPILES]
-  cmp w12,JIT_RECOMPILES
+  cmp w12,OPT_TRIES
   b.HS 2f
   cmp w12,LOOP_HOISTS
   ccmp w17,0,0,HS
@@ -139,7 +152,7 @@ Linterp_retire:
 1:
   add w17,w12,1
   str w17,[x11,FNDESC_RECOMPILES]
-  mov w17,JIT_BACKOFF
+  mov w17,OPT_BACKOFF
   cmp w12,w17
   csel w12,w12,w17,LO
   mov w17,OPT_LOOP_THRESHOLD

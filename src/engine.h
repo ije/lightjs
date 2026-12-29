@@ -1437,10 +1437,11 @@ _\name:
 #define JIT_COLD_BYTES    512     // and for the exit itself
 #define JIT_COLD_LEARNT   3       // log2 of how much less often an arm with feedback has to run
 #define JIT_ENTRIES       7       // places in the baseline where whole optimized functions can leave
-#define JIT_DEOPTS        4       // exits that taught something before the machine code is replaced
-#define JIT_RECOMPILES    40    // new code for a function at most this many times
+#define JIT_DEOPTS        4       // exits that taught something before the baseline gets checked code
+#define FN_CHECKED        0x40000000 // in FNDESC_DEOPTS: the baseline checks all guesses and leaves at none
+#define OPT_TRIES         10      // optimized code of a function that can fail before only the baseline is left
+#define OPT_BACKOFF       6       // the wait before the next try doubles this many times at most
 #define LOOP_HOISTS       6       // builds of a loop whose guards fail before it
-#define JIT_BACKOFF       6        // the exits before new code double this many times at most
 #define ACCESSOR_HOME     2       // like ACCESSOR_ONE for a read of super
 #define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
 #define IC_CHAIN_GUARDS   6       // objects below the owner that a chain record can guard
@@ -1950,8 +1951,8 @@ _\name:
 #endif
 #define FNDESC_CODE_END  120
 #define FNDESC_CODE      128  // bytecode
-#define FNDESC_DEOPTS    136  // 32 bits: exits from its machine code
-#define FNDESC_RECOMPILES 140 // 32 bits
+#define FNDESC_DEOPTS    136  // 32 bits: exits from its machine code, and FN_CHECKED on ARM64
+#define FNDESC_RECOMPILES 140 // 32 bits: failed optimized code
 #ifdef __aarch64__
 #define FNDESC_SIZE      144
 #else

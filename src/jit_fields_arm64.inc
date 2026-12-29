@@ -206,6 +206,13 @@ Ljit_depend_key:
 Ljit_depend:
   mov x0,-1
 1:
+  // Checked code of the baseline relies on nothing that can change.
+  ldr x12,[CTX,JIT_OPT]
+  cbnz x12,98f
+  ldr x12,[CTX,JIT_DESC]
+  ldr w12,[x12,FNDESC_DEOPTS]
+  tbnz w12,30,90f
+98:
   // A record of a deep chain does not name all its objects.
   cbz x11,97f
   ldr w12,[x9,IC_CHAIN_TRACKED]

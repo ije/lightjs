@@ -243,23 +243,15 @@ interp_op SetNamedOwn,OP_SetNamedOwn
 interp_op SetNamedAdd,OP_SetNamedAdd
   // Add a field: the receiver and its prototypes are as they were.
   ldrsh x9,[PC]
-  ldp x11,x12,[PC,8]
+  ldr x11,[PC,8]
   ldr x0,[K,x9,lsl 3]
   eor x1,x0,OBJECT_TAG
   sub x2,x1,S
   cmp x2,x24
   b.HS Linterp_set_miss
-  ldp x13,x14,[x1,8]
-  ldp x15,x16,[PC,24]
+  ldr x13,[x1,OBJ_KIND]
   cmp x13,x11
-  ccmp x14,x15,0,EQ
   b.NE Linterp_set_miss
-  ldr x9,[x1]
-  ldr x10,[x1,NONEXT]
-  eor x15,x15,OBJECT_TAG
-  and x10,x10,1
-  orr x9,x9,x10
-  cbnz x9,Linterp_set_miss
   mov x11,PC
   b Linterp_set_add
 // The record is four registers: key cursor, key end, object, current

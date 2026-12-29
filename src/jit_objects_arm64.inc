@@ -568,7 +568,7 @@ Ljit_op_InitField:
   ret
 Ljit_op_SetNamedOutline:
   str x30,[sp,-16]!
-  bl Ljit_nospec
+  bl Ljit_checked
   ldr x30,[sp],16
   cbnz w0,Ljit_set_checked
   str x30,[sp,-16]!

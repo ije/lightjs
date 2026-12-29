@@ -35,6 +35,8 @@ Linterp_cached_setter:
 // From machine code: x0 = value, x1 = operands, x2 = receiver.
 Linterp_jit_set:
   stp PC,x30,[sp,-16]!
+  bl Linterp_site_set
+  b.EQ 2f
   mov PC,x1
   interp_save
   bl Linterp_cached_setter
@@ -63,7 +65,7 @@ Linterp_jit_setter:
 1:
   bl Linterp_set_learn
   tbnz w15,0,Linterp_jit_setter
-  bl Linterp_exit_any
+2:
   ldp PC,x30,[sp],16
   ret
 Linterp_set_miss:
@@ -73,7 +75,6 @@ Linterp_set_miss:
   mov x0,ACC
   bl Linterp_set_learn
   tbnz w15,0,1f
-  bl Linterp_code_stale
   add PC,PC,IC_SET
   interp_next
 1:
@@ -542,6 +543,11 @@ Linterp_set_learn_transition:
   ldr x3,[PC,8]
   cmp w1,OP_SetNamedAdd
   ccmp x3,x12,4,EQ
+  b.NE 61f
+  // Machine code relies on the kind and the prototype of the record.
+  ldr x3,[PC,24]
+  cmp w1,OP_SetNamedAdd
+  ccmp x3,x4,4,EQ
   b.NE 61f
   // The JIT rejects a record from before a collection. Count its refresh as
   // new feedback, or code compiled in between would miss here for good.

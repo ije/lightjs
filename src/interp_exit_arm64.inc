@@ -224,13 +224,9 @@ Linterp_leave_function:
   str x14,[x16,JIT_BLOCK_STAMP-JIT_BLOCK_VALID]
   cbz x13,Linterp_dispatch
   ldr w13,[x10,JIT_ENTRIES*4]
-  ldr w14,[x9,FNDESC_RECOMPILES]
   cbz w13,Linterp_dispatch
-  cmp w14,JIT_RECOMPILES
-  b.HS Linterp_dispatch
+  // One place asks once, so this happens at most JIT_ENTRIES times.
   str wzr,[x10,JIT_ENTRIES*4]
-  add w14,w14,1
-  str w14,[x9,FNDESC_RECOMPILES]
   str xzr,[x9,FNDESC_JIT]
   mov w13,1
   str w13,[x9,FNDESC_COUNTER]
@@ -300,7 +296,16 @@ Linterp_cold_exit:
   mov w17,0x7fffffff
   cbz w14,3f
 2:
-  mov w17,OPT_LOOP_THRESHOLD
+  // An arm that keeps teaching ends with the baseline too.
+  ldr x9,[K,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr w10,[x9,FNDESC_RECOMPILES]
+  mov w17,0x7fffffff
+  mov w11,OPT_LOOP_THRESHOLD
+  cmp w10,OPT_TRIES
+  csel w17,w11,w17,LO
+  cinc w10,w10,LO
+  str w10,[x9,FNDESC_RECOMPILES]
 3:
   bl Linterp_retire
   b Linterp_loop_end
@@ -357,24 +362,18 @@ Linterp_code_stale:
 1:
   ret
 // Count an exit of the function in the frame. Keeps x0. The top bit of
-// the count says that an exit since the last compile taught something:
-// only then is new code worth making.
+// the count says that an exit taught something. After a few of them the
+// function gets its second and last baseline, which checks every guess.
 Linterp_exit_any:
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
   ldr w10,[x9,FNDESC_DEOPTS]
-  ldr w11,[x9,FNDESC_RECOMPILES]
   orr w10,w10,w15
   tbz w10,31,9f
-  cmp w11,JIT_RECOMPILES
-  b.HS 9f
+  tbnz w10,30,9f
   add w10,w10,1
   str w10,[x9,FNDESC_DEOPTS]
   and w10,w10,0x7fffffff
-  // Each new code waits twice as long, up to a limit.
-  mov w12,JIT_BACKOFF
-  cmp w11,w12
-  csel w12,w11,w12,LO
   // Wait for more feedback before rebuilding a large function.
   mov w13,JIT_DEOPTS
   ldr x14,[x9,FNDESC_CODE]
@@ -383,11 +382,10 @@ Linterp_exit_any:
   lsr x14,x14,8
   cmp w14,w13
   csel w13,w13,w14,LO
-  lsl w13,w13,w12
   cmp w10,w13
   b.LO 9f
-  add w11,w11,1
-  stp wzr,w11,[x9,FNDESC_DEOPTS]
+  mov w11,FN_CHECKED
+  str w11,[x9,FNDESC_DEOPTS]
   str xzr,[x9,FNDESC_JIT]
   mov w15,2
   str w15,[x9,FNDESC_COUNTER]

@@ -408,11 +408,24 @@ Ljit_copy_slot:
   ldr x3,[x0,STATE_SLOTS+SLOT_PROTO]
   str x3,[x1,STATE_SLOTS+SLOT_PROTO]
   ret
+// Returns 1 in w0 if the named access at JIT_DPOS needs a cold path. The
+// baseline always has one, so that no miss ends its code. Uses x1-x3.
+Ljit_checked:
+  ldr x1,[CTX,JIT_OPT]
+  cbnz x1,Ljit_nospec
+  mov w0,1
+  ret
 // Returns 1 in w0 if machine code left the function at JIT_DPOS before:
 // what it assumed there does not hold. Uses x1-x3.
 Ljit_nospec:
   mov w3,0
-  b 1f
+  ldr x1,[CTX,JIT_OPT]
+  cbnz x1,1f
+  ldr x1,[CTX,JIT_DESC]
+  ldr w1,[x1,FNDESC_DEOPTS]
+  tbz w1,30,1f
+  mov w0,1
+  ret
 // The same for a cold arm that left here too often.
 Lopt_cold_spent:
   mov w3,1

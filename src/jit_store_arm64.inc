@@ -2,7 +2,7 @@
 // prototypes; adds that follow only store.
 Ljit_op_SetNamedAdd:
   str x30,[sp,-32]!
-  bl Ljit_nospec
+  bl Ljit_checked
   str x0,[CTX,JIT_CHECKED]
   cbz w0,0f
   bl Ljit_set_begin
@@ -222,6 +222,34 @@ Ljit_add_checked:
   jit_emit cmp x17,x23
 13:
   jit_emit ldp x17,x23,[x30]
+  ldr x0,[CTX,JIT_OPT]
+  cbnz x0,14f
+  // The record is data: when a lookup renews it, the code goes on with it.
+  // Its kind and prototype stay, and as a mixed store it has no epoch here.
+  mov x2,BCP
+  mov w1,30
+  bl Ljit_imm
+  jit_emit ldr x21,[x30,32]
+  jit_emit ccmp x17,x21,0,EQ
+  jit_emit ldp x21,x17,[x30,40]
+  jit_emit ccmp x23,x21,0,EQ
+  jit_emit ldr x23,[x22,OBJECT_PROTO]
+  jit_emit ccmp x23,x17,0,EQ
+  jit_emit ldr x17,[x22,MEMBER_EPOCH]
+  ldr x2,[BCP,56]
+  tbnz x2,63,131f
+  jit_emit ldr x23,[x22,GC_COUNT]
+  jit_emit sub x17,x17,x23
+  b 132f
+131:
+  jit_emit orr x17,x17,0x8000000000000000
+132:
+  jit_emit ldr x23,[x30,56]
+  jit_emit ccmp x17,x23,0,EQ
+  bl Ljit_base
+  bl Ljit_guard_ne
+  b 1f
+14:
   mov w1,30
   ldr x2,[BCP,32]
   bl Ljit_imm
