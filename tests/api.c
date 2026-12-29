@@ -1184,6 +1184,23 @@ static void context(void) {
   CHECK(!eval(s, "{ let b = new Uint8Array(3), shared = new Uint8Array(new SharedArrayBuffer(4)), gone = new Uint8Array(4); gone.buffer.transfer();"
     "[__ljsEncode('abcd', b), b[0], __ljsEncode(1, b), __ljsEncode('a', gone), __ljsEncode('', gone), __ljsEncode('ab', shared), __ljsDecode(shared), __ljsDecode(shared.buffer, true), __ljsDecode(gone, true), __ljsDecode({}, true), __ljsEncode('a', [])].map(String).join() }", &out)
     && is_text(out, "undefined,0,undefined,undefined,0,2,undefined,undefined,,undefined,undefined"));
+  // The numbers of dead weak references come once, also when more collections run before.
+  CHECK(!eval(s, "var held = [], refs = [], taken = () => { let list = []; for (let n; (n = __ljsWatchRef()) !== undefined;) list.push(n); return list };"
+    "(() => { for (let i = 0; i < 2e4; i++) { let o = {i}, ref = new WeakRef(o); if (i % 4) refs.push(ref); if (i % 2) held.push(o); __ljsWatchRef(ref, i) } })(); taken().length", &out) && is_number(out, 0));
+  ljs_gc(s);
+  CHECK(!eval(s, "'' + [refs.filter(ref => !ref.deref()).length, __ljsWatchRef(), __ljsWatchRef({}, 1), __ljsWatchRef(refs[0], 'x')]", &out));
+  ljs_gc(s);
+  ljs_gc(s);
+  CHECK(!eval(s, "{ let list = taken(); [list.length, new Set(list).size, list.every(i => i % 4 === 2), taken().length, __ljsWatchRef()].join() }", &out) && is_text(out, "4999,4999,true,0,"));
+  CHECK(!eval(s, "held.length = 5000; 0", &out));
+  ljs_gc(s);
+  CHECK(!eval(s, "{ let list = taken(); [list.length, list.every(i => i % 2 && i >= 1e4)].join() }", &out) && is_text(out, "5000,true"));
+  // A reference that is dead itself has nothing to report.
+  CHECK(!eval(s, "held.length = 0; 0", &out));
+  ljs_gc(s);
+  CHECK(!eval(s, "refs = 0", &out));
+  ljs_gc(s);
+  CHECK(!eval(s, "taken().length < 10", &out) && out.number);
   // A realm has layouts of its own, and gets objects of others.
   {
     ljs_script *page = ljs_new_realm(s, "function make(i) { let o = {name: 'n' + i}; o.hash = {name: i}; o.list = [i]; return o }");

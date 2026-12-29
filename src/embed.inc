@@ -474,6 +474,9 @@ Lhost_install:
   addr(B,Lhost_encode_key)
   tagged A,HostEncode
   invoke(Lhost_define)
+  addr(B,Lhost_watch_ref_key)
+  tagged A,HostWatchRef
+  invoke(Lhost_define)
 1:
   leave
 
@@ -492,6 +495,7 @@ Lhost_define:
   js_text Lhost_clone_key,"__ljsClone"
   js_text Lhost_decode_key,"__ljsDecode"
   js_text Lhost_encode_key,"__ljsEncode"
+  js_text Lhost_watch_ref_key,"__ljsWatchRef"
 .p2align 2
 
 // Return the async context, and replace it if there is an argument.
@@ -552,6 +556,35 @@ Lhost_decode:
   host_text js_host_decode
 Lhost_encode:
   host_text js_host_encode
+
+// Give a WeakRef a number, or take the number of a watched one with a dead target.
+Lhost_watch_ref:
+  imm(E,Tag)
+  cmp F,2
+  lo 1f
+  ld(B,D,-32)
+  cmp B,E
+  hs Lhost_watch_none
+  ld(A,D,-16)
+  imm(C,ObjTag)
+  cmp A,C
+  lo Lhost_watch_none
+  untag A
+  ld(C,A,OBJ_KIND)
+  cmp C,WeakRefCtor
+  ne Lhost_watch_none
+  st(B,A,WEAK_NUMBER)
+Lhost_watch_none:
+  mov A,E
+  jump Ldispatch_done
+1:
+  ld(B,S,WEAK_REPORTS)
+  jz(B,Lhost_watch_none)
+  ld(A,B,WEAK_REPORT)
+  st(A,S,WEAK_REPORTS)
+  ld(A,B,WEAK_NUMBER)
+  st(E,B,WEAK_NUMBER)
+  jump Ldispatch_done
 
 // D points at the function, F counts the arguments before it.
 Lhost_call:

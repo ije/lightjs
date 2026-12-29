@@ -181,6 +181,9 @@ void ljs_fix_prototype(ljs_script *script);
 //       undefined for shared memory, and with FATAL true also for invalid UTF-8.
 //   __ljsEncode(text, bytes)  Write UTF-8 to a buffer or a view and return the number of
 //       bytes. Return undefined and write nothing if the text may not fit.
+//   __ljsWatchRef(ref, number)  Report the number once after a collection found the target of
+//       this WeakRef dead. A WeakRef that is dead itself reports nothing.
+//   __ljsWatchRef()  Take the next number to report, or undefined. This takes constant time.
 //   __ljsStack(error, limit)  Return the frames of an error, innermost first, as arrays of
 //       [function, file, line, column, flags], or undefined without a stack. Names can be "",
 //       and line is 0 for an unknown place. Flags: 1 constructor, 2 async function, 4 top level,

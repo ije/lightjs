@@ -189,6 +189,7 @@
 // the function that makes its value.
 #define STACK_HOST (GLOBAL_FIXED + 8)
 #define PARSE_SKELETON (STACK_HOST + 8) // skeleton of the text that is compiled, or 0
+#define WEAK_REPORTS (PARSE_SKELETON + 8) // dead WeakRefs that __ljsWatchRef still reports
 #define DEBUG_FLAGS 0    // struct debug: a byte for each site, nonzero to stop there
 #define DEBUG_ACTIVE 8   // 32 bits, nonzero to stop at the next site
 #define DEBUG_THROWS 12  // 32 bits, nonzero to stop at exceptions
@@ -528,6 +529,9 @@
 // flags a weak container, bits 63 and 62 a weak record.
 #define WEAK_WAITING 5
 #define JOB_FINAL 6
+// A WeakRef has its target and the epoch of its last read at 32 and 40.
+#define WEAK_NUMBER 48  // number that __ljsWatchRef gave it, or undefined
+#define WEAK_REPORT 56  // next in WEAK_REPORTS
 #define DEAD_STACK 0x2000 // cleared below the frames that a full pool unwinds
 #define STACK_SPACE 0x800000
 #define STACK_BUDGET 0x3c0000
@@ -2537,8 +2541,9 @@ _\name:
 #define HostClone 4062
 #define HostDecode 4063
 #define HostEncode 4064
+#define HostWatchRef 4065
 #define HostLast StackSet
-#define NATIVE_COUNT (HostEncode + 1)
+#define NATIVE_COUNT (HostWatchRef + 1)
 // Flags of a built-in function in native_table.
 #define KEEP_THIS 1  // reads the units of a rope receiver, or flattens it
 #define KEEP_ARGS 2  // the same for the arguments

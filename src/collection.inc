@@ -192,6 +192,8 @@ Lcollection_create:
   ld(E,S,REALM_ROOT)
   ld(E,E,WEAK_EPOCH)
   st(E,C,40)
+  imm(E,Tag)
+  st(E,C,WEAK_NUMBER)
   tag_object E,C
   jump Lcollection_finish
 1:

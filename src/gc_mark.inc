@@ -1157,6 +1157,9 @@ Lpool_mark:
 Lpool_marked:
 #endif
   // Drop dead weak entries, targets and tokens. Keep live entries.
+  // Link the WeakRefs to report again, as this mark can drop some of them.
+  imm(A,0)
+  st(A,S,WEAK_REPORTS)
   ld(K,S,POOL_WEAK)
 Lpool_weak_list:
   cmp K,0
@@ -1167,9 +1170,20 @@ Lpool_weak_list:
   ld(G,K,32)
   invoke(Lweak_block)
   cmp H,128
-  hs Lpool_weak_next
+  hi Lpool_weak_next
   imm(A,Tag)
+  lo 1f
+  ld(G,K,32)
+  cmp G,A
+  ne Lpool_weak_next
+1:
   st(A,K,32)
+  ld(G,K,WEAK_NUMBER)
+  cmp G,A
+  eq Lpool_weak_next
+  ld(G,S,WEAK_REPORTS)
+  st(G,K,WEAK_REPORT)
+  st(K,S,WEAK_REPORTS)
   jump Lpool_weak_next
 3:
   cmp G,FinalCtor

@@ -165,6 +165,7 @@
   \row HostClone,HostClone,Lhost_clone
   \row HostDecode,HostDecode,Lhost_decode
   \row HostEncode,HostEncode,Lhost_encode
+  \row HostWatchRef,HostWatchRef,Lhost_watch_ref
 .endm
 
 .macro native_entry_row first,last,label,flags=0,direct=Ldirect_slow,direct_x64=
