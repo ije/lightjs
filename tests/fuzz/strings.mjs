@@ -4,7 +4,9 @@ const pieces = ['a', 'é', '€', '😀', '\ud83d', '\ude00', '\0', 'z', '😀',
 
 export default function (r) {
   const text = () => {
-    const kind = r.int(3), n = r.pick([1, 3, 40, 200, 900])
+    const kind = r.int(4), n = r.pick([1, 3, 40, 200, 900])
+    // Long runs of one width reach the block loops, and then other characters end them.
+    if (kind === 3) return JSON.stringify(r.times(4, () => r.pick(['a', 'a', 'é', '😀']).repeat(r.int(40)) + r.pick(pieces)).join(''))
     if (kind === 0) return `${JSON.stringify(r.pick(pieces))}.repeat(${n})`
     return JSON.stringify(r.times(Math.min(n, 60), () => kind === 1 ? r.pick(pieces) : String.fromCharCode(97 + r.int(5))).join(''))
   }
@@ -21,7 +23,8 @@ export default function (r) {
     () => `n = s.length; find(s.slice(${index()}).slice(0, ${1 + r.int(5)}), ${index()});`,
     () => `s = s.${r.pick(['toUpperCase', 'toLowerCase', 'trim', 'toWellFormed'])}(); u = units(s);`,
     () => `s = s.split(${JSON.stringify(r.pick(pieces))}).join(${JSON.stringify(r.pick(pieces))}); u = units(s);`,
-    () => `check();`))
+    () => `check();`,
+    () => `cuts(${1 + r.int(40)});`))
   return `const units = s => { const u = []; for (let i = 0; i < s.length; i++) u.push(s.charCodeAt(i)); return u };
 let s = ${text()}, u = units(s), n = 0;
 const old = [];
@@ -42,6 +45,22 @@ const v = units(s);
 let bad = v.length !== u.length;
 for (let i = 0; i < u.length; i++) if (v[i] !== u[i]) bad = true;
 show(bad ? 'differs from the model' : 'ok', s.length, s.slice(0, 20), s === String.fromCharCode(...u));
+}
+// Cut at every unit, and at an end that is STEP units behind it.
+function cuts(step) {
+n = Math.min(u.length, 300);
+const c = String.fromCharCode, bad = [], same = (name, i, a, b) => { if (a !== b && bad.length < 5) bad.push(name, i, a.length) };
+for (let i = 0; i < n; i++) {
+const head = c(...u.slice(0, i)), tail = c(...u.slice(i, i + step)), one = c(u[i]);
+same('slice', i, s.slice(0, i), head); same('part', i, s.slice(i, i + step), tail); same('nested', i, s.slice(i).slice(0, step), tail);
+same('substring', i, s.substring(i + step, i), tail); same('substr', i, s.substr(i, step), tail);
+same('charAt', i, s.charAt(i), one); same('at', i, s.at(i), one); same('index', i, s[i], one);
+same('pad', i, ''.padEnd(i, s), head); same('join', i, s.slice(0, i) + s.slice(i), s); same('find', i, s.slice(s.indexOf(one, i), i + step), tail);
+same('replace', i, s.slice(0, i + step).replace(head, () => ''), i ? tail : s.slice(0, i + step));
+if (step < 9) same('match', i, s.slice(i).match(new RegExp('^[^]{0,' + step + '}'))[0], tail);
+}
+same('split', 0, s.split('').join(''), s); same('iterator', 0, [...s].join(''), s);
+show(bad);
 }
 ${lines.join('\n')}
 check();

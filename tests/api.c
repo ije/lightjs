@@ -558,6 +558,33 @@ static void unit_blocks(void) {
   ljs_free(s);
 }
 
+// Cut texts at each unit, also inside a pair, and compare the parts with an array of the units.
+static void unit_cuts(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "let bad = [], of = String.fromCharCode, same = (name, i, a, b) => { if (a !== b && bad.length < 9) bad.push(name + i + ' ' + a.length) };"
+    "let units = s => { let u = []; for (let i = 0; i < s.length; i++) u.push(s.charCodeAt(i)); return u };"
+    "function test(s, u) { let n = u.length, part = (a, b) => of(...u.slice(a, b)); if (s.length !== n) bad.push('length');"
+    "  for (let i = 0; i <= n; i++) { let head = part(0, i), tail = part(i, n);"
+    "    same('slice', i, s.slice(0, i), head); same('slice-', i, s.slice(i), tail); same('substring', i, s.substring(i, 0), head); same('substr', i, s.substr(i), tail);"
+    "    same('join', i, s.slice(0, i) + s.slice(i), s); same('concat', i, head.concat(tail), s); same('flat', i, [s.slice(0, i), s.slice(i)].join(''), s);"
+    "    same('padStart', i, 'x'.padStart(i + 1, s), head + 'x'); same('padEnd', i, 'x'.padEnd(i + 1, s), 'x' + head); same('trim', i, (' ' + s.slice(i) + '\\n').trim(), tail.trim());"
+    "    same('match', i, s.match(RegExp('^[^]{' + i + '}'))[0], head); same('capture', i, s.match(RegExp('^[^]{' + i + '}([^]*)$'))[1], tail); same('replace', i, s.replace(RegExp('^[^]{' + i + '}'), ''), tail);"
+    "    if (i < n) { let c = of(u[i]); same('at', i, s.at(i), c); same('charAt', i, s.charAt(i), c); same('[]', i, s[i], c); same('split', i, s.split('')[i], c);"
+    "      same('found', i, s.split(c).join(c), s); same('from', i, s.slice(s.indexOf(c, i)), tail); same('last', i, s.slice(0, s.lastIndexOf(c, i)), head); same('all', i, s.replaceAll(c, () => c), s) }"
+    "    for (let j = i; j < Math.min(n, i + 40); j += 1 + (i & 3)) { let p = s.slice(i, j); same('part', i, p, part(i, j)); same('parts', i, p.slice(1), part(i + 1, Math.max(j, i + 1))) } }"
+    "  same('iterator', 0, [...s].join(''), s); same('points', 0, String.fromCodePoint(...Array.from(s, c => c.codePointAt())), s) }"
+    "let make = (...parts) => { let s = parts.join(''); test(s, units(s)) };"
+    "for (let n = 0; n < 36; n++) { let a = 'abcdefghijklmnopqrstuvwxyz0123456789'.slice(0, n); make(a, '\\u{1f600} and some more text'); make(a, '\\u{1f600}\\u{1f601}', a) }"
+    "for (let n = 0; n < 20; n++) { let a = '\\xe9'.repeat(n); make(a, '\\u{1f600}', a, '\\ud800', a, '\\udc00', a); make('\\u20ac', a, '\\udc00\\u{1f600}\\ud800') }"
+    "make('\\u{1f600}'.repeat(80)); make('\\u{1f600}\\0a'.repeat(50)); print(bad.join() || 'ok')", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strcmp(text, "ok\n"));
+  ljs_free(s);
+}
+
 // Objects that differ only in their symbols share the cache of an inherited
 // getter, until one of them gets a string with that name.
 static void shared_getters(void) {
@@ -2399,7 +2426,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
