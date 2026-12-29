@@ -29,7 +29,7 @@ Lpool_trim:
   mov D,P
   minus(D,K)
   cmp D,GC_RELEASE
-  lo 4f
+  lo 40f
   cmp R,GC_RELEASE
   lo 6f
   mov A,R
@@ -44,6 +44,20 @@ Lpool_trim:
   imm(R,0)
   mov P,B
   jump 5f
+40:
+  // Give back the whole pages of a shorter run when idle. It stays in the list.
+  ld(A,SP,24)
+  jnz(A,4f)
+  mov B,K
+  plus(B,15)
+  plus(B,PAGE_MAX)
+  mask(B,-PAGE_MAX)
+  mov C,P
+  mask(C,-PAGE_MAX)
+  cmp B,C
+  hs 4f
+  mov A,S
+  system(js_release_pages)
 4:
   // R is what is still to keep.
   cmp R,D
@@ -147,11 +161,17 @@ Lpool_trim:
   st(A,S,POOL_FREE)
   leave
 
-// Collect while nothing else is running and release all free pages. Above
+// Collect all realms while nothing else is running and release all free pages. Above
 // HEAP there is only scratch space of finished operations.
 // Clobbers: A, B, C, D, E, F, G, H, T
 Lcollect_idle:
   entry
+  keep(S,K)
+  ld(S,S,REALM_ROOT)
+1:
+  // A realm that was stopped before its first script ran has no pool.
+  ld(A,S,POOL_START)
+  jz(A,2f)
   imm(A,POOL_IDLE)
   st(A,S,POOL_KEEP)
   // These are caches of the last string read and of eval code.
@@ -165,4 +185,10 @@ Lcollect_idle:
   plus(C,SCRIPT_SIZE)
   mov A,S
   system(js_release_pages)
+  mov A,S
+  system(js_release_tables)
+2:
+  ld(S,S,REALM_NEXT)
+  jnz(S,1b)
+  take(S,K)
   leave

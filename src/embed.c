@@ -547,16 +547,21 @@ static ENGINE_ABI long check_module(ljs_script *s, void *data) {
   return ENGINE(s, module, 0, 0) ? LJS_PENDING : LJS_OK;
 }
 
-static ENGINE_ABI long collect(ljs_script *s, void *data) {
-  (void)data;
-  ENGINE(s, collect, 0, 0);
+// Free the weak tables after a collection, which ended their epochs. Only the hints stay.
+ENGINE_ABI void js_release_tables(ljs_script *s) {
   char *table = (char *)WORD(s, MEMBER_TABLE);
-  if (!table || host_of(s)->top) return LJS_OK;
-  // The collection ended the epochs of the weak tables. Only the hints stay.
+  struct host *h = host_of(s);
+  if (!table || (h && h->top)) return;
   js_release_pages(s, table - TEXT_HASH_OFFSET, table - SHAPE_HINT_OFFSET);
   js_release_pages(s, table - OWN_CACHE_OFFSET, table + CACHE_MAX * 64);
   WORD(s, CACHE_MASK) = CACHE_ROWS - 1;
   WORD(s, REGEXP_MASK) = REGEXP_ROWS - 1;
+}
+
+static ENGINE_ABI long collect(ljs_script *s, void *data) {
+  (void)data;
+  ENGINE(s, collect, 0, 0);
+  js_release_tables(s);
   return LJS_OK;
 }
 

@@ -399,14 +399,21 @@ int ljs_reject(ljs_script *s, uint64_t id, const char *error) {
 
 // Return when to collect if the script stays this quiet, or INFINITY.
 static double idle_time(ljs_script *s, double now) {
-  size_t used = *(size_t *)((char *)s + POOL_USED), *seen = (void *)((char *)s + IDLE_USED);
+#define FIELD(r, field) *(size_t *)((char *)(r) + (field))
+  size_t used = 0, least = GC_RECLAIM, *seen = &FIELD(s, IDLE_USED);
   double *since = (void *)((char *)s + IDLE_SINCE);
-  if (*(size_t *)((char *)s + HEAP_COPY)) used += *(size_t *)((char *)s + GC_OPENED);
+  for (ljs_script *r = (void *)FIELD(s, REALM_ROOT); r; r = (void *)FIELD(r, REALM_NEXT)) {
+    if (!FIELD(r, POOL_START) || FIELD(r, POOL_FREE) == SIZE_MAX) continue;
+    used += FIELD(r, POOL_USED);
+    if (FIELD(r, HEAP_COPY)) used += FIELD(r, GC_OPENED);
+    // The start leaves a lot of garbage.
+    if (!FIELD(r, POOL_STATE) && FIELD(r, POOL_USED) > GC_IDLE_BYTES) least = GC_IDLE_BYTES;
+  }
   if (used < *seen || used - *seen > GC_IDLE_BYTES || !*since) {
     *seen = used;
     *since = now;
   }
-  return used < GC_RECLAIM ? INFINITY : *since + GC_IDLE_MS;
+  return used < least ? INFINITY : *since + GC_IDLE_MS;
 }
 
 // Wait for a host completion, async notification or the next JS timer.
