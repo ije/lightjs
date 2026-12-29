@@ -29,7 +29,7 @@ _Static_assert(sizeof(struct bin) == BIN_BYTES && offsetof(struct bin, end) == B
 // Pages to clear at once.
 #define CLEAR_PAGES 4
 // A bin opens a page of its own once it used as much from shared ones since the last mark. It
-// gets SHARE_BYTES of a page for all kinds, or one cell of a page with wider cells.
+// gets SHARE_BYTES of a page for all kinds. Larger cells come one by one from pages with wider ones.
 #define SHARE_BYTES 1024
 #define SHARE_MOST (PAGE_BYTES / 1024)
 
@@ -67,8 +67,47 @@ static void check_page(ljs_script *s, struct row *rows, size_t i) {
     if (live && !mark) memset((char *)BASE(s) + (i << PAGE_BITS) + cell * p->words * 8, 0xdb, cell_words(p) * 8);
   }
 }
+
+// While pages are open their mark bits tell which cells are free. Each run must be whole
+// cells of its page that are free and in no other run.
+static void check_runs(ljs_script *s) {
+  struct row *rows = pool_rows(s);
+  for (int again = 0; again < 2; again++) {
+    for (struct bin *b = bins(s), *last = b + BIN_COUNT; b < last; b++) {
+      if (!b->open) continue;
+      size_t i = b->open - 1, cell = page_at(rows, i)->words * 8;
+      uintptr_t from = b->cursor, end = b->end, next = b->next, start = BASE(s) + (i << PAGE_BITS);
+      for (;;) {
+        if (from != end && (from < start || from > end || end > start + PAGE_BYTES || (from - start) % cell || (end - from) % cell)) abort();
+        for (size_t c = (from - start) / cell; from != end && c < (end - start) / cell; c++) {
+          if ((rows[i].words[c / 64].mark >> (c & 63) & 1) == again) abort();
+          rows[i].words[c / 64].mark ^= (uint64_t)1 << (c & 63);
+        }
+        if (!next) break;
+        uint64_t head = *(uint64_t *)next;
+        from = next;
+        end = from + (head >> 48) * 8;
+        next = head & 0xffffffffffff;
+      }
+    }
+    // The script got the other cells since the last check.
+    for (size_t i = 0; !again && i < page_count(s); i++)
+      for (size_t w = 0; page_at(rows, i)->words && w * 64 < page_cells(page_at(rows, i)); w++) rows[i].words[w].mark = 0;
+  }
+}
+
+// Lreserve gives this cell to the script.
+PAGE_CALL void js_page_give(ljs_script *s, uintptr_t at, size_t bytes) {
+  size_t offset = at - BASE(s), i = offset >> PAGE_BITS;
+  if (offset >= POOL_BYTES || page_at(pool_rows(s), i)->state & STATE_LARGE) return;
+  size_t size = page_at(pool_rows(s), i)->words * 8, cell = (offset & (PAGE_BYTES - 1)) / size;
+  uint64_t bit = (uint64_t)1 << (cell & 63), *free = &pool_rows(s)[i].words[cell / 64].mark;
+  if ((offset & (PAGE_BYTES - 1)) % size || bytes > size || !(*free & bit)) abort();
+  *free &= ~bit;
+}
 #else
 #define CHECKED 0
+#define check_runs(s) (void)0
 #define FULL(s) (USED(s) >= POOL_WORD(s, POOL_BUDGET))
 #endif
 
@@ -138,6 +177,7 @@ static void open_page(ljs_script *s, struct bin *b, size_t i, int old) {
     size_t count = cells - w * 64 < 64 ? cells - w * 64 : 64;
     uint64_t all = bits_below(count), holes = all & ~rows[i].words[w].live;
     rows[i].words[w].live = all;
+    if (CHECKED) rows[i].words[w].mark = holes;
     while (holes) {
       size_t bit = __builtin_ctzll(holes);
       uint64_t rest = ~(holes >> bit);
@@ -187,27 +227,15 @@ static size_t open_bin(ljs_script *s, struct bin *b, size_t words, size_t kind) 
   return 1;
 }
 
-// Give a bin up to BYTES of the free run of FROM, but at least one of its cells.
-// Out: 0 if FROM has none
-static int share_run(ljs_script *s, struct bin *b, struct bin *from, size_t bytes) {
-  // What FROM got from another bin is the rest of a cell that is in use.
-  if (!from->open || page_at(pool_rows(s), from->open - 1)->bin != from - bins(s)) return 0;
-  if (from->cursor == from->end) {
-    if (!from->next) return 0;
-    uint64_t *run = (uint64_t *)from->next, head = *run;
-    *run = 0;
-    from->next = head & 0xffffffffffff;
-    from->cursor = (uintptr_t)run;
-    from->end = from->cursor + (head >> 48) * 8;
-  }
-  size_t cell = page_at(pool_rows(s), from->open - 1)->words * 8;
-  bytes = bytes < cell ? cell : bytes - bytes % cell;
-  if (bytes > from->end - from->cursor) bytes = from->end - from->cursor;
-  b->cursor = from->cursor;
-  b->end = from->cursor += bytes;
-  b->next = 0;
-  b->open = from->open;
-  b->shared += (bytes + 1023) / 1024;
+// Make the next free run of a bin the current one if that is empty. Out: 0 if there is none
+static int next_run(struct bin *b) {
+  if (b->cursor != b->end) return 1;
+  if (!b->next) return 0;
+  uint64_t *run = (uint64_t *)b->next, head = *run;
+  *run = 0;
+  b->next = head & 0xffffffffffff;
+  b->cursor = (uintptr_t)run;
+  b->end = b->cursor + (head >> 48) * 8;
   return 1;
 }
 
@@ -220,7 +248,13 @@ PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
     // Marks have to find records and weak containers by the kind of their page.
     if (b != all && !b->pages && b->shared < SHARE_MOST && kind != KIND_RECORD && kind != KIND_WEAK) {
       result = 1;
-      while (result == 1 && !share_run(s, b, all, SHARE_BYTES)) result = open_bin(s, all, words, KIND_UNKNOWN);
+      while (result == 1 && !next_run(all)) result = open_bin(s, all, words, KIND_UNKNOWN);
+      if (result == 1) {
+        size_t size = words * 8, part = SHARE_BYTES - SHARE_BYTES % size;
+        if (part > all->end - all->cursor) part = all->end - all->cursor;
+        *b = (struct bin){all->cursor, all->cursor + part, 0, 0, all->open, b->shared + 1};
+        all->cursor += part;
+      }
     } else result = open_bin(s, b, words, kind);
   } else if (words * 8 <= WIDE_MAX) {
     size_t class = 0;
@@ -230,7 +264,15 @@ PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
     // A rest must be too short for another cell.
     if (!b->pages && b->shared < SHARE_MOST)
       for (size_t k = class + 1; k < WIDE_CLASSES && js_page_words[k] < 2 * words; k++)
-        if (share_run(s, b, bins(s) + KINDS * SMALL_SIZES + k, 0)) return 1;
+        if (next_run(b - class + k)) {
+          // The whole cell, so that no bin has the rest of it.
+          struct bin *from = b - class + k;
+          size_t cell = from->cursor, size = js_page_words[k] * 8, i = (cell - BASE(s)) >> PAGE_BITS;
+          from->cursor += size;
+          b->shared += (size + 1023) / 1024;
+          ((uint8_t *)&pool_rows(s)[i])[ROW_KINDS + (cell & (PAGE_BYTES - 1)) / size] = kind;
+          return cell;
+        }
     result = open_bin(s, b, words, kind);
   } else {
     struct row *rows = pool_rows(s);
@@ -251,6 +293,7 @@ PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
       if (count <= span[0] || first + count > span[1]) span[0] = count, span[1] = first + count;
     }
   }
+  check_runs(s);
   if (result && result != 2 && POOL_WORD(s, POOL_STATE) == POOL_RETRIED) POOL_WORD(s, POOL_STATE) = POOL_TIGHT;
   return result;
 }
@@ -301,6 +344,7 @@ static void free_run(struct row *row, size_t from, size_t count) {
 // Take the free runs back from the bins. Their pages come first when they open again.
 PAGE_CALL void js_page_close(ljs_script *s) {
   struct row *rows = pool_rows(s);
+  check_runs(s);
   for (struct bin *b = bins(s), *last = b + BIN_COUNT; b < last; b++) {
     b->shared = 0;
     if (!b->open) continue;
@@ -313,6 +357,7 @@ PAGE_CALL void js_page_close(ljs_script *s) {
       size_t cells = (end - from) / 8 / p->words;
       if (cells) {
         free_run(rows + i, (from - start) / 8 / p->words, cells);
+        for (size_t c = (from - start) / 8 / p->words, n = c + cells; CHECKED && c < n; c++) rows[i].words[c / 64].mark &= ~((uint64_t)1 << (c & 63));
         USED(s) -= cells * p->words * 8;
         left = 1;
       }

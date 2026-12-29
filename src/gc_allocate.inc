@@ -23,6 +23,27 @@ Lpage_class:
 // Clobbers: B, D, x15 to x17 on ARM64
 // Preserves: A, E, F, G, H, T, P, K, J, S, R
 Lreserve:
+#ifdef LJS_CHECK_HEAP
+  entry
+  keep(A,E)
+  keep(F,G)
+  keep(H,T)
+  keep(B,D)
+  invoke(Lreserve_cell)
+  take(B,D)
+  keep(C,D)
+  mov D,B
+  mov B,C
+  mov C,D
+  mov A,S
+  system(js_page_give)
+  take(C,D)
+  take(H,T)
+  take(F,G)
+  take(A,E)
+  leave
+#endif
+Lreserve_cell:
 #ifdef __aarch64__
   ldr C,[S,HEAP]
   ldr x16,[S,POOL_AT]
@@ -207,7 +228,7 @@ Lreserve_wide:
 
 Lreserve_least:
   imm(B,SMALL_MIN)
-  jump Lreserve
+  jump Lreserve_cell
 
 // The bin has no free run, or the cell needs pages of its own.
 // In: B and D as for Lreserve
@@ -260,7 +281,7 @@ Lpool_refill:
 #else
   pop R
 #endif
-  jump Lreserve
+  jump Lreserve_cell
 2:
   cmp A,2
   eq 4f
