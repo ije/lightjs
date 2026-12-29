@@ -26,6 +26,7 @@ Lstring_length:
   if_rope A,2f
   entry
   untag A
+  ld(B,A,STR_COUNTS)
   invoke(Ltext_audit)
 #ifdef __aarch64__
   take(R,x30)

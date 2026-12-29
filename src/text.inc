@@ -508,7 +508,7 @@ Lkey_value:
   leave
 
 #ifdef LJS_TEXT_CHECK
-// Trap if the counts of the flat text A are wrong. Preserves all registers.
+// Trap if B is not the counts of the text A. Preserves all registers.
 Ltext_audit:
 #ifdef __aarch64__
   stp q0,q1,[sp,-80]!
@@ -527,8 +527,10 @@ Ltext_audit:
   keep(A,B)
   keep(C,D)
   keep(E,F)
-  ld(R,A,STR_COUNTS)
-  invoke(Ltext_measure)
+  mov R,B
+  shlq(B,32)
+  shrq(B,32)
+  invoke(Ltext_counts)
   cmp B,R
   eq 1f
 #ifdef __aarch64__
@@ -567,12 +569,10 @@ Ltext_span:
 #ifdef __aarch64__
   tbnz A,47,1f
   and A,A,0xffffffffffff
-#ifdef LJS_TEXT_CHECK
-  keep(A,x30)
-  bl Ltext_audit
-  take(A,x30)
-#endif
   ldur B,[A,STR_COUNTS]
+#ifdef LJS_TEXT_CHECK
+  b Ltext_audited
+#endif
   ret
 1:
   and A,A,0x7fffffffffff
@@ -581,15 +581,21 @@ Ltext_span:
   cbz x16,Ltext_flatten
   forget_span B
   mov A,x16
+#ifdef LJS_TEXT_CHECK
+Ltext_audited:
+  keep(A,x30)
+  bl Ltext_audit
+  take(A,x30)
+#endif
   ret
 #else
   bt A,47
   jc 1f
   untag A
+  mov B,[A+STR_COUNTS]
 #ifdef LJS_TEXT_CHECK
   call Ltext_audit
 #endif
-  mov B,[A+STR_COUNTS]
   ret
 1:
   rope_node A
@@ -598,6 +604,9 @@ Ltext_span:
   mov B,[A+STR_COUNTS]
   forget_span B
   mov A,[A+STR_DATA]
+#ifdef LJS_TEXT_CHECK
+  call Ltext_audit
+#endif
   ret
 #endif
 
