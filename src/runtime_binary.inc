@@ -89,21 +89,35 @@ Ljoin_pair:
   leave
 #endif
 Lcoerce_remainder:
-#ifdef __aarch64__
   cmp R,InOp
   ne 1f
-  own_key A,B,1f
-  cbnz D,Lreturn_true
-  // Go on with a plain prototype.
-  ldr C,[C,PROTO]
-  eor D,C,OBJECT_TAG
-  sub E,D,S
-  cmp E,SCRIPT_SIZE
-  hs 1f
-  ldr E,[D,OBJ_KIND]
-  cbz E,Lhas_property_chain
-1:
+  imm(D,StrTag)
+  xorq(D,B)
+  mov E,D
+  shrq(E,47)
+  jnz(E,1f)
+  imm(E,ArrTag)
+  cmp A,E
+  lo 1f
+#ifdef __aarch64__
+  mov T,B
+  mov B,D
+  bl Lproperty_place
+  mov B,T
+  ne 1f
+  cbz x16,Lreturn_false
+#else
+  keep(A,B)
+  mov C,A
+  mov B,D
+  call Lproperty_place
+  take(A,B)
+  jne 1f
+  test D,D
+  jz Lreturn_false
 #endif
+  jump Lreturn_true
+1:
   // Two strings need no primitive conversion for equality or ordering.
   mov G,R
   minus(G,Equal)
