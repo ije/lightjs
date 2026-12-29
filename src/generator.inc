@@ -287,9 +287,9 @@ Lgenerator_step:
   cmp D,5
   eq 3f
   cmp C,NativeReturn
-  eq 2f
+  eq Lgenerator_fast_return
   cmp C,NativeThrow
-  eq Lthrow_iterator_throw
+  eq Lgenerator_fast_throw
   invoke(Literation_next)
   cmp B,0
   ne 1f
@@ -299,6 +299,16 @@ Lgenerator_step:
 2:
   imm(B,3)
   leave
+// The iterator of an array or a string has no throw, and a return only if a prototype got one.
+Lgenerator_fast_throw:
+  invoke(Literation_close)
+  jump Lthrow_iterator_throw
+Lgenerator_fast_return:
+  keep(A,C)
+  invoke(Literation_return)
+  jnz(B,Lgenerator_forwarded)
+  take(A,C)
+  jump 2b
 3:
   mov R,B
   keep(A,C)
@@ -392,6 +402,7 @@ Lgenerator_step:
   imm(B,4)
   leave
 1:
+Lgenerator_forwarded:
   invoke(Lis_object)
   lo Lthrow_iterator_result
   mov R,A
