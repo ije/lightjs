@@ -95,7 +95,7 @@ region checks, exits and representation choices.
   built-ins and their callbacks, `flow_super` for classes, and `Lflow_exit`
   for the way back to the interpreter. `Lflow_count` retires code whose
   guesses fail too often.
-- On x64, `Lfield_other` and `Ladd_other` share learned layouts between sites.
+- On x64, `Lfield_other` and `Ladd_other` read the shared caches of `object_cache` when a site misses.
 - `fuse.inc` copies the constructors of a class and its parents into one function
   after `FUSE_COUNT` constructions. `gen_super` compiles `super()` and
   the fields of classes that can't be fused. See `Lunfuse` for a new parent.
@@ -104,6 +104,12 @@ region checks, exits and representation choices.
 
 - Reads follow `runtime_index` → `object_lookup`. `Lfind_own` normalizes keys,
   `Lscan_own` searches one object and `Lfind_property` walks prototypes.
+- Sites share two caches. The rows of `Lshape_find` tell where a layout keeps a field (`FIELD_*`), and
+  `ADD_CACHE_OFFSET` has the next layout for an added one. Layouts and compiled names never move or die, so these
+  rows stay. `Lproperty_place` in `object_place` tells where a receiver gets a name from, also when no
+  object has it (`PLACE_*`). Such a row holds the first two words of each object up to the holder. What these
+  don't notice, like a deleted property, moves `PROPERTY_EPOCH`, but only if a row can depend on the object
+  (`Lplace_changed`). After a mark, `Lplace_forget` drops the rows with dead cells and keeps the others.
 - The weak tables below `MEMBER_TABLE` start with few rows. A lookup that replaces a row of the same
   epoch counts it (`cache_conflict`, `cache_replace`), and enough of them double the mask in the realm.
   `ljs_gc` empties the tables (`collect` in `embed.c`).

@@ -180,6 +180,14 @@ Lchain_place:
 // Out: ZF = 1 and A = value, or ZF = 0
 // Clobbers: D-H, T
 // Preserves: B, C, P, K, J, S, R. A on a miss.
+// Lplace_read takes a raw name that never changes.
+Lplace_read:
+  push C
+  push B
+  push A
+  mov C,B
+  mov B,A
+  jmp 2f
 Lplace_load:
   push C
   push B

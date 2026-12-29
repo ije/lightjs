@@ -61,9 +61,12 @@ Lproxy_op:
   byte(c,D,0)
   addr(A,Lreflect_names)
   plus(A,C)
+  invoke(Lplace_read)
+  eq 11f
   key_value A
   imm(C,At)
   invoke(Lbinary)
+11:
   imm(B,Tag)
   mov D,A
   minus(D,B)

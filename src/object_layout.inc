@@ -301,11 +301,7 @@ Lshape_find:
   st(E,F,FIELD_AT)
   leave
 3:
-  // The strings of one character stay too.
-  native_address E,Lbyte_strings
-  mov F,B
-  minus(F,E)
-  cmp F,CHAR_BYTES
+  engine_name B,E,F
   lo 4b
 Lshape_find_keys:
   mov H,D

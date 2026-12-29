@@ -35,17 +35,8 @@
   lo 971f
 972:
 #endif
-  native_address \tmp,Lbyte_strings
-  mov \tmp2,\key
-  minus(\tmp2,\tmp)
-  cmp \tmp2,CHAR_BYTES
+  engine_name \key,\tmp,\tmp2
   lo 971f
-#ifdef __aarch64__
-  adr \tmp,Lindex_names
-  sub \tmp2,\key,\tmp
-  cmp \tmp2,SMALL_INDEX_COUNT*4
-  lo 971f
-#endif
   // Eval code has its own names.
   ld(\tmp,S,SITE_KEY)
   cmp \key,\tmp

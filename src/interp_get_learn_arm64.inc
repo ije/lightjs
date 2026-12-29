@@ -535,6 +535,10 @@ Linterp_get_learn_dictionary:
   cmp w12,OP_GetNamedStr
   b.NE Linterp_get_learn_done
 33:
+  // A site has no form for a proxy, since each read runs a trap.
+  far_addr x14,Lproxy_marker
+  cmp x3,x14
+  b.EQ Linterp_get_learn_done
   str x9,[sp,88]
   cmp x3,TypedMarker
   b.NE 330f

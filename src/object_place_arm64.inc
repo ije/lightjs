@@ -244,6 +244,12 @@ Lplace_unknown:
 // Out: EQ with A = value, or NE
 // Clobbers: x9-x17 and flags
 // Preserves: B and all others. A on a miss.
+// Lplace_read takes a raw name that never changes.
+Lplace_read:
+  stp A,B,[sp,-32]!
+  str x30,[sp,16]
+  mov x9,A
+  b 2f
 Lplace_load:
   stp A,B,[sp,-32]!
   str x30,[sp,16]

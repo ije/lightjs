@@ -7,6 +7,17 @@
 #endif
 .endm
 
+// LO if raw KEY is a name in the engine itself, which never changes.
+.macro engine_name key,tmp,tmp2
+  native_address \tmp,Lengine_start
+  mov \tmp2,\key
+  minus(\tmp2,\tmp)
+  native_address \tmp,Lengine_end
+  minus(\tmp,\key)
+  plus(\tmp,\tmp2)
+  cmp \tmp2,\tmp
+.endm
+
 // Set ROW to the row of raw KEY and LAYOUT. The table exists.
 .macro field_row row,key,layout,tmp
 #ifdef __aarch64__

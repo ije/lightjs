@@ -177,7 +177,7 @@ Lget_keyed:
   bl Lproperty_place
   mov B,A
   mov A,R
-  ne 7f
+  ne 73f
   mov C,A
   mov A,JS_TAG
   cbz x16,71f
@@ -188,6 +188,8 @@ Lget_keyed:
   leave
 72:
   mov A,C
+73:
+  if_proxy B,C,D,Lproxy_index
 7:
 #else
   mov D,A
@@ -204,7 +206,7 @@ Lget_keyed:
   call Lproperty_place
   mov B,C
   mov A,R
-  jne 7f
+  jne 73f
   test cl,PLACE_ACCESSOR
   jnz 7f
   mov A,Tag
@@ -213,6 +215,8 @@ Lget_keyed:
   and D,-8
   mov A,[D]
   jmp Lreturn_value
+73:
+  if_proxy B,C,D,Lproxy_index
 7:
 #endif
   rope_test A,C
