@@ -23,7 +23,7 @@
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool.
 #define GC_SHARE 48
-#define GC_MIN_BUDGET 0x1000000
+#define GC_MIN_BUDGET 0x1800000
 #define GC_FIRST_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
