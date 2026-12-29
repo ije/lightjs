@@ -26,6 +26,9 @@ struct bin {
 _Static_assert(sizeof(struct bin) == BIN_BYTES && offsetof(struct bin, end) == BIN_END &&
   offsetof(struct bin, next) == BIN_NEXT && offsetof(struct bin, pages) == BIN_PAGES && BIN_COUNT < 256, "bin layout");
 
+// Pages to clear at once.
+#define CLEAR_PAGES 4
+
 #define BASE(s) POOL_WORD(s, POOL_START)
 #define FRESH(s) POOL_WORD(s, POOL_FRESH)
 #define USED(s) POOL_WORD(s, POOL_USED)
@@ -43,6 +46,7 @@ static uint64_t bits_below(size_t n) {
 }
 
 #ifdef LJS_CHECK_HEAP
+#define CHECKED 1
 // Collect often, and break the dead cells so that their users fail.
 #define FULL(s) (USED(s) >= 0x40000)
 static void check_page(ljs_script *s, struct row *rows, size_t i) {
@@ -59,6 +63,7 @@ static void check_page(ljs_script *s, struct row *rows, size_t i) {
   }
 }
 #else
+#define CHECKED 0
 #define FULL(s) (USED(s) >= POOL_WORD(s, POOL_BUDGET))
 #endif
 
@@ -91,13 +96,23 @@ static void clear(void *start, size_t bytes, int kind) {
 #endif
 }
 
+// Clear page I and the free pages after it. This is much faster for a long piece.
+static void clear_pages(ljs_script *s, size_t i) {
+  struct row *rows = pool_rows(s);
+  size_t end = i, last = page_count(s) - i < CLEAR_PAGES ? page_count(s) : i + CLEAR_PAGES;
+  for (; end < last && !*(uint64_t *)page_at(rows, end) && page_at(rows, end)->memory == MEMORY_OLD; end++)
+    page_at(rows, end)->memory = MEMORY_CLEAR;
+  memset((char *)BASE(s) + (i << PAGE_BITS), 0, (end - i) << PAGE_BITS);
+}
+
 // Take these pages for cells of KIND.
 static char *take_pages(ljs_script *s, size_t first, size_t count, int kind) {
   struct row *rows = pool_rows(s);
   char *start = (char *)BASE(s) + (first << PAGE_BITS);
   for (size_t i = 0; i < count; i++) {
     struct page *p = page_at(rows, first + i);
-    if (p->dirty) clear(start + (i << PAGE_BITS), PAGE_BYTES, kind);
+    if (CHECKED) clear(start + (i << PAGE_BITS), PAGE_BYTES, kind);
+    else if (p->memory == MEMORY_OLD && !(kind & 1 << KIND_LEAF_BIT)) clear_pages(s, first + i);
     *p = (struct page){0};
     // The kinds of a mixed page can still be there.
     rows[first + i] = (struct row){0};
@@ -165,7 +180,8 @@ PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
   }
   size_t first = find_pages(s, count);
   if (first == POOL_PAGES) return 2;
-  if (FULL(s)) return 0;
+  // The budget limits new memory. Pages that are free but not given back are used first.
+  if (FULL(s) && (CHECKED || count > 1 || !page_at(rows, first)->memory)) return 0;
   char *start = take_pages(s, first, count, b && words * 8 > SMALL_MAX ? 0 : kind);
   if (count == 1) POOL_WORD(s, POOL_HOLE) = first + 1;
   struct page *p = page_at(rows, first);
@@ -210,7 +226,7 @@ PAGE_CALL size_t js_page_resize(ljs_script *s, uintptr_t cell, size_t bytes) {
     take_pages(s, from, to - from, p->kind);
     for (size_t k = from; k < to; k++) *page_at(rows, k) = (struct page){.state = STATE_TAIL, .link = i};
   }
-  for (size_t k = to; k < from; k++) *page_at(rows, k) = (struct page){.dirty = 1};
+  for (size_t k = to; k < from; k++) *page_at(rows, k) = (struct page){.memory = MEMORY_OLD};
   if (to < from) {
     if (POOL_WORD(s, POOL_HOLE) > to) POOL_WORD(s, POOL_HOLE) = to;
     POOL_WORD(s, POOL_SPAN) = 0;
@@ -308,7 +324,7 @@ PAGE_CALL size_t js_page_sweep(ljs_script *s) {
       }
     }
     if (hole == count) hole = i;
-    for (size_t k = 0; k < pages; k++) *page_at(rows, i + k) = (struct page){.dirty = 1};
+    for (size_t k = 0; k < pages; k++) *page_at(rows, i + k) = (struct page){.memory = MEMORY_OLD};
     i += pages - 1;
   }
   for (size_t i = 0; i < BIN_COUNT; i++) *tails[i] = 0;
@@ -354,14 +370,14 @@ PAGE_CALL void js_page_trim(ljs_script *s, size_t keep) {
       last = end;
       continue;
     }
-    if (!p->dirty) continue;
+    if (!p->memory) continue;
     if (keep >= PAGE_BYTES) {
       keep -= PAGE_BYTES;
       last = end;
       continue;
     }
-    for (; end < count && !*(uint64_t *)page_at(rows, end) && page_at(rows, end)->dirty; end++) page_at(rows, end)->dirty = 0;
-    p->dirty = 0;
+    for (; end < count && !*(uint64_t *)page_at(rows, end) && page_at(rows, end)->memory; end++) page_at(rows, end)->memory = 0;
+    p->memory = 0;
     js_release_pages(s, start + (i << PAGE_BITS), start + (end << PAGE_BITS));
   }
   FRESH(s) = (uintptr_t)start + (last << PAGE_BITS);

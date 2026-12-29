@@ -7,6 +7,9 @@
 
 #define POOL_WORD(s, field) *(uintptr_t *)((char *)(s) + (field))
 
+// The memory of a free page. Without any it is clear, too.
+enum { MEMORY_NONE, MEMORY_OLD, MEMORY_CLEAR };
+
 // The record of a pool page. Free pages have only zeros in the first word.
 struct page {
   uint32_t recip;  // 2^32 / size, rounded up. 0 for a page with one cell
@@ -15,7 +18,7 @@ struct page {
   uint8_t state;   // STATE_*
   uint32_t link;   // PAGE_LINK
   uint8_t bin;
-  uint8_t dirty;   // a free page that is not clear
+  uint8_t memory;  // MEMORY_*
   uint16_t unused;
 };
 
