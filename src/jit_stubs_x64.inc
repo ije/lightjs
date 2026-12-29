@@ -391,18 +391,23 @@ Lfield_other:
   cmp A,A
 1:
   ret
+3:
+  call Lproperty_place
+  je 4b
+  ret
 9:
   test SP,SP
   ret
 
-// The length of a string for GetArrayLength. Out: R = result.
+// The length of a string or an array with a list for GetArrayLength. Out: R = result.
 Ljit_text_length:
   movsx T,word ptr [J+2]
   mov A,[K+T*8]
   mov T,A
   shr T,48
-  cmp edi,(StrTag>>48)&65535
-  jne 1f
+  sub edi,(StrTag>>48)&65535
+  cmp edi,(ArrTag-StrTag)>>48
+  ja 1f
   call Linterp_text_length
   mov R,A
   ret

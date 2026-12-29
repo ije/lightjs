@@ -419,9 +419,7 @@ Linterp_op_GetArrayLength:
   sub T,S
   cmp T,SCRIPT_SIZE
   jae 1f
-  cmp qword ptr [C+24],0
-  jne Linterp_get_named
-  mov R,[C]
+  array_length R,C,T
   to_double R
   add J,IC_GET
   jmp Linterp_dispatch
@@ -646,8 +644,7 @@ Linterp_learn_nonobject:
   sub C,S
   cmp C,SCRIPT_SIZE
   jae Linterp_learn_primitive
-  cmp qword ptr [S+C+24],0
-  jne Linterp_get_named
+  mov D,[S+C+ARR_BACKING]
   movzx eax,word ptr [J+2]
   mov B,[K+FRAME_CONSTS]
   mov B,[B+A*8]
@@ -665,6 +662,8 @@ Linterp_learn_nonobject:
   mov word ptr [J-2],OP_GetArrayLength
   jmp Linterp_op_GetArrayLength
 2:
+  test D,D
+  jnz Linterp_get_named
   // Learn from this lookup. Alternating names can overwrite the
   // shared read cache between visits to the same bytecode.
   interp_reg B
