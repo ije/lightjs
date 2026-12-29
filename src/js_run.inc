@@ -100,7 +100,7 @@ Lrun_script:
   st(A,S,POOL_AT)
   mark_ticks A
   st(A,S,GC_CLOCK)
-  imm(A,GC_MIN_BUDGET)
+  imm(A,GC_LEAST_GROWTH)
   st(A,S,POOL_BUDGET)
   imm(A,0)
   st(A,S,POOL_USED)

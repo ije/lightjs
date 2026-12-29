@@ -152,7 +152,8 @@ region checks, exits and representation choices.
   cells of a page with wider cells, so a small realm needs few pages. The runs of a bin are whole cells of one page:
   `check_runs` tests this in the check build.
 - The next mark depends on the bytes of the cells opened since the last one (`POOL_USED`), also in pages with
-  memory. `js_gc_budget` allows more to a script that allocates fast. Host memory (`ljs_charge`) counts as cells. The free space that survivors leave in their pages is about as large.
+  memory. `js_gc_budget` allows more to a script that allocates fast or fills many RegExp rows again. Host memory
+  (`ljs_charge`) counts as cells. The free space that survivors leave in their pages is about as large.
 - `pages.c` handles whole pages: open, close, sweep and return them. What happens for each cell is in
   assembly. Marking follows `gc_mark` (roots) → `gc_drain` (references) → `js_page_sweep`. `mark_cell` in
   `gc_cells` finds the cell of an address, also from the inside. Weak containers get a record (`POOL_WAIT`) only for

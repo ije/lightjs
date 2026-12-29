@@ -14,16 +14,17 @@
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
 // Mark again after the script opened cells of half the live size, plus what it opens in GC_SHARE
-// times the time of a mark. That part is from GC_LEAST_GROWTH to GC_GROWTH bytes. All of it is at
-// most four times the live size, but at least GC_MIN_BUDGET. Charged host memory counts as cells.
+// times the time of a mark. That part is from GC_LEAST_GROWTH, as for the first mark, to GC_GROWTH
+// bytes. Charged host memory counts as cells. The time includes GC_ROW_TIME ns for each row of the
+// RegExp results, which a mark drops and the script fills again.
 // The scattered survivors keep about as much free space in their pages, so this also decides
 // the size of the pool.
 // Mark a full pool for each request that does not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool.
 #define GC_SHARE 48
+#define GC_ROW_TIME 75
 #define GC_LEAST_GROWTH 0x1000000
-#define GC_MIN_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
 #ifdef LJS_CHECK_HEAP

@@ -2243,7 +2243,7 @@ static void charges(void) {
     used[i] = ljs_heap_bytes(s);
   }
   // The check build marks at each 256 KB.
-  if (used[0] > 0x100000) CHECK(used[0] < 0x2200000 && used[1] > 0x2200000 && used[2] < 0x2200000);
+  if (used[0] > 0x100000) CHECK(used[0] < 0x1800000 && used[1] > 0x1800000 && used[2] < 0x1800000);
   ljs_free(s);
 }
 

@@ -1390,13 +1390,18 @@ static void realm_blocks(struct realm_trace *t, ljs_script *s) {
 #define REALM_CALL ENGINE_ABI __attribute__((visibility("hidden")))
 #endif
 
+#ifdef __x86_64__
+#define TICKS_PER_NS 3
+#else
+#define TICKS_PER_NS (__builtin_arm_rsr64("cntfrq_el0") / 1e9)
+#endif
+
 // The budget until the next mark, see GC_SHARE. PAUSE is the time of the last one.
 REALM_CALL size_t js_gc_budget(ljs_script *s, uint64_t pause) {
   size_t live = REALM_WORD(s, POOL_LIVE) + REALM_WORD(s, POOL_CHARGED);
-  double work = (double)REALM_WORD(s, GC_OPENED) * pause / (REALM_WORD(s, GC_TICKS) + 1) * GC_SHARE;
-  size_t budget = live / 2 + (work < GC_LEAST_GROWTH ? GC_LEAST_GROWTH : work < GC_GROWTH ? (size_t)work : GC_GROWTH);
-  if (budget > live * 4) budget = live * 4;
-  return budget < GC_MIN_BUDGET ? GC_MIN_BUDGET : budget;
+  double cost = pause + (REALM_WORD(s, REGEXP_MASK) + 1) * GC_ROW_TIME * TICKS_PER_NS;
+  double work = REALM_WORD(s, GC_OPENED) * cost / (REALM_WORD(s, GC_TICKS) + 1) * GC_SHARE;
+  return live / 2 + (work < GC_LEAST_GROWTH ? GC_LEAST_GROWTH : work < GC_GROWTH ? (size_t)work : GC_GROWTH);
 }
 
 #ifdef __x86_64__
