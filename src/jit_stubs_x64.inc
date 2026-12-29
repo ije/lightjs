@@ -232,8 +232,14 @@ Ljit_set_field:
   sub T,S
   cmp T,SCRIPT_SIZE
   jae Ljit_step
-  share_step Ljit_step
   mov D,[C+OBJ_KIND]
+  // The interpreter calls the setter that the site has cached.
+  cmp dword ptr [B+4],0
+  jns 1f
+  cmp D,[B+8]
+  je Ljit_step
+1:
+  share_step Ljit_step
   test D,D
   jz Ljit_set_dictionary
   // A frozen field cannot change.
@@ -248,9 +254,14 @@ Ljit_set_field:
   movzx eax,word ptr [B+2]
   mov B,[F+A*8]
   untag_key B
-  call Lshape_find
+  // One row serves all properties of a layout with attributes.
+  call Llayout_find
   test E,E
   jz 3f
+  mov T,[D]
+  cmp byte ptr [T],ATTR_NAME
+  je 4f
+2:
   and E,-8
   mov [C+E],R
   ret
@@ -258,6 +269,15 @@ Ljit_set_field:
   call Ladd_other
   jne Ljit_step
   ret
+4:
+  // A field definition also sets the attributes.
+  cmp dword ptr [J+IC_SET-6],FIELD_STORE
+  je Ljit_step
+  mov T,[T+ATTR_FLAGS]
+  and T,ACCESSOR+WRITABLE
+  cmp T,WRITABLE
+  je 2b
+  jmp Ljit_step
 // Change plain data that an object has in its list.
 // In: B = operands of the site, C = raw object with kind 0, R = value
 Ljit_set_dictionary:

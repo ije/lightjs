@@ -204,10 +204,13 @@ Lflow_exit:
   mov [T+112],P
   mov ecx,[B+EF_CALL]
   add D,S
-  // A getter returns behind its read.
+  // An accessor returns behind its read or store.
   lea A,[D+FLOW_CALL_SIZE]
   lea C,[D+IC_GET+2]
   cmp word ptr [D],OP_GetNamed
+  cmove A,C
+  lea C,[D+IC_SET+2]
+  cmp word ptr [D],OP_SetNamed
   cmove A,C
   mov [T+120],A
   mov [T+128],K

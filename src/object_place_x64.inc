@@ -64,6 +64,8 @@ Lproperty_place:
   mov D,[E+PROTO]
   jmp Lchain_place
 3:
+  cmp F,ATTR_KIND
+  je Lattr_place
   test D,D
   jnz 31f
   cmp qword ptr [E+OBJ_HEAD],0
@@ -147,6 +149,35 @@ Lproperty_place:
 Lplace_unknown:
   test SP,SP
   ret
+
+// The same for E = raw object with D = the kind of a layout with attributes.
+Lattr_place:
+  push E
+  call Llayout_find
+  mov G,D
+  mov D,E
+  pop E
+  test G,G
+  jz 3f
+  and D,-8
+  add D,E
+  mov G,[G]
+  cmp byte ptr [G],ATTR_NAME
+  jne 2f
+  mov G,[G+ATTR_FLAGS]
+  test G,ACCESSOR
+  jnz 1f
+  test G,WRITABLE
+  jnz 2f
+  or D,PLACE_FIXED
+  jmp 2f
+1:
+  or D,PLACE_ACCESSOR
+2:
+  cmp A,A
+  ret
+3:
+  mov D,[E+PROTO]
 
 // The same for the objects from D = tagged prototype on.
 Lchain_place:

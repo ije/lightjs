@@ -14,19 +14,20 @@ const makes = ['{x: i, y: 2}', '{y: 2, x: i}', '{x: i, y: 2, z: 3}', '{a: 1, x: 
 // More of them than a layout has inline.
 const fields = Array.from({ length: 66 }, (_, i) => 'f' + i)
 
-// Hot loops over one to four layouts whose accessors differ. Then objects get another
+// Hot loops over one to eight layouts whose accessors and attributes differ. Then objects get another
 // accessor, lose it, hold data instead, freeze, or a new layout comes to the site.
 function accessors(r) {
   const step = r.pick([300, 3000]), size = r.pick([1, 4, 12, 40])
   const get = () => r.pick(['return this.v', 'return this.v + 1', 'return i', 'return this.w | 0', 'if (this.v < 0) return -1; return this.v', 'return hits++ & 1', `if (hits++ === ${step}) throw new RangeError('get'); return 2`, 'return this.v * 1.5', "return 's' + this.w"])
   const set = () => r.pick(['this.v = v', 'this.w = v', 'this.v = v; hits++', 'if (v & 1) return; this.v = v', 'i = v', `if (v === ${step >> 1}) throw new RangeError('set'); this.v = v`, 'this.v = v * 0.5'])
   const pair = () => r.pick([`get x() { ${get()} }, set x(v) { ${set()} }`, `get x() { ${get()} }, set x(v) { ${set()} }`, `get x() { ${get()} }`, `set x(v) { ${set()} }`])
+  const hidden = () => r.pick(['', ', writable: true', ', writable: true, configurable: true', ', enumerable: true'])
   const layout = () => r.any(
     () => `{v: i, w: 1, ${pair()}}`, () => `{w: 2, ${pair()}, v: i}`, () => `{${pair()}, a: 1, v: i, w: 3}`,
     () => `{v: i, x: 1, w: 4}`,
     () => `Object.freeze({v: i, w: 5, ${pair()}})`,
-    () => `new K${r.int(2)}(i)`,
-    () => `new L${r.int(2)}(i)`,
+    () => `new K${r.int(4)}(i)`,
+    () => `new ${r.pick(['L0', 'L1', 'M', 'M', 'N'])}(i)`,
     () => `Object.defineProperty({v: i, w: 6}, 'x', {${pair()}, configurable: true})`)
   const change = () => r.any(
     () => `Object.defineProperty(o, 'x', {${pair()}, configurable: true})`,
@@ -34,16 +35,25 @@ function accessors(r) {
     () => 'delete o.x', () => 'delete o.v', () => 'Object.freeze(o)', () => 'o.more = 1',
     () => `Object.setPrototypeOf(o, {${pair()}})`,
     () => `os[j] = ((i) => (${layout()}))(j)`,
-    () => `Object.defineProperty(L${r.int(2)}.prototype, 'x', {${pair()}, configurable: true})`)
+    () => `Object.defineProperty(${r.pick(['L0', 'L1', 'M', 'N'])}.prototype, 'x', {${pair()}, configurable: true})`,
+    () => `Object.defineProperty(${r.pick(['L0', 'M', 'N'])}.prototype, 'x', {value: 8${r.pick(['', ', writable: true'])}, configurable: true})`,
+    () => `delete ${r.pick(['L0', 'M', 'N'])}.prototype.x`, () => `Object.freeze(${r.pick(['L0', 'M', 'N'])}.prototype)`,
+    () => `Object.setPrototypeOf(M.prototype, ${r.pick(['L1', 'N'])}.prototype)`)
   const use = r.pick(['s = s + o.x | 0', 's += o.x', 's = s + (o.x | 0) + (o.v | 0) | 0', 'o.x = j', 'o.x = j; s = s + (o.v | 0) | 0', 'o.x = j; s = s + (o.x | 0) | 0', 'o.x += 1', 't = o.x = j; s += t', 's += o.x; s += o.w', 'if (j & 1) o.x = j; else s = s + (o.x | 0) | 0',
+    // Setters that call others, and objects that inherit one or get the property
+    'o.x = j; o.x = o.w', 'for (let k = 0; k < 2; k++) o.x = k', 'const n = new N(j); n.x = j; s = s + (n.x | 0) + (n.v | 0) | 0', 'const n = new M(j); n.x = o.x = j; s = s + (n.v | 0) | 0',
     // The literal is compiled before it makes an object.
     `if (j > m - ${r.pick([5, 200])}) { const i = j; const n = ${layout()}; n.k = 1; n.l = 2; os[j % os.length] = n } s = s + (o.x | 0) | 0`])
   return `let hits = 0;
 class K0 { constructor(i) { this.v = i; this.w = 1; Object.defineProperty(this, 'x', {${pair()}, configurable: true}) } }
 class K1 { constructor(i) { this.w = i; Object.defineProperty(this, 'x', {${pair()}, enumerable: true}); this.v = i } }
+class K2 { constructor(i) { this.a = 1; Object.defineProperty(this, 'x', {value: i${hidden()}}); this.v = i } }
+class K3 { constructor(i) { this.v = i; Object.defineProperty(this, 'x', {value: 2${hidden()}}); this.w = 3 } }
 class L0 { constructor(i) { this.v = i; this.w = 1 } ${pair().replace(/},/, '}').replace(/return i\b|\bi = v/g, 'return 3')} }
 class L1 { constructor(i) { this.a = 1; this.v = i; this.w = 1 } ${pair().replace(/},/, '}').replace(/return i\b|\bi = v/g, 'return 4')} }
-const make = [${r.times(1 + r.int(4), () => `i => (${layout()})`).join(', ')}];
+class M extends L0 { constructor(i) { super(i); this.m = i } }
+class N { constructor(i) { this.v = i; this.w = 2 } }
+const make = [${r.times(r.pick([1, 2, 3, 4, 8]), () => `i => (${layout()})`).join(', ')}];
 const os = Array.from({length: ${size}}, (_, i) => make[i % make.length](i));
 const loop = ${r.pick(['m => { "use strict"; ', 'm => { '])}let s = 0, t = 0; for (let j = 0; j < m; j++) { const o = os[j % os.length]; ${use}; } return s };
 const run = m => { try { show(loop(m)) } catch (e) { show(e.name) } show(JSON.stringify(os), hits) };

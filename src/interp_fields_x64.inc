@@ -31,6 +31,9 @@
 // offset of the function in the object, 0, the last function and the epoch
 // follow. No fast path takes it.
 #define IC_OWN_GETTER  -7
+// A store calls a setter in the list of the object or of a prototype. The
+// operands are those of offset 0. No fast path takes it either.
+#define IC_LISTED_SETTER -8
 // Absent at a site: the receiver's kind, first descriptor and prototype,
 // the first descriptor of Object.prototype and the epoch. An insertion into
 // any prototype between them ends the epoch (WATCHED_PROTO).
@@ -478,6 +481,24 @@ Linterp_text_length:
   untag_key B
 .endm
 
+// End to fill the cache at J. The next collection clears a cache with the
+// properties of one object, which would keep that object alive.
+// Clobbers: all but D, P, K, J, S and R
+.macro cache_epoch
+  mov T,[S+MEMBER_EPOCH]
+  cmp T,[J+40]
+  je 980f
+  mov [J+40],T
+  cmp qword ptr [J+16],0
+  je 980f
+  keep(D,D)
+  mov B,J
+  mov A,S
+  system(js_cache_site)
+  take(D,D)
+980:
+.endm
+
 Linterp_learn_field:
   movsx T,word ptr [J]
   mov C,ObjTag
@@ -496,6 +517,9 @@ Linterp_learn_field:
   jbe Linterp_field_slow
 1:
   mov D,[C+8]
+  cmp dword ptr [J+4],IC_LISTED_SETTER
+  je Linterp_cached_setter
+Linterp_learn_kind:
   test D,D
   jz Linterp_dictionary
   cmp dword ptr [J+4],IC_OWN_GETTER
@@ -514,6 +538,8 @@ Linterp_learn_layout:
 31:
   cmp word ptr [J-2],OP_GetNamed
   je Linterp_prototype
+  call Linterp_chain_setter
+  jnz Linterp_learn_setter
   // Only shapes in this area have room for another field.
   mov D,[C+OBJ_KIND]
   untag D
@@ -603,6 +629,35 @@ Linterp_own_getter:
   mov T,[S+MEMBER_EPOCH]
   mov [J+40],T
   jmp 33b
+// The same for a store that has cached the property with a setter.
+Linterp_cached_setter:
+  cmp D,[J+8]
+  jne 5f
+  mov B,J
+  interp_descriptor 5f
+  test byte ptr [D+PROP_FLAGS],ACCESSOR
+  mov A,[D+PROP_SETTER]
+  jnz Linterp_call_setter
+5:
+  interp_key
+  mov D,[C+OBJ_KIND]
+  jmp Linterp_learn_kind
+// Cache the setter that an object inherits.
+// In: C = raw object, D = property of a watched prototype
+Linterp_learn_setter:
+  mov T,[C+PROTO]
+// The same with T = the prototype, or zero for an own property
+Linterp_learn_listed:
+  mov dword ptr [J+4],IC_LISTED_SETTER
+  mov A,[C+OBJ_KIND]
+  mov [J+8],A
+  mov A,[C+OBJ_HEAD]
+  mov [J+16],A
+  mov [J+24],T
+  mov [J+32],D
+  cache_epoch
+  mov A,[D+PROP_SETTER]
+  jmp Linterp_call_setter
 4:
   sub D,A
   add D,24
@@ -613,6 +668,8 @@ Linterp_own_getter:
   jne 1f
   cmp word ptr [J-2],OP_GetNamed
   je Linterp_prototype
+  call Linterp_chain_setter
+  jnz Linterp_learn_setter
   jmp Linterp_add_field
 1:
   // Instances of a class name their constructor and keep a list.
@@ -667,24 +724,6 @@ Linterp_learn_typed:
   jbe Linterp_field_slow
   jmp Linterp_dictionary
 
-// End to fill the cache at J. The next collection clears a cache with the
-// properties of one object, which would keep that object alive.
-// Clobbers: all but D, P, K, J, S and R
-.macro cache_epoch
-  mov T,[S+MEMBER_EPOCH]
-  cmp T,[J+40]
-  je 980f
-  mov [J+40],T
-  cmp qword ptr [J+16],0
-  je 980f
-  keep(D,D)
-  mov B,J
-  mov A,S
-  system(js_cache_site)
-  take(D,D)
-980:
-.endm
-
 // A store learns only an own property. The first write is generic. A field
 // definition also sets the attributes, so it stays generic.
 Linterp_own_descriptor:
@@ -693,9 +732,9 @@ Linterp_own_descriptor:
   call Lscan_prototype
   test D,D
   jz Linterp_set_named
+  xor T,T
   test byte ptr [D+PROP_FLAGS],ACCESSOR
-  mov A,[D+PROP_SETTER]
-  jnz Linterp_call_setter
+  jnz Linterp_learn_listed
   mov dword ptr [J+4],0
   mov qword ptr [J+8],0
   mov H,[C]
@@ -1084,6 +1123,23 @@ Linterp_learn_absent:
   mov R,Tag
   add J,IC_GET
   jmp Linterp_dispatch
+
+// Find an accessor that a store of a property to an object calls.
+// In: B = raw key, C = raw object without the property, J = operands of the store
+// Out: ZF = 0 and D = property of a watched prototype, or ZF = 1
+// Clobbers: A, D, E, F, G, H, T
+// Preserves: B, C, P, K, J, S, R
+Linterp_chain_setter:
+  cmp dword ptr [J+IC_SET-8],FIELD_STORE
+  je 1f
+  push C
+  call Linterp_watch_absent
+  pop C
+  test D,D
+  jz 1f
+  test byte ptr [D+PROP_FLAGS],ACCESSOR
+1:
+  ret
 
 // Watch the prototypes of an object without key B. EQ means that no object
 // above it has the key, and that a later insertion changes MEMBER_EPOCH or
@@ -1515,6 +1571,11 @@ Linterp_add_field:
   and A,ACCESSOR+WRITABLE
   cmp A,WRITABLE
   jne Linterp_dispatch
+1:
+  // The site no longer calls a setter.
+  cmp dword ptr [J-IC_SET+4],0
+  jns 1f
+  mov dword ptr [J-IC_SET+4],0
 1:
   mov [J-IC_SET+IC_ADD_FROM],F
   mov [J-IC_SET+IC_ADD_TO],G

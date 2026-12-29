@@ -203,6 +203,10 @@ Lflow_params:
   xor F,F
   cmp word ptr [K],OP_SuperForward
   je 1f
+  // A setter gets the value of the assignment.
+  mov F,FS_ACC
+  cmp word ptr [K],OP_SetNamed
+  je 1f
   flow_slot 2
   lea F,[A+1]
   jmp 1f

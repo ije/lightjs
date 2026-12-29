@@ -400,6 +400,8 @@ Lflow_get_own_accessor:
 Lflow_get_accessor:
   mov C,[D+PROP_VALUE]
 1:
+// Enter the getter or setter C of the access at K.
+Lflow_accessor_call:
   sub C,[S+JIT_AT_FUNCTION]
   cmp C,SCRIPT_SIZE
   jae Lflow_op_generic
@@ -416,8 +418,11 @@ Lflow_get_accessor:
   mov H,[A+FR_DESC]
   cmp dword ptr [K+6],IC_OWN_GETTER
   je 7f
+  cmp dword ptr [K+6],IC_LISTED_SETTER
+  je 32f
   cmp dword ptr [K+6],0
   jne 2f
+32:
   cmp qword ptr [K+26],0
   je 3f
   cmp qword ptr [K+18],0
@@ -464,7 +469,12 @@ Lflow_get_accessor:
   call Lflow_result
   mov [R+FT_B],A
   mov F,B
-  flow_mem FX_LOAD,F,RG_C,PROP_VALUE
+  mov G,PROP_VALUE
+  cmp word ptr [K],OP_SetNamed
+  jne Lflow_load_accessor
+  mov G,PROP_SETTER
+Lflow_load_accessor:
+  flow_mem FX_LOAD,F,RG_C,G
 Lflow_enter_getter:
   mov A,[R+FT_B]
   mov C,H
@@ -473,6 +483,8 @@ Lflow_enter_getter:
   mov D,[D+FR_DESC]
   movsx T,word ptr [K+2]
   mov eax,FS_THIS
+  cmp word ptr [K],OP_SetNamed
+  je 5f
   test T,T
   jz 5f
   mov D,[D+FNDESC_CONSTS]
@@ -487,7 +499,14 @@ Lflow_enter_getter:
   mov qword ptr [G+FR_KIND],FRAME_CALL
   mov qword ptr [G+FR_OBJECT],0
   mov qword ptr [G+FR_ARGC],0
+  cmp word ptr [K],OP_SetNamed
+  je 8f
   call Lflow_no_params
+  jmp 9f
+8:
+  inc qword ptr [G+FR_ARGC]
+  call Lflow_params
+9:
   call Lflow_push
   jmp Lflow_next
 
@@ -603,10 +622,40 @@ Lflow_get_chain:
   call Lflow_fresh
   jmp Lflow_get_slot
 
+// Enter a small setter. After an exit in it, the interpreter would take its
+// result for the value of the assignment, so nothing may use that.
+// In: A = 1 if a guess failed here
+Lflow_set_accessor:
+  mov D,[R+FL_FRAME]
+  mov C,K
+  sub C,[D+FR_CODE]
+  shl C,2
+  add C,[D+FR_LIVE]
+  mov C,[C+(IC_SET+2)*4]
+  bt C,FS_ACC
+  jc Lflow_op_generic
+  mov T,[K+42]
+  cmp T,[S+MEMBER_EPOCH]
+  jne Lflow_op_generic
+  mov C,[K+34]
+  cmp dword ptr [K+6],IC_OWN_GETTER
+  je Lflow_accessor_call
+  test A,A
+  jnz Lflow_op_generic
+  test byte ptr [C+PROP_FLAGS],ACCESSOR
+  jz Lflow_op_generic
+  mov C,[C+PROP_SETTER]
+  jmp Lflow_accessor_call
+
 Lflow_op_set:
   call Lflow_nospec
   test D,D
   jnz Lflow_op_generic
+  mov edx,[K+6]
+  cmp edx,IC_OWN_GETTER
+  je Lflow_set_accessor
+  cmp edx,IC_LISTED_SETTER
+  je Lflow_set_accessor
   test A,A
   jnz Lflow_field_ways
   flow_slot 2

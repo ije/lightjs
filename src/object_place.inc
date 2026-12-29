@@ -12,7 +12,8 @@
 // Lplace_forget drops the rows whose cells died in a collection.
 //
 // A key that starts with a digit has PLACE_NONE. So has a chain with an object
-// that has a layout with attributes, until Lchain_expand gives it descriptors.
+// that has a layout with attributes, until Lchain_expand gives it descriptors. On
+// x64, Lattr_place finds the own properties of a receiver with such a layout.
 //
 // A row also has the last layout that Lmethod_place found without the name. Sites
 // that read methods need no other row for a receiver with this layout.
