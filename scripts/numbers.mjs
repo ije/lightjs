@@ -28,11 +28,19 @@ function record(locale, numberingSystem) {
   for (const s of [group, decimal]) if (!groups.includes(s)) groups.push(s)
   const grouped = v => parts(v).some(p => p.type === 'group')
   const least = grouped(1234) ? 1 : grouped(12345) ? 2 : 3
-  const primary = long.filter(p => p.type === 'integer')[1].value.length
+  const upper = parts => [...parts.filter(p => p.type === 'integer')[1].value].length
+  const primary = upper(long)
   const currency = { style: 'currency', currency: 'EUR', currencyDisplay: 'narrowSymbol' }
+  const money = parts(1234567.5, currency)
+  const separators = ['decimal', 'group'].map(type => {
+    const { value } = money.find(p => p.type === type)
+    if (!groups.includes(value)) groups.push(value)
+    return groups.indexOf(value) << 2
+  })
   const text = [groups.indexOf(decimal) << 2, groups.indexOf(group) << 2, least + 3, primary].join() + '\n  .short ' +
     [{}, { style: 'percent' }, currency, { ...currency, currencySign: 'accounting' }]
-      .flatMap(options => [5, -5].map(v => pattern(locale, { numberingSystem, ...options }, options.style === 'percent' ? v / 100 : v))).join()
+      .flatMap(options => [5, -5].map(v => pattern(locale, { numberingSystem, ...options }, options.style === 'percent' ? v / 100 : v))).join() +
+    '\n  .byte ' + [...separators, upper(parts(12345.5, { style: 'percent' })), upper(money)].join()
   if (!records.includes(text)) records.push(text)
   return records.indexOf(text)
 }
@@ -45,12 +53,17 @@ function rows(label, list) {
   for (let i = 0; i < list.length; i += 8) console.log('  .long ' + list.slice(i, i + 8).map(([key, id]) => key * 128 + id).join())
 }
 
+// The Arabic digits have a table of their own.
+const usual = locale => {
+  const system = new Intl.NumberFormat(locale).resolvedOptions().numberingSystem
+  return system.startsWith('arab') ? 'latn' : system
+}
 const first = record('en', 'latn'), latin = [], arabic = []
 for (const language of languages) {
-  const own = record(language, 'latn')
+  const own = record(language, usual(language))
   if (own !== first) latin.push([key(language), own])
   for (const region of regions) {
-    const locale = language + '-' + region, id = record(locale, 'latn')
+    const locale = language + '-' + region, id = record(locale, usual(locale))
     // ICU mixes the data of locales it does not know.
     if (id !== own && language !== 'drw' && language !== 'swc') latin.push([key(language, region), id])
     const system = new Intl.NumberFormat(locale).resolvedOptions().numberingSystem
@@ -69,11 +82,12 @@ console.log('.p2align 3')
 rows('Lintl_number_rows', latin)
 console.log('.p2align 3')
 rows('Lintl_number_arabic', system)
-console.log('// Separators, digits of the shortest grouped number, size of the upper groups\n// and patterns of plain, percent, currency and accounting numbers by sign.')
+console.log('// Separators, digits of the shortest grouped number, size of the upper groups,\n// patterns of plain, percent, currency and accounting numbers by sign, and the\n// separators of currencies.')
+console.log('#define NUMBER_RECORD_MONEY 20\n#define NUMBER_RECORD_PERCENT 22  // size of the upper groups of percent numbers\n#define NUMBER_RECORD_PRICE 23    // and of currencies\n#define NUMBER_RECORD_SIZE 24')
 console.log('Lintl_number_records:')
 for (const text of records) console.log('  .byte ' + text)
 console.log(`.set NUMBER_ARAB,${other[0]}\n.set NUMBER_ARABEXT,${other[1]}`)
-console.log('Lintl_number_separators:')
+console.log('.p2align 2\nLintl_number_separators:')
 for (const text of groups) console.log(`  .asciz ${JSON.stringify(text)}\n  .p2align 2`)
 console.log('Lintl_number_patterns:')
 for (const text of patterns.keys()) console.log(`  .asciz ${JSON.stringify(text)}`)

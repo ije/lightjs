@@ -14,6 +14,8 @@ Lintl_percent: .asciz "percentSign"
 Lintl_pct: .asciz "%"
 Lintl_currency: .asciz "currency"
 Lintl_unit: .asciz "unit"
+Lintl_per: .asciz "per"
+#define UNIT_NAME_BYTES 32  // holds the longest name of a simple unit
 Lintl_exponent: .asciz "E"
 Lintl_exponent_sep: .asciz "exponentSeparator"
 Lintl_exponent_sign: .asciz "exponentMinusSign"
@@ -21,41 +23,23 @@ Lintl_exponent_int: .asciz "exponentInteger"
 Lintl_wide_minus: .asciz "−"
 Lintl_arabic_pct: .asciz "٪"
 Lintl_narrow_space: .asciz " "
-Lintl_account_open: .asciz "("
-Lintl_account_close: .asciz ")"
 Lintl_compact_type: .asciz "compact"
 Lintl_regional: .asciz "zh-TW","zh-Hant","zh-Hant-TW","zh-HK","en-IN","en-CA","en-AU","en-NZ",""
 Lintl_nan_local: .asciz "zh-TW","非數值","zh-HK","非數值","zh-Hant","非數值","zh-Hant-TW","非數值","fi","epäluku","ru","не число","ar","ليس رقمًا",""
-Lintl_usd_local:
-  .asciz "ko","US$","zh","US$","zh-TW","US$","zh-HK","US$","zh-Hant","US$","zh-Hant-TW","US$"
-  .asciz "en-CA","US$","en-AU","USD","en-NZ","US$","fr","$US","it","USD","pl","USD","pt","US$","es","US$","ar","US$","nl","US$",""
-// Descending exponents precede the compact suffixes. Control bytes separate rows.
-Lintl_short_en: .asciz "\014T\011B\006M\003K"
-Lintl_long_en: .asciz "\014 trillion\011 billion\006 million\003 thousand"
-Lintl_short_local:
-  .asciz "de","\014 Bio.\011 Mrd.\006 Mio.","fr","\014 Bn\011 Md\006 M\003 k"
-  .asciz "en-IN","\014LCr\012KCr\007Cr\005L\003K"
-  .asciz "hi","\015 नील\013 ख॰\011 अ॰\007 क॰\005 लाख\003 हज़ार",""
-Lintl_long_local:
-  .asciz "de","\014 Billionen\011 Milliarden\006 Millionen\003 Tausend"
-  .asciz "fr","\014 billions\011 milliards\006 millions\003 mille"
-  .asciz "en-IN","\014 lakh crore\007 crore\005 lakh\003 thousand"
-  .asciz "hi","\013 खरब\011 अरब\007 करोड़\005 लाख\003 हज़ार",""
-Lintl_compact_local:
-  .asciz "ja","\020京\014兆\010億\004万","ko","\014조\010억\004만\003천"
-  .asciz "zh","\014万亿\010亿\004万","zh-TW","\014兆\010億\004萬"
-  .asciz "zh-Hant","\014兆\010億\004萬","zh-Hant-TW","\014兆\010億\004萬",""
-Lintl_symbols: .asciz "USD","$","EUR","€","GBP","£","JPY","¥","INR","₹","CNY","CN¥","CAD","CA$","AUD","A$","KRW","₩","BRL","R$","MXN","MX$","NZD","NZ$","HKD","HK$"
-  .asciz "ILS","₪","PHP","₱","TWD","NT$","VND","₫","XAF","FCFA","XCD","EC$","XOF","F CFA","XPF","CFPF","XXX","¤",""
-Lintl_narrow_symbols:
-  .asciz "AFN","؋","AMD","֏","AOA","Kz","ARS","$","AUD","$","AZN","₼","BAM","KM","BBD","$","BDT","৳","BMD","$","BND","$"
-  .asciz "BOB","Bs","BSD","$","BWP","P","BZD","$","CAD","$","CLP","$","CNY","¥","COP","$","CRC","₡","CUC","$","CUP","$"
-  .asciz "CZK","Kč","DKK","kr","DOP","$","EGP","E£","FJD","$","FKP","£","GEL","₾","GHS","GH₵","GIP","£","GNF","FG","GTQ","Q"
-  .asciz "GYD","$","HKD","$","HNL","L","HRK","kn","HUF","Ft","IDR","Rp","ISK","kr","JMD","$","KGS","⃀","KHR","៛","KMF","CF"
-  .asciz "KPW","₩","KYD","$","KZT","₸","LAK","₭","LBP","L£","LKR","Rs","LRD","$","MGA","Ar","MMK","K","MNT","₮","MUR","Rs"
-  .asciz "MXN","$","MYR","RM","NAD","$","NGN","₦","NIO","C$","NOK","kr","NPR","Rs","NZD","$","PKR","Rs","PLN","zł","PYG","₲"
-  .asciz "RON","lei","RUB","₽","RWF","RF","SBD","$","SEK","kr","SGD","$","SHP","£","SRD","$","SSP","£","STN","Db","SYP","£"
-  .asciz "THB","฿","TOP","T$","TRY","₺","TTD","$","TWD","$","UAH","₴","UYU","$","XCD","$","ZAR","R","ZMW","ZK",""
+Lintl_empty: .asciz ""
+// A row of the notations has the places of texts. A list of symbols has codes with
+// their symbol, the byte 2 and the place of the next list. In a list of compact
+// texts each has the zeros of its first number and those that it stands for, both
+// plus one. Texts of plural categories follow the byte COMPACT_FORM plus category.
+#define NOTATION_SYMBOLS 0
+#define NOTATION_NARROW 2
+#define NOTATION_SHORT 4
+#define NOTATION_LONG 6
+#define NOTATION_MONEY 8
+#define NOTATION_ROW 10
+#define SYMBOLS_NEXT 2
+#define COMPACT_FORM 17
+#define COMPACT_EXACT 23  // the text without a number for one
 Lintl_currency0: .asciz "BIF","CLP","DJF","GNF","ISK","JPY","KMF","KRW","PYG","RWF","UGX","VND","VUV","XAF","XOF","XPF",""
 Lintl_currency3: .asciz "BHD","IQD","JOD","KWD","LYD","OMR","TND",""
 Lintl_currency4: .asciz "CLF","UYW",""
@@ -94,10 +78,18 @@ Lintl_unit_table:
   st(B,R,496)
   leave
 
-// A unit name, B locale table, C style initial, D plural category.
+// A unit name, B locale table or text of a compound unit, C style initial,
+// D plural category.
 // Return the raw pattern span A..E, including an optional prefix.
 Lintl_unit_pattern:
   entry
+  imm(E,StrTag)
+  cmp B,E
+  lo 1f
+  untag B
+  mov A,B
+  jump Lintl_unit_form
+1:
   keep(C,D)
   invoke(Llocale_alias)
   cmp B,0
@@ -147,6 +139,154 @@ Lintl_unit_form:
 5:
   leave
 
+// Compose the text of a compound unit without a row, such as megabit-per-second.
+// In: R = formatter with the table of its language in slot 464
+// Out: slot 464 = the singular and the plural text, if there is no row
+// Clobbers: A, B, C, D, E, F, T
+// Preserves: G, H, P, K, J, S, R
+Lintl_unit_compound:
+  entry
+  keep(G,H)
+  keep(P,K)
+  ld(K,R,INTL_unit)
+  untag K
+  mov A,K
+  ld(B,R,464)
+  invoke(Llocale_alias)
+  jnz(B,9f)
+  mov A,K
+  intl_table(B,TABLE_UNITS_EN)
+  invoke(Llocale_alias)
+  jnz(B,9f)
+  // No first unit has a hyphen and then a P. Copy its name.
+  minus(SP,UNIT_NAME_BYTES)
+  mov D,SP
+1:
+  byte(c,K,0)
+  plus(K,1)
+  jz(C,8f)
+  cmp C,45
+  ne 2f
+  byte(e,K,0)
+  cmp E,112
+  eq 3f
+2:
+  put(c,D,0)
+  plus(D,1)
+  jump 1b
+3:
+  imm(C,0)
+  put(c,D,0)
+  ld(D,S,HEAP)
+  mov G,D
+  invoke(Lcurrency_space)
+  imm(H,PLURAL_ONE)
+4:
+  mov A,K
+  ld(B,R,464)
+  invoke(Llocale_alias)
+  mov A,K
+  jnz(B,1f)
+  addr(A,Lintl_per)
+1:
+  imm(D,PLURAL_OTHER)
+  invoke(Lintl_unit_label)
+  mov P,A
+5:
+  byte(c,P,0)
+  plus(P,1)
+  jz(C,7f)
+  cmp C,124
+  eq 7f
+  cmp C,123
+  eq 1f
+  cmp C,125
+  eq 2f
+  cmp C,64
+  eq 3f
+  put(c,G,0)
+  plus(G,1)
+  jump 5b
+1:
+  mov A,SP
+  mov D,H
+  invoke(Lintl_unit_label)
+  imm(D,0)
+  invoke(Lintl_unit_copy)
+  jump 5b
+2:
+  mov A,K
+  plus(A,4)
+  imm(D,PLURAL_ONE)
+  invoke(Lintl_unit_label)
+  invoke(Lintl_unit_space)
+  plus(A,C)
+  imm(D,64)
+  invoke(Lintl_unit_copy)
+  jump 5b
+3:
+  // A first unit with a place of its own for the number keeps it.
+  mov A,SP
+  mov D,H
+  invoke(Lintl_unit_label)
+1:
+  cmp A,E
+  hs 1f
+  byte(c,A,0)
+  plus(A,1)
+  cmp C,64
+  ne 1b
+  jump 5b
+1:
+  imm(C,64)
+  put(c,G,0)
+  plus(G,1)
+  jump 5b
+7:
+  imm(C,126)
+  put(c,G,0)
+  plus(G,1)
+  cmp H,PLURAL_OTHER
+  imm(H,PLURAL_OTHER)
+  ne 4b
+  imm(C,0)
+  put(c,G,-1)
+  ld(A,S,HEAP)
+  st(G,S,HEAP)
+  invoke(Lpool_string)
+  imm(B,StrTag)
+  bits(A,B)
+  st(A,R,464)
+8:
+  plus(SP,UNIT_NAME_BYTES)
+9:
+  take(P,K)
+  take(G,H)
+  leave
+
+// In: A = unit or row for compound units, D = plural category, R = formatter
+// Out and clobbers: as Lintl_unit_pattern
+Lintl_unit_label:
+  ld(B,R,464)
+  ld(C,R,INTL_unitDisplay)
+  untag C
+  byte(c,C,0)
+  jump Lintl_unit_pattern
+
+// Copy A..E to G, except for the character D. Clobbers: A, C
+Lintl_unit_copy:
+  cmp A,E
+  hs 2f
+  byte(c,A,0)
+  plus(A,1)
+  cmp C,D
+  eq Lintl_unit_copy
+  put(c,G,0)
+  plus(G,1)
+  jump Lintl_unit_copy
+2:
+  ret
+
 // Find the text for a plural category in those of a currency.
 // In: A = raw texts, D = PLURAL_* category
 // Out: A = start of the text, E = its end
@@ -177,28 +317,8 @@ Lintl_currency_text:
 Lintl_unit_output:
   entry
   keep(B,B)
-  byte(b,A,0)
-  imm(C,1)
-  cmp B,32
-  eq 1f
-  imm(C,2)
-  cmp B,194
-  ne 3f
-  byte(b,A,1)
-  cmp B,160
-  eq 1f
-  jump 2f
-3:
-  cmp B,226
-  ne 2f
-  byte(b,A,1)
-  cmp B,128
-  ne 2f
-  byte(b,A,2)
-  cmp B,175
-  ne 2f
-  imm(C,3)
-1:
+  invoke(Lintl_unit_space)
+  jz(C,2f)
   mov D,A
   plus(D,C)
   keep(D,E)
@@ -210,6 +330,35 @@ Lintl_unit_output:
   take(B,C)
   invoke(Lintl_fragment)
   leave
+
+// In: A = label. Out: C = bytes of the space that it starts with, or 0.
+// Clobbers: B
+Lintl_unit_space:
+  byte(b,A,0)
+  imm(C,1)
+  cmp B,32
+  eq 1f
+  imm(C,2)
+  cmp B,194
+  ne 2f
+  byte(b,A,1)
+  cmp B,160
+  eq 1f
+  jump 3f
+2:
+  cmp B,226
+  ne 3f
+  byte(b,A,1)
+  cmp B,128
+  ne 3f
+  imm(C,3)
+  byte(b,A,2)
+  cmp B,175
+  eq 1f
+3:
+  imm(C,0)
+1:
+  ret
 
 // Find the symbols and patterns of the formatter's locale.
 // In: R = formatter
@@ -298,82 +447,140 @@ Lintl_number_record:
   ld(C,SP,0)
 6:
   plus(SP,32)
-  calendar_mul C,20
+  calendar_mul C,NUMBER_RECORD_SIZE
   addr(A,Lintl_number_records)
   plus(A,C)
   st(A,R,480)
   take(G,T)
   leave
 
-// In: G language or regional locale, R formatter with style currency.
-// Out: A text of the currency. Preserves G.
+// Find the notations of a locale.
+// In: R = formatter
+// Out: A = row
+// Clobbers: B, C, D, E, F
+// Preserves: G, H, T, P, K, J, S, R
+Lintl_notation_row:
+  entry
+  mov A,R
+  intl_table(B,TABLE_NOTATION_LOCALES)
+  invoke(Lintl_local_entry)
+  imm(C,0)
+  jz(B,1f)
+  byte(c,A,0)
+  byte(d,A,1)
+  minus(C,1)
+  minus(D,1)
+  shlq(D,7)
+  plus(C,D)
+1:
+  calendar_mul C,NOTATION_ROW
+  intl_table(A,TABLE_NOTATION_ROWS)
+  plus(A,C)
+  leave
+
+// Find the text of a currency.
+// In: R = formatter with the style currency
+// Out: A = raw text
+// Clobbers: B, C, D, E, F
+// Preserves: G, H, T, P, K, J, S, R
 Lintl_money:
   entry
   ld(A,R,INTL_currency)
   imm(C,Tag)
   cmp A,C
-  eq Lintl_money_end
+  eq 9f
   untag A
   ld(C,R,INTL_currencyDisplay)
   untag C
   byte(d,C,0)
   cmp D,99
-  eq Lintl_money_end
-  cmp D,115
-  eq 1f
+  eq 9f
+  // Only narrowSymbol has an r here.
   byte(d,C,2)
-  // narrowSymbol, but not name.
+  imm(E,NOTATION_SYMBOLS)
   cmp D,114
-  eq 3f
-  jump 4f
+  ne 1f
+  imm(E,NOTATION_NARROW)
 1:
-  keep(A,G)
-  ld(C,A,0)
-  low32 C
-  calendar_const D,0x445355
-  cmp C,D
-  ne 2f
-  mov A,G
-  addr(B,Lintl_usd_local)
-  invoke(Llocale_alias)
-  take(C,G)
-  cmp B,0
-  ne Lintl_money_end
-  mov A,C
-  jump 4f
+  keep(A,E)
+  invoke(Lintl_notation_row)
+  take(D,E)
+  plus(A,E)
+  ld16(a,A,0)
+  // Three letters
+  ld(E,D,0)
+  shlq(E,40)
+  shrq(E,40)
 2:
-  // Currency codes start with the region. A locale uses the short symbol of
-  // its own currency, except Hong Kong.
-  ld(A,R,40)
-  ld(C,A,LOCALE_REGION)
-  untag C
-  cmp C,0
-  ne 2f
-  invoke(Llocale_data)
-  ld(C,A,LOCALE_REGION)
-  untag C
-2:
-  take(A,G)
-  cmp C,0
-  eq 4f
-  ld(C,C,0)
-  low32 C
-  ld(D,A,0)
-  mask(D,65535)
-  cmp C,D
-  ne 4f
-  imm(D,0x4b48)
-  cmp C,D
-  eq 4f
+  jz(A,8f)
+  intl_table(B,TABLE_NOTATION_TEXT)
+  plus(A,B)
 3:
-  addr(B,Lintl_narrow_symbols)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne Lintl_money_end
+  byte(c,A,0)
+  cmp C,SYMBOLS_NEXT
+  eq 5f
+  ld32(c,A,0)
+  shlq(C,40)
+  shrq(C,40)
+  plus(A,3)
+  cmp C,E
+  eq 9f
 4:
-  addr(B,Lintl_symbols)
-  invoke(Llocale_alias)
-Lintl_money_end:
+  byte(c,A,0)
+  plus(A,1)
+  jnz(C,4b)
+  jump 3b
+5:
+  ld16(a,A,1)
+  jump 2b
+8:
+  mov A,D
+9:
+  leave
+
+// Choose the compact texts of a formatter.
+// In: R = formatter
+// Out: slot 472 of the formatter = list, INTL_compactRule = plural rule
+// Clobbers: A, B, C, D, E, F, H
+// Preserves: G, T, P, K, J, S, R
+Lintl_compact_list:
+  entry
+  invoke(Lintl_plural_rule)
+  byte(a,A,0)
+  minus(A,1)
+  shlq(A,3)
+  addr(B,Lintl_plural_rules)
+  plus(A,B)
+  st(A,R,INTL_compactRule)
+  invoke(Lintl_notation_row)
+  ld(B,R,INTL_style)
+  untag B
+  byte(b,B,0)
+  cmp B,99
+  ne 1f
+  // The name of a currency follows a plain number.
+  ld(C,R,INTL_currencyDisplay)
+  untag C
+  ld16(c,C,2)
+  imm(D,0x656d)
+  cmp C,D
+  eq 1f
+  ld16(a,A,NOTATION_MONEY)
+  jump 3f
+1:
+  ld(B,R,INTL_compactDisplay)
+  untag B
+  byte(b,B,0)
+  cmp B,108
+  eq 2f
+  ld16(a,A,NOTATION_SHORT)
+  jump 3f
+2:
+  ld16(a,A,NOTATION_LONG)
+3:
+  intl_table(B,TABLE_NOTATION_TEXT)
+  plus(A,B)
+  st(A,R,472)
   leave
 
 Lintl_number_locale:
@@ -409,6 +616,7 @@ Lintl_number_locale:
   ne 1f
   mov A,G
   invoke(Lintl_unit_table)
+  invoke(Lintl_unit_compound)
 1:
   mov A,G
   addr(B,Lintl_nan_local)
@@ -422,55 +630,112 @@ Lintl_number_locale:
   untag A
   byte(a,A,0)
   cmp A,99
-  ne 4f
-  mov A,G
-  addr(B,Lintl_compact_local)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 3f
-  ld(B,R,INTL_compactDisplay)
-  untag B
-  byte(b,B,0)
-  cmp B,108
-  eq 1f
-  addr(B,Lintl_short_local)
-  addr(G,Lintl_short_en)
-  jump 2f
+  ne 1f
+  invoke(Lintl_compact_list)
 1:
-  addr(B,Lintl_long_local)
-  addr(G,Lintl_long_en)
-2:
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 3f
-  mov A,G
-3:
-  st(A,R,472)
-4:
   leave
 
-// Select the highest exponent that fits the decimal magnitude in A.
+// Find the compact text for a number.
+// In: A = exponent of its first digit, H = formatter, R = frame
+// Out: A = zeros that the text stands for, slot 144 of the frame = text or 0
+// Clobbers: C, D
 Lintl_compact:
   ld(C,H,472)
 1:
   byte(d,C,0)
-  cmp D,0
-  eq 3f
-  plus(C,1)
+  jz(D,3f)
+  minus(D,1)
   cmp A,D
   negv 2f
+  byte(d,C,1)
+  minus(D,1)
+  plus(C,2)
   jump 4f
 2:
+  plus(C,2)
+5:
   byte(d,C,0)
-  cmp D,32
+  cmp D,COMPACT_FORM
   lo 1b
   plus(C,1)
-  jump 2b
+  jump 5b
 3:
   imm(C,0)
 4:
   st(C,R,144)
   mov A,D
+  ret
+
+// Choose the form of the compact text for the rounded number.
+// In: H = formatter, R = frame of a number
+// Out: slot 144 of the frame = text for its plural category
+// Clobbers: A, B, C, D, E, F, T
+// Preserves: G, H, P, K, J, S, R
+Lintl_compact_form:
+  entry
+  keep(G,H)
+  ld(G,R,144)
+  jz(G,9f)
+1:
+  byte(c,G,0)
+  plus(G,1)
+  cmp C,32
+  hs 1b
+  cmp C,COMPACT_FORM
+  lo 9f
+  // One without a fraction
+  ld(A,R,16)
+  ld(D,R,24)
+  ld(E,R,32)
+  byte(b,A,0)
+  imm(F,COMPACT_EXACT)
+  cmp B,49
+  ne 2f
+  plus(A,1)
+  cmp A,D
+  ne 2f
+  cmp D,E
+  lo 2f
+  invoke(Lintl_compact_find)
+  jnz(A,8f)
+2:
+  keep(G,C)
+  ld(A,R,16)
+  ld(D,R,24)
+  ld(E,R,32)
+  ld(B,H,INTL_compactRule)
+  imm(C,0)
+  invoke(Lintl_plural_category)
+  take(G,C)
+  mov F,H
+  plus(F,COMPACT_FORM-PLURAL_ZERO)
+  invoke(Lintl_compact_find)
+  jz(A,9f)
+8:
+  st(A,R,144)
+9:
+  take(G,H)
+  leave
+
+// In: G = address after the byte in C that starts a form, F = that of the form
+// Out: A = text or 0
+// Clobbers: B, D
+Lintl_compact_find:
+  mov B,G
+  mov D,C
+1:
+  mov A,B
+  cmp D,F
+  eq 3f
+2:
+  byte(d,B,0)
+  plus(B,1)
+  cmp D,32
+  hs 2b
+  cmp D,COMPACT_FORM
+  hs 1b
+  imm(A,0)
+3:
   ret
 
 Lintl_number_local:

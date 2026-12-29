@@ -93,12 +93,18 @@ Lwasm_ref:
   shrq(G,GcShift)
   plus(G,B)
   byte(b,G,0)
-  cmp B,GcOccupied
-  ne 5f
-  imm(B,GcMarked)
+  gc_if_unmarked B,T,5f
+  bits(B,GcMarked)
   put(b,G,0)
+  gc_units T,B,A
+  plus(G,T)
+  imm(B,GcLast)
+  put(b,G,-1)
   ld(B,K,GcFound)
+  bits(B,GcOldBit)
   st(B,A,-GcLink)
+  imm(B,0)
+  st32(b,A,GcOpen)
   st(A,K,GcFound)
   ret
 1:
@@ -158,6 +164,15 @@ Lwasm_roots:
   st(A,S,WASM_FOUND)
   ld(K,S,WASM_STATE)
   jz(K,1f)
+  ld(A,K,GcBase)
+  jz(A,4f)
+  keep(C,D)
+  keep(E,F)
+  mov A,K
+  system(js_wasm_unmark)
+  take(E,F)
+  take(C,D)
+4:
   mov A,SP
   mov B,BP
   invoke(Lwasm_words)
@@ -255,6 +270,7 @@ Lwasm_trace:
   jump 2b
 3:
   ld(P,K,GcFound)
+  mask(P,-2)
   cmp P,0
   eq 4f
   ld(A,P,-GcLink)
@@ -291,6 +307,7 @@ Lwasm_trace:
   jz(K,9f)
   ld(A,K,MapFound)
   ld(B,K,GcFound)
+  mask(B,-2)
   bits(A,B)
   cmp A,0
   ne 2b
@@ -443,10 +460,26 @@ Lwasm_sweep:
   ld(A,P,0)
   cmp A,0
   eq 3f
+  // The mark reaches an object of this heap whenever it reaches its wrapper.
+  ld(H,K,GcBase)
+  mov G,A
+  minus(G,H)
+  imm(H,GcCapacity)
+  cmp G,H
+  hs 6f
+  ld(H,K,GcMarks)
+  shrq(G,GcShift)
+  plus(G,H)
+  byte(h,G,0)
+  cmp H,GcMarked
+  hs 2f
+  jump 7f
+6:
   ld(G,A,-GcWrapper)
   invoke(Lweak_block)
   cmp H,128
   hs 2f
+7:
   ld(B,A,-GcPin)
   st(B,P,0)
   jump 1b

@@ -681,19 +681,10 @@ Lintl_list_euphony:
 
 Lintl_list_pattern:
   entry
-  ld(A,H,32)
-  untag A
+  mov A,H
   addr(B,Lintl_list_codes)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 1f
-  ld(A,H,40)
-  ld(A,A,LOCALE_LANG)
-  untag A
-  addr(B,Lintl_list_codes)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 1f
+  invoke(Lintl_local_entry)
+  jnz(B,1f)
   addr(A,Lintl_list_codes+3)
 1:
   ld(B,H,8)

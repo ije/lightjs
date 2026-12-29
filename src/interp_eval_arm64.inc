@@ -27,7 +27,7 @@ Linterp_call_eval:
 1:
   ldr x10,[K,FRAME_CONSTS]
   ldr B,[x10,x9,lsl 3]
-  bl Lcompile_eval
+  bl Leval_code
   mov x14,A
   ldursh x9,[PC,-14]
   add x11,K,x9,lsl 3

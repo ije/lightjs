@@ -231,50 +231,13 @@ Lstring_code:
 8:
   mov x15,1
   ret
-#endif
-// A decoded view of the open buffer must be invalidated by Lappend_general.
-.macro disable_byte_append source,tmp
-#ifdef __aarch64__
-  ldr \tmp,[S,APPEND_OPEN]
-  cmp \tmp,\source
-  b.NE 997f
-  ldr \tmp,[S,APPEND_END]
-  orr \tmp,\tmp,0x8000000000000000
-  str \tmp,[S,APPEND_END]
-997:
-#endif
-.endm
-
-Lstring_methods:
-#ifdef __aarch64__
-  cmp C,StringMethods+STRING_METHOD_charCodeAt
-  ccmp F,0,4,EQ
-  eq 8f
-  ldur E,[D,-16]
-  mov x16,x30
-  bl Lstring_code
-  mov x30,x16
-  cbnz x15,8f
-  ret
-8:
 #else
-  // The same test as Lstring_code. Keep A, C, D and F.
-  cmp C,StringMethods+STRING_METHOD_charCodeAt
-  ne 8f
-  cmp F,0
-  eq 8f
-  ld(E,D,-16)
-  imm(B,Tag)
-  cmp E,B
-  hs 8f
-  movq xmm0,E
-  cvttsd2si H,xmm0
-  cvtsi2sd xmm1,H
-  ucomisd xmm0,xmm1
-  jne 8f
-  jp 8f
-  test H,H
-  js 8f
+// Read a unit of a string that is already decoded or known to be ASCII.
+// In: A = string, H = index, not negative
+// Out: A = unit and E = 0, or A as before and E = 1
+// Clobbers: B, G
+// Preserves: C, D, F, H, T, P, K, J, S, R
+Lstring_code:
   mov G,A
   mov B,A
   shr B,47
@@ -350,7 +313,116 @@ Lstring_methods:
   hs 8f
   movzx eax,byte ptr [G+H]
 9:
-  cvtsi2sd xmm0,rax
+  imm(E,0)
+  ret
+8:
+  imm(E,1)
+  ret
+#endif
+// A decoded view of the open buffer must be invalidated by Lappend_general.
+.macro disable_byte_append source,tmp
+#ifdef __aarch64__
+  ldr \tmp,[S,APPEND_OPEN]
+  cmp \tmp,\source
+  b.NE 997f
+  ldr \tmp,[S,APPEND_END]
+  orr \tmp,\tmp,0x8000000000000000
+  str \tmp,[S,APPEND_END]
+997:
+#endif
+.endm
+
+Lstring_methods:
+#ifdef __aarch64__
+  sub x9,C,StringMethods+STRING_METHOD_charCodeAt
+  cmp x9,STRING_METHOD_codePointAt-STRING_METHOD_charCodeAt
+  hi 8f
+  cbz F,8f
+  ldur E,[D,-16]
+  mov x16,x30
+  mov x17,A
+  bl Lstring_code
+  cbnz x15,7f
+  cbz x9,6f
+  lsr x11,x10,10
+  cmp x11,54
+  ne 6f
+  // Join a high surrogate and the next unit.
+  mov x9,x10
+  // The index can be a fraction or NaN.
+  fmov d0,E
+  fcvtzs x10,d0
+  add x10,x10,1
+  scvtf d0,x10
+  fmov E,d0
+  mov A,x17
+  bl Lstring_code
+  cbnz x15,7f
+  lsr x11,x10,10
+  cmp x11,55
+  ne 5f
+  and x9,x9,1023
+  add x9,x9,64
+  and x10,x10,1023
+  orr x9,x10,x9,lsl 10
+5:
+  ucvtf d0,x9
+  fmov A,d0
+6:
+  mov x30,x16
+  ret
+7:
+  mov x30,x16
+8:
+#else
+  // The same test as Lstring_code on ARM64. Keep A, C, D and F.
+  mov B,C
+  minus(B,StringMethods+STRING_METHOD_charCodeAt)
+  cmp B,STRING_METHOD_codePointAt-STRING_METHOD_charCodeAt
+  hi 8f
+  cmp F,0
+  eq 8f
+  ld(E,D,-16)
+  imm(B,Tag)
+  cmp E,B
+  hs 8f
+  movq xmm0,E
+  cvttsd2si H,xmm0
+  cvtsi2sd xmm1,H
+  ucomisd xmm0,xmm1
+  jne 8f
+  jp 8f
+  test H,H
+  js 8f
+  mov T,A
+  invoke(Lstring_code)
+  jnz(E,8f)
+  cmp C,StringMethods+STRING_METHOD_charCodeAt
+  eq 6f
+  mov B,A
+  shrq(B,10)
+  cmp B,54
+  ne 6f
+  // Join a high surrogate and the next unit.
+  movq xmm1,A
+  mov A,T
+  plus(H,1)
+  invoke(Lstring_code)
+  jnz(E,8f)
+  mov B,A
+  shrq(B,10)
+  cmp B,55
+  movq B,xmm1
+  ne 5f
+  mask(B,1023)
+  plus(B,64)
+  shlq(B,10)
+  mask(A,1023)
+  bits(B,A)
+5:
+  mov A,B
+6:
+  cvtsi2sd xmm0,A
   movq A,xmm0
   ret
 8:
@@ -440,7 +512,12 @@ Lstring_methods:
   cmp R,STRING_METHOD_startsWith
   lo 1f
   cmp R,STRING_METHOD_includes
-  ls Lregexp_string
+  hi 1f
+  mov B,E
+  shrq(B,48)
+  imm(C,(StrTag>>48)&65535)
+  cmp B,C
+  ne Lregexp_string
 1:
   keep(A,F)
   keep(E,H)

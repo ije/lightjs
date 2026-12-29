@@ -54,35 +54,27 @@ print('Lintl_scripts:', '  .asciz "Latn"', 'Lintl_regions:', '  .asciz "US\\000"
 
 print('.p2align 1', dates)
 
-// Zones with the names of zones in the United States or of UTC.
-const zones = read('intl_zone_names.inc')
-const codes = between(zones, 'Lintl_zone_codes', 'Lintl_zone_rules').split('  .asciz ').slice(1).map(entry => {
-  const [low, high] = numbers(entry.split('.byte')[1])
-  return { name: strings(entry)[0], rule: (high - 1) * 128 + low - 1 }
-})
-const rules = between(zones, 'Lintl_zone_rules', 'Lintl_zone_names').trim().split('\n').map(numbers)
-const zoneNames = Buffer.from(strings(zones.split('Lintl_zone_names:\n')[1]).join('\0') + '\0')
-const american = strings(between(locales, 'Lintl_region', 'Lintl_language').split('\n').find(l => l.includes('"US",')))[1]
-  .split(';')[1].split(',')
-const used = [...new Set(codes.filter(c => ['UTC', 'GMT', ...american].includes(c.name)).map(c => c.rule))]
-const kept = new Map()
-let size = 0
-const rename = offset => {
-  const name = zoneNames.toString('utf8', offset, zoneNames.indexOf(0, offset))
-  if (!kept.has(name)) {
-    kept.set(name, size)
-    size += Buffer.byteLength(name) + 1
+// The names of time zones: the locales with four offsets of texts for each. A text ends
+// where the next one starts.
+const zones = read('intl_zone_data.inc')
+const zoneLocales = Array.from(between(zones, 'Lintl_zone_locales', 'Lintl_zone_formats').matchAll(/"(en\b[^"]*)"\n  .byte (\d+)/g),
+  m => ({ locale: m[1], number: m[2] - 1 })).sort((a, b) => a.number - b.number)
+const formats = between(zones, 'Lintl_zone_formats', 'Lintl_zone_text').trim().split('\n').map(numbers)
+const zoneText = numbers(zones.split('Lintl_zone_text:\n')[1].split('.p2align')[0]), ends = [...new Set(formats.flat()), zoneText.length].sort((a, b) => a - b)
+const kept = new Map(), texts = []
+const rows = zoneLocales.map(({ number }) => formats[number].map((start, i) => {
+  if (!kept.has(start)) {
+    const text = zoneText.slice(start, ends[ends.indexOf(start) + 1])
+    // The strings of a dialect refer to English, which is the first in both tables.
+    assert(i < 2 || text[0] === 0 || text[0] === 2 && text[1] === 0)
+    kept.set(start, texts.length)
+    for (const byte of text) texts.push(byte)
   }
-  return kept.get(name)
-}
-const lines = used.map(rule => '  .short ' + rules[rule].map((n, i) => i % 5 ? rename(n) : n).join(','))
-assert(used.length < 128)
-print('Lintl_zone_codes:')
-for (const { name, rule } of codes) {
-  if (used.includes(rule)) print('  .asciz ' + JSON.stringify(name), '  .byte ' + (used.indexOf(rule) + 1) + ',1,0')
-}
-print('  .byte 0', '.p2align 1', 'Lintl_zone_rules:', ...lines, 'Lintl_zone_names:',
-  ...Array.from(kept.keys(), name => '  .asciz ' + JSON.stringify(name)))
+  return kept.get(start)
+}))
+print('Lintl_zone_locales:', ...zoneLocales.map(({ locale }, i) => '  .asciz "' + locale + '"\n  .byte ' + (i + 1) + ',0'), '  .byte 0',
+  '.p2align 2', 'Lintl_zone_formats:', ...rows.map(row => '  .long ' + row.join(',')), 'Lintl_zone_text:')
+for (let i = 0; i < texts.length; i += 40) print('  .byte ' + texts.slice(i, i + 40).join(','))
 
 const kinds = ['language', 'region', 'script', 'calendar', 'dateTimeField']
 print('Ldisplay_names_languages:', '  .asciz "en"', '  .byte 1,0', '  .byte 0', '.p2align 2', 'Ldisplay_names_tables:',
@@ -94,7 +86,7 @@ print('Ldisplay_names_languages:', '  .asciz "en"', '  .byte 1,0', '  .byte 0', 
 const relative = read('intl_relative_data.inc')
 const words = strings(relative.split('Lintl_rel_text:\n')[1])
 const offsets = new Map()
-size = 0
+let size = 0
 for (const word of words) {
   offsets.set(size, word)
   size += Buffer.byteLength(word) + 1
@@ -102,8 +94,8 @@ for (const word of words) {
 const text = new Map([['', 0]])
 size = 1
 // Offset 0 and 1 of a rule can have a meaning of their own, so rules keep the order of the text.
-const rows = between(relative, 'Lintl_rel_rules', 'Lintl_rel_text').trim().split('\n').slice(0, 24).map(numbers)
-for (const offset of [...new Set(rows.flat())].sort((a, b) => a - b)) {
+const styles = between(relative, 'Lintl_rel_rules', 'Lintl_rel_text').trim().split('\n').slice(0, 24).map(numbers)
+for (const offset of [...new Set(styles.flat())].sort((a, b) => a - b)) {
   const word = offsets.get(offset)
   assert(word !== undefined, 'relative text ' + offset)
   if (text.has(word)) continue
@@ -111,7 +103,7 @@ for (const offset of [...new Set(rows.flat())].sort((a, b) => a - b)) {
   size += Buffer.byteLength(word) + 1
 }
 print('Lintl_rel_codes:', '  .asciz "en"', '  .byte 1,0', '  .byte 0', 'Lintl_rel_plurals:', '  .byte Lplural_en',
-  '.p2align 1', 'Lintl_rel_rules:', ...rows.map(row => '  .short ' + row.map(o => text.get(offsets.get(o))).join(',')),
+  '.p2align 1', 'Lintl_rel_rules:', ...styles.map(row => '  .short ' + row.map(o => text.get(offsets.get(o))).join(',')),
   'Lintl_rel_text:', ...Array.from(text.keys(), word => '  .asciz "' + word + '"'))
 
 print('Lintl_unit_languages:', '  .byte 0', 'Lintl_unit_english: .asciz "0"', 'Lintl_unit_rules:', '  .byte Lplural_en',
@@ -119,3 +111,4 @@ print('Lintl_unit_languages:', '  .byte 0', 'Lintl_unit_english: .asciz "0"', 'L
   between(read('intl_units.inc'), 'Lintl_units_en', 'Lintl_units_de'))
 
 print(run('currencies.mjs'))
+print(run('notations.mjs'))

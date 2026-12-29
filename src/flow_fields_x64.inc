@@ -294,10 +294,12 @@ Lflow_op_get:
   test D,D
   jnz Lflow_op_generic
   test A,A
-  jnz Lflow_field_ways
+  jnz Lflow_get_ways
   call Lflow_accessor
   jnz Lflow_get_accessor
   mov eax,[K+6]
+  cmp eax,IC_OWN_GETTER
+  je Lflow_get_own_accessor
   test eax,eax
   jg Lflow_get_own
   js Lflow_get_guarded
@@ -308,15 +310,17 @@ Lflow_op_get:
   jnz Lflow_op_generic
   jmp Lflow_cold
 1:
+  // Without a prototype it is the receiver that has the property. That is a
+  // dictionary or a built-in object such as Math.
+  cmp qword ptr [K+26],0
+  je Lflow_get_own_listed
   test C,C
-  jz Lflow_get_dictionary
+  jz Lflow_op_generic
   call Lflow_inherits
   jnz Lflow_op_generic
   call Lflow_get_inherited
   jmp Lflow_get_slot
-Lflow_get_dictionary:
-  cmp qword ptr [K+26],0
-  jne Lflow_op_generic
+Lflow_get_own_listed:
   call Lflow_get_listed
   jmp Lflow_get_slot
 
@@ -382,9 +386,20 @@ Lflow_accessor:
   xor eax,eax
 3:
   ret
+Lflow_get_ways:
+  cmp dword ptr [K+6],IC_OWN_GETTER
+  jne Lflow_field_ways
+// The object has the getter in a field.
+Lflow_get_own_accessor:
+  mov T,[K+42]
+  cmp T,[S+MEMBER_EPOCH]
+  jne Lflow_op_generic
+  mov C,[K+34]
+  jmp 1f
 // Enter a small getter like a method without arguments. In: D = descriptor
 Lflow_get_accessor:
   mov C,[D+PROP_VALUE]
+1:
   sub C,[S+JIT_AT_FUNCTION]
   cmp C,SCRIPT_SIZE
   jae Lflow_op_generic
@@ -399,6 +414,8 @@ Lflow_get_accessor:
   jz Lflow_op_generic
   mov [R+FT_C],A
   mov H,[A+FR_DESC]
+  cmp dword ptr [K+6],IC_OWN_GETTER
+  je 7f
   cmp dword ptr [K+6],0
   jne 2f
   cmp qword ptr [K+26],0
@@ -421,6 +438,21 @@ Lflow_get_accessor:
   mov D,RC_OWN
   call Lflow_fresh
   jmp 4f
+7:
+  call Lflow_receiver
+  call Lflow_nospec
+  test A,A
+  jz 8f
+  call Lflow_getter_way
+8:
+  mov C,[K+10]
+  call Lflow_kind
+  call Lflow_result
+  mov [R+FT_B],A
+  mov F,B
+  mov dg,[K+18]
+  flow_mem FX_LOAD,F,E,G
+  jmp Lflow_enter_getter
 3:
   call Lflow_get_listed
 4:
@@ -433,6 +465,7 @@ Lflow_get_accessor:
   mov [R+FT_B],A
   mov F,B
   flow_mem FX_LOAD,F,RG_C,PROP_VALUE
+Lflow_enter_getter:
   mov A,[R+FT_B]
   mov C,H
   call Lflow_callee
@@ -685,8 +718,18 @@ Lflow_op_object:
   mov H,A
   mov C,EMPTY_KIND
   cmp H,C
-  jne 2f
+  jne 1f
   xor H,H
+  jmp 2f
+1:
+  // Take the tree of the literal if it has one.
+  mov D,H
+  untag D
+  mov D,[D-8]
+  test D,D
+  jz 2f
+  mov H,SHAPE_TAG
+  or H,D
 2:
   mov C,H
   mov A,RG_A
@@ -743,8 +786,35 @@ Lflow_op_late:
   call Lflow_const
   flow_call Lflow_run_late
   flow_guard CC_NE
+  // BigInt and Number become constants.
+  mov F,[E+LATE_SLOT]
+  mov A,[E+LATE_EPOCH]
+  cmp A,[S+MEMBER_EPOCH]
+  jne 1f
+  test F,F
+  jz 1f
+  mov F,[F+PROP_VALUE]
+  tagged A,NativeRef+Big
+  cmp F,A
+  je 2f
+  tagged A,NativeRef+ToNumber
+  cmp F,A
+  je 2f
+1:
   call Lflow_result
   mov E,A
   flow_reg FX_LOAD,B,RG_C
   mov A,E
+  jmp Lflow_define
+2:
+  mov A,RG_A
+  mov C,F
+  call Lflow_const
+  flow_emit
+    cmp C,A
+  flow_done
+  flow_guard CC_NE
+  call Lflow_new
+  mov [C+V_CONST],F
+  mov byte ptr [C+V_FLAGS],VF_CONST
   jmp Lflow_define

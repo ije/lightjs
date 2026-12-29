@@ -6,6 +6,28 @@ Lopt_length:
   opt_guard NE
   b Lopt_done
 
+// Add the length to a negative index of array.at(index).
+// In:  STA = node, w1 = register of the length, w10 = register of the index
+// Out: w10 = register of the index from the start
+// Clobbers: x0, x1. Runtime clobbers: x14
+Lopt_relative_index:
+  ldr x0,[STA,NODE_IMM]
+  tbz x0,AT_RELATIVE,1f
+  str x30,[sp,-16]!
+  opt_ins sbfx x14,x0,31,1
+  orr w0,w0,w10,lsl 5
+  str w0,[J],4
+  opt_ins and x14,x0,x14
+  orr w0,w0,w1,lsl 5
+  str w0,[J],4
+  opt_ins add x14,x14,w0,sxtw
+  orr w0,w0,w10,lsl 16
+  str w0,[J],4
+  mov w10,14
+  ldr x30,[sp],16
+1:
+  ret
+
 // A changing receiver needs a fresh length and backing pointer.
 // Neither survives a call or a resize.
 Lopt_at:
@@ -25,6 +47,12 @@ Lopt_at:
   ldrb w1,[STA,NODE_FLAGS]
   tbnz w1,0,0f
   mov w1,0
+  cmp w28,SSAOP_AT
+  b.NE 15f
+  ldr x2,[STA,NODE_IMM]
+  tbz x2,AT_RELATIVE,15f
+  mov w1,EXIT_COUNTED+1
+15:
   bl Lopt_exit
   cmp w28,SSAOP_AT
   b.NE 0f
@@ -113,11 +141,11 @@ Lopt_at:
 3:
   ldr x0,[STA,NODE_IMM]
   cbz w0,31f
-  lsr x1,x0,32
+  ubfx x1,x0,AT_ORDER,AT_ORDER_BITS
   cbnz x1,Lopt_data_view
   cmp w0,OPT_MIXED
   b.HS 31f
-  ldr w4,[STA,NODE_BASE]
+  ubfx x4,x0,32,AT_CHECKED_BITS
   cbz w4,32f
   mov w12,w0
   mov w1,0
@@ -129,6 +157,19 @@ Lopt_at:
   opt_emit ldr x15,[x16,TYPED_COUNT]
   b Lopt_view_bounds
 32:
+  ldr x0,[CTX,OPT_CELLS]
+  cbz x0,321f
+  ldrb w0,[x0,BCP]
+  cbz w0,321f
+  mov w1,16
+  mov w3,0
+  opt_rrr and x0,x0,0xffffffffffff
+  cmp w28,SSAOP_AT
+  b.NE Lopt_view_count
+  ldr w12,[STA,NODE_IMM]
+  opt_emit ldr x15,[x16,TYPED_COUNT]
+  b Lopt_view_bounds
+321:
   mov w1,16
   bl Lopt_decode_object
   opt_ins cbnz x17,.
@@ -136,6 +177,16 @@ Lopt_at:
   b Lopt_dynamic_kind
 31:
   mov w1,16
+  ldr w0,[STA,NODE_IMM]
+  ldr x3,[CTX,OPT_CELLS]
+  cbnz w0,311f
+  cbz x3,311f
+  ldrb w3,[x3,BCP]
+  cbz w3,311f
+  mov w3,0
+  opt_rrr and x0,x0,0xffffffffffff
+  b 41f
+311:
   mov w3,26
   ldr x0,[CTX,OPT_SAVED]
   cmp x0,14
@@ -154,6 +205,7 @@ Lopt_at:
   b 2f
 4:
   opt_guard HS
+41:
   cmp w28,SSAOP_AT
   b.EQ 2f
   output_begin
@@ -177,6 +229,8 @@ Lopt_at:
   str w0,[J],4
   b Lopt_at_value
 201:
+  mov w1,17
+  bl Lopt_relative_index
   mov w1,0
   mov w2,0
   mov w3,w10
@@ -337,12 +391,21 @@ Lopt_dynamic_kind:
   cmp w28,OP_GetTypedField
   b.NE 60f
   ldr x0,[STA,NODE_IMM]
+  cmp x0,OPT_VIEW
+  b.LO 60f
   bl Lopt_typed_field
+Lopt_load_count:
   mov w1,w24
   mov w2,16
   mov w3,TYPED_COUNT
   opt_mem ldr x0,[x0]
   b Lopt_length
+// A step of an iterator throws for a view without bytes.
+Lopt_view_count:
+  opt_emit ldrb w17,[x16,TYPED_BAD]
+  opt_emit cmp w17,0
+  opt_guard NE
+  b Lopt_load_count
 60:
   opt_emit cmp x17,TypedMarker
   opt_guard NE
@@ -353,7 +416,11 @@ Lopt_dynamic_kind:
   add w0,w0,w12,lsl 10
   str w0,[J],4
   opt_guard NE
+  cmp w28,OP_GetTypedField
+  b.EQ Lopt_view_count
 Lopt_view_bounds:
+  mov w1,15
+  bl Lopt_relative_index
   mov w1,0
   mov w2,0
   mov w3,w10
@@ -366,6 +433,8 @@ Lopt_checked_view:
   // Arithmetic cannot detach or resize a view. Pass the checked index
   // to the next access if the receiver and element kind match.
   mov x0,STA
+  ldr x1,[STA,NODE_IMM]
+  tbnz x1,AT_RELATIVE,64f
 62:
   ldr w0,[x0,NODE_NEXT]
   cbz w0,64f
@@ -381,9 +450,9 @@ Lopt_checked_view:
 63:
   ldr w1,[x0,NODE_A]
   ldp w2,w4,[STA,NODE_A]
-  ldr w3,[x0,NODE_IMM]
+  ldr x3,[x0,NODE_IMM]
   cmp w1,w2
-  ccmp w3,w12,0,EQ
+  ccmp x3,x12,0,EQ
   b.NE 64f
   str w4,[x0,NODE_BASE]
 64:

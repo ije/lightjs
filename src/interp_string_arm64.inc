@@ -9,14 +9,73 @@
   cmp x23,SCRIPT_BYTES>>24
   b.HS \miss
 .endm
-// Read an element of a typed array without a call of the runtime.
+// Read a field that Lshape_find knows, without a call of the runtime.
+// In: x16 = receiver, x17 = key, any values
+// Out: x16 = value and EQ, or NE
+// Clobbers: x17, x23, x30
+Lread_name:
+  local_object x16,8f
+  ldr x23,[x16,OBJ_KIND]
+  cbz x23,8f
+  stp x0,x1,[sp,-32]!
+  stp x2,x3,[sp,16]
+  mov x1,x23
+  lsr x0,x1,48
+  fold_attributes x0
+  compare_shape x0
+  b.NE 9f
+  mov x0,StrTag
+  eor x17,x17,x0
+  ldr x0,[S,HEAP_START]
+  cmp x17,x0
+  b.HS 9f
+  ldr x23,[S,MEMBER_TABLE]
+  cbz x23,9f
+  eor x0,x17,x1,lsr 3
+  eor x0,x0,x0,lsr 12
+  and x0,x0,4095
+  add x23,x23,x0,lsl 5
+  sub x23,x23,SHAPE_CACHE_OFFSET
+  ldp x0,x2,[x23]
+  eor x2,x2,x1
+  tst x2,0xffffffffffff
+  ccmp x0,x17,0,EQ
+  ldp x2,x3,[x23,16]
+  ldr x0,[S,MEMBER_EPOCH]
+  ccmp x3,x0,0,EQ
+  ccmp x2,0,4,EQ
+  b.EQ 9f
+  // x2 = place of the key in the list
+  and x0,x1,0xffffffffffff
+  ldr x3,[x0]
+  shape_keys x0,x3
+  sub x2,x2,x0
+  add x2,x2,OBJ_HEADER-8
+  tbz x1,OUTLINE_KIND_BIT,1f
+  ldr x16,[x16,OBJ_HEADER]
+  sub x2,x2,OBJ_HEADER
+1:
+  ldr x16,[x16,x2]
+  cmp x0,x0
+  b 2f
+9:
+  cmp sp,0
+2:
+  ldp x2,x3,[sp,16]
+  ldp x0,x1,[sp],32
+  ret
+8:
+  cmp sp,0
+  ret
+// Read an element of a typed array or an index in the slots of an object without
+// a call of the runtime.
 // In: x16 = address of an object, x17 = index
 // Out: x16 = value and LO, or HS
 // Clobbers: x17, x23, d31
 Linterp_view_at:
   ldr x23,[x16,8]
   cmp x23,TypedMarker
-  b.NE 9f
+  b.NE 91f
   ldr x23,[x16,TYPED_COUNT]
   cmp x17,x23
   b.HS 9f
@@ -71,6 +130,26 @@ Linterp_view_at:
 82:
   cmn xzr,xzr
   ret
+91:
+  tbnz w17,31,9f
+  object_slots x23,x16,9f
+  fmov d31,x16
+  ldr x16,[x23,SLOTS_BASE]
+  sub x17,x17,x16
+  ldr x16,[x23,ARR_LENGTH]
+  cmp x17,x16
+  b.HS 92f
+  ldr x16,[x23,ARR_ELEMENTS]
+  ldr x16,[x16,x17,lsl 3]
+  add x23,JS_TAG,ArrayHole
+  cmp x16,x23
+  b.NE 82b
+92:
+  // The slots have all indexes of the object. Few prototypes have any.
+  fmov x16,d31
+  bare_proto x16,x17,x23,9f
+  mov x16,JS_TAG
+  b 82b
 9:
   cmp xzr,xzr
   ret
@@ -125,6 +204,34 @@ Linterp_text_at:
 3:
   ldp x21,x30,[sp],16
   b.LO 5b
+  ret
+
+// Read the unit behind a high surrogate. A pair gives one code point.
+// In:  x16 = tagged string, x17 = index of the surrogate w15
+// Out: w16 = code point and LO, or HS if the text ends or needs a view
+// Clobbers: x12-x15, x17, d31
+Linterp_pair_code:
+  stp x15,x30,[sp,-16]!
+  add x17,x17,1
+  interp_char_code x16,x17,w16,x12,x13,x14,w13,1f
+  b 2f
+1:
+  bl Linterp_char_view
+2:
+  ldp x15,x30,[sp],16
+  b.HS 9f
+  lsr w12,w16,10
+  cmp w12,0xdc00>>10
+  b.NE 3f
+  lsl w15,w15,10
+  add w16,w16,w15
+  mov w15,((0xd800<<10)+0xdc00-0x10000)>>16<<16
+  movk w15,((0xd800<<10)+0xdc00-0x10000)&0xffff
+  sub w15,w16,w15
+3:
+  mov w16,w15
+  cmn xzr,xzr
+9:
   ret
 
 // The last length query lets us decode raw text into the view buffer.
@@ -196,13 +303,22 @@ Linterp_string_char:
   // Lstring_code returns the UTF-16 unit in x10 and its number in A.
   ldr A,[x11,FRAME_THIS]
   ldur E,[x11,-8]
+  cmp C,StringMethods+3 // at
+  ccmp E,0,0,EQ
+  b.LT Linterp_string_at_end
   mov B,x11
   bl Lstring_code
   mov x11,B
   cbnz x15,1f
-  cmp C,StringMethods+1
+  cmp C,StringMethods+1 // charCodeAt
   b.EQ Linterp_native_result
-  b 2f
+  cmp C,StringMethods+2 // codePointAt
+  b.NE 2f
+  // The first unit of a pair needs the next one.
+  lsr x12,x10,10
+  cmp x12,0xd800>>10
+  b.NE Linterp_native_result
+  b 1f
 Linterp_from_char:
   fmov d0,A
 #ifdef __ARM_FEATURE_JCVT
@@ -225,6 +341,24 @@ Linterp_from_char:
 1:
   mov x10,1
   b Linterp_call_slow
+// text.at(index) with an index from the end of a short ASCII text
+// In: A = receiver, E = negative number or a tagged value, x10 = 1, x11 = frame
+Linterp_string_at_end:
+  cmp E,JS_TAG
+  b.HS Linterp_call_slow
+  mov x16,StrTag
+  eor T,A,x16
+  lsr x16,T,48
+  cbnz x16,Linterp_call_slow
+  fmov d2,E
+  ascii_text T,F,D,Linterp_call_slow
+  fcvtzs x12,d2
+  adds x12,x12,F
+  b.MI Linterp_call_slow
+  cmp x12,F
+  b.HS Linterp_call_slow
+  ldrb w10,[D,x12]
+  b 2b
 // Native string consumers can use the cached bytes of a string node.
 .macro interp_string_bytes value,slow
   mov x13,StrTag

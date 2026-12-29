@@ -12,31 +12,6 @@ Ljit_op_Jmp:
   str xzr,[CTX,JIT_LIVE]
   ldr x30,[sp],16
   ret
-// Dispatch a finally completion token without changing the accumulator.
-Ljit_op_ForIn:
-  stp x30,x24,[sp,-32]!
-  mov w0,1
-  bl Ljit_sync
-  bl Ljit_try_pc
-  ldrsh x2,[BCP]
-  neg x2,x2
-  jit_ins sub x0,x20,0
-  orr w0,w0,w2,lsl 13
-  str w0,[J],4
-  mov w1,16
-  adr x2,Lfor_in_next
-  bl Ljit_imm
-  jit_emit blr x16
-  jit_emit mov x23,x0
-  // The step can replace any of the four slots in the enumeration record.
-  mov x10,4
-  bl Ljit_new_homes
-  bl Ljit_resumed
-  jit_emit cmp x23,x25
-  jit_ins b.EQ .
-  mov w9,w0
-  mov w24,OP_ForIn
-  b Ljit_cond_jump
 // The homes of x10 slots, down from the one that the first operand names,
 // have new contents. Clobbers x0-x11 and flags.
 Ljit_new_homes:
@@ -58,6 +33,7 @@ Ljit_new_slots:
   b.NE 1b
   ldr x30,[sp],16
   ret
+// Dispatch a finally completion token without changing the accumulator.
 Ljit_op_JmpIfNotSmi:
   stp x30,x24,[sp,-32]!
   ldr x0,[CTX,JIT_NREGS]
@@ -190,16 +166,19 @@ Ljit_op_JmpIf:
   b 6b
 7:
 Ljit_cond_jump:
-  str x9,[sp,16]
-  bl Ljit_here
-  str x0,[sp,24]
-  ldr x9,[sp,16]
-  str w9,[J],4
   // The offset is the last operand.
   adr x0,Lop_length
   ldrb w0,[x0,x24]
   add x0,x0,BCP
   sub x0,x0,4
+// The same with the address of the offset in x0.
+Ljit_cond_jump_at:
+  stp x9,x0,[sp,16]
+  bl Ljit_here
+  ldp x9,x1,[sp,16]
+  str w9,[J],4
+  str x0,[sp,24]
+  mov x0,x1
   bl Ljit_jump_target
   mov x1,x0
   ldr x0,[sp,24]
@@ -321,6 +300,8 @@ Ljit_op_JmpLoop:
   str x9,[CTX,JIT_DPOS]
   bl Ljit_nospec
   cbnz w0,3f
+  ldr w9,[BCP,4]
+  tbnz w9,LOOP_REFUSED_BIT,3f
   // Until here the interpreter counted for the baseline.
   ldr x10,[CTX,JIT_DESC]
   mov x12,BCP

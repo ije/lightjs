@@ -346,6 +346,10 @@ Llearn_layout:
   cmp F,SHAPE_FIELDS*2
   csel G,G,x11,LS
   stp x10,G,[E]
+  ldr x10,[R,8]
+  eor x10,x10,OBJECT_TAG
+  ldr x10,[x10,NONEXT]
+  tbnz x10,0,1f
   // Give the first instance the layout of the later ones, so that code
   // which has only seen this object fits them too.
   mov x10,EMPTY_KIND
@@ -579,7 +583,6 @@ Lconstruct_local:
   mov D,R
   leave
 1:
-#ifndef LJS_NO_INTL
   tagged D,IntlLocale
   cmp C,D
   lo 1f
@@ -590,7 +593,6 @@ Lconstruct_local:
   minus(C,D)
   jump Lintl_ctor
 1:
-#endif
   tagged D,TmDate
   cmp C,D
   lo 1f

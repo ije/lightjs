@@ -7,6 +7,18 @@
   mov R,[D+16]
 .endm
 
+// Only a plain, writable data property can change in place.
+.macro interp_write miss
+  mov T,[D+PROP_FLAGS]
+  and T,~(ENUMERABLE+CONFIG)
+  cmp T,WRITABLE
+  jne \miss
+  mov T,Tag+ArrayHole
+  cmp T,[D+PROP_VALUE]
+  je \miss
+  mov [D+PROP_VALUE],R
+.endm
+
 // Offset zero selects a descriptor. The high bit selects a prototype
 // slot. Reserve the last offsets for other guards.
 #define IC_CHAIN_SLOT  -1
@@ -15,6 +27,10 @@
 #define IC_VALUE_SLOT  -4   // one native function
 #define IC_STRING_SLOT -5   // own property of String.prototype
 #define IC_ABSENT_SLOT -6   // no object of the chain has the property
+// The layout of the object has a getter, or a setter for a store. The kind, the
+// offset of the function in the object, 0, the last function and the epoch
+// follow. No fast path takes it.
+#define IC_OWN_GETTER  -7
 // Absent at a site: the receiver's kind, first descriptor and prototype,
 // the first descriptor of Object.prototype and the epoch. An insertion into
 // any prototype between them ends the epoch (WATCHED_PROTO).
@@ -210,16 +226,8 @@
   mov [C+A],R
   jmp 989f
 986:
-  // Only a plain, writable data property can change in place.
   interp_descriptor \miss
-  mov T,[D+PROP_FLAGS]
-  and T,~(ENUMERABLE+CONFIG)
-  cmp T,WRITABLE
-  jne \miss
-  mov T,Tag+ArrayHole
-  cmp T,[D+PROP_VALUE]
-  je \miss
-  mov [D+PROP_VALUE],R
+  interp_write \miss
 989:
 .endif
 .endm
@@ -456,6 +464,9 @@ Linterp_text_length:
   je \yes
   cmp \kind,BufferMarker
   je \yes
+  // Reflect itself
+  cmp \kind,RefApply
+  je \yes
   lea \tmp,[\kind-SetCtor]
   cmp \tmp,PromiseCtor-SetCtor
   jbe \yes
@@ -478,16 +489,31 @@ Linterp_learn_field:
   cmp T,SCRIPT_SIZE
   jae Linterp_learn_nonobject
   interp_key
+  // A new index in slots changes neither the list nor the epoch.
+  test B,B
+  js 1f
+  movzx eax,byte ptr [B]
+  sub al,'0'
+  cmp al,9
+  jbe Linterp_field_slow
+1:
   mov D,[C+8]
   test D,D
   jz Linterp_dictionary
+  cmp dword ptr [J+4],IC_OWN_GETTER
+  je Linterp_own_getter
+Linterp_learn_layout:
   mov F,D
   shr F,48
+  fold_attributes F
   cmp F,SHAPE_KIND
   jne 1f
   call Lshape_find
   test D,D
   jnz 3f
+  mov D,[C+OBJ_KIND]
+  if_attributes D,F,Linterp_learn_attribute
+31:
   cmp word ptr [J-2],OP_GetNamed
   je Linterp_prototype
   // Only shapes in this area have room for another field.
@@ -497,9 +523,89 @@ Linterp_learn_field:
   cmp D,0x1000000
   jb Linterp_add_field
   jmp Linterp_field_slow
+// The object has an ordinary field with the name, or its layout has data with
+// the same meaning for this instruction.
 3:
   mov A,[C+8]
   untag A
+  cmp word ptr [J-2],OP_GetNamed
+  je 4f
+  // A frozen field cannot change and a sealed one is not configurable.
+  test byte ptr [C+NONEXT],1
+  jz 4f
+  cmp dword ptr [J+IC_SET-8],FIELD_STORE
+  je Linterp_field_slow
+  fixed_level F,A
+  cmp F,FIXED_FREEZE
+  je Linterp_field_slow
+  jmp 4f
+Linterp_learn_attribute:
+  call Lattr_find
+  test D,D
+  jz 31b
+  mov F,[D]
+  mov F,[F+ATTR_FLAGS]
+  test F,ACCESSOR
+  jnz 32f
+  cmp word ptr [J-2],OP_GetNamed
+  je 3b
+  // A definition changes the attributes.
+  cmp dword ptr [J+IC_SET-8],FIELD_STORE
+  je Linterp_field_slow
+  test F,WRITABLE
+  jnz 3b
+  jmp Linterp_field_slow
+32:
+  cmp word ptr [J-2],OP_GetNamed
+  je 34f
+  cmp dword ptr [J+IC_SET-8],FIELD_STORE
+  je Linterp_field_slow
+  add D,8
+34:
+  mov B,[C+OBJ_KIND]
+  mov A,B
+  untag A
+  sub D,A
+  add D,OBJ_HEADER-8
+  mov dword ptr [J+4],IC_OWN_GETTER
+  mov [J+8],B
+  mov [J+16],D
+  mov qword ptr [J+24],0
+  mov T,[S+MEMBER_EPOCH]
+  mov [J+40],T
+33:
+  mov A,[C+D]
+  mov [J+32],A
+  cmp word ptr [J-2],OP_GetNamed
+  je Linterp_get_function
+// Call a setter. The value of the assignment stays in R.
+// In: A = setter or undefined, J = operands of the store
+Linterp_call_setter:
+  mov T,Tag
+  cmp A,T
+  je Linterp_field_slow
+  interp_reg C
+  sub J,2
+  keep(A,C)
+  keep(R,R)
+  mov eax,1
+  mov B,SP
+  call Ldispatch
+  add SP,32
+  add J,IC_SET
+  jmp Linterp_dispatch
+// In: C = raw object, D = its kind, J = operands of a load or store
+Linterp_own_getter:
+  cmp D,[J+8]
+  jne Linterp_learn_layout
+  // A collection clears the offset if the site had a descriptor before.
+  cmp qword ptr [J+16],0
+  je Linterp_learn_layout
+  mov D,[J+16]
+  mov T,[S+MEMBER_EPOCH]
+  mov [J+40],T
+  jmp 33b
+4:
   sub D,A
   add D,24
   xor B,B
@@ -581,11 +687,17 @@ Linterp_learn_typed:
 980:
 .endm
 
-// A store learns only an own property. The first write is generic.
+// A store learns only an own property. The first write is generic. A field
+// definition also sets the attributes, so it stays generic.
 Linterp_own_descriptor:
+  cmp dword ptr [J+IC_SET-8],FIELD_STORE
+  je Linterp_set_named
   call Lscan_prototype
   test D,D
   jz Linterp_set_named
+  test byte ptr [D+PROP_FLAGS],ACCESSOR
+  mov A,[D+PROP_SETTER]
+  jnz Linterp_call_setter
   mov dword ptr [J+4],0
   mov qword ptr [J+8],0
   mov H,[C]
@@ -816,6 +928,7 @@ Linterp_cache_data:
   je 1f
   cmp H,0xfff9
   je 1f
+  fold_attributes H
   sub H,SHAPE_KIND
   cmp H,1
   jbe 1f
@@ -861,6 +974,8 @@ Linterp_get_slot:
   test byte ptr [D+PROP_FLAGS],ACCESSOR
   jz Linterp_field_slow
   mov A,[D+PROP_VALUE]
+// The same for the getter A.
+Linterp_get_function:
   mov T,Tag
   cmp A,T
   je Linterp_field_slow
@@ -988,7 +1103,7 @@ Linterp_watch_absent:
   jmp 1b
 1:
   pop C
-// The same if all prototypes already have descriptors.
+// The same if no prototype has a layout.
 Linterp_watch_plain:
   mov A,[C+PROTO]
 1:
@@ -1007,8 +1122,6 @@ Linterp_watch_plain:
   je 2f
   cmp D,COMPACT_SIZE
   jb 5f
-  cmp qword ptr [C+OBJ_HEAD],0
-  je 5f
   or qword ptr [C+NONEXT],WATCHED_PROTO
 2:
   push C
@@ -1179,13 +1292,59 @@ Linterp_arguments_at:
 1:
   or T,1
   ret
-// Read one element of such an object.
+// Test that an object inherits only from Object.prototype, or from nothing, and
+// that no prototype has an index. In: receiver = tagged object. Out: T = raw object. Clobbers: H, flags
+.macro plain_chain receiver,miss
+  cmp qword ptr [S+INDEXED_PROTO],0
+  jne \miss
+  mov H,ObjTag
+  mov T,H
+  xor T,\receiver
+  xor H,[T+PROTO]
+  sub H,S
+  cmp H,OBJECT_PROTO
+  je 988f
+  mov H,Tag+1
+  cmp H,[T+PROTO]
+  jne \miss
+988:
+.endm
+
+// Find an index that an object has in its slots.
+// In: receiver, key = tagged values
+// Out: A = address of the slot. Branch to \outside if the index is not between
+//      the slots, with A = slots and T = its distance from the first one. The
+//      key can be a value other than a number then, with a huge distance.
+// Clobbers: H, T, xmm0, xmm1
+.macro indexed_slot receiver,key,miss,outside,hole
+  mov T,ObjTag
+  xor T,\receiver
+  mov H,T
+  sub H,S
+  cmp H,SCRIPT_SIZE
+  jae \miss
+  object_slots A,T,\miss
+  movq xmm0,\key
+  cvttsd2si T,xmm0
+  cvtsi2sd xmm1,T
+  ucomisd xmm1,xmm0
+  jne \miss
+  sub T,[A+SLOTS_BASE]
+  cmp T,[A+ARR_LENGTH]
+  jae \outside
+  mov A,[A+ARR_ELEMENTS]
+  lea A,[A+T*8]
+  mov T,Tag+ArrayHole
+  cmp [A],T
+  je \hole
+.endm
+// Read one element of such an object, or an index in the slots of an object.
 // In: B = receiver, R = key
 // Out: ZF set and R = value, or ZF clear
 // Clobbers: A, H, T, xmm0, xmm1
 Linterp_argument_value:
   call Linterp_arguments_at
-  jne 1f
+  jne 4f
   movq xmm0,R
   cvttsd2si A,xmm0
   cmp A,[T+ARG_COUNT]
@@ -1208,6 +1367,62 @@ Linterp_argument_value:
 2:
   or T,1
   ret
+4:
+  test T,1
+  jnz 1b
+  indexed_slot B,R,2b,5f,6f
+  mov R,[A]
+  cmp A,A
+  ret
+5:
+  // Other values and numbers name properties outside of the slots.
+  add T,[A+SLOTS_BASE]
+  mov H,0xffffffff
+  cmp T,H
+  jae 2b
+6:
+  // The slots have all indexes of the object. Few prototypes have any.
+  plain_chain B,2b
+  mov R,Tag
+  cmp A,A
+  ret
+// Write an index that an object has in its slots, or the one behind the last if
+// there is room. All of them are writable.
+// In: C = receiver, B = key, R = value
+// Out: ZF set if the value is written
+// Clobbers: A, H, T, xmm0, xmm1
+Lindexed_store:
+  indexed_slot C,B,1f,Lindexed_append,1f
+  mov [A],R
+  cmp A,A
+  ret
+1:
+  or T,1
+  ret
+// The same for an index outside of the slots, with A, T and the flags of
+// indexed_slot.
+Lindexed_append:
+  jne 1b
+  // The slots are full, or the first index selects the base.
+  cmp T,[A+ARR_CAPACITY]
+  jae 1b
+  cmp qword ptr [A+SLOTS_USED],0
+  je 1b
+  add T,[A+SLOTS_BASE]
+  mov H,0xffffffff
+  cmp T,H
+  jae 1b
+  plain_chain C,1b
+  // plain_chain leaves the raw object in T.
+  test byte ptr [T+NONEXT],1
+  jnz 1b
+  mov T,[A+ARR_LENGTH]
+  mov H,[A+ARR_ELEMENTS]
+  mov [H+T*8],R
+  inc qword ptr [A+ARR_LENGTH]
+  inc qword ptr [A+SLOTS_USED]
+  cmp A,A
+  ret
 // A constructor's object gets its fields one by one. Remember the change
 // of shape if the store added a field.
 Linterp_add_field:
@@ -1215,6 +1430,9 @@ Linterp_add_field:
   push C
   interp_reg C
   interp_const B
+  mov T,B
+  untag T
+  mov [S+NAMED_STORE],T
   mov A,R
   add J,IC_SET-4
   cmp dword ptr [J-8],FIELD_STORE
@@ -1225,6 +1443,7 @@ Linterp_add_field:
 1:
   call Lset_index_value
 2:
+  mov qword ptr [S+NAMED_STORE],0
   pop C
   pop F
   cmp D,-1
@@ -1232,10 +1451,14 @@ Linterp_add_field:
   mov G,[C+OBJ_KIND]
   mov A,G
   shr A,48
+  fold_attributes A
   cmp A,SHAPE_KIND
   jne Linterp_dispatch
   cmp F,G
   je Linterp_dispatch
+  // A setter can have added the field and frozen the object.
+  test byte ptr [C+NONEXT],1
+  jnz Linterp_dispatch
   sub J,IC_SET
   keep(C,F)
   keep(G,G)
@@ -1303,6 +1526,8 @@ Linterp_op_SetKeyed:
   interp_reg C
   interp_reg B
   interp_view C,OP_SetTyped,6
+  call Lindexed_store
+  je Linterp_dispatch
   mov A,R
   call Lset_index_value
   cmp D,-1

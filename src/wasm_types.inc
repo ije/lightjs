@@ -183,6 +183,17 @@ Lsubtype:
   plus(B,1)
   st32(b,S,-20)
 5:
+  mov B,A
+  minus(B,0x77)
+  cmp B,127-0x77
+  ls 6f
+  mov B,A
+  bits(B,128)
+  cmp B,I31Ref|128
+  eq 6f
+  imm(B,1)
+  st32(b,S,TypeTraced-32)
+6:
   read(b)
   cmp B,1
   hi Lbad

@@ -1,6 +1,12 @@
 // Numeric comparisons are fused with their conditional edge. For floating
 // point, unordered is false except for != and !==.
 Lopt_compare:
+  cmp w28,SSAOP_EQUAL
+  b.NE 1f
+  ldr w0,[STA,NODE_IMM]
+  tst w0,EQUAL_ORDER
+  b.NE Lopt_emit_order
+1:
   ldr w0,[STA,NODE_SNAP]
   cbz w0,0f
   cmp w28,SSAOP_SELECT
@@ -9,6 +15,14 @@ Lopt_compare:
   ldrb w2,[STA,NODE_REP]
   cbz w2,0f
 9:
+  sub w2,w28,OP_TestLt
+  cmp w2,OP_TestEqAny-OP_TestLt
+  b.HS 91f
+  // NODE_BASE has the kind of exit of an arm that always leaves.
+  ldr w2,[STA,NODE_BASE]
+  cmp w2,0
+  csel w1,w2,w1,NE
+91:
   bl Lopt_exit
   ldr x10,[CTX,OPT_DEC]
   cbz x10,0f
@@ -31,6 +45,18 @@ Lopt_compare:
   tbnz w10,1,14f
   tst w10,EQUAL_NULLISH
   b.NE Lopt_emit_nullish
+  tst w10,EQUAL_LOOSE
+  b.NE 01f
+  ldp w9,w0,[STA,NODE_A]
+  bl Lopt_literal_char
+  mov w10,w1
+  cbnz w1,Lopt_emit_same_char
+  mov w0,w9
+  ldr w9,[STA,NODE_B]
+  bl Lopt_literal_char
+  mov w10,w1
+  cbnz w1,Lopt_emit_same_char
+01:
   // Two numbers compare as doubles, including NaN and signed zeros.
   // Equal bits suffice for other values. Compare flat strings here,
   // leaving ropes and distinct BigInts to the interpreter.
@@ -233,7 +259,28 @@ Lopt_emit_nullish:
   b.NE Lopt_compare_branch
   mov w1,w0
   b Lopt_compare_boolean
+21:
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  cmp w1,REP_RAW
+  b.EQ Lopt_fail
+  cbz w1,22f
+  opt_emit cmp x25,0
+  b 23f
+22:
+  mov w2,w0
+  mov w1,0
+  mov w3,0
+  opt_rrr sub x16,x0,x25
+  opt_emit cmp x16,1
+23:
+  // HI or LS.
+  and w0,w10,1
+  add w0,w0,8
+  b Lopt_compare_branch
 16:
+  tbnz w10,4,21b
   // Only a realm host can create an object that compares equal to null.
   ldr x0,[S,REALM_ROOT]
   ldr x0,[x0,HAS_DDA]
@@ -436,9 +483,7 @@ Lopt_compare_condition:
   ldr w0,[STA,NODE_C]
   opt_node x0,x0
   ldr x0,[x0,NODE_IMM]
-  lsr x0,x0,48
-  cmp x0,OUTLINE_KIND
-  b.NE 24f
+  tbz x0,OUTLINE_KIND_BIT,24f
   opt_ins ldr x16,[x0,32]
   orr w0,w0,w3,lsl 5
   str w0,[J],4

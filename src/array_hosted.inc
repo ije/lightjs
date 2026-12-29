@@ -1,7 +1,11 @@
 // Hot calls of the common callback methods continue in JS. Each callback gets
 // its own copy, so the compiler sees one target and can inline it.
 // In:  R = frame of the method, before its first element
-#define HOSTED_ROWS 32    // {descriptor of the callback + method, function or count}
+#define HOSTED_ROWS 32    // see HOSTED_ROW_KEY
+#define HOSTED_ROW_KEY  0     // descriptor of the callback + method
+#define HOSTED_ROW_COPY 8     // function or count
+#define HOSTED_ROW_USED 16    // nonzero after a call since the last mark
+#define HOSTED_ROW_SHIFT 5    // log2 of the bytes of a row
 #define HOSTED_SORT 8     // index of sort in Lhosted_offsets
 #define HOSTED_HELPERS 3  // functions inside sort
 #define HOSTED_WORK 8192  // elements that one compilation costs
@@ -89,12 +93,12 @@ Lhosted_function:
   ld(B,S,HOSTED_METHODS)
   jnz(B,2f)
   keep(A,C)
-  imm(C,HOSTED_ROWS*16)
+  imm(C,HOSTED_ROWS<<HOSTED_ROW_SHIFT)
   invoke(Lallocate_cell)
   mov B,C
   st(B,S,HOSTED_METHODS)
   imm(D,0)
-  imm(E,HOSTED_ROWS*2)
+  imm(E,(HOSTED_ROWS<<HOSTED_ROW_SHIFT)/8)
 1:
   st(D,C,0)
   plus(C,8)
@@ -106,13 +110,14 @@ Lhosted_function:
   shrq(D,8)
   plus(D,A)
   mask(D,HOSTED_ROWS-1)
-  shlq(D,4)
+  shlq(D,HOSTED_ROW_SHIFT)
   plus(B,D)
-  ld(D,B,0)
-  ld(E,B,8)
+  st(S,B,HOSTED_ROW_USED)
+  ld(D,B,HOSTED_ROW_KEY)
+  ld(E,B,HOSTED_ROW_COPY)
   cmp D,A
   eq 1f
-  st(A,B,0)
+  st(A,B,HOSTED_ROW_KEY)
   imm(E,0)
 1:
   take(C,D)
@@ -120,7 +125,7 @@ Lhosted_function:
   cmp E,F
   hs 3f
   plus(E,D)
-  st(E,B,8)
+  st(E,B,HOSTED_ROW_COPY)
   cmp E,HOSTED_WORK
   ls 8f
   keep(B,C)
@@ -132,7 +137,7 @@ Lhosted_function:
   // A copy has to learn on its own.
   imm(C,0)
   st(C,S,APPEND_OPEN)
-  st(C,S,INDIRECT_SOURCE)
+  st(C,S,EVAL_CACHE)
   // The method is no debug code.
   ld(B,S,DEBUG_STATE)
   keep(B,B)
@@ -141,9 +146,9 @@ Lhosted_function:
   take(B,C)
   st(B,S,DEBUG_STATE)
   imm(C,0)
-  st(C,S,INDIRECT_SOURCE)
+  st(C,S,EVAL_CACHE)
   take(B,C)
-  st(A,B,8)
+  st(A,B,HOSTED_ROW_COPY)
   mov E,A
   untag A
   // Sort keeps its helpers in the first slots of its context.
@@ -171,6 +176,28 @@ Lhosted_function:
   cmp E,F
 9:
   leave
+
+// Drop the copies of array methods that no call used since the last mark. Their
+// rows keep a callback, and the caches in their code keep what it saw.
+// Clobbers: A, B, C, D
+// Preserves: E, F, G, H, T, P, K, J, S, R
+Lhosted_age:
+  ld(B,S,HOSTED_METHODS)
+  jz(B,3f)
+  imm(C,HOSTED_ROWS)
+  imm(D,0)
+1:
+  ld(A,B,HOSTED_ROW_USED)
+  st(D,B,HOSTED_ROW_USED)
+  jnz(A,2f)
+  st(D,B,HOSTED_ROW_KEY)
+  st(D,B,HOSTED_ROW_COPY)
+2:
+  plus(B,1<<HOSTED_ROW_SHIFT)
+  minus(C,1)
+  jnz(C,1b)
+3:
+  ret
 
 .p2align 2
 Lhosted_offsets:

@@ -1,6 +1,17 @@
 // x64 output of the regexp compiler. Branches and addresses end in a 32-bit
 // displacement. Input registers are those of the ARM64 file.
 
+// Append the bytes of up to 32 bytes of instructions. CLOBBERS v0, v1.
+.macro rxo_end_long
+999:
+  movdqu xmm0,[rip+998b]
+  movdqu xmm1,[rip+998b+16]
+  movdqu [J],xmm0
+  movdqu [J+16],xmm1
+.att_syntax
+  addq $(999b-998b),%r14
+.intel_syntax noprefix
+.endm
 // Append the bytes of up to 16 bytes of instructions. CLOBBERS v0.
 .macro rxo_code
   jmp 999f
@@ -79,6 +90,21 @@ Lrxo_load_slot:
   mov [J+3],esi
   add J,7
   ret
+// In: A, B = registers, C = frame offset of the first one. Clobbers: D, T
+Lrxo_store_pair:
+  mov T,B
+  mov B,C
+  call Lrxo_store
+  mov A,T
+  add B,8
+  jmp Lrxo_store
+Lrxo_load_pair:
+  mov T,B
+  mov B,C
+  call Lrxo_load_slot
+  mov A,T
+  add B,8
+  jmp Lrxo_load_slot
 Lrxo_zero:
   mov word ptr [J],0xc749
   mov byte ptr [J+2],0x85
@@ -109,6 +135,30 @@ Lrxo_cmp:
   or al,0xc0
   mov [J+2],al
   add J,3
+  ret
+// Compare the end of a copy of the text from C to D with that of the input.
+Lrxo_behind:
+  rxo_code
+  mov rdi,rcx
+  sub rdi,rdx
+  add rdi,P
+  cmp rdi,R
+  rxo_end
+  ret
+// Compare the text from C to D with the input, which has room for it. The last
+// comparison is equal if all units are.
+Lrxo_copy:
+  rxo_code
+1:
+  cmp rdx,rcx
+  jae 2f
+  movzx eax,word ptr [rdx]
+  add rdx,2
+  add P,2
+  cmp ax,[P-2]
+  je 1b
+2:
+  rxo_end_long
   ret
 Lrxo_push:
   xchg A,B
@@ -197,6 +247,12 @@ Lrxo_load:
   rxo_end
   mov [J-1],dl
   ret
+// Ignore the case of the letter in register A.
+Lrxo_lower:
+  rxo_code
+  or eax,32
+  rxo_end
+  ret
 Lrxo_test:
   mov A,[R+RXJ_SHAPE]
   mov C,RXC_ALWAYS
@@ -261,6 +317,26 @@ Lrxo_bit:
   inc J
   ret
 
+// Test the block of register A. In: B = bitmap of blocks. Out: C = condition of
+// a member
+Lrxo_block:
+  mov C,RXC_NEVER
+  test B,B
+  jz 9f
+  mov C,RXC_ALWAYS
+  cmp B,-1
+  je 9f
+  mov A,RR_B
+  call Lrxo_imm
+  rxo_code
+  mov edx,eax
+  shr edx,START_BLOCK
+  bt rsi,rdx
+  rxo_end
+  mov C,RXC_LO  // carry
+9:
+  ret
+
 Lrxo_literal:
   entry
   cmp D,16
@@ -276,9 +352,7 @@ Lrxo_literal:
   take(B,H)
   test H,H
   jz 1f
-  rxo_code
-  or eax,32
-  rxo_end
+  call Lrxo_lower
 1:
   mov A,RR_A
   call Lrxo_compare
@@ -373,6 +447,12 @@ Lrxo_drop:
   rxo_end
   mov [J-1],dl
   ret
+// Compare the address from Lrxo_address with that of the newest entry.
+Lrxo_top:
+  rxo_code
+  cmp rdi,[rsp]
+  rxo_end
+  ret
 Lrxo_stack:
   rxo_code
   lea rdi,[rsp+STACK_BUDGET]
@@ -453,21 +533,47 @@ Lrxo_bound:
   call Lrxo_bit
   leave
 
+// Go to one of the branches behind the table of 128 bytes that comes next.
+// They have five bytes, and SWITCH_ENTRY is the first.
+Lrxo_switch:
+  rxo_code
+  lea rdi,[rip+18]
+  movzx esi,byte ptr [rdi+rax]
+  lea rsi,[rsi+rsi*4]
+  rxo_end
+  mov dword ptr [J],0x37bc8d48  // lea rdi,[rdi+rsi+disp32]
+  mov dword ptr [J+4],128-SWITCH_ENTRY*5
+  mov word ptr [J+8],0xe7ff  // jmp rdi
+  add J,10
+  ret
+
+// Take the newest choice.
+Lrxo_next:
+  rxo_code
+  pop rax
+  pop P
+  jmp rax
+  rxo_end
+  ret
+
 Lrxo_start:
   mov [R+RXJ_FAIL],J
   // Endless backtracking comes here again and again.
   rxo_code
-  cmp dword ptr [S+INTERRUPT],0
-  jne 1f
+  dec J
+  jz 1f
   pop rax
   pop P
   jmp rax
 1:
   rxo_end
-  lea B,[rip+Lregexp_stopped]
+  lea B,[rip+Lregexp_tired]
   mov A,RR_A
   call Lrxo_imm
   rxo_code
+  call rax
+  pop rax
+  pop P
   jmp rax
   rxo_end
   mov [R+RXJ_OVER],J
@@ -483,6 +589,12 @@ Lrxo_start:
   rxo_end
   ret
 Lrxo_return:
+  push C
+  mov A,14
+  mov B,[R+RXJ_SLOT]
+  add B,MATCH_SAVED
+  call Lrxo_load_slot
+  pop C
   rxo_code
   mov eax,1
   pop R

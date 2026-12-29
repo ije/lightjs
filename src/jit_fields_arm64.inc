@@ -116,6 +116,14 @@ Ljit_matched_proto:
   jit_mem ldr x0,[x0]
   ldr x30,[sp],16
   ret
+// The value slot of the descriptor whose value, getter or setter a record reads.
+.macro chain_value dst,rec,tmp
+  ldr \dst,[\rec]
+  ldr \tmp,[\rec,IC_CHAIN_TRACKED]
+  tbz \tmp,1,981f
+  sub \dst,\dst,PROP_SETTER-PROP_VALUE
+981:
+.endm
 Ljit_watch_chain:
   // A nonempty plain dictionary keeps a stable descriptor address.
   // Register its owner and any intervening dictionaries. Invalidation
@@ -191,7 +199,7 @@ Ljit_watch_chain:
   cbnz x12,90f
 91:
   // The slot belongs to a descriptor. Other keys do not matter.
-  ldr x0,[x9]
+  chain_value x0,x9,w12
   ldur x0,[x0,PROP_KEY-PROP_VALUE]
 // Watch prototypes for changes of one key.
 // In:  x0 = raw key, x10 = object, x11 = number of further objects in the
@@ -282,9 +290,10 @@ Ljit_get_guards:
   str x0,[sp,8]
   bl Ljit_watch_guard
   ldr x9,[BCP,32]
-  ldr x2,[x9]
+  chain_value x2,x9,w3
   // Pinned prototypes keep their frozen values alive too.
-  ldr w3,[x2,8]
+  ldr w3,[x2,PROP_FLAGS-PROP_VALUE]
+  ldr x2,[x9]
   mov w4,WRITABLE+CONFIG
   tst w3,w4
   b.NE 21f
@@ -299,6 +308,13 @@ Ljit_get_guards:
   // The code holds a copy of the record: it must be the version copied.
   // The interpreter renews the epoch of the instruction.
   ldr x9,[BCP,32]
+#ifndef LJS_VM_NOOPT
+  // The record of a setter ends with the compilation.
+  ldr w17,[x9,IC_CHAIN_TRACKED]
+  tbz w17,1,901f
+  b Lopt_fail
+901:
+#endif
   add x2,x9,IC_CHAIN_VERSION
   mov w1,16
   bl Ljit_imm

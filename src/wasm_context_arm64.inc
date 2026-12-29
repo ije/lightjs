@@ -3,7 +3,11 @@
 #define CONST_SECTION .section __TEXT,__const
 #else
 #define ext(name) name
+#ifdef __linux__
+#define CONST_SECTION .text 1
+#else
 #define CONST_SECTION .section .rodata
+#endif
 #endif
 // Module
 .set MemIndex, 200

@@ -27,6 +27,8 @@ export default function (r) {
       () => `${t}.fill(${r.chance(0.2) ? effect() : x()}, ${at()}, ${at()})`,
       () => `${t}.set(${r.any(() => `[${x()}, ${x()}]`, () => w.name, () => `{length: 2, get 0() { ${resize()} return ${x()} }, 1: ${x()}}`)}, ${r.int(4)})`,
       () => `${t}.subarray(${at()}, ${at()})`, () => `${t}.slice(${at()}, ${at()})`,
+      // The result of slice can share the buffer.
+      () => `{ const u = ${t}.subarray(); u.constructor = {[Symbol.species]: function () { return new ${t}.constructor(B, ${8 * r.int(5)}) }}; return u.slice(${at()}, ${at()}) }`,
       () => `${t}.copyWithin(${at()}, ${at()}, ${at()})`,
       () => `${t}.with(${index()}, ${x()})`,
       // V8 checks the index of with() before the resize.
@@ -43,6 +45,7 @@ export default function (r) {
       () => `new ${types[0]}Array(B.slice(${8 * r.int(4)}, ${8 * r.int(9)}))`,
       () => { const y = r.pick(types.filter(y => y !== 'Uint8Clamped')); return `{ const d = new DataView(B, ${r.int(9)}); d.set${y}(${r.int(9)}, ${number(y[0] === 'B')}, ${r.chance(0.5)}); return [d.get${r.pick(types.filter(y => y !== 'Uint8Clamped'))}(${r.int(12)}, ${r.chance(0.5)}), B.byteLength] }` },
       () => `hot(${t})`, () => `hot(${t})`,
+      () => `lose(b => new ${r.pick(['DataView', types[0] + 'Array'])}(b, ${r.pick(['8', '8, 1', '0'])}), b => ${r.pick(['b.transfer()', 'b.resize(0)', 'b.resize(4)', 'b.resize(8)', '{ b.resize(4); b.resize(32) }'])})`,
       () => `new ${types[0]}Array(B.${r.pick(['transferToFixedLength', 'transfer'])}.call(B.slice(), ${r.pick(['', '3', '90'])}))`,
       () => float ? '1' : `new Uint8Array(B).toHex()`, () => float ? '1' : `Uint8Array.fromBase64(new Uint8Array(B).toBase64({omitPadding: ${r.chance(0.5)}}))`)
   }
@@ -53,8 +56,19 @@ new Uint8Array(B).set([1, 2, 255, 128, 0, 0, ${float ? '7, 7' : '240, 127'}, 63]
 ${pre.join('\n')}
 function hot(v) {
 let s = '', t = 0;
-for (let i = 0; i < 120; i++) { const x = v[i & 7]; if (typeof x === 'number') t += x; else s = typeof x; if (i % 50 === 49) B.resize(i === 49 ? ${r.pick([8, 16, 64])} : 64) }
+for (let i = 0; i < 600; i++) { const x = v${r.pick(['[i & 7]', '[i & 7]', '.at(i & 7)', '.at(-1)', '.at((i & 7) - 4)'])}; if (typeof x === 'number') t += x; else s = typeof x; if (i % 250 === 249) B.resize(i === 249 ? ${r.pick([8, 16, 64])} : 64) }
 return [t, s];
+}
+// Warm the getters of a view, then detach or shrink its buffer.
+function lose(make, end) {
+const b = new ArrayBuffer(16, {maxByteLength: 32}), v = make(b), data = v instanceof DataView, n = 1500, out = [];
+// Without bytes, V8 throws for a DataView where Test262 expects 0.
+const get = f => { try { return f(v) } catch (e) { return data && e instanceof TypeError ? 0 : e.name } };
+const length = v => { let t = 0; for (let i = 0; i < n; i++) t += v.byteLength; return t }, offset = v => { let t = 0; for (let i = 0; i < n; i++) t += v.byteOffset; return t };
+const count = v => { let t = 0; for (let i = 0; i < n; i++) t += v.length; return t }, read = v => { let t = 0; for (let i = 0; i < n; i++) t += v.getInt8(0); return t }, write = v => { for (let i = 0; i < n; i++) v.setInt8(0, i); return 1 };
+const all = () => { out.push(get(length), get(offset), get(v => v.byteLength), get(v => v.byteOffset)); for (const f of data ? [read, write] : [count]) try { out.push(f(v)) } catch (e) { out.push(e.name) } };
+all(); all(); end(b); all(); all();
+return out;
 }
 function test(f) { let v; try { v = f() } catch (e) { v = e.name } show(v) }
 ${lines.join('\n')}

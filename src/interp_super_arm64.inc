@@ -72,6 +72,9 @@ Linterp_learn_setter:
   eor x9,x11,OBJECT_TAG
   b 1b
 2:
+  keep(R,x30)
+  bl Lnote_property
+  take(R,x30)
 // The same without a check of the chain, for D = 0.
 Linterp_record_setter:
   ldr x12,[PC,4]

@@ -531,6 +531,12 @@ Lemit_access:
   jnz 4f
   emit LTobject,LTobject_end
 4:
+  cmp ebx,RtStructSet
+  jne 2f
+  call Lneeds_barrier
+  je 2f
+  emit LTbarrier,LTbarrier_end
+2:
   cmp ebx,RtArrayLen
   jne 5f
   emit LTlength,LTlength_end
@@ -551,7 +557,15 @@ Lemit_access:
   mov ecx,0x8b
   xor edx,edx
   call Lrm
+  cmp ebx,RtArraySet-RtArrayGet
+  jne 1f
+  call Lneeds_barrier
+  je 1f
+  emit LTindex_store,LTindex_store_end
+  jmp 2f
+1:
   emit LTindex,LTindex_end
+2:
   mov eax,[r14+RefField]
   xchg eax,r10d
   call Lelement_shift
@@ -591,6 +605,21 @@ Lemit_access:
   mov eax,[r14+RefResult]
   jmp Lload_indexed
 
+// Out: NE if a store of the type RefField can make an old object refer to a new one
+// Clobbers: rax
+Lneeds_barrier:
+  mov eax,[r14+RefField]
+  sub eax,0x77
+  cmp eax,127-0x77
+  jbe 1f
+  add eax,0x77
+  or eax,128
+  cmp eax,I31Ref|128
+  ret
+1:
+  cmp eax,eax
+  ret
+
 LTentry_get:
   mov rcx,[rdi+Patch32]
   cmp rax,[rcx]
@@ -609,6 +638,42 @@ LTobject:
   jmp qword ptr [rbp+TrapAt]
 1:
 LTobject_end:
+// Remember the old object rcx before a store of a reference, as Lgc_remember does.
+LTbarrier:
+  test byte ptr [rcx-GcLink],GcOldBit
+  jz 1f
+  mov rax,[rcx]
+  shr rax,TypeBits
+  shl rax,4
+  mov rax,[rax+GcOwner]
+  mov rdx,[rax+GcOld]
+  mov [rcx-GcLink],rdx
+  mov [rax+GcOld],rcx
+1:
+LTbarrier_end:
+// The bound for stores is 0 for an old array. Remember it and compare with the length.
+LTindex_store:
+  cmp eax,[rcx+GcOpen]
+  jb 2f
+  test byte ptr [rcx-GcLink],GcOldBit
+  jz 1f
+  push rax
+  mov rax,[rcx]
+  shr rax,TypeBits
+  shl rax,4
+  mov rax,[rax+GcOwner]
+  mov rdx,[rax+GcOld]
+  mov [rcx-GcLink],rdx
+  mov [rax+GcOld],rcx
+  mov eax,[rcx+GcLength]
+  mov [rcx+GcOpen],eax
+  pop rax
+1:
+  cmp eax,[rcx+GcLength]
+  jb 2f
+  jmp qword ptr [rbp+TrapAt]
+2:
+LTindex_store_end:
 LTlength:
   mov eax,[rcx+8]
 LTlength_end:
@@ -673,5 +738,6 @@ Lemit_flag_branch:
   push_type
   jmp Lop
 
+#include "wasm_new_x64.inc"
 #include "wasm_calls_x64.inc"
 #include "wasm_numeric_x64.inc"

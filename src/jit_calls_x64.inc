@@ -1,3 +1,21 @@
+// Mark of the callee in the cache of a call that passes fewer arguments than
+// it has parameters. Only the object tier reads such a callee. The leaf at the
+// call site would take other slots for the missing arguments.
+#define CALL_SHORT 1
+
+// Bytes from K to the arguments of SaveArgs in frames that Ldispatch did not
+// make: the frame, its handler record, the return address and a saved SP
+#define FRAME_LINK 192
+
+// Out: H = size of a frame of descriptor E with A arguments, see Linterp_run
+// Clobbers: flags
+.macro local_frame_size
+  lea H,[A*8+15]
+  and H,-16
+  cmp H,[E+FNDESC_FRAME]
+  cmovb H,[E+FNDESC_FRAME]
+.endm
+
 // Calls stage their argument pairs below the native continuation.
 Ljit_call:
   entry
@@ -14,14 +32,14 @@ Ljit_call:
   mov F,[E+FNDESC_JIT]
   test F,F
   jz 8f
+  cmp A,[E+FNDESC_NPARAMS]
+  jb Ljit_call_short
   test byte ptr [E+FNDESC_DIRECT],1
   jnz Ljit_local
   mov T,[E+FNDESC_DIRECT]
   and T,-3
   cmp F,T
   jne 8f
-  cmp A,[E+FNDESC_NPARAMS]
-  jb 8f
   // Cache only immutable script descriptors. Eval code can be reclaimed.
   cmp E,[S+HEAP_START]
   jae Ljit_call_leaf
@@ -99,8 +117,8 @@ Ljit_stage_slots:
 6:
   call Lconstruct
 7:
-  mov SP,[K+FRAME_SP]
-  sub SP,16
+  mov T,[K+FRAME_SP]
+  lea SP,[T-16]
   pop R
   ret
 
@@ -184,24 +202,19 @@ Ljit_new:
 3:
   test qword ptr [E+FLAGS],DERIVED
   jnz Ljit_new_derived
-  // Object code can run the constructor before it has its own code.
   test qword ptr [E+FLAGS],NEED_ARGS
   jnz 7f
+  // Object code can run the constructor before it has its own code.
   cmp E,[S+HEAP_START]
-  jae 1f
+  jae Ljit_new_direct
   mov T,E
   sub T,S
   mov [J+4],edi
-1:
+Ljit_new_direct:
   test byte ptr [E+FNDESC_DIRECT],1
   jz Ljit_stage
   test qword ptr [E+FLAGS],METHOD+LEXICAL+GENERATOR+RETURNS_CALL
   jnz Ljit_stage
-  cmp A,[E+FNDESC_NPARAMS]
-  jne Ljit_stage
-  lea T,[A*8]
-  cmp [E+FNDESC_FRAME],T
-  jb Ljit_stage
   lea T,[rip+Lproto_key]
   mov C,B
 1:
@@ -242,7 +255,7 @@ Ljit_new:
   leave
 2:
   entry
-  mov H,[E+FNDESC_FRAME]
+  local_frame_size
   jmp Ljit_local_frame
 4:
   // A base class starts like a function.
@@ -252,7 +265,7 @@ Ljit_new:
   jmp Ljit_stage
 7:
   call Lflow_learn
-  jmp Ljit_stage
+  jmp Ljit_new_direct
 
 // Guard the resolved builtin, so aliases and replacements behave the
 // same as named calls. One argument already occupies the expected slot.
@@ -262,6 +275,10 @@ Ljit_native:
   sub C,T
   cmp C,NativeCall
   je Ljit_native_call
+  cmp C,NativeApply
+  je Ljit_native_apply
+  cmp C,NativeRef+RefApply
+  je Ljit_native_reflect
   cmp A,2
   je Ljit_native_pair
   cmp A,1
@@ -272,6 +289,10 @@ Ljit_native:
   je 4f
   cmp C,ArrayMethods+11
   je 2f
+  cmp C,NativeRef+Big
+  je Ljit_native_bigint
+  cmp C,NativeRef+ToNumber
+  je Ljit_native_number
   sub C,NativeRef
   lea B,[C-Abs]
   cmp B,Exp-Abs
@@ -317,6 +338,72 @@ Ljit_native:
   call Larray_methods
   leave
 
+// BigInt(number) and BigInt(BigInt)
+Ljit_native_bigint:
+  mov A,[G-8]
+  cmp A,T
+  jae 1f
+  movq xmm0,A
+  cvttsd2si A,xmm0
+  cvtsi2sd xmm1,A
+  ucomisd xmm0,xmm1
+  jne Ljit_native_other
+  jp Ljit_native_other
+  mov E,A
+  sar E,63
+  mov C,E
+  call Lbigint_cell
+  leave
+1:
+  big_test A,D
+  jne Ljit_native_other
+  leave
+
+// Number(BigInt) of 64 bits with a sign
+Ljit_native_number:
+  mov A,[G-8]
+  cmp A,T
+  jb 1f
+  big_test A,D
+  jne Ljit_native_other
+  big_short E,F,A,Ljit_native_other
+  mov D,E
+  sar D,63
+  cmp D,F
+  jne Ljit_native_other
+  cvtsi2sd xmm0,E
+  movq A,xmm0
+1:
+  leave
+Ljit_native_other:
+  movsx T,word ptr [J]
+  lea G,[K+T*8]
+  mov eax,1
+  jmp Ljit_stage
+
+// BigInt.asIntN and BigInt.asUintN with 1 to 64 bits of a BigInt
+Ljit_native_bits:
+  mov E,C
+  mov A,[G-16]
+  big_test A,D
+  jne 1f
+  // Other values convert to INT64_MIN.
+  movq xmm0,[G-8]
+  cvttsd2si D,xmm0
+  cvtsi2sd xmm1,D
+  ucomisd xmm0,xmm1
+  jne 1f
+  jp 1f
+  dec D
+  cmp D,63
+  ja 1f
+  xor D,63
+  call Lbigint_wrap
+  leave
+1:
+  mov eax,2
+  jmp Ljit_stage
+
 // f.call(receiver, ...). Move the pair of the call down by one slot, over the
 // first argument. The slot below the pair is free. Call f from there.
 Ljit_native_call:
@@ -340,8 +427,127 @@ Ljit_native_call:
   jb Ljit_stage
   jmp Ljit_call_leaf
 
+// f.apply(receiver, list) and Reflect.apply(f, receiver, list) with a plain
+// array or an unchanged arguments object. Stage the call like a call site
+// below the frame and make it from there.
+#define APPLY_LIMIT 256     // arguments that this copies
+Ljit_native_reflect:
+  cmp A,3
+  jne Ljit_stage
+  mov B,[G-8]
+  mov D,[G-16]
+  mov F,[G-24]
+  jmp 1f
+Ljit_native_apply:
+  cmp A,2
+  jne Ljit_stage
+  mov B,[G+FRAME_THIS]
+  mov D,[G-8]
+  mov F,[G-16]
+1:
+  mov C,FnTag
+  xor C,B
+  sub C,S
+  cmp C,SCRIPT_SIZE
+  jae Ljit_stage
+  // The largest list and its dispatch have to fit.
+  lea T,[SP+TAIL_SPACE-APPLY_LIMIT*32]
+  cmp T,BP
+  jb Ljit_stage
+  mov C,F
+  mov T,ArrTag
+  xor C,T
+  mov T,C
+  sub T,S
+  cmp T,SCRIPT_SIZE
+  jae 4f
+  cmp qword ptr [C+ARR_BACKING],0
+  jne Ljit_stage
+  cmp qword ptr [S+INDEXED_PROTO],0
+  jne Ljit_stage
+  mov H,[C+ARR_LENGTH]
+  cmp H,APPLY_LIMIT
+  ja Ljit_stage
+  mov C,[C+ARR_ELEMENTS]
+  push B
+  push D
+  push D
+  mov G,SP
+  mov F,Tag+ArrayHole
+  xor E,E
+2:
+  cmp E,H
+  jae 7f
+  mov B,[C+E*8]
+  array_value B
+  cmp B,F
+  jne 3f
+  mov B,Tag
+3:
+  push B
+  inc E
+  jmp 2b
+4:
+  mov C,F
+  mov T,ObjTag
+  xor C,T
+  mov T,C
+  sub T,S
+  cmp T,SCRIPT_SIZE
+  jae Ljit_stage
+  cmp qword ptr [C+OBJ_KIND],Arguments
+  jne Ljit_stage
+  // An object with descriptors has no environment.
+  mov F,[C+ARG_FRAME]
+  test F,F
+  jz Ljit_stage
+  mov H,[C+ARG_COUNT]
+  cmp H,APPLY_LIMIT
+  ja Ljit_stage
+  push B
+  push D
+  push D
+  mov G,SP
+  xor E,E
+5:
+  cmp E,H
+  jae 7f
+  mov B,[C+E*8+ARG_VALUES]
+  cmp E,[C+ARG_MAPPED]
+  cmovb B,[F+E*8+FIRST_SLOT]
+  push B
+  inc E
+  jmp 5b
+7:
+  // G has the layout of the operands of OP_Call now.
+  mov A,H
+  and SP,-16
+  call 8f
+  mov T,[K+FRAME_SP]
+  lea SP,[T-16]
+  pop R
+  ret
+8:
+  entry
+  jit_callee [G+FRAME_CALLEE],Ljit_stage
+  mov F,[E+FNDESC_JIT]
+  test F,F
+  jz Ljit_stage
+  test byte ptr [E+FNDESC_DIRECT],1
+  jnz Ljit_local_ready
+  mov T,[E+FNDESC_DIRECT]
+  and T,-3
+  cmp F,T
+  jne Ljit_stage
+  cmp A,[E+FNDESC_NPARAMS]
+  jb Ljit_stage
+  jmp Ljit_call_leaf
+
 // Math.min, max and imul of two numbers.
 Ljit_native_pair:
+  lea E,[C-BigIntN]
+  cmp E,BigUintN-BigIntN
+  jbe Ljit_native_bits
   movq xmm0,[G-8]
   movq xmm1,[G-16]
   cmp T,[G-8]
@@ -529,17 +735,22 @@ Ljit_resolve:
 
 // An ordinary local callee needs no separate dispatch environment.
 // Copy its arguments once, keeping the interpreter's handler layout.
-Ljit_local:
-  // The fast path of the call site relies on enough arguments.
-  cmp A,[E+FNDESC_NPARAMS]
-  jb Ljit_stage
+// In: A = argument count, B = closure, E = its descriptor, F = its code,
+//     G = frame of the call, J = operands of the call
+Ljit_call_short:
   cmp E,[S+HEAP_START]
   jae 1f
-  mov [J+4],E
+  lea T,[E+CALL_SHORT]
+  mov [J+4],T
 1:
+  test byte ptr [E+FNDESC_DIRECT],1
+  jz Ljit_stage
+  jmp Ljit_local_ready
+Ljit_local:
+  cmp E,[S+HEAP_START]
+  jae Ljit_local_ready
+  mov [J+4],E
 Ljit_local_ready:
-  cmp A,[E+FNDESC_NPARAMS]
-  jne Ljit_stage
   mov F,[G+FRAME_THIS]
   mov T,[E+FLAGS]
   test T,IS_CLASS
@@ -560,10 +771,7 @@ Ljit_local_ready:
   mov F,[B+32]
   mov F,[F+RECEIVER]
 1:
-  mov H,[E+FNDESC_FRAME]
-  lea T,[A*8]
-  cmp H,T
-  jb Ljit_stage
+  local_frame_size
   test dword ptr [E+FLAGS],RETURNS_CALL
   jz Ljit_local_frame
   // Below TAIL_SPACE its tail calls need a dispatch frame.
@@ -572,6 +780,10 @@ Ljit_local_ready:
   cmp T,BP
   jb Ljit_stage
 Ljit_local_frame:
+  mov T,[E+FNDESC_CODE]
+  cmp word ptr [T],OP_SaveArgs
+  je Ljit_local_saved
+Ljit_local_enter:
   lea T,[SP+CALL_BUDGET-160]
   sub T,H
   cmp T,BP
@@ -596,7 +808,7 @@ Ljit_local_frame:
   mov [T+FRAME_ARGS],A
   mov [T+FRAME_CALLER],K
   mov [T+FRAME_RETURN],G
-  mov [T+FRAME_BCP],R
+  mov [T+FRAME_BCP],A
   mov [T+FRAME_ARGC],D
   mov [T+FRAME_SP],SP
   mov A,[E+FNDESC_CONSTS]
@@ -605,11 +817,89 @@ Ljit_local_frame:
   mov [S+INTERP_TOP],K
   mov J,[E+FNDESC_CODE]
   neg D
-  jz Ljit_function
+  // Missing parameters are undefined.
+  mov A,[E+FNDESC_NPARAMS]
+  neg A
+  mov F,Tag
+1:
+  cmp A,D
+  jge 2f
+  mov [K+A*8],F
+  inc A
+  jmp 1b
+2:
+  test D,D
+  jz 2f
 1:
   mov B,[G+D*8]
   mov [K+D*8],B
   inc D
   jnz 1b
+2:
+  cmp word ptr [J],OP_SaveArgs
+  je 3f
+  test qword ptr [E+FLAGS],NEED_ARGS
+  jz Ljit_function
+  call Ljit_environment
   jmp Ljit_function
+3:
+  mov A,[K+FRAME_ARGC]
+  shl A,4
+  lea A,[K+A+FRAME_LINK]
+  mov [K+FRAME_RETURN],A
+  jmp Ljit_function
+
+// Give a new frame the environment of a function with NEED_ARGS.
+// In: E = descriptor, J = its bytecode, K = frame with its arguments
+// Out: FRAME_CONTEXT and FRAME_ARGS
+// Clobbers: A, B, C, D, F, G, H, T, flags
+// Preserves: E, P, K, J, S, R
+Ljit_environment:
+  // No handler of this function covers its first instruction.
+  mov [S+INTERP_PC],J
+  call Linterp_environment
+  mov [K+FRAME_CONTEXT],G
+  mov [K+FRAME_ARGS],B
+  mov D,F
+  not D
+1:
+  cmp F,A
+  jae 2f
+  mov B,[K+D*8]
+  mov [C+F*8+ARG_VALUES],B
+  dec D
+  inc F
+  jmp 1b
+2:
+  ret
+
+// A function that starts with SaveArgs expects its arguments in pairs above
+// the frame. Each of them takes a word of its pair.
+Ljit_local_saved:
+  mov C,A
+  shl C,4
+  lea T,[SP+CALL_BUDGET-160]
+  sub T,H
+  sub T,C
+  cmp T,BP
+  jb Lcall_overflow
+  mov T,SP
+  xor C,C
+1:
+  dec C
+  lea D,[A+C]
+  test D,D
+  js 2f
+  sub SP,8
+  push [G+C*8]
+  jmp 1b
+2:
+  push T
+  push T
+  call 3f
+  pop SP
+  leave
+3:
+  entry
+  jmp Ljit_local_enter
 #endif

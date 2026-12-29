@@ -320,6 +320,8 @@ Lopt_loop_registers:
   cbz x0,19f
   ldr x0,[CTX,OPT_BINDINGS]
   cbz x0,19f
+  ldr x0,[CTX,OPT_BIGINTS]
+  cbnz x0,19f
   ldr x0,[CTX,OPT_MUTABLE]
   cbnz x0,19f
   ldr x8,[CTX,OPT_MASKS]

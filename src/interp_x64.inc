@@ -11,6 +11,8 @@
   add J,2
   mov \dst,[K+T*8]
 .endm
+// Bytes that Linterp_run puts between its return address and the registers
+#define RUN_RECORD 144
 // Ldispatch supplies the receiver, callee, argument count and argument pairs.
 wasm_entry js_interp_start
 Linterp_main:
@@ -42,28 +44,34 @@ Linterp_enter:
   mov E,[K+SELF]
   untag E
   mov E,[E+8]
+// Run a function in a new frame with a handler. Nothing changes before the
+// stack check, as the handler needs a complete frame.
+// In: E = descriptor, A = argument count, D = end of the argument pairs,
+//     K = environment, which has the callee and this
+// Out: A = result
 Linterp_run:
   entry
-  keep(K,J)
-  mov T,[S+INTERP_TOP]
-  mov H,[S+INTERP_PC]
-  keep(T,H)
-  mov G,A
-  addr(A,Linterp_caught)
-  protect
-  mov A,G
   mov G,[E+FNDESC_FRAME]
   lea H,[A*8+15]
   and H,-16
   cmp G,H
   cmovb G,H
-  sub SP,80
-  mov H,SP
-  sub SP,G
-  lea T,[SP+STACK_BUDGET]
+  lea T,[SP+STACK_BUDGET-RUN_RECORD]
+  sub T,G
   cmp T,BP
   jb Lthrow_stack
   interrupted Linterrupted
+  keep(K,J)
+  mov T,[S+INTERP_TOP]
+  mov H,[S+INTERP_PC]
+  keep(T,H)
+  mov T,A
+  addr(A,Linterp_caught)
+  protect
+  mov A,T
+  sub SP,80
+  mov H,SP
+  sub SP,G
   mov B,[K+PARENT]
   test qword ptr [E+FLAGS],NEED_ARGS
   cmovnz B,K
@@ -135,15 +143,16 @@ Linterp_op_TDZ:
 // function with the area, if it has try blocks
 #define FLOW_PC 16
 
-// A runtime helper or nested call unwound to the saved exception record.
+// A runtime helper or nested call threw. The frame of this entry is still
+// above SP.
+// In: A = exception, B = record of this entry, T = status
 wasm_entry js_op_caught
 Linterp_caught:
-  sub SP,48
+  mov P,[B+32]
   interrupted Linterp_caught_rethrow
-  mov [S+HANDLER],SP
   // The record is above its frame. INTERP_TOP can be a function that the
   // object tier runs in place.
-  lea K,[SP-80]
+  lea K,[B-80]
   mov J,[S+INTERP_PC]
   mov H,[K+FRAME_CONSTS]
   mov G,[H+CODE_HDR_HANDLERS]
@@ -185,6 +194,7 @@ Linterp_caught_next:
   add G,RANGE_SIZE
   jmp Linterp_caught_range
 Linterp_caught_rethrow:
+  mov SP,[S+HANDLER]
   pop B
   mov [S+HANDLER],B
   add SP,40
@@ -384,6 +394,9 @@ Linterp_ops:
   interp_case OP_Require,Linterp_require
   interp_case OP_Suppress,Linterp_suppress
   interp_case OP_Concat,Linterp_op_Concat,2
+  interp_case OP_LdaArg,Linterp_op_LdaArg
+  interp_case OP_StaArg,Linterp_op_StaArg
+  interp_case OP_ForInOpen,Linterp_op_ForInOpen
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr

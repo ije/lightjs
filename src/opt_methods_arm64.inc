@@ -754,11 +754,13 @@ Lopt_late:
 // write must already agree on the receiver and live value slot.
 Lopt_dict_store:
   cbz x24,Lopt_fail
+  ldr x0,[CTX,OPT_BRANCH]
+  cbnz x0,Lopt_fail
+  bl Lopt_setter
+  cbnz x0,Lopt_set_accessor
   ldr x8,[CTX,OPT_DICTIONARY]
   cmp x8,0
   b.LE Lopt_invoke
-  ldr x0,[CTX,OPT_BRANCH]
-  cbnz x0,Lopt_fail
   bl Lopt_operand
   opt_node x5,x8
   ldr w1,[x5,NODE_A]
@@ -960,17 +962,25 @@ Lopt_same:
   b Lopt_result
 
 Lopt_method:
+  cmp w28,OP_GetNamedChain
+  b.NE 2f
+  bl Lopt_fresh_absent
+  cbnz x0,Lopt_result
+2:
   ldr x0,[CTX,OPT_MUTABLE]
   cbz x0,1f
   cmp w28,OP_GetNamedChain
   b.NE Lopt_fail
   b Lopt_dynamic
 1:
+  bl Lopt_finds_setter
+  b.EQ 12f
   ldr x0,[CTX,OPT_MEMORY]
   cmp x0,2
   b.EQ Lopt_fail
   mov x0,1
   str x0,[CTX,OPT_MEMORY]
+12:
   bl Lopt_operand
   mov x1,x0
   opt_node x5,x1

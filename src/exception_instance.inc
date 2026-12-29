@@ -322,6 +322,7 @@ Linit_fresh:
   bl Lscan_ready
   cbz D,8f
 7:
+  bl Lnote_property
   str D,[x17],8
 8:
   cmp x15,x10

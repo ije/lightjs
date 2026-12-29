@@ -1,4 +1,16 @@
 // A is the normalized type, D the instance, F the JS argument slot.
+// Out: B = 0 if the value does not have the reference type
+Lwasm_store_ref:
+  entry
+  keep(F,F)
+  mov B,A
+  ld(A,F,0)
+  invoke(Lwasm_ref_convert)
+  take(F,E)
+  st(A,F,0)
+  leave
+
+// The same for all types. Throws a TypeError if the value can't be converted.
 Lwasm_store:
   entry
   mov B,A
@@ -15,12 +27,8 @@ Lwasm_store:
   invoke(Ltyped_write)
   leave
 1:
-  keep(F,F)
-  mov B,A
-  ld(A,F,0)
-  invoke(Lwasm_ref_in)
-  take(F,E)
-  st(A,F,0)
+  invoke(Lwasm_store_ref)
+  jz(B,Lthrow_wasm_type)
   leave
 
 // Return a JS value from the guest slot at TYPED_DATA.
@@ -78,7 +86,10 @@ Lwasm_load_value:
   invoke(Lwasm_ref_out)
   leave
 
-// A is the value, B its declared type, D the owning instance.
+// Find how to convert references of a type.
+// In: B = type, D = owning instance
+// Out: C = abstract type, 0x70 for functions, or 0 if the type has no JS values
+// Clobbers: E
 Lwasm_ref_kind:
   mov C,B
   cmp C,256
@@ -96,44 +107,61 @@ Lwasm_ref_kind:
 1:
   mask(C,127)
   cmp C,0x69
-  eq Lthrow_wasm_type
+  eq 3f
   cmp C,0x74
-  eq Lthrow_wasm_type
+  eq 3f
 2:
   ret
+3:
+  imm(C,0)
+  ret
 
+// Convert a JS value to a reference, or throw a TypeError.
+// In: A = value, B = declared type, D = owning instance
+// Out: A = reference
+// Clobbers: all others
+// Preserves: P, K, J, S, R
 Lwasm_ref_in:
   entry
+  invoke(Lwasm_ref_convert)
+  jz(B,Lthrow_wasm_type)
+  leave
+
+// The same without the error.
+// Out: A = reference, B = 0 if the value does not have the type
+Lwasm_ref_convert:
+  entry
   invoke(Lwasm_ref_kind)
+  jz(C,7f)
   imm(E,Tag)
   plus(E,1)
   cmp A,E
   ne 1f
   mask(B,128)
   cmp B,0
-  ne Lthrow_wasm_type
+  ne 7f
   imm(A,0)
-  leave
+  jump 5f
 1:
   cmp C,0x70
   ne 2f
   imm(E,FnTag)
   cmp A,E
-  lo Lthrow_wasm_type
+  lo 7f
   untag A
   ld(E,A,32)
   ld(A,A,8)
   ld(F,A,ENTRY_PC)
   addr(G,Lwasm_call)
   cmp F,G
-  ne Lthrow_wasm_type
+  ne 7f
   ld(F,A,WASM_INDEX)
   shlq(F,5)
   plus_at F,E,AtFuncs
   cmp B,256
   hs 6f
   mov A,F
-  leave
+  jump 5f
 6:
   ld(G,E,Module)
   mov C,B
@@ -198,10 +226,14 @@ Lwasm_match_ref:
   mov D,E
   imm(E,0)
   system(js_wasm_matches)
-  cmp A,0
-  eq Lthrow_wasm_type
+  mov B,A
   take(A,D)
+  jz(B,7f)
 5:
+  imm(B,1)
+  leave
+7:
+  imm(B,0)
   leave
 
 // The guest sees a JS value as a cell that only the JS collector frees.
@@ -209,10 +241,10 @@ Lwasm_external:
   cmp C,0x6e
   eq 1f
   cmp C,0x6f
-  ne Lthrow_wasm_type
+  ne 7b
 1:
   invoke(Lwasm_external_box)
-  leave
+  jump 5b
 Lwasm_external_box:
   entry
   keep(A,D)
@@ -228,9 +260,28 @@ Lwasm_external_box:
   st(B,A,8)
   leave
 
+// Convert a reference to a JS value, or throw a TypeError if its type has none.
+// In: A = reference, B = declared type, D = owning instance
+// Out: A = value
+// Clobbers: all others
+// Preserves: P, K, J, S, R
 Lwasm_ref_out:
   entry
+  // An object in the guest heap of this script with a declared struct or array type
+  cmp B,256
+  lo 6f
+  ld(C,S,WASM_STATE)
+  jz(C,6f)
+  ld(E,C,GcBase)
+  ld(T,C,GcCursor)
+  minus(T,E)
+  mov F,A
+  minus(F,E)
+  cmp F,T
+  lo 4f
+6:
   invoke(Lwasm_ref_kind)
+  jz(C,Lthrow_wasm_type)
   cmp A,0
   ne 1f
   literal Tag+1

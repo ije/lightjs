@@ -82,6 +82,7 @@ Lopt_renew:
   bic x0,x0,WRITABLE+ENUMERABLE+CONFIG
   ccmp x0,0,0,EQ
   b.NE 8f
+  bl Lnote_property
   stur w8,[BCP,6]
 8:
   ldr x30,[sp],16

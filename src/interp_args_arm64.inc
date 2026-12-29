@@ -75,6 +75,10 @@ Linterp_jit_iter_open:
   cmp x1,x24
   b.HS 3f
   ldr x0,[x0,ARR_BACKING]
+  ldr x1,[S,ITERATION_CHANGED]
+  cmp x0,0
+  ccmp x1,0,0,EQ
+  b.EQ 2f
   ldr x1,[S,ARRAY_PROTO]
   cbnz x0,2f
   cbz x1,4f
@@ -118,6 +122,12 @@ Linterp_jit_iter_close:
   ldr x16,[x17,24]
   cmp x16,3
   b.EQ 1f
+  cbnz x16,2f
+  ldr x16,[S,ITERATION_CHANGED]
+  cmp x16,0
+  b.EQ 1f
+  mov x16,0
+2:
   cmp x16,1
   ccmp x16,4,4,HI
   b.NE 1f
@@ -133,29 +143,21 @@ Linterp_jit_iter_close:
   ret
 
 // Collect the rest arguments. Both tiers call this with the frame's values
-// in their homes. Longer calls keep arguments below sp, so nothing can go on
-// the stack before sp covers them.
+// in their homes.
 // In: x9 = slot of the first one relative to K, INTERP_PC is set
 // Out: x0 = tagged array
 // Clobbers: x1-x17, d30, d31 and flags. Preserves: x18-x30 and sp
 #define REST_CELL_MAX ((1008-ARR_HEADER)/8)
 Linterp_rest_array:
   ldr x10,[K,FRAME_ARGC]
-  sub x11,K,x10,lsl 3
-  and x11,x11,-16
-  mov x14,sp
-  cmp x11,x14
-  csel x11,x11,x14,LO
   add x10,x10,x9
   adds x10,x10,1
   csel x10,x10,xzr,GE
-  sub x12,x11,x10,lsl 4
+  sub x12,sp,x10,lsl 4
   add x12,x12,STACK_BUDGET
   cmp x12,BP
   b.LO Lthrow_stack
-  mov sp,x11
-  stp PC,x30,[sp,-32]!
-  str x14,[sp,16]
+  stp PC,x30,[sp,-16]!
   // The allocation keeps these registers.
   add x4,K,x9,lsl 3
   mov x3,x10
@@ -175,9 +177,7 @@ Linterp_rest_array:
   subs x3,x3,1
   b.NE 1b
 2:
-  ldr x14,[sp,16]
-  ldp PC,x30,[sp]
-  mov sp,x14
+  ldp PC,x30,[sp],16
   ret
 3:
   mov PC,sp
@@ -333,18 +333,7 @@ Linterp_create_arguments:
   ldrh w1,[PC],2
 Linterp_create_arguments_wide:
   interp_save
-  // Arguments past the parameters lie below sp. Cover them while allocating.
-  ldr x9,[K,FRAME_ARGC]
-  sub x10,K,x9,lsl 3
-  sub x10,x10,16
-  and x10,x10,-16
-  mov x11,sp
-  cmp x10,x11
-  csel x10,x10,x11,LO
-  mov sp,x10
   bl Linterp_arguments_object
-  ldr x9,[K,FRAME_SP]
-  mov sp,x9
   interp_next
 Linterp_arguments_object:
   mov x13,K

@@ -35,17 +35,26 @@ Lopt_load_slot:
   ldr w0,[CTX,JIT_LEAF]
   tst w0,1
   b.NE Lopt_advance
+  ldrb w0,[STA,NODE_REP]
+  cmp w0,REP_BIG
+  b.EQ Lword_load_slot
   ldr x0,[STA,NODE_IMM]
   bl Ljit_homeoff
   mov w2,21
   b Lopt_load
-Lopt_load_memory:
+// Give a load that expects a number its own exit. A tagged load has no check.
+// In: STA = node. Out: JIT_STUB. Clobbers and preserves the same as Lopt_exit
+Lopt_number_exit:
   ldr w0,[STA,NODE_SNAP]
-  cbz w0,Lopt_address
+  cbz w0,1f
   ldrb w1,[STA,NODE_REP]
-  cbz w1,Lopt_address
+  cbz w1,1f
   mov w1,0
-  bl Lopt_exit
+  b Lopt_exit
+1:
+  ret
+Lopt_load_memory:
+  bl Lopt_number_exit
   b Lopt_address
 Lopt_store_memory:
   ldr w0,[STA,NODE_B]
@@ -74,9 +83,7 @@ Lopt_address:
   ldr x0,[x0,NODE_IMM]
   cmp w1,SSAOP_SHAPES
   b.EQ 11f
-  lsr x0,x0,48
-  cmp x0,OUTLINE_KIND
-  b.NE 11f
+  tbz x0,OUTLINE_KIND_BIT,11f
   mov w1,16
   mov w3,32
   opt_mem ldr x0,[x0]
@@ -121,9 +128,15 @@ Lopt_address:
 21:
   mov w2,16
 22:
-  lsr w3,w3,16
+  ubfx w0,w3,CONTEXT_CELL,1
+  ubfx w3,w3,16,CONTEXT_CELL-16
   add w3,w3,1
   lsl x3,x3,3
+  cbz w0,4f
+  mov w1,16
+  opt_mem ldr x0,[x0]
+  mov w2,16
+  mov w3,0
 4:
 Lopt_memory_form:
   ldrb w0,[STA,NODE_REP]
@@ -152,7 +165,13 @@ Lopt_write_value:
 43:
 #endif
   str x3,[sp,-16]!
+  // A number is no reference to a young object.
+  cbz w15,44f
+  bl Ljit_heap_init
+  b 45f
+44:
   bl Ljit_heap_offset
+45:
   ldr x3,[sp],16
   cmp w28,OP_SetNamedOwn
   mov w0,SSAOP_INIT
@@ -191,9 +210,8 @@ Lopt_write_fact:
   bl Lopt_shapes_offset
 5:
   sub w4,w3,OBJ_HEADER
-  mov w5,OUTLINE_KIND
-  cmp x5,x2,lsr 48
-  csel w3,w3,w4,EQ
+  tst x2,1<<OUTLINE_KIND_BIT
+  csel w3,w3,w4,NE
   bl Ljit_fact_any
   ldr x3,[sp,16]
   ldp x12,x13,[sp],32
@@ -202,6 +220,8 @@ Lopt_write_fact:
   b Lopt_advance
 Lopt_load:
   ldrb w0,[STA,NODE_REP]
+  cmp w0,REP_BIG
+  b.EQ Lword_load
   cmp w0,REP_WIDE
   b.NE 4f
   // A loop variable that is not a sum gets unsigned words.
@@ -532,6 +552,8 @@ Lopt_callee:
 
 // The number of a boolean: its lowest bit.
 Lopt_emit_truth:
+  ldr x0,[STA,NODE_IMM]
+  cbnz x0,Lopt_emit_word
   ldr w0,[STA,NODE_A]
   mov w1,16
   bl Lopt_src
@@ -542,6 +564,39 @@ Lopt_emit_truth:
   opt_rrr and w0,w0,1
   b Lopt_done
 
+// A number that has to be a word. -0 counts as 0.
+Lopt_emit_word:
+  ldr w0,[STA,NODE_SNAP]
+  mov w1,0
+  bl Lopt_exit
+  ldr w0,[STA,NODE_A]
+  mov w1,14
+  bl Lopt_src
+  mov w2,w0
+  mov w3,0
+  cmp w1,REP_FP
+  b.NE 1f
+  mov w8,w2
+  mov w1,w24
+  opt_rrr fcvtzs w0,d0
+  mov w1,31
+  mov w2,w24
+  opt_rrr scvtf d0,w0
+  mov w1,0
+  mov w2,31
+  mov w3,w8
+  opt_rrr fcmp d0,d0
+  opt_guard NE
+  b Lopt_done
+1:
+  cmp w1,REP_INT
+  b.NE Lopt_fail
+  mov w1,w24
+  mov w2,0
+  mov w3,w0
+  opt_rrr mov w0,w0
+  b Lopt_done
+
 // A keyed access or a named store through the runtime. A dense element
 // a property of a function or arithmetic with numbers needs only a call of a
 // small routine that keeps the registers.
@@ -550,6 +605,8 @@ Lopt_emit_access:
   bl Lopt_quick_access
   cbz x2,1f
   str x2,[sp,16]
+  bl Lopt_slot_access
+  str x0,[sp,24]
   bl Ljit_next_stub
   bl Lopt_access_inputs
   ldr x0,[sp]
@@ -567,6 +624,10 @@ Lopt_emit_access:
   bl Ljit_imm
   opt_emit blr x16
   opt_guard NE
+  ldr x0,[sp,24]
+  cbz x0,12f
+  bl Ljit_patch
+12:
   bl Ljit_here
   str x0,[sp,8]
   bl Ljit_cold_begin
@@ -589,6 +650,8 @@ Lopt_emit_access:
   mov w1,2
   bl Ljit_imm
   cmp w11,OP_Unary
+  b.EQ 41f
+  opt_unary_operator w11,w0
   b.EQ 41f
   opt_emit ldr x16,[x22,BINARY]
   b 6f
@@ -669,11 +732,26 @@ Lopt_quick_access:
   quick_access OP_TestGtAny,Lquick_TestGtAny
   quick_access OP_TestLeAny,Lquick_TestLeAny
   quick_access OP_TestGeAny,Lquick_TestGeAny
+  quick_access OP_TestEqAny,Lquick_TestEqAny
+  quick_access OP_TestNeAny,Lquick_TestNeAny
+  quick_access OP_TestSeqAny,Lquick_TestSeqAny
+  quick_access OP_TestSneAny,Lquick_TestSneAny
+  quick_access OP_BitOrAny,Lquick_BitOrAny
+  quick_access OP_BitAndAny,Lquick_BitAndAny
+  quick_access OP_BitXorAny,Lquick_BitXorAny
+  quick_access OP_ShlAny,Lquick_ShlAny
+  quick_access OP_SarAny,Lquick_SarAny
+  quick_access OP_Mod,Lquick_remainder
+  quick_access OP_Inc,Lquick_increment
+  quick_access OP_Dec,Lquick_decrement
+  quick_access OP_Neg,Lquick_negate
+  quick_access OP_ToNumeric,Lquick_numeric
   cmp w0,OP_Unary
   b.NE 1f
   ldr x0,[STA,NODE_IMM]
   ldrh w0,[x0,2]
   quick_access 43,Lquick_to_number
+  quick_access 126,Lquick_invert
   quick_access Template,Lquick_to_string
   and w0,w0,-2
   quick_access TOK_TEXT,Lquick_text

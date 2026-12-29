@@ -1,5 +1,6 @@
 #include "wasm_layout.inc"
 #include "wasm_opcodes.inc"
+#include "wasm_map.inc"
 
 Lwasm_key: .asciz "WebAssembly"
 Lwasm_js_tag: .asciz "JSTag"

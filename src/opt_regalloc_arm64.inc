@@ -24,6 +24,12 @@ Lopt_alloc_node:
   mov x0,1<<30
   b 97f
 96:
+  // The routines for BigInts keep the registers.
+  ldr w1,[x10,NODE_IMM]
+  ubfx w1,w1,16,1
+  cmp w0,SSAOP_LOOKUP
+  ccmp w1,0,4,EQ
+  b.NE 91f
   cmp w0,OP_AddAny
   mov w1,SSAOP_LOOKUP
   ccmp w0,w1,4,NE
@@ -164,6 +170,9 @@ Lopt_alloc_node:
   tbnz w1,0,4f
   // In the body the array and object guards have already run. Reuse
   // their tag registers until a return or exit restores the constants.
+  // Routines for BigInts need some of these registers.
+  ldr x1,[CTX,OPT_BIGINTS]
+  cbnz x1,4f
   mov w16,18
   b 4f
 31:

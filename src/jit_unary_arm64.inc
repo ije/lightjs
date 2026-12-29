@@ -192,6 +192,8 @@ Ljit_op_Dec:
   jit_ins fsub d0,d0,d0
 Ljit_step:
   stp x30,x0,[sp,-48]!
+  bl Lopt_cold_spent
+  cbnz w0,Ljit_step_bigint
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_numable
   cbz w0,8f
@@ -241,6 +243,9 @@ Ljit_step:
 8:
   ldr x30,[sp],48
   b Ljit_op_interp
+Ljit_step_bigint:
+  ldr x30,[sp],48
+  b Ljit_bigint_unary
 Ljit_step_interp:
   ldr x30,[sp],16
   b Ljit_op_interp
@@ -259,6 +264,8 @@ Ljit_op_Neg:
   b Ljit_const_acc
 1:
   str x30,[sp,-16]!
+  bl Lopt_cold_spent
+  cbnz w0,Ljit_spent_bigint
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_numable
   cbz w0,Ljit_step_interp
@@ -275,6 +282,10 @@ Ljit_op_Neg:
   bl Ljit_def_f
   ldr x30,[sp],16
   ret
+Ljit_spent_bigint:
+  ldr x30,[sp],16
+#include "jit_bigint_arm64.inc"
+
 // A part of a text stays as it is unless it is an object or a symbol.
 Ljit_text:
   stp x30,xzr,[sp,-32]!
@@ -320,6 +331,8 @@ Ljit_op_Unary:
   cmp w9,126
   b.NE 3f
   str x30,[sp,-16]!
+  bl Lopt_cold_spent
+  cbnz w0,Ljit_spent_bigint
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_bit_source
   cmn x0,1
@@ -409,6 +422,12 @@ Ljit_op_KeyPrimitive:
   ret
 Ljit_op_ToNumeric:
   str x30,[sp,-16]!
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_ToNumeric
+  b.NE 2f
+  bl Lopt_cold_spent
+  cbnz w0,Ljit_spent_bigint
+2:
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isbool
   cbz w0,1f
@@ -486,7 +505,8 @@ Ljit_op_Require:
   mov w1,0
   mov w3,0
   ldrh w9,[BCP]
-  cbnz w9,1f
+  cmp w9,REQUIRE_CALLABLE
+  b.EQ 1f
   jit_rrr cmp x0,x26
   b 2f
 1:

@@ -93,6 +93,9 @@ Linterp_call_wasm:
   cbz x15,2f
   cmp x15,0x7f
   b.EQ 1f
+  sub x9,x15,0x7c
+  cmp x9,1
+  b.HI 7f
   ldr d0,[B]
   cmp x15,0x7c
   b.EQ 6f
@@ -111,6 +114,12 @@ Linterp_call_wasm:
   b Linterp_native_result
 2:
   mov A,JS_TAG
+  b Linterp_native_result
+7:
+  ldr A,[B]
+  mov B,x15
+  mov D,F
+  bl Lwasm_result
   b Linterp_native_result
 4:
   ldp x10,x11,[sp],32
@@ -255,6 +264,24 @@ Linterp_spread_append:
   mov ACC,x0
   ret
 
+// A remainder has no form for other values than numbers.
+// x0 = left, acc = right
+Linterp_mod_slow:
+  big_test x0,x9
+  b.NE 1f
+  sub x15,PC,4
+  bl Linterp_saw_bigint
+1:
+  mov x2,37
+  b Linterp_binary_slow
+// The same when the operator gets the form for other values than numbers.
+Linterp_binary_first:
+  big_test x0,x9
+  b.NE Linterp_binary_slow
+  big_test ACC,x9
+  b.NE Linterp_binary_slow
+  sub x15,PC,4
+  bl Linterp_saw_bigint
 // x0 = left, acc = right, x2 = operator.
 Linterp_binary_slow:
   interp_save
@@ -268,7 +295,7 @@ Linterp_slow_\name:
   mov w9,\any
   sturh w9,[PC,-4]
   mov x2,\token
-  b Linterp_binary_slow
+  b Linterp_binary_first
 .endm
 interp_slow BitOr,124,OP_BitOrAny
 interp_slow BitAnd,38,OP_BitAndAny
@@ -280,51 +307,62 @@ Linterp_slow_TestLt:
   mov w9,OP_TestLtAny
   sturh w9,[PC,-4]
   mov x2,60
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestGt:
   mov w9,OP_TestGtAny
   sturh w9,[PC,-4]
   mov x2,62
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestLe:
   mov w9,OP_TestLeAny
   sturh w9,[PC,-4]
   mov x2,165
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestGe:
   mov w9,OP_TestGeAny
   sturh w9,[PC,-4]
   mov x2,166
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestEq:
   mov w9,OP_TestEqAny
   sturh w9,[PC,-4]
   mov x2,161
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestNe:
   mov w9,OP_TestNeAny
   sturh w9,[PC,-4]
   mov x2,162
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestSeq:
   mov w9,OP_TestSeqAny
   sturh w9,[PC,-4]
   mov x2,163
-  b Linterp_binary_slow
+  b Linterp_binary_first
 Linterp_slow_TestSne:
   mov w9,OP_TestSneAny
   sturh w9,[PC,-4]
   mov x2,164
-  b Linterp_binary_slow
+  b Linterp_binary_first
 // acc = operator C on acc.
 Linterp_unary:
   cmp C,Typeof
   b.EQ Linterp_typeof
   interp_save
+  big_test ACC,x9
+  b.EQ 2f
+1:
   mov A,ACC
   bl Lunary_code
   mov ACC,A
   interp_next
+2:
+  // Only ~ is an operand of OP_Unary here, the others are opcodes.
+  sub x15,PC,2
+  sub x9,PC,4
+  cmp C,126
+  csel x15,x9,x15,EQ
+  bl Linterp_saw_bigint
+  b 1b
 Linterp_typeof:
   mov x16,ACC
   bl Linterp_jit_typeof
@@ -399,33 +437,11 @@ Linterp_jit_typeof:
   ret
 
 Linterp_inc_slow:
-  mov x11,43
-  mov x12,Inc
-  b 1f
+  mov C,Inc
+  b Linterp_unary
 Linterp_dec_slow:
-  mov x11,45
-  mov x12,Dec
-1:
-  interp_save
-  stp x11,x12,[sp,-16]!
-  mov A,ACC
-  mov C,ToNumeric
-  bl Lunary
-  ldp x11,x12,[sp],16
-  cmp A,JS_TAG
-  b.HS 2f
-  mov B,A
-  fmov d0,1.0
-  fmov A,d0
-  mov C,x11
-  bl Lbinary
-  mov ACC,A
-  interp_next
-2:
-  mov C,x12
-  bl Lunary
-  mov ACC,A
-  interp_next
+  mov C,Dec
+  b Linterp_unary
 Linterp_not_slow:
   mov A,ACC
   bl Lis_truthy

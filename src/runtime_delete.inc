@@ -64,7 +64,44 @@ Ldelete_object:
   cmp D,E
   lo Lreturn_false
   jump Lreturn_true
+Ldelete_slot:
+  maybe_index B,Ldelete_name
+  keep(B,C)
+  invoke(Larray_index)
+  untag C
+  cmp D,0
+  negv 6f
+  invoke(Lslots_find)
+  plus(SP,16)
+  jz(D,Lreturn_true)
+  tagged E,ArrayHole
+  st(E,D,0)
+  ld(C,C,NONEXT)
+  untag C
+  mask(C,-8)
+  ld(E,C,SLOTS_USED)
+  minus(E,1)
+  st(E,C,SLOTS_USED)
+  jump Lreturn_true
+6:
+  take(B,C)
+  jump Ldelete_name
 Ldelete_property:
+  mov D,C
+  untag D
+  object_slots E,D,6f
+  jump Ldelete_slot
+Ldelete_name:
+  mov D,C
+  untag D
+6:
+  ld(D,D,OBJ_KIND)
+  shrq(D,48)
+  compare_shape D
+  ne 7f
+  invoke(Ldelete_field)
+  jnz(D,Lreturn_true)
+7:
   invoke(Lfind_own)
   cmp D,0
   eq Lreturn_true
@@ -74,14 +111,11 @@ Ldelete_property:
   eq Lreturn_false
   invalidate_prototype C
   invalidate_iteration D,E
-  forget_descriptors F,E
+  invoke(Lforget_property)
   forget_exec C,F,E
   // Finding the previous descriptor takes a walk, so an indexed object
   // keeps dead ones until they outnumber the rest.
-  ld(E,C,NONEXT)
-  cmp E,8
-  negv Ldelete_find_link
-  mask(E,-8)
+  property_index E,C,Ldelete_find_link
   dead_key F,G
   st(F,D,PROP_KEY)
   imm(F,Tag)
@@ -95,9 +129,15 @@ Ldelete_property:
   jump Lreturn_true
 Ldelete_compact:
   mov R,C
+  object_slots E,R,1f
+  imm(F,0)
+  st(F,E,SLOTS_ASIDE)
+  jump 2f
+1:
   ld(E,R,NONEXT)
   mask(E,1)
   st(E,R,NONEXT)
+2:
   invoke(Lindex_compact)
   jump Lreturn_true
 // C points to the link to rewrite, initially the object head.

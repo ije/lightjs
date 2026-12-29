@@ -5,6 +5,7 @@
 #define INTL_numeric 96
 #define INTL_caseFirst 104
 #define INTL_sensitivity 112
+#define INTL_compactRule 112  // NumberFormat only
 #define INTL_ignorePunctuation 120
 #define INTL_calendar 128
 #define INTL_numberingSystem 136
@@ -27,17 +28,32 @@
 #define INTL_timeStyle 272
 #define INTL_style 280
 #define INTL_dateData 280
+#define INTL_unusualHours 288  // DateTimeFormat only: the cycle is not that of the locale
 #define INTL_type 288
+#define INTL_timeDigits 296  // DateTimeFormat only: minutes and seconds were asked for with two digits
 #define INTL_fallback 296
 #define INTL_languageDisplay 304
+#define INTL_ranged 304  // DateTimeFormat only: one of two dates that differ
 #define INTL_currency 312
+#define INTL_zoneFormat 312  // DateTimeFormat only: names of zones in the locale
 #define INTL_currencyDisplay 320
+#define INTL_zoneNames 320  // DateTimeFormat only: number and text of the last two names of zones
 #define INTL_currencySign 328
 #define INTL_unit 336
 #define INTL_unitDisplay 344
 #define INTL_notation 352
+#define INTL_layoutKey 352  // DateTimeFormat only: fields and zone of the last layout, or 0
 #define INTL_minimumIntegerDigits 360
+#define INTL_interval 360  // DateTimeFormat only: a pattern for one of two times, plus one
 #define INTL_minimumFractionDigits 368
+#define INTL_zoneFrom 368  // DateTimeFormat only: the name of the zone from here
+#define INTL_zoneTo 376  // up to this time,
+#define INTL_zoneOffset 384  // at this offset,
+#define INTL_zoneText 392  // its text
+#define INTL_zonePlace 400  // and its place
+#define INTL_zoneEnd 408  // end of the last metazone
+#define INTL_zoneGolden 416  // the zone that stands for it
+#define INTL_zoneGoldenFile 424  // and its rules
 #define INTL_maximumFractionDigits 376
 #define INTL_minimumSignificantDigits 384
 #define INTL_maximumSignificantDigits 392
@@ -46,10 +62,13 @@
 #define INTL_roundingPriority 416
 #define INTL_trailingZeroDisplay 424
 #define INTL_compactDisplay 432
+#define INTL_layoutFirst 432  // DateTimeFormat only: its first pattern,
 #define INTL_useGrouping 440
+#define INTL_layoutNext 440  // the second one or 0
 #define INTL_signDisplay 448
+#define INTL_layoutJoint 448  // and the texts around both
 #define INTL_granularity 456
-#define INTL_zoneRules 456  // DateTimeFormat only
+#define INTL_zoneRules 456  // DateTimeFormat only: number of the zone
 #define INTL_SIZE 512
 971:
 Lintl_options:

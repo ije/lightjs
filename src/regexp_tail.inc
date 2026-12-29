@@ -342,6 +342,81 @@ Lregexp_list_width:
 1:
   leave
 
+// In: A = first node or 0
+// Out: A = units that every match has at least, up to REGEXP_WIDE
+// Clobbers: B-D, T. Preserves: the rest
+Lregexp_least:
+  entry
+  check_stack
+  keep(P,J)
+  mov R,A
+  imm(P,0)
+1:
+  jz(R,8f)
+  ld(C,R,8)
+  cmp C,REGEXP_OR
+  eq 5f
+  cmp C,REGEXP_GROUP
+  eq 2f
+  cmp C,REGEXP_FIXED_CAPTURE
+  eq 2f
+  // Assertions and references can match without input.
+  cmp C,REGEXP_REF
+  hs 4f
+  imm(A,1)
+  cmp C,REGEXP_SET
+  ne 3f
+  // So can a class with strings.
+  ld(B,R,48)
+  cmp B,0
+  negv 3f
+  ne 4f
+  jump 3f
+2:
+  ld(A,R,16)
+  invoke(Lregexp_least)
+3:
+  ld(B,R,24)
+  cmp B,REGEXP_WIDE
+  ls 31f
+  imm(B,REGEXP_WIDE)
+31:
+  product A,B
+  plus(P,A)
+  cmp P,REGEXP_WIDE
+  ls 4f
+  imm(P,REGEXP_WIDE)
+4:
+  ld(R,R,0)
+  jump 1b
+5:
+  // The shortest arm counts. The last one is a plain list.
+  ld(A,R,16)
+  invoke(Lregexp_least)
+  mov P,A
+6:
+  ld(R,R,48)
+  mov A,R
+  jz(R,7f)
+  ld(C,R,8)
+  cmp C,REGEXP_OR
+  ne 7f
+  ld(A,R,16)
+7:
+  mov J,C
+  invoke(Lregexp_least)
+  cmp A,P
+  hs 71f
+  mov P,A
+71:
+  jz(R,8f)
+  cmp J,REGEXP_OR
+  eq 6b
+8:
+  mov A,P
+  take(P,J)
+  leave
+
 // In: R = node, J = step that gets the members
 // Out: A = most units of a match, at most REGEXP_WIDE, and in the high word
 //   units that every match has. That is zero for a group.
@@ -459,10 +534,13 @@ Lregexp_seek:
   ld(A,K,0)
   cmp P,A
   ne 2f
-  invoke(Lregexp_try)
+  invoke(Lregexp_execute)
   cmp A,0
   ne Lregexp_hit
   plus(P,2)
+  ld(B,K,8)
+  cmp P,B
+  hs Lregexp_attempt
 2:
   invoke(Lregexp_bound)
   jump Lregexp_attempt

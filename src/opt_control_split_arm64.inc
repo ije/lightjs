@@ -100,6 +100,19 @@ Lopt_split:
   ldr x1,[CTX,OPT_DIAMOND]
   str x0,[x1,DIAMOND_MERGE]
   str x0,[CTX,OPT_RESULT]
+  sub w0,w28,OP_JmpIfPresent
+  cmp w0,OP_JmpIfNullish-OP_JmpIfPresent
+  b.HI 6f
+  ldr x2,[CTX,OPT_NREGS]
+  add x1,x1,DIAMOND_STATE
+  str w24,[x1,x2,lsl 2]
+  mov w4,NIL_KEEP
+  orr w4,w4,w0
+  mov w0,SSAOP_NIL
+  mov x1,x24
+  bl Lopt_unary
+  b Lopt_next
+6:
   sub w0,w28,OP_JmpIfTrue
   cmp w0,1
   b.HI 4f
@@ -342,6 +355,36 @@ Lopt_cold_loop:
   subs x0,x0,1
   b.NE 2b
   b Lopt_fail
+// EQ if BCP is arithmetic for numbers with a constant string or BigInt. It has
+// not run yet.
+// In: w28 = opcode, w24. Clobbers: x0, x1, x7
+Lopt_text_operand:
+  str x30,[sp,-16]!
+  sub w0,w28,OP_Add
+  cmp w0,OP_TestGe-OP_Add
+  b.HI 1f
+  opt_node x1,x24
+  cbz x24,2f
+  bl 3f
+  b.EQ 1f
+2:
+  bl Lopt_operand
+  opt_node x1,x0
+  bl 3f
+1:
+  ldr x30,[sp],16
+  ret
+3:
+  ldrb w0,[x1,NODE_OP]
+  cmp w0,SSAOP_CONST
+  b.NE 4f
+  ldr x0,[x1,NODE_IMM]
+  add x7,JS_TAG,LAST_SIMPLE_CONSTANT
+  cmp x0,x7
+  cset w0,HI
+  cmp w0,1
+4:
+  ret
 Lopt_untrained_arm:
   mov w8,LEAVE_FEEDBACK
 // w8 = LEAVE_* or zero to leave without a count.

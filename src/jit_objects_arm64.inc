@@ -270,6 +270,119 @@ Ljit_op_StaIn:
   bl Ljit_heap_field
   ldr x30,[sp],16
   ret
+// Give the next iteration of a loop its own binding, as
+// Linterp_reset_iteration does.
+#define ITERATION_COPY_BIT 15   // of the slot: keep the value of the old cell
+#define ITERATION_CLONED   8    // most words of a context to copy in place
+Ljit_op_ResetIteration:
+  ldr x9,[CTX,JIT_TRY]
+  cbnz x9,Ljit_op_interp
+  ldrh w10,[BCP,2]
+  cmp x10,ITERATION_CLONED
+  b.HS Ljit_op_interp
+  // A load or store reaches 4095 words. The first one is the parent.
+  ldrh w9,[BCP]
+  and w10,w9,(1<<ITERATION_COPY_BIT)-1
+  cmp w10,4094
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  tbz w9,ITERATION_COPY_BIT,1f
+  // Leave before any change if the binding has no value.
+  jit_emit ldr x16,[x20,FRAME_CONTEXT]
+  mov w1,16
+  bl Ljit_iteration_cell
+  jit_emit cmp x16,x25
+  mov w0,0
+  bl Ljit_guard
+1:
+  jit_epoch
+  ldrh w10,[BCP,2]
+  cbz x10,2f
+  bl Ljit_clone_context
+  // A with object is stored directly in the fresh context.
+  ldrh w9,[BCP]
+  ldrh w10,[BCP,2]
+  and w9,w9,(1<<ITERATION_COPY_BIT)-1
+  cmp w9,w10
+  b.EQ 5f
+2:
+  mov x9,32
+  bl Ljit_bump
+  ldrh w9,[BCP]
+  tbz w9,ITERATION_COPY_BIT,3f
+  jit_emit ldr x17,[x20,FRAME_CONTEXT]
+  mov w1,17
+  bl Ljit_iteration_cell
+  jit_emit ldr x17,[x17]
+  b 4f
+3:
+  mov w1,17
+  add x2,JS_TAG,ArrayHole
+  bl Ljit_imm
+4:
+  jit_ins str x17,[x16]
+  bl Ljit_heap_store
+  jit_emit ldr x17,[x20,FRAME_CONTEXT]
+  jit_ins str x16,[x17,8]
+  ldrh w9,[BCP]
+  and w9,w9,(1<<ITERATION_COPY_BIT)-1
+  add w0,w0,w9,lsl 10
+  bl Ljit_heap_store
+5:
+  ldr x30,[sp],16
+  ret
+// Load the cell of the binding of a ResetIteration.
+// In: BCP = operands, w1 = register with the context and for the cell
+// Clobbers: w0, w9
+// Preserves: all others
+Ljit_iteration_cell:
+  jit_ins ldr x0,[x0,8]
+  ldrh w9,[BCP]
+  and w9,w9,(1<<ITERATION_COPY_BIT)-1
+  add w0,w0,w9,lsl 10
+  orr w0,w0,w1
+  orr w0,w0,w1,lsl 5
+  str w0,[J],4
+  ret
+// Replace the context of the frame by a copy.
+// In: x10 = bindings in it
+// Clobbers: x0-x17
+// Preserves: x18-x29
+Ljit_clone_context:
+  stp x30,x10,[sp,-16]!
+  add x9,x10,1
+  lsl x9,x9,3
+  mov x11,32
+  cmp x9,x11
+  csel x9,x9,x11,HS
+  bl Ljit_bump
+  ldr x10,[sp,8]
+  jit_emit ldr x17,[x20,FRAME_CONTEXT]
+  mov w11,0
+1:
+  // The parent comes before the bindings.
+  cmp w11,w10
+  b.HS 2f
+  jit_ins ldr q31,[x17]
+  add w0,w0,w11,lsl 9
+  str w0,[J],4
+  jit_ins str q31,[x16]
+  add w0,w0,w11,lsl 9
+  bl Ljit_heap_store
+  add w11,w11,2
+  b 1b
+2:
+  b.NE 3f
+  jit_ins ldr d31,[x17]
+  add w0,w0,w11,lsl 10
+  str w0,[J],4
+  jit_ins str d31,[x16]
+  add w0,w0,w11,lsl 10
+  bl Ljit_heap_store
+3:
+  jit_emit str x16,[x20,FRAME_CONTEXT]
+  ldr x30,[sp],16
+  ret
 Ljit_op_PushContext:
   ldr x9,[CTX,JIT_TRY]
   cbnz x9,Ljit_op_interp
@@ -393,7 +506,16 @@ Ljit_op_NewObject:
 Ljit_literal_shape:
   and x1,x10,0xffffffffffff
   ldp x2,x9,[x1,-8]
+  cmp x2,LITERAL_ROOM
+  b.HS 2f
+  stp x10,x30,[sp,-32]!
+  stp x11,x12,[sp,16]
+  bl Lliteral_room
+  ldp x11,x12,[sp,16]
+  ldp x10,x30,[sp],32
+  ldp x2,x9,[x1,-8]
   cbz x2,1f
+2:
   // Literal sites can learn a larger capacity. Earlier shapes keep
   // their layout and can still transition to out-of-line fields.
   and x10,x10,0xffff000000000000

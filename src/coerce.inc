@@ -89,6 +89,7 @@ Llearn_default_text:
     cbz D,9f
     ldr E,[D,PROP_FLAGS]
     tbnz E,0,9f
+    bl Lnote_property
     mov G,R
     mov R,D
   .endr

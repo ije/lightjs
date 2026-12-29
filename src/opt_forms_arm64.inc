@@ -24,6 +24,7 @@ Lopt_select_forms:
   subs x8,x8,1
   b.NE 2b
   cbnz w9,1b
+#include "opt_bigint_forms_arm64.inc"
   mov x8,1
   mov x9,0
   mov x10,0
@@ -33,6 +34,14 @@ Lopt_forms:
   opt_node x13,x8
   ldrb w14,[x13,NODE_OP]
   ldrb w15,[x13,NODE_FLAGS]
+  ldr x1,[CTX,OPT_BIGINTS]
+  cbz x1,85f
+  ldr w1,[x1,x8,lsl 2]
+  mov w16,REP_BIG
+  lsr w1,w1,BIG_FORM*8
+  cmp w1,BIG_WORD|(1<<8)
+  b.EQ Lopt_set_rep
+85:
   mov w16,REP_NONE
   cmp w14,OP_TDZ
   b.NE 87f
@@ -44,6 +53,9 @@ Lopt_forms:
   ssa_drop x13
   b Lopt_form_next
 86:
+  // A test of an optional chain may not run in every iteration.
+  ldr x0,[x13,NODE_IMM]
+  cbnz x0,Lopt_set_rep
   ldrb w0,[x1,NODE_FLAGS]
   and w0,w0,NODE_PRE|NODE_PHI
   cmp w0,NODE_PRE
@@ -92,9 +104,19 @@ Lopt_forms:
   cmp w14,OP_Binary
   mov w0,OP_AddAny
   ccmp w14,w0,4,NE
-  mov w0,SSAOP_LOOKUP
+  mov w0,OP_BindNext
   ccmp w14,w0,4,NE
   b.EQ Lopt_tagged_form
+  cmp w14,SSAOP_LOOKUP
+  b.NE 94f
+  ldr w0,[x13,NODE_IMM]
+  tbz w0,16,Lopt_tagged_form
+  tbz w0,17,Lopt_load_form
+  and w0,w0,LOOKUP_TOKEN
+  cmp w0,ToNumber
+  b.EQ 95f
+  b Lopt_load_form
+94:
   cmp w14,SSAOP_INTRINSIC
   b.NE 93f
   ldr w0,[x13,NODE_IMM]
@@ -114,8 +136,9 @@ Lopt_forms:
   b.HS Lopt_set_rep
   cmp w0,ArrayMethods
   b.EQ Lopt_set_rep
-  cmp w0,StringMethods+1
-  b.EQ Lopt_set_rep
+  sub w1,w0,StringMethods+1
+  cmp w1,1
+  b.LS Lopt_set_rep
   b 95f
 93:
   cmp w14,SSAOP_FSELECT
@@ -132,6 +155,10 @@ Lopt_forms:
   mov w0,SSAOP_INT_BOOL
   ccmp w14,w0,4,NE
   mov w0,OP_ToNumeric
+  ccmp w14,w0,4,NE
+  mov w0,SSAOP_SIZE
+  ccmp w14,w0,4,NE
+  mov w0,OP_IterNext
   ccmp w14,w0,4,NE
   b.NE 90f
   mov w16,REP_INT
@@ -450,6 +477,8 @@ Lopt_widen:
   ldrb w2,[x1,NODE_REP]
   // The preheader must use the same form as the back edge.
   cbz w13,8f
+  cmp w13,REP_BIG
+  b.EQ 8f
   cbz w2,Lopt_fail
   cmp w2,REP_INT
   b.EQ 8f

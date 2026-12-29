@@ -50,7 +50,7 @@ Lgen_place:
   minus(B,D)
   imm(C,PLACES_LIMIT)
   cmp B,C
-  hs 9f
+  hs Lcompile_limit
   mov C,A
   mov A,J
   ld(B,S,GEN_CODE_BASE)
@@ -119,12 +119,33 @@ Lgen_op_u16:
   ret
 
 // The descriptor is unique to this instruction. Keep it in the stream.
+// In: A = function (FUNC_*)
+// Out: J advanced
+// Clobbers: A, B, C, D, E, G
+// Preserves: F, H, T, P, K, S, R
 Lgen_closure:
   imm(B,OP_Closure)
+// The same with B = opcode.
+Lgen_closure_op:
+  entry
+  keep(A,B)
+  // Does it use the context of this function?
+  ld(C,A,FUNC_OUTER)
+  mask(C,-1-OUTER_ALL)
+  ld(D,S,PARSE_FN)
+  cmp C,D
+  ne 1f
+  ld32(d,D,FUNC_NITER)
+  jz(D,1f)
+  ld(A,A,FUNC_SCOPE)
+  invoke(Lgen_reach_cells)
+1:
+  take(A,B)
+  ld(A,A,FUNC_DESC)
   st16(b,J,0)
   st(A,J,2)
   plus(J,10)
-  ret
+  leave
 
 // In: A = tagged value
 // Out: B = constant index, above 65535 only from Lgen_const_any
@@ -480,6 +501,39 @@ Lgen_load_slot:
 2:
   imm(G,OP_LdaContext)
 Lgen_context_op:
+#ifndef __aarch64__
+  call Lgen_saved_parameter
+  jne 1f
+  mov B,[A+VAR_SLOT]
+  mov C,[A+VAR_FN]
+  add B,[C+FUNC_NPARAMS]
+  lea A,[G+OP_LdaArg-OP_LdaContext]
+  jump Lgen_op_reg
+#if OP_StaArg-OP_LdaArg != OP_StaContext-OP_LdaContext
+#error "Context and parameter opcodes differ"
+#endif
+
+// Test for a mapped parameter of a function that starts with SaveArgs.
+// In: A = variable
+// Out: ZF = 1 if it is one
+// Clobbers: C
+// Preserves: all others
+Lgen_saved_parameter:
+  cmp dword ptr [A+VAR_WHERE],WHERE_CONTEXT
+  jne 2f
+  // Mapped parameters precede the ordinary slots. No other function reserves
+  // no slots for them.
+  cmp qword ptr [A+VAR_SLOT],0
+  jge 3f
+  mov C,[A+VAR_FN]
+  cmp qword ptr [C+FUNC_ARG_PREFIX],0
+2:
+  ret
+3:
+  test SP,SP
+  ret
+1:
+#endif
   entry
   invoke(Lgen_depth)
   ld(E,A,VAR_SLOT)

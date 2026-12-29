@@ -108,10 +108,65 @@ Larray_keys:
 Larray_keys_done:
   leave
 
-// Shape and inline keys are enumerable strings in insertion order.
+// List the keys of an ordinary object whose layout has only names for a loop.
+// In: A = value
+// Out: EQ and A = tagged array, or NE and A unchanged
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lkey_list:
+  entry
+  mov C,A
+  shrq(C,48)
+  imm(D,0xfffd)
+  cmp C,D
+  ne 2f
+  mov C,A
+  untag C
+  invoke(Llayout_keys)
+  ne 2f
+  minus(E,D)
+  cmp E,8
+  lo 2f
+  mov C,E
+  plus(C,ARR_HEADER)
+  invoke(Lallocate_cell)
+  mov F,E
+  shrq(F,3)
+  st(F,C,ARR_LENGTH)
+  st(F,C,ARR_CAPACITY)
+  imm(F,0)
+  st(F,C,ARR_BACKING)
+  mov B,C
+  plus(B,ARR_HEADER)
+  st(B,C,ARR_ELEMENTS)
+  plus(E,D)
+  imm(G,StrTag)
+1:
+  ld(F,D,0)
+  plus(D,8)
+  bits(F,G)
+  st(F,B,0)
+  plus(B,8)
+  cmp D,E
+  lo 1b
+  tag_array A,C
+  cmp A,A
+2:
+  leave
+
+// Shape and inline keys are enumerable and in insertion order.
 Lshape_names:
+  // Slots have no symbols.
   cmp R,OwnSymbols
-  eq Lobject_keys
+  eq 33f
+  object_slots D,C,1f
+  jump Lslots_names
+1:
+  keep(C,C)
+  invoke(Lkey_list)
+  take(C,D)
+  eq Larray_keys_done
+33:
   ld(E,C,OBJ_KIND)
   untag E
   ld(D,E,0)
@@ -120,22 +175,28 @@ Lshape_names:
 #endif
   plus(E,8)
   imm(G,8)
-#ifdef __aarch64__
-  // Leave out private names.
+  // Leave out private names, and the names or the symbols if R asks for that.
   mov F,E
-  add H,E,D
+  mov H,E
+  plus(H,D)
 31:
   cmp F,H
   hs 3f
-  ldr T,[F],8
-  ldrb wt,[T]
-  cmp T,HIDDEN_NAME
+  ld(T,F,0)
+  plus(F,8)
+  if_hidden T,B,wb,32f
+  cmp R,OwnSymbols
   ne 31b
-  sub D,D,8
+30:
+  minus(D,8)
   jump 31b
-#else
-  jump 3f
-#endif
+32:
+  if_private_key T,B,wb,30b
+  cmp R,OwnSymbols
+  eq 31b
+  cmp R,DefineMany
+  eq 31b
+  jump 30b
 Lobject_keys:
   inline_size C,D,1f
   cmp R,OwnSymbols
@@ -157,24 +218,28 @@ Lobject_keys:
   ld(F,B,ARR_ELEMENTS)
   mov D,F
   mov E,H
-  imm(T,StrTag)
 2:
   cmp E,0
   eq Lsort_keys
   ld(B,C,0)
-#ifdef __aarch64__
-  ldrb w16,[B]
-  add C,C,G
-  cmp x16,HIDDEN_NAME
-  eq 2b
-  orr B,B,T
-  str B,[D],8
-#else
-  bits(B,T)
-  st(B,D,0)
   plus(C,G)
+  if_hidden B,T,wt,21f
+  cmp R,OwnSymbols
+  eq 2b
+  imm(T,StrTag)
+  bits(B,T)
+  jump 23f
+21:
+  if_private_key B,T,wt,2b
+  cmp R,OwnSymbols
+  eq 22f
+  cmp R,DefineMany
+  ne 2b
+22:
+  ld(B,B,-SYMBOL_TEXT)
+23:
+  st(B,D,0)
   plus(D,8)
-#endif
   minus(E,1)
   jump 2b
 1:
@@ -199,13 +264,20 @@ Lobject_keys:
   eq 2f
   ld(H,C,OBJ_KIND)
   cmp H,TypedMarker
-  ne 2f
+  ne 1f
   ld(E,C,TYPED_COUNT)
   mov H,E
+  jump 3f
+1:
+  object_slots H,C,2f
+  ld(E,H,ARR_LENGTH)
+  ld(H,H,SLOTS_USED)
+3:
   shlq(H,3)
   plus(F,H)
 2:
   keep(E,R)
+  keep(C,C)
 1:
   ld(D,D,PROP_NEXT)
   cmp D,0
@@ -260,19 +332,43 @@ Lobject_keys:
   plus(H,1)
   jump 3b
 6:
+  // A hole in the slots of an object has no key.
+  take(C,D)
   take(E,R)
-  plus(H,E)
+  mov D,C
+  imm(C,0)
+  object_slots T,D,1f
+  mov C,T
 1:
   cmp E,0
   eq 2f
   minus(E,1)
+  jz(C,3f)
+  mov D,E
+  shlq(D,3)
+  ld(T,C,ARR_ELEMENTS)
+  plus(D,T)
+  ld(D,D,0)
+  tagged T,ArrayHole
+  cmp D,T
+  eq 1b
+3:
+  plus(H,1)
+  keep(C,D)
   keep(A,B)
   keep(F,H)
   keep(E,R)
   mov A,E
+  jz(C,3f)
+  ld(B,C,SLOTS_BASE)
+  plus(A,B)
+  invoke(Lslots_text)
+  jump 4f
+3:
   invoke(Llength_number_value)
   invoke(Lformat_number)
   invoke(Lpool_string)
+4:
   imm(B,StrTag)
   bits(A,B)
   take(E,R)
@@ -280,11 +376,17 @@ Lobject_keys:
   minus(F,8)
   st(A,F,0)
   take(A,B)
+  take(C,D)
   jump 1b
 2:
   st(F,B,ARR_ELEMENTS)
   st(H,B,ARR_LENGTH)
   st(H,B,ARR_CAPACITY)
+  // With slots, no key in the list is an index.
+  jz(C,Lsort_keys)
+  cmp R,DefineMany
+  eq Lsort_keys
+  leave
 // Stable order: array indices, other strings, then symbols.
 // In: A = tagged key array, F = its keys, H = key count, open entry frame
 // Out: A = the same array, sorted in O(n log n)

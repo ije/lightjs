@@ -412,6 +412,9 @@ Lstring_clamp:
   imm(C,0)
   ret
 
+// The levels of a rope that a slice goes down before it flattens the rest
+#define SLICE_DEPTH 8
+
 // A view receiver reads the text of its parent without flattening.
 Lstring_slice_view:
   mov E,A
@@ -441,20 +444,28 @@ Lstring_grown:
   keep(A,E)
   invoke(Lgrown_units)
   take(D,E)
-  jz(A,8f)
+  jz(A,80f)
   cmp R,STRING_METHOD_slice
   lo 7b
   // The rope has no units that a view could refer to.
   imm(G,3)
   jump Lstring_slice_with
+80:
+  imm(A,SLICE_DEPTH)
+  st(A,SP,8)
 8:
-  // A child that holds the whole slice stands for the rope.
+  // A child that holds the whole slice stands for the rope. Leave a deep
+  // tree: its flat text also makes the next slices fast.
   cmp R,STRING_METHOD_slice
   lo 8f
   cmp R,STRING_METHOD_repeat
   hs 8f
   ld(A,E,24)
   jnz(A,8f)
+  ld(A,SP,8)
+  jz(A,8f)
+  minus(A,1)
+  st(A,SP,8)
   mov F,D
   mov H,E
   ld(B,H,16)
@@ -494,11 +505,24 @@ Lstring_grown:
   st(D,SP,16)
   st(T,SP,24)
   imm(R,STRING_METHOD_slice)
+  // Only a view or a flat node needs another way than this loop.
+  mov D,A
+  if_rope A,85f
+  jump Lstring_decode_units
+85:
+  mov E,A
+  rope_node E
+  ld(B,E,0)
+  cmp B,0
+  negv 8b
   jump Lstring_decode_units
 82:
   mov D,F
   mov E,H
 8:
+Lstring_slice_rope:
+  // A rope that grows from here has the units of this text.
+  st(D,S,GROW_LAST)
   mov A,D
   invoke(Lflatten)
   ld(T,S,HEAP)
@@ -628,7 +652,7 @@ Lstring_slice_with:
   eq 4f
   cmp G,2
   eq 6f
-  hi 3f
+  hi 7f
   // A long slice of flat text can become a view as well.
   cmp C,(STR_NODE_MIN+2)/3
   lo 3f
@@ -678,11 +702,30 @@ Lstring_slice_with:
   ld(T,G,24)
   plus(A,T)
   jump 6f
+7:
+  // Flatten a rope with units for a long slice. This one and the next ones
+  // can then become views.
+  cmp C,(STR_NODE_MIN+2)/3
+  lo 3f
+  mov E,C
+  shlq(E,2)
+  cmp E,B
+  lo 3f
+  ld(E,SP,32)
+  if_rope E,7f
 3:
   shlq(D,1)
   plus(A,D)
   mov B,C
   jump Lstring_result
+7:
+  mov F,E
+  rope_node E
+  ld(T,E,0)
+  cmp T,0
+  gev 3b
+  mov D,F
+  jump Lstring_slice_rope
 6:
   // Find the bytes when the walk is not much longer than the result.
   mov G,C

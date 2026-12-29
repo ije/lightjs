@@ -7,10 +7,16 @@ export default function (r) {
     () => `m.set(${key()}, n++);`, () => `m.delete(${key()});`, () => `s.add(${key()});`, () => `s.delete(${key()});`,
     () => r.chance(0.2) ? 'm.clear();' : ';', () => r.chance(0.2) ? 's.clear();' : ';',
     () => `if (n < 900) for (let i = 0; i < ${r.pick([5, 40, 200])}; i++) m.set(i * ${1 + r.int(3)}, n++);`,
-    () => `for (let i = 0; i < ${r.pick([5, 40, 200])}; i++) s.delete(i);`)
+    () => `for (let i = 0; i < ${r.pick([5, 40, 200])}; i++) s.delete(i);`,
+    () => r.chance(0.3) ? `for (let i = 0; i < ${r.pick([5, 40, 200])}; i++) s.add(i); s.clear(); s.add(${key()});` : ';')
   const source = () => r.any(
     () => 'm.keys()', () => 'm.values()', () => 's.values()', () => 'm.entries()', () => 'take([1, 2, 3, 4, 5, 6].values())',
     () => `items(${r.int(6)})`, () => `odd(${r.int(5)})`, () => `Iterator.from(odd(${r.int(5)}))`, () => `'a😀b'[Symbol.iterator]()`, () => `[3, , 1].entries()`)
+  const result = () => r.any(
+    () => '{value: k, done: false}', () => '{value: k, done: false}', () => '{done: false, value: k}', () => '{value: k}', () => '{done: 0, value: k, more: 1}',
+    () => '{done: "", get value() { log.push("value"); return k }}', () => 'Object.assign(() => 1, {value: k})', () => '{__proto__: {value: k}, done: null}', () => '{__proto__: null, done: NaN, value: k}',
+    () => '(o => (delete o.value, o))({value: k, done: false})', () => r.chance(0.2) ? '1' : '[k]')
+  const plain = () => `plain(${r.int(9)}, [${r.times(1 + r.int(3), result).map(x => `k => (${x})`).join(', ')}], ${r.pick(['{value: undefined, done: true}', '{done: 1}', '{get value() { log.push("no") }, done: "yes"}'])})`
   const helper = () => r.any(
     () => `.map((x, i) => { ${r.chance(0.2) ? change() : ''} return [x, i] })`,
     () => `.filter((x, i) => i % ${1 + r.int(3)} === 0)`,
@@ -25,6 +31,8 @@ export default function (r) {
   const lines = r.times(35, () => r.any(
     change, change, change,
     () => `test(() => { const a = []; let i = 0; for (const x of ${r.pick(['m', 's', 'm.keys()', 's.entries()'])}) { a.push(x); if (i++ === ${r.int(5)}) { ${change()} ${change()} } if (i > 300) break } return a });`,
+    () => `test(() => { const a = []; for (const x of ${plain()}) a.push(x); return a });`,
+    () => `test(() => ${r.chance(0.5) ? `[...${plain()}]` : `Iterator.from(${plain()}).toArray()`});`,
     () => `test(() => { const a = []; let i = 0; ${r.pick(['m', 's'])}.forEach((x, k) => { a.push(k); if (i++ < 9) { ${change()} } }); return a });`,
     () => `test(() => ${source()}${r.times(1 + r.int(3), helper).join('')}${end()});`,
     () => `test(() => ${source()}${r.times(1 + r.int(3), helper).join('')}${end()});`,
@@ -43,6 +51,7 @@ const O = {o: 1}, S = Symbol('s'), m = new Map, s = new Set;
 function* items(k) { try { for (let i = 0; i < k; i++) yield i } finally { log.push('end') } }
 const take = i => { const a = []; for (const x of i) a.push(x); return a.values() };
 const odd = k => ({__proto__: {[Symbol.iterator]() { log.push('iterator'); return this }}, get next() { log.push('get'); return () => ({get done() { log.push('done'); return k-- <= 0 }, get value() { log.push('value'); return k }}) }, return() { log.push('return'); return ${r.pick(['{}', '1', '{done: true}'])} }});
+const plain = (k, results, end) => ({[Symbol.iterator]() { return this }, next() { return k-- > 0 ? results[k % results.length](k) : end }, return() { log.push('return'); return {} }});
 function test(f) {
 log = []; v = {};
 let x;

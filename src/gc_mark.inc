@@ -270,6 +270,20 @@ pool_scan copy,8,0,x17
 #include "gc_parallel_mark_arm64.inc"
 #endif
 
+// The header of a realm is a root: each word of it keeps the cell that it points
+// into, also if it is only a hint, the start of a free run or the end of a cell.
+// So a field that can point into the pool is one of these:
+// - A part of the state of the script, such as a prototype or the queue of jobs.
+// - A cache for any object or function. Clear it here, on both CPUs, even if an
+//   epoch guards it: this epoch ends now, but the word would keep the object.
+// - A cache that would cost too much to fill after each collection. It holds a
+//   bounded number of texts or functions. List it in forget_texts, or let
+//   Lhosted_age drop the rows that were not used since the last mark.
+// - An operand of the last operation, such as NEW_TARGET or DELETE_OBJECT. An
+//   operation can collect before it reads this, so only Lcollect_idle clears it.
+// - A list of the collector. pool_close clears it before the roots are read.
+// The run caches of CACHE_PAGE are no roots. Only the epoch makes them safe.
+// Clobbers: A, B, C, x16, v0
 .macro pool_forget
   forget_descriptors A,B,1
   ld(A,S,GC_COUNT)
@@ -277,19 +291,22 @@ pool_scan copy,8,0,x17
   st(A,S,GC_COUNT)
   forget_views
   imm(A,0)
-  st(A,S,READ_OWNER)
-  st(A,S,READ_SLOT)
-  st(A,S,READ_PROTO)
-  st(A,S,INDEX_OWNER)
-  st(A,S,INDEX_HEAD)
-  st(A,S,SITE_KEY)
+  .irp cache,READ_OWNER,READ_KEY,READ_SLOT,READ_PROTO,SLOTS_BARE,SITE_KEY,GROW_LIMIT,FORIN_KEY
+    st(A,S,\cache)
+  .endr
+  st(A,S,PROMISE_SPECIES_CACHE)
+  st(A,S,PROMISE_SPECIES_CACHE+8)
   ld(C,S,REALM_ROOT)
-  st(A,C,FORIN_CLEAN)
-  st(A,C,FORIN_CLEAN+8)
+  forget_clean C,A
+#ifdef __aarch64__
+  clear_rows CTOR_CACHE,512
+  clear_rows TEXT_LAYOUTS,8*TEXT_LAYOUT_ROW
+#endif
 .endm
 
 // Forget the free space. The sweep finds it again. Sets A to zero.
 .macro pool_close
+  invoke(Lhosted_age)
 #ifdef __x86_64__
   mov A,S
   system(js_forget_sites)
@@ -302,6 +319,8 @@ pool_scan copy,8,0,x17
   st(A,S,POOL_END)
   st(A,S,POOL_FREE)
   st(A,S,POOL_COLD)
+  st(A,S,POOL_SPARE)
+  st(A,S,POOL_WEAK)
   // The header is a root. An old gap would keep the first new cell alive.
   st(A,S,POOL_GAP)
 #ifdef __aarch64__
@@ -456,6 +475,17 @@ Lheader_roots:
   mov A,K
   plus_far A,SYMBOLS
   invoke(Lpool_words)
+  // Symbols that are keys of layouts.
+  ld(A,K,SHAPE_BASE)
+  jz(A,Lreturn_value)
+#ifndef __aarch64__
+  plus(A,LAYOUT_SYMBOLS)
+#endif
+  ld(B,A,0)
+  plus(B,1)
+  shlq(B,SYMBOL_ENTRY_SHIFT)
+  plus(B,A)
+  invoke(Lpool_words)
   leave
 
 // Scan the memory of realm K that can refer to this pool.
@@ -494,6 +524,28 @@ Lrealm_pool:
   ld(B,K,POOL_FREE)
   cmp B,-1
   eq Lreturn_value
+  // ljs_gc keeps the words that the last scan of K found.
+  ld(G,S,REALM_ROOT)
+  plus(G,CACHE_PAGE)
+  ld(G,G,REALM_GROUP-CACHE_PAGE)
+  jz(G,1f)
+  keep(A,A)
+  mov B,A
+  mov A,K
+  mark_system js_group_refs,1
+  take(G,H)
+  jz(A,5f)
+  ld(B,A,8)
+  ld(A,A,0)
+  jnz(G,6f)
+  invoke(Lpool_words)
+  leave
+6:
+  invoke(Lwasm_scan)
+  leave
+5:
+  mov A,G
+1:
 #if POOL_WORKERS
   ldr B,[K,POOL_FRESH]
   ldr G,[K,POOL_START]
@@ -1072,8 +1124,6 @@ Lpool_mark:
   minus(D,C)
   ld(E,S,POOL_MARK)
   invoke(Lpool_roots)
-  imm(A,0)
-  st(A,S,POOL_WEAK)
   invoke(Lwasm_roots)
 #if POOL_WORKERS
   // Share the first full pool too. Later marks use the previous live size.
@@ -1186,8 +1236,8 @@ Lpool_weak_list:
   hs 6f
   imm(A,Tag)
   st(A,P,8)
-  imm(T,1)
 61:
+  imm(T,1)
   // The cleanup job drops this cell. Counted as live, it would only
   // delay the mark that frees it.
   minus(J,48)
@@ -1519,4 +1569,5 @@ Lview_buffers:
   imm(A,0)
   invoke(Lpool_trim)
 7:
+  invoke(Lpool_reserve)
   leave

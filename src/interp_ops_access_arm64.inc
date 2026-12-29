@@ -262,8 +262,7 @@ interp_op SetNamedAdd,OP_SetNamedAdd
   cbnz x9,Linterp_set_miss
   mov x11,PC
   b Linterp_set_add
-// The record is four registers: key cursor, key end, object, current
-// object in the prototype chain. The acc is undefined at the end.
+// The acc is undefined at the end. See Lfor_in_open for the record.
 interp_op ForIn,OP_ForIn
   ldrsh x9,[PC],2
   add x0,K,x9,lsl 3

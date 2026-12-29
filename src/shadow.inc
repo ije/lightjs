@@ -145,6 +145,10 @@ Lshadow_move:
   cell_ptr P
   ld(J,P,0)
   plus(J,16)
+  cmp J,BIG_CELL_MIN
+  hs 6f
+  imm(J,BIG_CELL_MIN)
+6:
   mov C,J
   invoke(Lvalue_cell)
   mov K,C

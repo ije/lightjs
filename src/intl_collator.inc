@@ -1,5 +1,7 @@
 // The rules of the language, or zero.
 #define INTL_sortMode 464
+#define INTL_nativeScripts 472  // ranges that sort before Latin or 0
+#define COLLATION_RANGES 10  // two starts with their sizes and flags
 Lintl_sort_default: .asciz "default"
 Lintl_thai: .asciz "th",""
 Lintl_upper_first: .asciz "da","mt",""
@@ -188,6 +190,43 @@ Lintl_collator_defaults:
   plus(B,A)
 1:
   st(B,R,INTL_sortMode)
+  mov A,R
+  addr(B,Lintl_collation_scripts)
+  invoke(Lintl_local_entry)
+  jz(B,1f)
+  byte(a,A,0)
+  minus(A,1)
+  calendar_mul A,COLLATION_RANGES
+  addr(B,Lintl_collation_ranges)
+  plus(B,A)
+1:
+  // Chinese has more orders of ideographs: Pinyin, strokes and the others.
+  ld(C,R,INTL_collation)
+  untag C
+  byte(c,C,0)
+  jz(B,2f)
+  ld16(d,B,0)
+  imm(E,0x3400)
+  cmp D,E
+  ne 2f
+  imm(D,RANGE_UNIHAN)
+  cmp C,117
+  eq 1f
+  cmp C,122
+  eq 1f
+  imm(D,RANGE_PINYIN)
+  cmp C,112
+  eq 1f
+  cmp C,115
+  ne 2f
+  imm(D,RANGE_STROKE)
+1:
+  mov B,D
+  calendar_mul B,COLLATION_RANGES
+  addr(A,Lintl_collation_ranges)
+  plus(B,A)
+2:
+  st(B,R,INTL_nativeScripts)
   jump Lintl_initialized
 
 #include "intl_collate.inc"

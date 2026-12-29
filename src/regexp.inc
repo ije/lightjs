@@ -10,6 +10,20 @@
 #define REGEXP_Y 128
 #define REGEXP_QUOTED 512
 #define REGEXP_STACK_CAPTURES 4096
+// Words in the match frame behind the captures. J counts the failures of an
+// attempt down to the end of a window. See regexp_memo.
+#define MATCH_SP 0       // stack pointer of the first choice
+#define MATCH_SAVED 8    // J of the caller
+#define MATCH_START 16   // start of the attempt when the last window ended
+#define MATCH_FAILS 24   // failures of the attempt in complete windows
+#define MATCH_MEMO 32    // memory of states or zero
+#define MATCH_LIMIT 40   // failures before the next change to or from the memory
+#define MATCH_NEEDS 48   // 1 after the search for what every match needs
+#define MATCH_WORDS 56
+#ifndef MATCH_WINDOW
+#define MATCH_WINDOW 1024
+#endif
+#define MATCH_FIRST (MATCH_WINDOW/4+1) // failures before that search
 
 Lregexp_exec_key: .asciz "exec"
 Lregexp_test_key: .asciz "test"

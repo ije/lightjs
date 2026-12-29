@@ -24,6 +24,9 @@ Lstubs:
   ld32(a,J,Funcs)
   cmp K,A
   hs 4f
+  ld(A,J,WritableEnd)
+  cmp S,A
+  hs Llimit
   mov A,K
   shlq(A,FuncShift)
   plus_at A,J,AtFuncs

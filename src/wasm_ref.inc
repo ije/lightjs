@@ -96,7 +96,14 @@ Lref_result:
   cmp B,0
   ne Lexpr_gc
   st32(a,J,RefResult)
-  jump Lref_emit
+  ld32(b,J,RefDead)
+  cmp B,0
+  ne Lref_emit
+  ld32(b,J,RefOpcode)
+  minus(B,RtAnyConvertExtern)
+  cmp B,RtRefAsNonNull-RtAnyConvertExtern
+  hi Lref_emit
+  jump Lemit_simple
 Lnew_ref:
   plus(A,1)
   shlq(A,8)
@@ -158,9 +165,20 @@ Lgc_op:
 2:
   invoke(Lref_pop)
   jump 1b
+// The operands of a new object are checked. In code that runs, both compilers
+// allocate small objects inline.
 Lgc_new:
   ld32(a,J,RefImm)
-  jump Lnew_ref
+  ld32(b,J,RefStart)
+  ld32(c,J,RefDead)
+  bits(B,C)
+  cmp B,0
+  ne Lnew_ref
+  plus(A,1)
+  shlq(A,8)
+  bits(A,128)
+  st32(a,J,RefResult)
+  jump Lemit_new
 
 Lstruct_field:
   invoke(Lu32)

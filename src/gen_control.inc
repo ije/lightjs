@@ -217,7 +217,7 @@ Lgen_resource_use:
   invoke(Lgen_jump)
   keep(A,A)
   imm(A,OP_Require)
-  imm(B,0)
+  imm(B,REQUIRE_OBJECT)
   invoke(Lgen_op_u16)
   mov B,R
   imm(A,OP_GetNamed)
@@ -225,7 +225,7 @@ Lgen_resource_use:
   literal Tag+IteratorSymbol+12
   invoke(Lgen_name)
   imm(A,OP_Require)
-  imm(B,1)
+  imm(B,REQUIRE_CALLABLE)
   invoke(Lgen_op_u16)
   mov B,R
   plus(B,1)
@@ -405,8 +405,6 @@ Lgen_unwind_forof:
   ne Lgen_unwind_try
   invoke(Lgen_for_each)
   // IteratorStep, done and value access must not close on failure.
-  ld(A,R,AST_B)
-  plus(A,4)
   st(A,SP,16+CONTROL_SIZE+8)
   jump Lgen_unwind_handler
 Lgen_unwind_try:
@@ -584,7 +582,7 @@ Lgen_unwind_next_exit:
   cmp A,AST_FOROF
   ne 61f
   ld(A,R,AST_B)
-  invoke(Lgen_label)
+  invoke(Lgen_chain)
 61:
   ld(A,SP,16+CONTROL_SIZE)
   st(A,S,GEN_TEMP)
@@ -885,9 +883,8 @@ Lgen_switch_range:
   take(A,B)
   leave
 
-// The enumeration record lives in four registers b..b+3: current object
-// in the prototype chain, object, key end and key cursor, so that its
-// address is that of b+3.
+// The enumeration record of Lfor_in_open lives in four registers. Its
+// address is that of the last one.
 Lgen_forin:
   invoke(Lgen_reset_completion)
   ld(A,S,GEN_TEMP)
@@ -899,27 +896,11 @@ Lgen_forin:
   invoke(Lgen_temp)
   invoke(Lgen_temp)
   invoke(Lgen_temp)
-  ld(B,SP,0)
-  plus(B,1)
-  imm(A,OP_Star)
-  invoke(Lgen_op_reg)
-  imm(A,OP_LdaSmi)
-  imm(B,0)
-  invoke(Lgen_op_u16)
-  ld(B,SP,0)
-  imm(A,OP_Star)
-  invoke(Lgen_op_reg)
-  ld(B,SP,0)
-  plus(B,2)
-  imm(A,OP_Star)
-  invoke(Lgen_op_reg)
-  ld(B,SP,0)
-  plus(B,3)
-  imm(A,OP_Star)
-  invoke(Lgen_op_reg)
   take(B,C)
   plus(B,3)
   st(B,R,AST_D)
+  imm(A,OP_ForInOpen)
+  invoke(Lgen_op_reg)
   invoke(Lgen_for_each)
   ld(A,R,AST_B)
   invoke(Lgen_label)
@@ -927,7 +908,12 @@ Lgen_forin:
   st(A,S,GEN_TEMP)
   leave
 
-// The jump on exhaustion is patched after the optional iterator close.
+// The jumps on exhaustion are patched after the optional iterator close.
+// In: R = AST_FORIN or AST_FOROF with its record in AST_D
+// Out: A = code of the assignment and the body, AST_B = operand of the jump
+//   on exhaustion, for AST_FOROF a chain of them
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
 Lgen_for_each:
   entry
   gen_loop_enter
@@ -935,30 +921,131 @@ Lgen_for_each:
   ld(B,R,AST_D)
   ld32(a,R,AST_KIND)
   cmp A,AST_FOROF
+  eq 1f
   imm(A,OP_ForIn)
-  ne 1f
-  imm(A,OP_IterNext)
-  ld(C,R,AST_FOR_AWAIT)
-  jz(C,1f)
-  imm(A,OP_AsyncNext)
-  invoke(Lgen_op_reg)
-  imm(A,OP_AsyncValue)
-1:
   invoke(Lgen_op_reg)
   st(J,R,AST_B)
   plus(J,4)
+  jump 2f
+1:
+  invoke(Lgen_iterator_step)
+2:
+  st(J,SP,8)
   imm(B,0)
   invoke(Lgen_loop_bindings)
   ld(A,R,AST_A)
-  jz(A,2f)
+  jz(A,3f)
   invoke(Lgen_assign_acc)
-2:
+3:
   ld(A,R,AST_C)
   invoke(Lgen_statement)
   ld(A,SP,16+CONTROL_CONTINUES)
   invoke(Lgen_chain)
   take(B,C)
+  mov E,C
   imm(A,OP_JmpLoop)
   invoke(Lgen_jump_back)
   gen_loop_end
+  mov A,E
   leave
+
+// Load the next value of an iterator. IterNext steps arrays and built-in
+// iterators. It jumps if the iterator is exhausted, and also if its next
+// method is a function: then the code below calls it, so that the call and
+// the reads of the result have caches of their own.
+// In: B = record, R = AST_FOROF
+// Out: value in the accumulator, AST_B = chain of the jumps on exhaustion
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lgen_iterator_step:
+  entry
+  keep(P,K)
+  mov P,B
+  mov K,R
+  plus(K,AST_B)
+  imm(A,0)
+  st(A,K,0)
+  ld(C,R,AST_FOR_AWAIT)
+  jz(C,1f)
+  imm(A,OP_AsyncNext)
+  invoke(Lgen_op_reg)
+  imm(A,OP_AsyncValue)
+  invoke(Lgen_op_reg)
+  imm(A,0)
+  st32(a,J,0)
+  mov A,J
+  ld(B,S,GEN_CODE_BASE)
+  minus(A,B)
+  st(A,K,0)
+  plus(J,4)
+  jump 2f
+1:
+  imm(A,OP_IterNext)
+  invoke(Lgen_op_reg)
+  keep(J,J)
+  plus(J,4)
+  imm(A,OP_Jmp)
+  invoke(Lgen_jump)
+  st(A,SP,8)
+  take(A,E)
+  invoke(Lgen_label)
+  keep(E,E)
+  imm(A,OP_JmpIfFalse)
+  mov B,K
+  invoke(Lgen_chain_jump)
+  ld(A,S,GEN_TEMP)
+  keep(A,A)
+  invoke(Lgen_temp)
+  mov R,A
+  invoke(Lgen_frame)
+  mov E,A
+  mov B,E
+  plus(B,6)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  mov B,P
+  minus(B,2)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  mov B,E
+  plus(B,7)
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  plus(B,1)
+  imm(A,OP_Call)
+  invoke(Lgen_op_reg)
+  imm(A,0)
+  st16(a,J,0)
+  st(A,J,2)
+  plus(J,10)
+  imm(A,OP_Require)
+  imm(B,REQUIRE_RESULT)
+  invoke(Lgen_op_u16)
+  mov B,R
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  imm(A,OP_GetNamed)
+  invoke(Lgen_op_reg)
+  addr(A,Literation_done_key)
+  invoke(Lgen_field)
+  imm(A,OP_JmpIfTrue)
+  mov B,K
+  invoke(Lgen_chain_jump)
+  mov B,R
+  imm(A,OP_GetNamed)
+  invoke(Lgen_op_reg)
+  addr(A,Ldata_key)
+  invoke(Lgen_field)
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  take(E,A)
+  invoke(Lgen_label)
+2:
+  take(P,K)
+  leave
+
+// Emit raw name A as the key of a GetNamed.
+Lgen_field:
+  imm(B,StrTag)
+  bits(A,B)
+  jump Lgen_name

@@ -534,6 +534,16 @@ Lcurrency_decode:
   invoke(Lcurrency_decode)
   take(A,K)
 3:
+  invoke(Lmodel_text)
+  leave
+
+// Decode a block into the next level.
+// In: A = block, K = its data, R = model, J = end of the text
+// Out: J = new end
+// Clobbers: A, B, C, D, E, F, G, H, T, P, K
+// Preserves: S, R
+Lmodel_text:
+  entry
   ld(D,R,MODEL_LEVEL)
   plus(D,LEVEL_SIZE)
   st(D,R,MODEL_LEVEL)
@@ -645,6 +655,7 @@ Lcurrency_alphabet:
 // Clobbers: A, B, C, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lcurrency_lines:
+  entry
   imm(H,8)
 1:
   ld(G,R,MODEL_LEVEL)
@@ -668,6 +679,22 @@ Lcurrency_lines:
   minus(G,LEVEL_SIZE)
   jump 2b
 4:
+  invoke(Lmodel_line)
+8:
+  imm(C,10)
+  put(c,D,0)
+  plus(D,1)
+  plus(H,8)
+  cmp H,CURRENCY_COUNT*8
+  ls 1b
+  leave
+
+// Write a line of a block as UTF-8.
+// In: A = line, D = output, G = level
+// Out: A = next line, D = end of the output
+// Clobbers: B, C, E, F
+// Preserves: G, H, T, P, K, J, S, R
+Lmodel_line:
   ld(F,G,LEVEL_UTF8)
 5:
   byte(c,A,0)
@@ -707,20 +734,46 @@ Lcurrency_lines:
   plus(D,1)
   jump 5b
 8:
-  imm(C,10)
-  put(c,D,0)
-  plus(D,1)
-  plus(H,8)
-  cmp H,CURRENCY_COUNT*8
-  ls 1b
   ret
 
+// Write the strings of a block with names of zones. A zero ends each.
+// In: R = model, D = output
+// Out: D = its end
+// Clobbers: A, B, C, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lzone_lines:
+  entry
+  keep(P,K)
+  mov P,D
+  ld(G,R,MODEL_LEVEL)
+  // The first line has the characters of the block.
+  ld(A,G,LEVEL_LINES+8)
+1:
+  invoke(Lmodel_line)
+  imm(C,126)
+  put(c,D,0)
+  plus(D,1)
+  byte(c,A,0)
+  jnz(C,1b)
+2:
+  byte(c,P,0)
+  cmp C,126
+  ne 3f
+  imm(C,0)
+  put(c,P,0)
+3:
+  plus(P,1)
+  cmp P,D
+  lo 2b
+  take(P,K)
+  leave
+
 // Find the text of a block in CURRENCY_NAMES or decode it.
-// In: A = block
-// Out: A = raw text with one line per currency
+// In: A = block of currencies or ZONE_TEXTS + the place of a block of zones
+// Out: A = raw text with one line per currency or the strings of the zones
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
-Lcurrency_text:
+Lnames_text:
   entry
   ld(C,S,CURRENCY_NAMES)
 1:
@@ -744,10 +797,22 @@ Lcurrency_text:
   calendar_const B,(MODEL_TEXT+8)
   plus(J,B)
   ld(A,SP,8)
+  cmp A,ZONE_TEXTS
+  hs 4f
   invoke(Lcurrency_decode)
   ld(D,S,HEAP)
   mov P,D
   invoke(Lcurrency_lines)
+  jump 5f
+4:
+  intl_table(K,TABLE_ZONE_TEXT)
+  plus(K,A)
+  minus(K,ZONE_TEXTS)
+  invoke(Lmodel_text)
+  ld(D,S,HEAP)
+  mov P,D
+  invoke(Lzone_lines)
+5:
   imm(C,0)
   put(c,D,0)
   plus(D,1)
@@ -875,7 +940,7 @@ Lcurrency_line:
   plus(B,C)
   ld32(k,B,0)
   shrq(K,BLOCK_SHAPE_SHIFT)
-  invoke(Lcurrency_text)
+  invoke(Lnames_text)
   ld32(b,P,0)
   addr(C,Lcurrency_codes)
   imm(D,CURRENCY_COUNT)

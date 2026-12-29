@@ -11,7 +11,22 @@ export default function (r) {
     () => `a[${at()}] = ${value()};`,
     () => `a.push(${r.times(r.int(4), value).join(', ')});`,
     () => `show(a.pop(), a.shift());`,
+    // Fill a sparse array in order.
+    () => r.chance(0.3) ? `{
+const d = []; d.length = 300000;
+${r.any(() => '', () => '', () => 'd.name = 1;', () => `d[${r.pick([30, 280000])}] = ${value()};`, () => `Object.defineProperty(d, 30, {set(x) { show(x) }, configurable: true});`, () => `Object.setPrototypeOf(d, {__proto__: Array.prototype, set 30(x) { show(x) }});`, () => 'Object.defineProperty(d, "length", {writable: false});')}
+for (let i = 0; i < ${r.pick([50, 1000, 20000])}; i++) { d[i] = i % 7 ? i : ${value()}; ${r.any(() => '', () => '', () => `if (i === 20) Object.${r.pick(['preventExtensions', 'freeze', 'seal'])}(d);`, () => 'if (i === 20) d.length = 25;')} }
+show(d.length, d.slice(0, 40), d[999], d[19999], d[280000]);
+}` : ';',
     () => `a.unshift(${value()});`,
+    // Loops pack the elements. Then take some away, with and without machine code.
+    () => r.chance(0.3) ? `{
+const p = [], n = ${r.pick([5, 20, 300, 2000])}, pack = () => { let s = 0; for (let k = 0; k < 2; k++) for (let i = 0; i < p.length; i++) { p[i] = p[i] ${r.pick(['+ 1', '^ i', '* 0.5', '| 0'])}; s += p[i] } return s };
+for (let i = 0; i < n; i++) p.push(${r.pick(['i', 'i & 7', 'i * 0.5', 'i % 90 ? i : 0.5'])});
+const take = [() => p.pop(), () => p.shift(), () => p.splice(${index()}, ${r.int(4)}), () => p.splice(-2, 1), () => p.splice(${r.int(4)}, ${r.int(3)}, ${value()}), () => p.push(${value()}), () => p.unshift(${r.int(9)}), () => p.push(1, 2)];
+for (let i = 0; i < 400; i++) { if (i % ${r.pick([1, 7, 50])} === 0) pack(); const x = take[${r.pick(['0', 'i & 1', '(i * 7 + 3) % 8', 'i % 4', '(i >> 5) & 7'])}](); if (i % 57 === 0) show(x, p.length, p.slice(0, 5), p.slice(-3)) }
+${r.pick(['', 'Object.freeze(p); take[0]();', 'Object.seal(p); take[1]();', 'p.length = 3; p[5] = 1;'])} show(p.length, p.slice(0, 20), p.at(-1), 3 in p);
+}` : ';',
     () => `delete a[${at()}];`,
     () => `a.length = ${r.pick([0, 2, 10, 200, 50000])};`,
     () => `show(a.splice(${index()}, ${r.int(5)}, ${value()}).length);`,
@@ -24,6 +39,7 @@ export default function (r) {
     () => `if (a.length < 300) show(a.map(x => typeof x), a.filter(x => x));`,
     () => `if (a.length < 300) show(a.flat(), Object.keys(a));`,
     () => `show(a.findLast(x => x === ${value()}), a.at(${index()}), a.length);`,
+    () => `if (a.length < 100) show(sum(a));`,
     () => `b = a; a = [${r.times(r.int(6), () => r.chance(0.2) ? '' : value()).join(', ')}];`,
     () => `if (b) show(b.length, b.indexOf(${value()}));`,
     () => `Object.defineProperty(a, ${at()}, {get() { return ${value()} }, configurable: true});`,
@@ -39,9 +55,22 @@ export default function (r) {
     () => `t = t.${r.pick(['slice', 'toSorted', 'toReversed'])}();`,
     () => `t.fill(${number()}, ${r.int(8)});`,
     () => `t = new ${type}(t.buffer.${r.pick(['transfer', 'slice'])}());`,
+    () => `show(ends(t));`,
+    () => `t.at = ${r.pick(['Array.prototype.at', '() => 3'])}; show(ends(t));`,
     () => `show(t, t.indexOf(${number()}), t.includes(${number()}));`))
   const guard = text => `try {\n${text}\n} catch (e) { show(e.name) }`
   return `const O = {q: 1};
+function sum(a) {
+let h = 0;
+for (let i = 0; i < 3000; i++) if (typeof a.at(${r.pick(['-1', '-2', 'i & 1', 'i & 7'])}) === 'number') h += a.at(${r.pick(['0', '-1', 'i & 1', '-(i & 1)'])}) === 1 ? 1 : 2;
+return h;
+}
+// The same method on views and arrays, with an index that changes its sign.
+function ends(a) {
+let h = 0;
+for (let i = 0; i < 2000; i++) { const j = ${r.pick(['-1', '-1 - (i & 3)', 'i & 3', '(i & 7) - 4', '(i & 1) - 0.5', 'i % 500 ? 1 : -90', '(i & 3) - 2'])}, x = a.at(j); h = h * 3 + (x === undefined ? 1 : Number(x) | 0) + (a[j] === x ? 1 : 0) | 0; }
+return h;
+}
 let a = [${r.times(r.int(6), () => r.chance(0.2) ? '' : value()).join(', ')}], b;
 ${lines.map(guard).join('\n')}
 show(a.length, a.slice(0, 30), Object.keys(a).length);

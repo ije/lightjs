@@ -13,7 +13,7 @@ Ljit_operate:
   lea C,[rip+Linterp_tokens]
   movzx edx,byte ptr [C+A-OP_Add]
   mov A,R
-  call Lbinary
+  call Loperate
   mov R,A
   add SP,8
   ret
@@ -203,6 +203,8 @@ Ljit_get_field:
   ret
 2:
   mov F,[K+FRAME_CONSTS]
+  cmp qword ptr [C+OBJ_KIND],0
+  je Ljit_get_dictionary
   call Lfield_other
   jne Ljit_step
   mov D,ObjTag
@@ -213,6 +215,83 @@ Ljit_get_field:
   xor C,D
   interp_other_field Ljit_step
   ret
+
+// Find the entry of Lscan_prototype for key B and raw object C.
+// In: E = MEMBER_TABLE. Out: F = valid entry. Clobbers: D, G, flags
+.macro scan_entry miss
+  mov F,C
+  shr F,3
+  xor F,B
+  mov G,F
+  shr G,12
+  xor F,G
+  and F,4095
+  shl F,6
+  lea F,[E+F-0x80000]
+  cmp B,[F]
+  jne \miss
+  cmp C,[F+8]
+  jne \miss
+  mov D,[C]
+  cmp D,[F+16]
+  jne \miss
+  mov D,[S+MEMBER_EPOCH]
+  cmp D,[F+24]
+  jne \miss
+.endm
+
+// A site that had learned one dictionary meets another. Look the property up
+// in the cache of Lscan_prototype, which all sites share. The site learns an
+// object only after some accesses, or it would learn one each time.
+// In: B = operands of the site, C = raw object with kind 0, F = constants
+// Out: ZF = 1 and D = own property, or ZF = 0 to run the bytecode
+// Clobbers: A, B, E, F, G, H, T. Preserves: C, P, K, J, S, R
+#define FIELD_HITS  16      // hits before a site takes over an entry
+#define DICTIONARY_HITS 40  // word of a cache entry behind those of scan_cached
+Ldictionary_other:
+  mov A,[B+8]
+  or A,[B+24]
+  jnz 9f
+  cmp dword ptr [B+4],eax
+  jne 9f
+  cmp A,[B+32]
+  je 8f
+  mov E,[S+MEMBER_TABLE]
+  test E,E
+  jz 8f
+  movzx eax,word ptr [B+2]
+  mov B,[F+A*8]
+  untag_key B
+  scan_entry 1f
+  inc dword ptr [F+DICTIONARY_HITS]
+  test byte ptr [F+DICTIONARY_HITS],FIELD_HITS-1
+  jz 8f
+  mov D,[F+32]
+  test D,D
+  jz 8f
+  cmp D,D
+9:
+  ret
+1:
+  call Lscan_prototype
+  test D,D
+  jz 8f
+  cmp D,D
+  ret
+8:
+  test SP,SP
+  ret
+Ljit_get_dictionary:
+  call Ldictionary_other
+  jne Ljit_step
+  interp_data Ljit_step
+  ret
+Ljit_set_dictionary:
+  call Ldictionary_other
+  jne Ljit_step
+  interp_write Ljit_step
+  ret
+
 Ljit_set_field:
   lea B,[J+2]
   interp_field 1f,0
@@ -232,6 +311,8 @@ Ljit_set_field:
   cmp T,SCRIPT_SIZE
   jae Ljit_step
   mov F,[K+FRAME_CONSTS]
+  cmp qword ptr [C+OBJ_KIND],0
+  je Ljit_set_dictionary
   call Lfield_other
   jne 3f
   mov eax,[B+4]
@@ -258,7 +339,6 @@ Ljit_set_field:
 #define ADD_KEY     0
 #define ADD_EPOCH   8
 #define ADD_HITS    16
-#define FIELD_HITS  16      // hits before a site takes over an entry
 #define ADD_OFFSET  (INHERIT_OFFSET-0x40000)
 .macro add_entry dst,kind,proto
   mov \dst,\kind
@@ -423,6 +503,12 @@ Ljit_instance:
   lea \dst,[G+\dst-INHERIT_OFFSET]
 .endm
 Lfield_other:
+  // Loads also learn frozen layouts.
+  cmp word ptr [B-2],OP_GetNamed
+  je 1f
+  test byte ptr [C+NONEXT],1
+  jnz 9f
+1:
   mov G,[S+MEMBER_TABLE]
   test G,G
   jz 9f
@@ -476,9 +562,20 @@ Lfield_other:
   jae 9f
   field_entry E,A
   cmp dword ptr [B+4],0
-  jg 2f
+  jg 11f
   cmp word ptr [B-2],OP_GetNamed
   jne 9f
+  jmp 2f
+11:
+  // A store must not share a field that only loads can use.
+  if_attributes A,D,12f
+  jmp 2f
+12:
+  untag A
+  mov ecx,[B+4]
+  mov A,[A+D+8-OBJ_HEADER]
+  cmp byte ptr [A],ATTR_NAME
+  je 9f
 2:
   movdqu xmm0,[B]
   movdqu xmm1,[B+16]
@@ -515,7 +612,71 @@ Ljit_text_length:
 Ljit_get_element:
   movsx T,word ptr [J+2]
   mov B,[K+T*8]
+  indexed_slot B,R,1f,1f,1f
+  mov R,[A]
+  ret
+1:
   call Linterp_argument_value
+  je 1f
+  call Lread_name
+  jne Ljit_step
+1:
+  ret
+
+// Read a field whose name is that of the layout, without a call of the runtime.
+// In: B = receiver, R = key, any values
+// Out: ZF set and R = value, or ZF clear
+// Clobbers: A, C, D, E
+// Preserves: B, F, G, H, T, P, K, J, S
+Lread_name:
+  mov C,ObjTag
+  xor C,B
+  mov A,C
+  sub A,S
+  cmp A,SCRIPT_SIZE
+  jae 9f
+  mov E,[C+OBJ_KIND]
+  mov A,E
+  shr A,48
+  fold_attributes A
+  cmp A,SHAPE_KIND
+  jne 9f
+  mov D,StrTag
+  xor D,R
+  untag E
+  // Try the key that a for-in loop has just visited.
+  mov A,[S+FORIN_KEY]
+  sub A,E
+  cmp A,[E]
+  ja 3f
+  cmp [E+A],D
+  je 2f
+3:
+  mov A,[E]
+1:
+  test A,A
+  jz 9f
+  cmp [E+A],D
+  je 2f
+  sub A,8
+  jmp 1b
+2:
+  // The first key follows the size word.
+  mov R,[C+A+OBJ_HEADER-8]
+  ret
+9:
+  test SP,SP
+  ret
+Ljit_set_element:
+  movsx T,word ptr [J+2]
+  mov C,[K+T*8]
+  movsx T,word ptr [J+4]
+  mov B,[K+T*8]
+  indexed_slot C,B,Ljit_step,1f,Ljit_step
+  mov [A],R
+  ret
+1:
+  call Lindexed_append
   jne Ljit_step
   ret
 
@@ -567,16 +728,19 @@ Largument_absent:
   test SP,SP
   ret
 
-// Advance the iterator of IterNext. Out: R = value, ZF set at the end.
+// Advance the iterator of IterNext.
+// Out: R = value, or ZF set at the end. ZF and CF set and R = next method if the
+//      code after the step has to call it
 Ljit_iterate:
   push R
   movsx T,word ptr [J+2]
   lea B,[K+T*8]
-  cmp qword ptr [B+24],0
+  mov C,[B+24]
+  test C,C
   jne 1f
   mov C,[B+16]
   untag C
-  mov A,[B]
+  cvttsd2si A,qword ptr [B]
   cmp A,[C+ARR_LENGTH]
   jae 1f
   mov D,[C+ARR_ELEMENTS]
@@ -584,29 +748,205 @@ Ljit_iterate:
   cmp R,[S+JIT_AT_HOLE]
   je 1f
   array_value R
-  inc qword ptr [B]
-  add SP,8
+  mov A,One
+  movq xmm15,A
+  addsd xmm15,qword ptr [B]
+  movsd qword ptr [B],xmm15
+  add SP,8                   // clears both flags
   ret
 1:
   add J,2
   mov [S+INTERP_PC],J
-  call Literation_next
+  cmp C,2
+  jne 3f
+  mov A,[B+8]
+  cmp A,[S+JIT_TAGS+16]
+  jae 4f
+  call Literation_native
+2:
   mov R,A
   add SP,8
   test B,B
+  jz 5f
+  ret
+5:
+  tagged R,2
+  test B,B
+  ret
+3:
+  call Literation_next
+  jmp 2b
+4:
+  // The code after the step calls it.
+  mov R,A
+  add SP,8
+  xor eax,eax
+  stc
   ret
 
-// Advance ForIn. Out: R = key, ZF set at the end.
-Ljit_enumerate:
-  push R
+#define RECORD_DONE 3        // kind of the record of an exhausted array pattern
+
+// Open, step and close the record of an iterator. Plain arrays need no call
+// until a script changes how they iterate.
+// RestArgs is here because the table has little room.
+// In: J = IterOpen, BindNext, BindSkip, BindRest, IterClose, RestArgs or ForInOpen,
+//     R = accumulator
+// Out: R = value of a step, else the accumulator
+// Clobbers: A-H, T, flags. Preserves: P, K, S
+Ljit_pattern:
+  movzx eax,word ptr [J]
+  cmp A,OP_RestArgs
+  je Ljit_rest
+  cmp A,OP_BindSkip
+  ja Ljit_open_keys
+  cmp A,OP_IterClose
+  ja Ljit_bind_next
+  je Ljit_iter_close
+  mov C,R
+  sub C,[S+JIT_AT_ARRAY]
+  cmp C,SCRIPT_SIZE
+  jae Ljit_step
+  cmp qword ptr [S+C+ARR_BACKING],0
+  jne Ljit_step
+  cmp qword ptr [S+ITERATION_CHANGED],0
+  jne Ljit_step
+  movsx T,word ptr [J+2]
+  lea B,[K+T*8]
+  xor eax,eax
+  mov [B],A
+  mov [B+8],A
+  mov [B+16],R
+  mov [B+24],A
+  ret
+Ljit_open_keys:
+  cmp A,OP_ForInOpen
+  jne Ljit_step
   add J,2
   mov [S+INTERP_PC],J
   movsx T,word ptr [J]
   lea A,[K+T*8]
+  mov B,R
+  push R
+  call Lfor_in_open
+  pop R
+  ret
+Ljit_bind_next:
+  movsx T,word ptr [J+2]
+  lea B,[K+T*8]
+  mov A,[B+24]
+  test A,A
+  jnz 2f
+  mov C,[B+16]
+  untag C
+  cvttsd2si A,qword ptr [B]
+  cmp A,[C+ARR_LENGTH]
+  jae 1f
+  mov D,[C+ARR_ELEMENTS]
+  mov D,[D+A*8]
+  cmp D,[S+JIT_AT_HOLE]
+  je Ljit_step
+  array_value D
+  mov R,D
+  mov A,One
+  movq xmm15,A
+  addsd xmm15,qword ptr [B]
+  movsd qword ptr [B],xmm15
+  ret
+1:
+  cmp qword ptr [C+ARR_BACKING],0
+  jne Ljit_step
+  mov eax,RECORD_DONE
+  mov [B+24],A
+2:
+  cmp A,RECORD_DONE
+  jne Ljit_step
+  mov R,[S+JIT_AT_TAG]
+  ret
+Ljit_iter_close:
+  movsx T,word ptr [J+2]
+  mov A,[K+T*8+24]
+  cmp A,RECORD_DONE
+  je 1f
+  or A,[S+ITERATION_CHANGED]
+  jnz Ljit_step
+1:
+  ret
+
+// Collect the arguments behind the parameters. They are in their homes.
+#define REST_LIMIT 64       // elements of the arrays that this makes
+Ljit_rest:
+  movsx G,word ptr [J+2]
+  mov F,[K+FRAME_ARGC]
+  lea F,[F+G+1]
+  xor eax,eax
+  test F,F
+  cmovs F,A
+  cmp F,REST_LIMIT
+  ja Ljit_step
+  // Reserve space like Ljit_empty.
+  mov H,F
+  mov eax,4
+  cmp H,A
+  cmovb H,A
+  lea B,[H*8+ARR_HEADER+15]
+  and B,-16
+  reserve_cell 3f
+1:
+  lea D,[C+ARR_HEADER]
+  mov [C],F
+  mov [C+8],H
+  mov [C+16],D
+  mov qword ptr [C+24],0
+  lea B,[K+G*8]
+2:
+  dec F
+  js 4f
+  mov A,[B]
+  mov [D],A
+  sub B,8
+  add D,8
+  jmp 2b
+4:
+  tag_array R,C
+  ret
+3:
+  lea A,[J+2]
+  mov [S+INTERP_PC],A
+  call Lreserve
+  jmp 1b
+
+// Advance ForIn. An object that still has the layout which lends its keys
+// needs no call. Out: R = key, ZF set at the end.
+Ljit_enumerate:
+  add J,2
+  mov [S+INTERP_PC],J
+  movsx T,word ptr [J]
+  lea A,[K+T*8]
+  mov B,[A+FORIN_CURSOR]
+  cmp B,[A+FORIN_END]
+  je 2f
+  mov C,[A+FORIN_OBJECT]
+  untag C
+  mov C,[C+OBJ_KIND]
+  cmp C,[A+FORIN_SOURCE]
+  jne 1f
+  mov R,[B]
+  mov [S+FORIN_KEY],B
+  add B,8
+  mov [A+FORIN_CURSOR],B
+  imm(C,StrTag)
+  or R,C
+  cmp R,[S+JIT_AT_TAG]
+  ret
+1:
+  push R
   call Lfor_in_next
   mov R,A
   add SP,8
   cmp A,[S+JIT_AT_TAG]
+  ret
+2:
+  mov R,[S+JIT_AT_TAG]
   ret
 
 // In: A = value

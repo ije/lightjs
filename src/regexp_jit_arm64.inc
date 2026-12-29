@@ -75,6 +75,39 @@ Lrxo_load_slot:
   orr w9,w9,w1,lsl 7
   str w9,[J],4
   ret
+// In: A, B = registers, C = frame offset of the first one
+Lrxo_store_pair:
+  mov w9,0x0280
+  movk w9,0xa900,lsl 16
+  b 1f
+Lrxo_load_pair:
+  mov w9,0x0280
+  movk w9,0xa940,lsl 16
+1:
+  cmp C,504
+  hi 1f
+  orr w9,w9,w0
+  orr w9,w9,w1,lsl 10
+  orr w9,w9,w2,lsl 12
+  str w9,[J],4
+  ret
+1:
+  mov x11,x30
+  tst w9,0x400000
+  mov w10,w1
+  mov B,C
+  ne 1f
+  bl Lrxo_store
+  mov w0,w10
+  add B,C,8
+  mov x30,x11
+  b Lrxo_store
+1:
+  bl Lrxo_load_slot
+  mov w0,w10
+  add B,C,8
+  mov x30,x11
+  b Lrxo_load_slot
 Lrxo_zero:
   mov A,31
   b Lrxo_store
@@ -88,6 +121,22 @@ Lrxo_cmp:
   orr w9,w9,w0,lsl 5
   orr w9,w9,w1,lsl 16
   str w9,[J],4
+  ret
+// Compare the end of a copy of the text from C to D with that of the input.
+Lrxo_behind:
+  output sub x8,D,C
+  output add x8,x8,P
+  output cmp x8,R
+  ret
+// Compare the text from C to D with the input, which has room for it. The last
+// comparison is equal if all units are.
+Lrxo_copy:
+  output cmp C,D
+  output hs .+20
+  output ldrh wa,[C],2
+  output ldrh wb,[P],2
+  output cmp wa,wb
+  output eq .-20
   ret
 Lrxo_push:
   // stp x0,x0,[sp,-16]!
@@ -157,6 +206,19 @@ Lrxo_load:
   bfi w0,w2,12,9
   str w0,[J],4
   ret
+// Ignore the case of the letter in register A.
+Lrxo_lower:
+  output orr wa,wa,32
+  ret
+// Load the address of table B, which can be behind the reach of an add from x28.
+// Clobbers: A-D, x9
+Lrxo_table:
+  output adr x1,.
+  mov A,J
+  ldr D,[R,RXJ_BASE]
+  add B,D,B,lsl 7
+  b Lrxo_patch
+
 // Test register A for the described set. Out: C = condition of a member
 Lrxo_test:
   ldr A,[R,RXJ_SHAPE]
@@ -188,9 +250,9 @@ Lrxo_test:
 3:
   lsr B,D,3
   cbz B,4f
-  instruction add B,x28,0
-  orr w0,w0,w1,lsl 17
-  str w0,[J],4
+  mov x10,x30
+  bl Lrxo_table
+  mov x30,x10
   output ldrb wb,[B,A]
   b 5f
 4:
@@ -209,6 +271,25 @@ Lrxo_test_bit:
 9:
   ret
 
+// Test the block of register A. In: B = bitmap of blocks. Out: C = condition of
+// a member
+Lrxo_block:
+  mov C,RXC_NEVER
+  cbz B,9f
+  mov C,RXC_ALWAYS
+  cmn B,1
+  eq 9f
+  entry
+  mov A,RR_B
+  bl Lrxo_imm
+  output lsr x2,x0,START_BLOCK
+  output lsr x1,x1,x2
+  output tst x1,1
+  mov C,RXC_NE
+  leave
+9:
+  ret
+
 // Compare up to four units. E = units, D = their bits, H = bits that every
 // unit gets first. The unit of state 1 is already in register A.
 Lrxo_literal:
@@ -224,7 +305,7 @@ Lrxo_literal:
 1:
   take(B,H)
   cbz H,1f
-  output orr wa,wa,32
+  bl Lrxo_lower
 1:
   mov A,RR_A
   bl Lrxo_compare
@@ -298,6 +379,11 @@ Lrxo_drop:
   orr w0,w0,w2,lsl 10
   str w0,[J],4
   ret
+// Compare the address from Lrxo_address with that of the newest entry.
+Lrxo_top:
+  output ldr x9,[sp]
+  output cmp x8,x9
+  ret
 Lrxo_stack:
   output cmp sp,x26
   ret
@@ -327,9 +413,8 @@ Lrxo_bound:
   entry
   ldr A,[R,RXJ_LOW]
   lsr B,A,3
-  instruction add x5,x28,0
-  orr w0,w0,w1,lsl 17
-  str w0,[J],4
+  bl Lrxo_table
+  output mov x5,x1
   output ldr B,[K]
   output mov wc,0
   output cmp P,B
@@ -357,19 +442,33 @@ Lrxo_bound:
   bl Lrxo_test_bit
   leave
 
+// Go to one of the branches behind the table of 128 bytes that comes next.
+Lrxo_switch:
+  output adr x1,.+16
+  output ldrb wc,[x1,A]
+  output add x1,x1,x2,lsl 2
+  output br x1
+  ret
+
+// Take the newest choice.
+Lrxo_next:
+  output ldp x8,P,[sp],16
+  output br x8
+  ret
+
 // The shared exits and the entry of the code.
 Lrxo_start:
   entry
   // Endless backtracking comes here again and again.
   str J,[R,RXJ_FAIL]
-  output ldr w8,[S,INTERRUPT]
-  output cbnz w8,.+12
-  output ldp x8,P,[sp],16
-  output br x8
-  adr B,Lregexp_stopped
+  output subs J,J,1
+  output eq .+12
+  bl Lrxo_next
+  adr B,Lregexp_tired
   mov A,16
   bl Lrxo_imm
-  output br x16
+  output blr x16
+  bl Lrxo_next
   str J,[R,RXJ_OVER]
   adr B,Lregexp_overflow
   mov A,16
@@ -386,6 +485,12 @@ Lrxo_start:
   leave
 // Return C from Lregexp_execute.
 Lrxo_return:
+  keep(C,x30)
+  mov A,21
+  ldr B,[R,RXJ_SLOT]
+  add B,B,MATCH_SAVED
+  bl Lrxo_load_slot
+  take(C,x30)
   instruction mov wa,0
   orr w0,w0,w2,lsl 5
   str w0,[J],4

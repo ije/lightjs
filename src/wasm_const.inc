@@ -131,7 +131,7 @@ Lexpr_binary:
   invoke(Lref_pop)
   mov A,G
 Lexpr_push:
-  cmp R,4095
+  cmp R,MaxSlots
   hs Llimit
   st32(r,S,4)
   mov B,R
@@ -141,7 +141,7 @@ Lexpr_push:
   cmp A,V128
   ne 1f
   plus(R,1)
-  cmp R,4095
+  cmp R,MaxSlots
   hs Llimit
   plus(B,4)
   st32(a,J,B)

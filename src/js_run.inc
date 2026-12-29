@@ -69,7 +69,9 @@ Lrun_script:
   ldr C,[S,SHAPE_BASE]
   cbnz C,1f
   str B,[S,SHAPE_BASE]
-  str B,[S,SHAPE_NEXT]
+  mov C,B
+  symbol_begin C,D
+  str C,[S,SHAPE_NEXT]
   str xzr,[S,MERGE_TABLE]
   // Each root holds its own address, capacity, first transition and length.
   add C,S,SHAPE_ROOTS
@@ -87,21 +89,28 @@ Lrun_script:
   forget_members S,B,1
 #else
   // Keep constructor layouts outside the collected pool. Each node has its
-  // capacity, a sibling and a child link before its immutable key vector.
+  // root, the capacity, a sibling and a child link before its immutable key
+  // vector. A root has the layout of its literal instead of the sibling.
   // The roots are followed by the hints of fresh_layout.
   lea B,[A+POOL_SPACE-0x1000000]
   cmp qword ptr [S+SHAPE_BASE],0
   jne 1f
-  lea C,[B+24]
+  lea C,[B+32]
   st(C,S,SHAPE_BASE)
   mov qword ptr [C-24],SHAPE_FIELDS*8
   mov qword ptr [C+LAYOUT_ROOT-24],LAYOUT_WIDE
   mov qword ptr [C+2*LAYOUT_ROOT-24],LAYOUT_WIDEST
+  mov [C-32],C
+  lea D,[C+LAYOUT_ROOT]
+  mov [D-32],D
+  add D,LAYOUT_ROOT
+  mov [D-32],D
   // Loops read the first key before they look at the length.
   lea D,[rip+Llayout_none]
   mov [C+LAYOUT_ROOT+8],D
   mov [C+2*LAYOUT_ROOT+8],D
-  plus(C,LAYOUT_HINTS+256*8)
+  plus(C,LAYOUT_SYMBOLS)
+  symbol_begin C,D
   st(C,S,SHAPE_NEXT)
 1:
   minus(B,0x40000)
@@ -151,7 +160,7 @@ Lrun_script:
   st(B,S,GLOBAL_THIS+NONEXT)
   st(B,S,OBJECT_PROTO)
   st(B,S,INDEXED_PROTO)
-  st(B,S,INDEX_OWNER)
+  st(B,S,SLOTS_BARE)
   st(B,S,VIEW_BUFFERS)
   st(B,S,READ_OWNER)
   st(B,S,OBJECT_PROTO+NONEXT)
@@ -172,13 +181,10 @@ Lrun_script:
   st(B,S,INTL_FALLBACK)
   st(B,S,LOCAL_FORMATS)
   ld(C,S,REALM_ROOT)
-  st(B,C,FORIN_CLEAN)
-  st(B,C,FORIN_CLEAN+8)
+  forget_clean C,B
   st(B,C,JOIN_ACTIVE)
   mov C,S
   plus(C,SCRIPT_SIZE)
-  st(C,S,INDEX_BASE)
-  plus(C,INDEX_BYTES)
   st(C,S,CONCAT_TOP)
   st(B,S,ARRAY_PROTO)
   st(B,S,ARRAY_PROTO+8)
@@ -212,8 +218,7 @@ Lrun_script:
   st(B,S,MODULE_SOURCE_PROTO)
   st(B,S,LAZY_CACHE)
   st(B,S,HOSTED_METHODS)
-  st(B,S,INDIRECT_SOURCE)
-  st(B,S,INDIRECT_CODE)
+  st(B,S,EVAL_CACHE)
   st(B,S,EVAL_BINDINGS)
   st(B,S,SCRIPT_BINDINGS)
   st(B,S,WITH_CLOSURES)

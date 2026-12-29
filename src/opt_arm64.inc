@@ -75,6 +75,7 @@
 #define LIVE_DESC    8
 #define LIVE_WORDS   16      // per set, then the sets
 #define LIVE_BYTES   32
+#define OPT_LEAVING  0x3f08  // last comparison before an arm that always leaves
 #define OPT_CONTEXT  0x30c8  // calls and writes can change captured bindings
 #define OPT_DEBUGGED 0x3390  // snapshot of the last OP_Debug
 #define OPT_BINDINGS 0x30f0  // hoist globals in a loop with no remaining calls
@@ -92,9 +93,20 @@
 #define DIAMOND_PHIS     8
 #define EXIT_COUNTED 16
 #define EXIT_EXPIRED 18
+#define EXIT_LEAVING 20       // at a branch to an arm that always leaves
 // NODE_IMM of SSAOP_EQUAL: bit 0 negates, bit 1 compares with the tag above.
 #define EQUAL_NULLISH 16      // == null
 #define EQUAL_LOOSE   32
+#define LAST_SIMPLE_CONSTANT 255  // undefined, null, true and false lie below Tag plus this
+#define EQUAL_ORDER   64      // a relational operator on strings, OP_TestLt plus bits 8 and 9
+#define ORDER_OP_SHIFT 8
+#define TEXT_ELEMENT (1<<32)  // in NODE_IMM of a read of a unit: count its exits
+// NODE_IMM of SSAOP_NIL for a jump that keeps the value. Bit 0 is set if it
+// jumps for null and undefined. Otherwise bit 1 selects one tag.
+#define NIL_KEEP      16
+#define NUMERIC_WORD  1       // NODE_IMM of OP_ToNumeric: leave unless the number A is an int32
+#define TDZ_NULLISH   1       // NODE_IMM of OP_TDZ: guard against null and undefined
+#define TDZ_DECLARED  2       // or against anything but undefined, for an object of eval
 #define OPT_LIMIT    0x1e18
 #define OPT_FORK     0x1e20  // first node that can start an arm or inner loop
 #define OPT_USES     0x1e30  // node in each of x0-x11, then the last real use by id
@@ -118,6 +130,20 @@
 #define OPT_FORKS    (OPT_FORK_BIT(SSAOP_SELECT)|OPT_FORK_BIT(SSAOP_CASE)|OPT_FORK_BIT(SSAOP_COND)|OPT_FORK_BIT(SSAOP_FILTER)|OPT_FORK_BIT(SSAOP_DISPATCH)|OPT_FORK_BIT(SSAOP_INNER))
 #define OPT_CASES    0x3600  // four method records, coldest first
 #define OPT_HAS      0x35f8  // receiver of `key in receiver` while its element is read
+#define OPT_AT       0x3528  // set while the element of array.at(index) is read from OPT_HAS
+#define AT_ELEMENT    1
+#define AT_STEP       2      // for a step of an iterator, with the length first
+#define AT_STEP_KIND  8      // kind of the elements of a typed array in such a step
+#define OPEN_KIND     1      // NODE_IMM of OP_IterOpen from here on: only check the kind of a record,
+#define OPEN_TABLE    256    // or for an iterator of a map or set with the kind in the low byte
+#define ARRAY_AT      9      // of ArrayMethods and TypedMethods
+// NODE_IMM of SSAOP_AT: the kind of the elements, the id of an index that an
+// earlier access has checked (NODE_BASE) and these fields above it.
+#define AT_CHECKED_BITS 28
+#define AT_ORDER      60     // bytes of a DataView: 1 is little and 2 big endian
+#define AT_ORDER_BITS 2
+#define AT_RELATIVE   62     // a negative index counts from the end
+#define AT_LENGTH_SHIFT 32   // node of a negative index, for which the length is read first
 #define OPT_FIELDS   0x3400  // one value per inline field while building New
 #define OPT_ALLOCS   0x30d0  // most recent allocation
 #define OPT_COPY     0x30d8  // load in a forward typed array copy
@@ -129,6 +155,8 @@
 #define LOOP_HEADER   24
 #define LOOP_PHIS     32       // installed OSR entry until the header is built
 #define LOOP_EXIT     40
+#define LOOP_NEXT     48       // where a loop over an iterator continues, or 0 behind the latch
+#define LOOP_BYTES    64
 #define OPT_NESTED   0x3358
 #define OPT_STACK    0x3360  // bytes reserved below the incoming stack pointer
 #define OPT_NSHAPES  0x3368
@@ -152,6 +180,7 @@
 #define SCOPED_KNOWN   2     // it is a closure of this region
 #define OPT_HANDLED  0x3510  // a node can throw to a handler of this function
 #define OPT_JOINED   0x3518  // list of layouts whose fact this code can change, -1 for all
+#define OPT_BIGINTS  0x35f0  // 1 if there are nodes for BigInts, then what is known about each node, see opt_bigint_forms
 #define OPT_PROOF    0x3520  // recursion depth of Lopt_proven
 #define OPT_SITES    0x33e0  // list of address, next and length: calls to keep out of line
 // The record of such a constructor, see opt_defer_arm64.inc.
@@ -169,6 +198,7 @@
 #define DEFER_STORES   80    // list of next, context and offset: slots that get the object
 #define DEFER_CONTEXT  88    // node of the context that the constructor has made, or 0
 #define DEFER_BYTES    96
+#define CONTEXT_CELL  31      // bit in NODE_IMM of a context access: the slot has a cell with the value
 #define CONTEXT_MAX_SLOTS 32
 #define DEFER_CHAIN    8     // most prototypes below Object.prototype
 #define DEFER_REGS     64
@@ -235,13 +265,16 @@
   ssa_mark x26,\idx,\bits
 .endm
 
-// x\dst = size of the call or getter read at pc. Clobbers x\tmp and flags.
+// x\dst = size of the call or accessor at pc. Clobbers x\tmp and flags.
 .macro opt_call_size dst,pc,tmp
   ldrh w\dst,[\pc]
-  cmp w\dst,OP_GetNamed
+  sub w\dst,w\dst,OP_GetNamed
+  cmp w\dst,OP_SetNamed-OP_GetNamed
   mov w\dst,14
-  mov w\tmp,IC_GET+2
+  mov w\tmp,IC_SET+2
   csel w\dst,w\tmp,w\dst,EQ
+  mov w\tmp,IC_GET+2
+  csel w\dst,w\tmp,w\dst,LO
 .endm
 
 // EQ if the instruction at pc calls its function through f.call.
@@ -324,6 +357,14 @@
   ccmp \op,\tmp,4,HI
   mov \tmp,OP_LdaContext
   ccmp \op,\tmp,4,NE
+.endm
+
+// Set EQ for an operator with one operand that has no Any form.
+.macro opt_unary_operator op,tmp
+  sub \tmp,\op,OP_Inc
+  cmp \tmp,OP_Neg-OP_Inc
+  mov \tmp,OP_ToNumeric
+  ccmp \op,\tmp,4,HI
 .endm
 
 #define OPT_MAX_CODE 24576   // bytecode of a whole function
@@ -420,6 +461,20 @@ Ljit_candidate_scan:
   sub w4,w3,OP_Add
   cmp w4,OP_Mul-OP_Add
   b.LS 3f
+  // Operators that saw a BigInt.
+  opt_unary_operator w3,w4
+  mov w4,OP_Mod
+  ccmp w3,w4,4,NE
+  b.NE 31f
+  sub x7,x0,x6
+  lsr x4,x7,4
+  lsl x4,x4,1
+  add x4,x4,1
+  ldrb w4,[x5,x4]
+  ubfx x7,x7,1,3
+  lsr w4,w4,w7
+  tbnz w4,0,3f
+31:
   // A call whose inlined body left stays out of line.
   cmp w3,OP_Call
   mov w7,OP_GetNamed
@@ -428,6 +483,8 @@ Ljit_candidate_scan:
   ccmp w3,w7,4,NE
   b.EQ 3f
   // These have no better code in the baseline.
+  cmp w3,OP_JmpIfNullish
+  b.EQ 3f
   cmp w3,OP_GetKeyed
   mov w7,OP_SetKeyed
   ccmp w3,w7,4,NE
@@ -471,6 +528,16 @@ Ljit_candidate_scan:
   add x0,x0,6
   b Ljit_candidate_scan
 33:
+  // The code between an IterNext and the body calls a next method.
+  cmp w3,OP_IterNext
+  b.NE 34f
+  ldr x4,[x0,STEP_CALL]
+  cbnz x4,Ljit_candidate_reject
+  ldrsw x4,[x0,STEP_JUMP]
+  add x0,x0,x4,lsl 1
+  add x0,x0,STEP_JUMP+4
+  b Ljit_candidate_scan
+34:
   bl Lopt_supported
   cbnz w4,4f
   // An arm can leave the region at an unknown instruction.
@@ -485,9 +552,13 @@ Ljit_candidate_scan:
   opt_skip_not x0,w4,x7,Ljit_candidate_reject
   b Ljit_candidate_scan
 4:
+  sub w4,w3,OP_JmpIfPresent
+  cmp w4,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS 42f
   sub w4,w3,OP_Jmp
   cmp w4,OP_JmpIfFalse-OP_Jmp
   b.HI 5f
+42:
   ldrsw x4,[x0]
   tbnz x4,63,Ljit_candidate_reject
   add x4,x0,x4,lsl 1

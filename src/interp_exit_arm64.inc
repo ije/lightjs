@@ -30,18 +30,23 @@ Linterp_cold_inline:
 Linterp_inline_frames:
 1:
   ldrh w9,[x15]
-  cmp w9,OP_GetNamed
-  b.NE 11f
-  // The frame of a getter lies below that of its reader.
+  sub w9,w9,OP_GetNamed
+  cmp w9,OP_SetNamed-OP_GetNamed
+  b.HI 11f
+  // The frame of an accessor lies below that of the function that uses it. A
+  // setter has one argument.
+  cset x10,EQ
+  mov x12,IC_GET+2
+  mov x9,IC_SET+2
+  csel x12,x9,x12,EQ
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
   ldr x9,[x9,FNDESC_FRAME]
   sub x11,K,x9
   sub x11,x11,FRAME_BYTES
-  mov x10,0
-  mov x12,IC_GET+2
   b 12f
 11:
+  ldrh w9,[x15]
   cmp w9,OP_SuperForward
   b.NE 13f
   // The arguments of a default constructor go below its frame. BindThis
@@ -87,6 +92,14 @@ Linterp_inline_frames:
   ldr x10,[x9,32]
   str x10,[x11,FRAME_CONTEXT]
   ldr x9,[x9,8]
+  // The code of a class can have changed since it was inlined. The exit has
+  // stored the constants of the body that it leaves.
+  ldr x10,[x9,FLAGS]
+  tst x10,IS_CLASS
+  b.EQ 14f
+  ldr x9,[x11,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+14:
   // Missing arguments count too, as in Linterp_call_adjust.
   ldr x10,[x9,FNDESC_NPARAMS]
   ldr x12,[x11,FRAME_ARGC]
@@ -239,11 +252,18 @@ Linterp_expired_exit:
   b.EQ Linterp_cold_exit
   str w9,[x16,JIT_BLOCK_EXITS-JIT_BLOCK_VALID]
   b Linterp_dispatch
+// The same for an arm that always leaves. The interpreter only finishes the
+// iteration, so such exits can be more frequent.
+Linterp_leaving_exit:
+  mov w17,JIT_COLD_LEAVING
+  b 1f
 // Count an exit from a cold arm. Retire the code if the arm has feedback now
 // or if such exits take more than a few percent of the time.
 // In: x16 = valid word, x15 = instruction plus one if it may get new
 // feedback, PC = where to resume
 Linterp_cold_exit:
+  mov w17,0
+1:
   ldr w9,[x16,JIT_BLOCK_EXITS-JIT_BLOCK_VALID]
   subs w9,w9,1
   str w9,[x16,JIT_BLOCK_EXITS-JIT_BLOCK_VALID]
@@ -260,6 +280,15 @@ Linterp_cold_exit:
   mov w10,OP_SetNamed
   ccmp w9,w10,4,NE
   b.EQ 1f
+  // A construction has its target or Array in the cache.
+  cmp w9,OP_New
+  b.NE 10f
+  ldur x9,[x15,6]
+  ldur x10,[x15,14]
+  orr x9,x9,x10
+  cbz x9,1f
+  b 11f
+10:
   cmp w9,OP_Call
   b.NE 11f
   ldur x9,[x15,6]
@@ -279,6 +308,7 @@ Linterp_cold_exit:
   ldr x9,[x9,FNDESC_CODE_END]
   sub x9,x9,x11
   add x9,x9,JIT_COLD_BYTES
+  lsr x9,x9,x17
   lsl x9,x9,x13
   mul x12,x12,x9
   cmp x10,x12,lsr JIT_COLD_SHIFT
@@ -288,7 +318,7 @@ Linterp_cold_exit:
   orr x15,x15,1
   bl Linterp_nospec_mark
   // The same graph would fail again.
-  mov w17,0x7fffffff
+  mov w17,LOOP_REFUSED
   cbz w14,3f
 2:
   mov w17,OPT_LOOP_THRESHOLD

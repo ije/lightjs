@@ -77,7 +77,7 @@ interp_op \name,\number
   mov w9,\any
   sturh w9,[PC,-4]
   mov x2,\token
-  b Linterp_binary_slow
+  b Linterp_binary_first
 .endm
 interp_arith Add,OP_Add,fadd,43,OP_AddAny
 interp_arith Sub,OP_Sub,fsub,45,OP_SubAny
@@ -107,8 +107,7 @@ interp_op Mod,OP_Mod
   fmov ACC,d0
   interp_next
 1:
-  mov x2,37
-  b Linterp_binary_slow
+  b Linterp_mod_slow
 
 .macro interp_bitop name,number,ins,token,convert=scvtf
 interp_op \name,\number

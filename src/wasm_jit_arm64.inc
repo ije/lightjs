@@ -260,6 +260,7 @@ Lnext_op:
 #include "wasm_loop_arm64.inc"
 #include "wasm_calls_arm64.inc"
 #include "wasm_memory_arm64.inc"
+#include "wasm_new_arm64.inc"
 
 Lcore_op:
   mov w28, w23
@@ -330,7 +331,14 @@ Lemit_access:
   str w16, [x22], #4
   trap
 1:
-  template ldr w0, [x0, #8]
+  bl Lneeds_barrier
+  cset w13, ne
+  cmp w26, #RtStructSet
+  ccmp w13, #1, #0, eq
+  b.ne 8f
+  bl Lemit_barrier
+8:
+  template ldr w0, [x0, #GcLength]
   orr w16, w16, w5, lsl #5
   cmp w26, #RtArrayLen
   b.eq Lslot_result
@@ -357,13 +365,29 @@ Lemit_access:
   mov w5, #0
   b 3f
 2:
-  str w16, [x22], #4
   load_slot w4, w8, 2
-  template cmp w0, w0
-  orr w16, w16, w4, lsl #5
-  str w16, [x22], #4
+  cmp w26, #RtArraySet
+  ccmp w13, #1, #0, eq
+  b.ne 9f
+  // The bound is 0 for an old array. Remember it and compare with the length then.
+  mov w1, #GcOpen
+  bl Lemit_index_check
+  mov x9, x22
+  str wzr, [x22], #4
+  bl Lemit_barrier
+9:
+  mov w1, #GcLength
+  bl Lemit_index_check
   emit b.lo .+12
   trap
+  cmp w26, #RtArraySet
+  ccmp w13, #1, #0, eq
+  b.ne 9f
+  sub x0, x22, x9
+  template b.lo .
+  orr w16, w16, w0, lsl #3
+  str w16, [x9]
+9:
   template add x0, x0, w0, uxtw
   orr w16, w16, w5, lsl #5
   orr w16, w16, w4, lsl #16
@@ -401,6 +425,59 @@ Lemit_access:
   orr w16, w7, w2
   str w16, [x22], #4
   b Lop
+
+// Emit a comparison of the index in the register w4 with the bound at w1 in the object w5.
+// Clobbers: w16
+Lemit_index_check:
+  template ldr w0, [x0]
+  orr w16, w16, w5, lsl #5
+  orr w16, w16, w1, lsl #8
+  str w16, [x22], #4
+  template cmp w0, w0
+  orr w16, w16, w4, lsl #5
+  str w16, [x22], #4
+  ret
+
+// Out: NE if a store of the type RefField can make an old object refer to a new one
+// Clobbers: x0, x1
+Lneeds_barrier:
+  ldr w0, [x21, #RefField]
+  sub w1, w0, #0x77
+  cmp w1, #127-0x77
+  orr w0, w0, #128
+  mov w1, #I31Ref|128
+  ccmp w0, w1, #4, hi
+  ret
+
+// Emit code that remembers the old object in the register w5 before a store into it,
+// as Lgc_remember does.
+// In: w5 = register
+// Clobbers: x0, x16. The code clobbers x0 and x30.
+Lemit_barrier:
+  template ldur x0, [x0, #-GcLink]
+  orr w16, w16, w5, lsl #5
+  str w16, [x22], #4
+  emit tbz w0, #0, .+40
+  template ldr x0, [x0]
+  orr w16, w16, w5, lsl #5
+  str w16, [x22], #4
+  emit lsr x0, x0, #TypeBits
+  emit lsl x0, x0, #4
+  emit ldr x0, [x0, #GcOwner]
+  emit ldr x30, [x0, #GcOld]
+  template stur x30, [x0, #-GcLink]
+  orr w16, w16, w5, lsl #5
+  str w16, [x22], #4
+  template str x0, [x0, #GcOld]
+  orr w16, w16, w5
+  str w16, [x22], #4
+  template ldr w0, [x0, #GcLength]
+  orr w16, w16, w5, lsl #5
+  str w16, [x22], #4
+  template str w0, [x0, #GcOpen]
+  orr w16, w16, w5, lsl #5
+  str w16, [x22], #4
+  ret
 
 Lemit_ref_branch:
   ldr w0, [x21, #RefForm]

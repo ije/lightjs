@@ -93,14 +93,22 @@ static void release(struct source *source) {
 // The last text that is_dead looked up, and the tag of its block.
 struct last { const unsigned char *text, *tag; };
 
-// Say if the collector freed the text of a source. Text outside the pool stays.
+// Say if the text of a source is in the pool, where the collector can free it.
+static int in_pool(const struct source *source) {
+  uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START);
+  return source->base && !source->info.text && source->base >= start && source->base < WORD(s, POOL_FRESH);
+}
+
+// Say if the collector freed the text of a source in a pool. LAST has a lower text.
 static int is_dead(const struct source *source, struct last *last) {
   uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START), sweep = WORD(s, POOL_SWEEP);
-  if (!source->base || source->info.text || source->base < start || source->base >= WORD(s, POOL_FRESH)) return 0;
   // The text can be inside of an allocation. Only its first word has a tag.
-  // Free space has none, so stop at the last text: most follow each other.
+  // Free space has none, so stop at the last text.
   const unsigned char *first = (unsigned char *)WORD(s, POOL_MARK), *text = first + (source->base - start) / 8, *tag = text;
-  while (tag > first && !*tag && tag != last->text) tag--;
+  const unsigned char *stop = last->text >= first && last->text <= text ? last->text : first;
+  uint64_t tags;
+  while (tag - stop >= 8 && !*tag && (memcpy(&tags, tag - 8, 8), !tags)) tag -= 8;
+  while (tag > stop && !*tag) tag--;
   if (tag == last->text) tag = last->tag;
   *last = (struct last){text, tag};
   size_t size = *tag & 127;
@@ -108,13 +116,27 @@ static int is_dead(const struct source *source, struct last *last) {
   return (size_t)(text - tag) >= size || (sweep && (uintptr_t)tag >= sweep && !(*tag & 128));
 }
 
+static int by_address(const void *a, const void *b) {
+  uintptr_t x = (*(struct source *const *)a)->base, y = (*(struct source *const *)b)->base;
+  return (x > y) - (x < y);
+}
+
+// Look up the texts in the order of their addresses. Together the searches then
+// read each tag at most once.
 static void forget_dead(struct debug *d) {
   size_t count = 0;
   struct last last = {0};
-  for (size_t i = 0; i < d->source_count; i++) {
-    if (is_dead(d->sources + i, &last)) release(d->sources + i);
-    else d->sources[count++] = d->sources[i];
+  struct source **texts = malloc(d->source_count * sizeof *texts);
+  if (!texts) return;
+  for (size_t i = 0; i < d->source_count; i++) if (in_pool(d->sources + i)) texts[count++] = d->sources + i;
+  qsort(texts, count, sizeof *texts, by_address);
+  for (size_t i = 0; i < count; i++) if (is_dead(texts[i], &last)) {
+    release(texts[i]);
+    texts[i]->info.name = NULL;
   }
+  free(texts);
+  count = 0;
+  for (size_t i = 0; i < d->source_count; i++) if (d->sources[i].info.name) d->sources[count++] = d->sources[i];
   d->source_count = count;
 }
 
@@ -178,7 +200,7 @@ ENTRY void js_debug_source(ljs_script *s) {
     return;
   }
   int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
-  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0, NULL};
+  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, NULL, 0, NULL};
   if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
 }
 
@@ -197,13 +219,6 @@ ENTRY size_t js_source_same(ljs_script *s, uintptr_t text, uintptr_t other) {
   struct debug *d = debug_of(s);
   struct source *a = d ? js_source_find(d, s, text) : NULL, *b = a ? js_source_find(d, s, other) : NULL;
   return b && text - a->base == other - b->base && !strcmp(a->info.name, b->info.name);
-}
-
-void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column) {
-  const char *start = text, *end = text + offset;
-  *line = 1;
-  for (const char *p; (p = memchr(start, '\n', end - start)); start = p + 1) ++*line;
-  *column = end - start + 1;
 }
 
 // See Lgen_depth_fn. The target of eval declarations is not around the scopes
@@ -438,7 +453,7 @@ void js_walk_next(struct walk *w) {
   w->frame = 0;
   while (h >= w->low && h <= w->high - 64 && !(h & 7)) {
     uintptr_t next = WORD(h, 0);
-    if (h > below && WORD(h, 8) == (uintptr_t)js_op_caught) {
+    if (h > below && WORD(h, 8) == (uintptr_t)PLACED(js_op_caught)) {
       w->frame = WORD(h, 48);
       w->pc = WORD(h, 56);
       w->handler = next;
@@ -467,7 +482,7 @@ static struct site *site_at(struct debug *d, struct pair at) {
     memcpy(&op, p, 2);
     memcpy(&index, p + 2, 4);
     if (op == OP_Debug && index < d->site_count) site = d->sites + index;
-    p += 2 + js_op_length[op];
+    p += 2 + (*PLACED(js_op_length))[op];
   }
   return site;
 }
@@ -503,7 +518,7 @@ size_t ljs_frames(ljs_script *s, const ljs_frame **frames) {
       *f = (ljs_frame){.function = (char *)WORD(pairs[i].function, FN_NAME)};
       if (!site) continue;
       f->source = site->source;
-      js_line(d->sources[site->source].info.text, site->position, &f->line, &f->column);
+      f->line = js_source_line(d->sources + site->source, site->position, &f->column);
     }
   }
   if (frames) *frames = d->frames;
@@ -646,11 +661,9 @@ static void apply(struct debug *d) {
   for (size_t i = 0; i < d->point_count; i++)
     for (size_t j = 0; j < d->source_count; j++)
       if (!strcmp(d->sources[j].info.name, d->points[i].name)) {
-        const char *text = d->sources[j].info.text, *p = text;
-        if (!text) continue;
-        for (uint32_t line = d->points[i].line; line > 1 && p; line--) if ((p = strchr(p, '\n'))) p++;
-        if (!p) continue;
-        size_t offset = p - text + (d->points[i].column ? d->points[i].column - 1 : 0), best = SIZE_MAX;
+        const uint32_t *lines = js_source_lines(d->sources + j);
+        if (!lines || d->points[i].line > d->sources[j].line_count) continue;
+        size_t offset = lines[d->points[i].line - 1] + (d->points[i].column ? d->points[i].column - 1 : 0), best = SIZE_MAX;
         for (size_t n = 0; n < d->site_count; n++)
           if (d->sites[n].source == j && d->sites[n].position >= offset && d->sites[n].position < best)
             best = d->sites[n].position;
@@ -698,7 +711,7 @@ void ljs_pause(ljs_script *s) {
 size_t ljs_sources(ljs_script *s, const ljs_source **sources) {
   struct debug *d = s ? debug_of(s) : NULL;
   if (sources) *sources = NULL;
-  if (!d) return 0;
+  if (!d || !WORD(ROOT(s), DEBUG_STATE)) return 0;
   ljs_source *list = realloc(d->list, (d->source_count + 1) * sizeof *list);
   if (!list) return 0;
   d->list = list;

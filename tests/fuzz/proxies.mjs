@@ -29,6 +29,8 @@ export default function (r) {
     () => `Object.setPrototypeOf(p, ${r.pick(['null', 'Array.prototype', '{}'])}) === p`,
     () => `p instanceof Object`, () => `({}) instanceof p`, () => `Object.create(p) instanceof Object`,
     () => `p(1, 2)`, () => `new p(1)`, () => `Reflect.construct(Array, [], p)`, () => `p.bind(null, 1).length`,
+    () => `typeof new (nest(${target()}, ${1 + r.int(4)}))(1)`,
+    () => `(({proxy, revoke}) => (revoke(), Reflect.construct(Object, [], proxy)))(Proxy.revocable(${target()}, {}))`,
     () => `Object.groupBy(p, x => x)`, () => `Object.fromEntries(p)`, () => `\`\${p}\``, () => `p + 1`,
     () => `p == 1`, () => `new Set([1]).union(p)`, () => `Promise.resolve(p) && 1`, () => `Object.is(p, p)`, () => `typeof p`)
   const lie = () => {
@@ -48,6 +50,7 @@ const h = {};
 for (const t of traps) h[t] = (...a) => { log.push(name + '.' + t + ':' + plain(a[1])); return (own[t] ?? Reflect[t])(...a) };
 return new Proxy(target, h);
 }
+const nest = (target, n) => n ? nest(n % 2 ? new Proxy(target, {}) : wrap(target, 'nested'), n - 1) : target;
 function safe(v, d = 0) {
 if (typeof v === 'function') return 'function';
 if (v === null || typeof v !== 'object') return typeof v === 'symbol' ? String(v) : v;

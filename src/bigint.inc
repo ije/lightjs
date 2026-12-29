@@ -1,5 +1,11 @@
-// Compact two's complement values in the heap. Scratch words use 32 data
-// bits and 32 carry bits. The last of the BIG_N scratch bytes is the sign.
+// A BigInt is a cell with the size of its two's complement words in bytes, its
+// sign word and the words from the lowest on. A word has 32 bits in eight bytes.
+// Words that repeat the sign do not count for the size, but every cell has room
+// for two words and holds them.
+#define BIG_CELL_MIN 32
+#define BIG_CELL_MAX 48 // of four words
+// Scratch words use 32 data bits and 32 carry bits. The last of the BIG_N
+// scratch bytes is the sign.
 #define BIG_TMP 0x38000
 #define BIG_SIZE 1024
 #define BIG_SIGN_OFFSET 1016
@@ -39,12 +45,35 @@
 #endif
 .endm
 #include "bigint_limbs.inc"
+#include "bigint_short.inc"
 
 .p2align 2
 // Keep the low N bits, then sign-extend or zero-extend the partial word.
 Lbigint_bits:
   cmp F,0
   eq Lthrow_undefined_bigint
+  cmp F,1
+  eq 2f
+  ld(A,D,-32)
+  big_test A,G
+  ne 2f
+  // Other values than integers do not convert back to themselves.
+  ld(G,D,-16)
+  mov E,G
+  to_int E
+  mov H,E
+  to_double E
+  cmp E,G
+  ne 2f
+  minus(H,1)
+  cmp H,63
+  hi 2f
+  mov E,C
+  imm(D,63)
+  minus(D,H)
+  invoke(Lbigint_wrap)
+  jump Ldispatch_done
+2:
   ld(A,D,-16)
   keep(C,D)
   keep(F,F)
@@ -76,6 +105,8 @@ Lbigint_bits:
   mov C,E
   shrq(C,5)
 1:
+  cmp E,64
+  ls Lbigint_low_bits
   plus(C,2)
   keep(A,A)
   invoke(Lbigint_size)
@@ -86,8 +117,6 @@ Lbigint_bits:
   take(A,B)
   take(C,E)
   imm(F,0)
-  cmp E,0
-  eq 3f
   minus(E,1)
   mov D,E
   shrq(D,5)
@@ -120,7 +149,6 @@ Lbigint_bits:
   low32 G
   st(G,B,0)
   plus(B,8)
-3:
   ld(C,S,BIG_N)
   plus(C,A)
 4:
@@ -132,6 +160,36 @@ Lbigint_bits:
   jump Ldispatch_done
 9:
   take(C,E)
+  jump Ldispatch_done
+// Up to 64 bits need only the low bits of the value.
+Lbigint_low_bits:
+  invoke(Lbig_low)
+  take(F,D)
+  imm(C,0)
+  imm(E,0)
+  mov B,A
+  imm(A,0)
+  jz(D,1f)
+  mov A,B
+  xorq(D,63)
+  plus(D,1)
+  mask(D,63)
+  shl_d A
+  cmp F,BigIntN
+  ne 2f
+  mov C,A
+  sarq(C,63)
+  mov E,C
+#ifdef __aarch64__
+  asr A,A,D
+#else
+  sar A,cl
+#endif
+  jump 1f
+2:
+  shr_d A
+1:
+  invoke(Lbigint_cell)
   jump Ldispatch_done
 
 Lbigint_literal:
@@ -344,6 +402,10 @@ Lbigint_pack_sized:
   minus(E,A)
   mov C,E
   plus(C,16)
+  cmp C,BIG_CELL_MIN
+  hs 4f
+  imm(C,BIG_CELL_MIN)
+4:
   invoke(Lvalue_cell)
   mov D,C
   mov C,E
@@ -353,16 +415,40 @@ Lbigint_pack_sized:
   plus(G,C)
   // A cell in the linear heap overlaps the scratch, so copy from the end.
 4:
+  mov F,B
+  minus(F,A)
+  cmp F,32
+  lo 41f
+  minus(B,32)
+  minus(G,32)
+#ifdef __aarch64__
+  ldp q0,q1,[B]
+  stp q0,q1,[G]
+#else
+  movdqu xmm0,[B]
+  movdqu xmm1,[B+16]
+  movdqu [G],xmm0
+  movdqu [G+16],xmm1
+#endif
+  jump 4b
+41:
   cmp A,B
   eq 5f
   minus(B,8)
   minus(G,8)
   ld(F,B,0)
   st(F,G,0)
-  jump 4b
+  jump 41b
 5:
   st(C,D,0)
   st(E,D,8)
+  // G is behind the header here.
+  cmp C,16
+  hs 6f
+  st(E,G,8)
+  jnz(C,6f)
+  st(E,G,0)
+6:
   literal Tag+CellBase
   plus(A,D)
   leave
@@ -398,6 +484,8 @@ Lbigint_size:
   imm(D,BIG_WORDS)
   cmp C,D
   hi Lthrow_bigint_size
+// The same for a conversion, which can need more words than a BigInt.
+Lbigint_scratch:
   shlq(C,3)
   st(C,S,BIG_N)
   ld(A,S,HEAP)
@@ -426,13 +514,22 @@ Lbigint_load_sized:
   plus(E,B)
   plus(C,B)
 1:
-  cmp B,C
-  eq 2f
+  mov F,C
+  minus(F,B)
+  cmp F,16
+  lo 11f
+  ld(F,A,0)
+  st(F,B,0)
+  ld(F,A,8)
+  st(F,B,8)
+  plus(B,16)
+  plus(A,16)
+  jump 1b
+11:
+  jz(F,2f)
   ld(F,A,0)
   st(F,B,0)
   plus(B,8)
-  plus(A,8)
-  jump 1b
 2:
   st(D,B,0)
   plus(B,8)

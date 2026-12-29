@@ -1,4 +1,5 @@
 // Resolve defaults for each formatter.
+#define ISO_CALENDAR_SLOT 15
 
 Lintl_number_defaults:
   imm(A,0)
@@ -237,34 +238,70 @@ Lintl_resolved_key:
 3:
   leave
 
+// Find the row of date patterns for the locale and calendar of a formatter.
+// In: R = formatter
+// Out: INTL_dateData
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_date_row:
+  entry
+  intl_table(B,TABLE_DATE_LOCALES)
+  mov A,R
+  invoke(Lintl_local_entry)
+  imm(C,0)
+  jz(B,1f)
+  byte(c,A,0)
+  minus(C,1)
+1:
+  ld(A,R,INTL_calendar)
+  keep(C,C)
+  // iso8601 follows the calendars of Temporal.
+  imm(G,ISO_CALENDAR_SLOT)
+  mov B,A
+  untag B
+  byte(c,B,0)
+  byte(d,B,2)
+  cmp C,105
+  ne 1f
+  cmp D,111
+  eq 2f
+1:
+  invoke(Ltemporal_calendar)
+  mov G,A
+  untag G
+  addr(B,Ltemporal_calendars)
+  minus(G,B)
+  shrq(G,6)
+2:
+  take(C,B)
+  shlq(C,4)
+  plus(C,G)
+  shlq(C,1)
+  intl_table(A,TABLE_DATE_INDEX)
+  plus(A,C)
+  ld16(b,A,0)
+  shlq(B,1)
+  intl_table(A,TABLE_DATE_ROWS)
+  plus(A,B)
+  st(A,R,INTL_dateData)
+  leave
+
 Lintl_date_defaults:
   ld(A,R,40)
   invoke(Llocale_data)
-  ld(A,R,40)
-  ld(A,A,LOCALE_BASE)
-  untag A
-  intl_table(B,TABLE_DATE_LOCALES)
-  invoke(Llocale_alias)
-  cmp B,0
-  ne 1f
-  ld(A,R,40)
-  ld(A,A,LOCALE_LANG)
-  untag A
-  intl_table(B,TABLE_DATE_LOCALES)
-  invoke(Llocale_alias)
-  cmp B,0
-  eq 2f
-1:
-  byte(a,A,0)
-  minus(A,1)
-  shlq(A,5)
-  intl_table(B,TABLE_DATE_ROWS)
-  plus(A,B)
-  st(A,R,INTL_dateData)
-2:
+  invoke(Lintl_date_row)
   ld(A,R,INTL_hour12)
   keep(A,R)
   invoke(Lintl_hour_defaults)
+  // The digits of h11 to h24 end differently.
+  ld(B,R,40)
+  ld(B,B,LOCALE_REGDATA)
+  byte(b,B,6)
+  ld(A,R,INTL_hourCycle)
+  untag A
+  byte(a,A,2)
+  minus(A,B)
+  st(A,R,INTL_unusualHours)
   ld(B,R,40)
   ld(A,B,LOCALE_BASE)
   st(A,R,32)
@@ -336,6 +373,7 @@ Lintl_defaults_next:
   cmp B,E
   ne Lthrow_date_style
 3:
+  invoke(Lintl_time_digits)
   // Minutes and seconds have two digits unless they stand alone.
   ld(A,R,INTL_hour)
   ld(B,R,INTL_minute)
@@ -368,6 +406,112 @@ Lintl_defaults_next:
   st(E,R,INTL_hourCycle)
   st(E,R,INTL_hour12)
   jump Lintl_initialized
+
+// Test if no minutes, seconds or fractions differ from two digits. After an hour with
+// two digits, minutes or seconds suffice.
+// In: R = formatter
+// Out: INTL_timeDigits, E = Tag
+// Clobbers: A, B
+Lintl_time_digits:
+  imm(E,Tag)
+  ld(A,R,INTL_second)
+  cmp A,E
+  eq 3f
+  ld(A,R,INTL_hour)
+  cmp A,E
+  eq 3f
+  untag A
+  byte(a,A,0)
+  cmp A,50
+  ne 3f
+  imm(B,1)
+  ld(A,R,INTL_minute)
+  untag A
+  byte(a,A,0)
+  cmp A,50
+  eq 2f
+  ld(A,R,INTL_second)
+  untag A
+  byte(a,A,0)
+  cmp A,50
+  eq 2f
+3:
+  imm(B,0)
+  ld(A,R,INTL_minute)
+  cmp A,E
+  eq 2f
+  untag A
+  byte(a,A,0)
+  cmp A,50
+  ne 4f
+  ld(A,R,INTL_second)
+  cmp A,E
+  eq 1f
+  untag A
+  byte(a,A,0)
+  cmp A,50
+  ne 5f
+  imm(B,1)
+  jump 2f
+1:
+  ld(A,R,INTL_fractionalSecondDigits)
+  cmp A,E
+  ne 2f
+  imm(B,1)
+  jump 2f
+4:
+  ld(A,R,INTL_second)
+  cmp A,E
+  eq 2f
+  untag A
+  byte(a,A,0)
+  cmp A,50
+  ne 2f
+5:
+  // Only one has two digits. The nearest pattern of ICU then depends on the clock and the zone.
+  ld(A,R,INTL_hour)
+  cmp A,E
+  eq 2f
+  ld(A,R,INTL_hourCycle)
+  untag A
+  byte(a,A,2)
+  cmp A,52
+  eq 6f
+  ld(A,R,INTL_timeZoneName)
+  cmp A,E
+  eq 1f
+  // shortOffset
+  untag A
+  byte(b,A,0)
+  byte(a,A,5)
+  shlq(A,8)
+  bits(A,B)
+  imm(B,79<<8|115)
+  cmp A,B
+  eq 6f
+  imm(B,0)
+  jump 2f
+1:
+  // Spanish has another pattern for the calendars besides the Gregorian one.
+  ld(A,R,40)
+  ld(A,A,LOCALE_LANG)
+  untag A
+  ld16(a,A,0)
+  imm(B,0x7365)
+  cmp A,B
+  imm(B,0)
+  ne 2f
+  ld(A,R,INTL_calendar)
+  untag A
+  byte(a,A,0)
+  cmp A,103
+  eq 2f
+6:
+  imm(B,1)
+2:
+  st(B,R,INTL_timeDigits)
+  ret
+
 Lintl_hour_defaults:
   entry
   imm(E,Tag)
@@ -402,6 +546,7 @@ Lintl_hour_defaults:
   cmp A,0
   eq 4f
   addr(B,Llocale_hours+4)
+  // Test262 wants the clock of CLDR for Japanese.
   ld(C,R,40)
   ld(C,C,LOCALE_LANG)
   untag C

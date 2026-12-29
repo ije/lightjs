@@ -16,6 +16,7 @@
 
 // Skip members of the class, or units outside it when members is empty.
 // Leave the first exception, non-ASCII unit or short tail to the matcher.
+// Units outside a class include non-ASCII units if v6 is zero.
 .macro regexp_class_run ptr,end,base,offset,members=
   sub x13,\end,\ptr
   cmp x13,32
@@ -31,6 +32,7 @@
 .ifnb \members
   mvn v1.16b,v1.16b
 .else
+  and v0.16b,v0.16b,v6.16b
   orr v1.16b,v1.16b,v0.16b
   cmlt v1.16b,v1.16b,0
 .endif
@@ -72,8 +74,10 @@
   ne \no
 .endm
 
-// The word before a handler leads to its emitter in regexp_jit.
-.macro rx_handler name,emitter
+// The word before a handler leads to its emitter in regexp_jit. INFO describes
+// the instruction for regexp_memo.
+.macro rx_handler name,emitter,info=0
+  .long \info
 .ifb \emitter
   .long Lrxj_\name-Lrx_\name
 .else
@@ -110,6 +114,30 @@ Lrx_\name:
   keep(\target,\input)
   check_stack fail=Lregexp_overflow
 .endm
+.macro rx_peek offset
+  plus(P,\offset)
+  rx_ascii 1f
+  rx_member 0,Lrx_fail
+  jump 2f
+1:
+  keep(R,P)
+  rx_simple B
+  take(R,P)
+  jz(A,Lrx_fail)
+2:
+  minus(P,\offset)
+  plus(R,16)
+  rx_next
+.endm
+// Count a step of a loop. A long attempt continues in machine code.
+.macro rx_step
+  minus(J,1)
+  jnz(J,991f)
+  invoke(Lregexp_tired)
+  ld(B,R,-8)
+991:
+.endm
+#include "regexp_memo.inc"
 
 // Load the unit at P. Branch at the end of the input or outside ASCII.
 .macro rx_ascii other
@@ -145,11 +173,20 @@ Lrx_\name:
   invoke(Lregexp_simple)
 .endm
 
-// In: P = start
-// Out: A = 1 with the end in P, or 0
+// Try a match at P.
+// In: P = start, K = match frame
+// Out: A = 1 with the end in P, or 0. K[80] = start
 // Clobbers: B-H, T. Preserves: K, J, S, R
 Lregexp_execute:
   entry
+Lregexp_restart:
+  match_clear
+  match_words A
+  ld(A,A,MATCH_NEEDS)
+  imm(J,MATCH_WINDOW)
+  jnz(A,1f)
+  imm(J,MATCH_FIRST)
+1:
   ld(R,K,40)
   // A code word has the generation of its area above the offset. Without
   // one the word counts attempts.
@@ -207,18 +244,16 @@ Lregexp_execute:
   st(A,R,80)
 4:
   ld(R,R,104)
-  ld(A,K,32)
-  shlq(A,4)
-  plus(A,K)
-  plus(A,96)
+  match_words A
   // The first instruction ends the match once every choice has failed.
   keep(R,P)
   mov B,SP
-  st(B,A,0)
+  st(B,A,MATCH_SP)
   plus(R,16)
   rx_next
 
 rx_handler none
+  invoke(Lregexp_forget)
   imm(A,0)
   leave
 rx_handler match
@@ -226,10 +261,16 @@ rx_handler match
   ld(A,B,0)
   mov SP,A
   plus(SP,16)
+  invoke(Lregexp_forget)
   imm(A,1)
   leave
 rx_handler fail,go_fail
-  interrupted Lregexp_stopped
+  minus(J,1)
+  jz(J,1f)
+  take(R,P)
+  rx_next
+1:
+  invoke(Lregexp_tired)
   take(R,P)
   rx_next
 
@@ -275,7 +316,7 @@ rx_handler letter
   ne Lrx_fail
   plus(P,2)
   rx_next
-rx_handler class
+rx_handler class,info=16
   ld(C,K,8)
   cmp P,C
   hs Lrx_fail
@@ -289,7 +330,12 @@ rx_handler class
 1:
   plus(R,16)
   jump Lrx_atom
-rx_handler atom
+// Test the unit at P or behind it for the node B without a step.
+rx_handler peek,info=16
+  rx_peek 0
+rx_handler peek_next,info=16
+  rx_peek 2
+rx_handler atom,info=RXI_ATOM
   keep(R,R)
   rx_simple B
   take(R,C)
@@ -307,6 +353,13 @@ rx_handler end
   ne Lrx_fail
   rx_next
 
+// Fail if fewer than B bytes of input are left.
+rx_handler room
+  ld(C,K,8)
+  minus(C,P)
+  cmp C,B
+  lo Lrx_fail
+  rx_next
 rx_handler skip
   plus(R,B)
   rx_next
@@ -315,11 +368,12 @@ rx_handler drop
   plus(R,B)
   rx_next
 // Continue here and keep a choice at B, or the other way around.
-rx_handler fork
+rx_handler fork,info=RXI_CHOICE
   plus(B,R)
   rx_push B,P
   rx_next
-rx_handler fork_back
+rx_handler fork_back,info=RXI_CHOICE+32
+  rx_step
   plus(B,R)
   plus(R,32)
   rx_push R,P
@@ -327,7 +381,7 @@ rx_handler fork_back
   rx_next
 // Skip a choice if the next character already decides. The first set is
 // for the preferred path. Other than ASCII is left to the paths.
-rx_handler choice
+rx_handler choice,info=RXI_CHOICE+32
   plus(B,R)
   rx_ascii 1f
   rx_member 0,3f
@@ -341,7 +395,8 @@ rx_handler choice
   rx_member 16,Lrx_fail
   mov R,B
   rx_next
-rx_handler loop
+rx_handler loop,info=RXI_CHOICE+32
+  rx_step
   plus(B,R)
   rx_ascii 1f
   rx_member 0,3f
@@ -357,7 +412,7 @@ rx_handler loop
   plus(R,32)
   rx_next
 // The end of this arm drops the choice, so always make one.
-rx_handler arm
+rx_handler arm,info=16
   plus(B,R)
   rx_ascii 1f
   rx_member 0,2f
@@ -368,21 +423,90 @@ rx_handler arm
 2:
   mov R,B
   rx_next
+// Find the unit at P in B pairs with falling units. Each has the address of an
+// arm after it, relative to the first pair.
+rx_handler switch,info=RXI_SWITCH
+  ld(C,K,8)
+  cmp P,C
+  hs Lrx_fail
+  rx_unit(a,P)
+  imm(D,0)
+1:
+  cmp D,B
+  hs Lrx_fail
+  mov E,D
+  plus(E,B)
+  shrq(E,1)
+  mov F,E
+  shlq(F,4)
+  plus(F,R)
+  ld(G,F,0)
+  cmp A,G
+  eq 3f
+  lo 2f
+  mov B,E
+  jump 1b
+2:
+  mov D,E
+  plus(D,1)
+  jump 1b
+3:
+  ld(G,F,8)
+  plus(R,G)
+  rx_next
+
+// Fail unless the unit at P can start a member. B has the blocks above ASCII.
+rx_handler guard,info=16
+  rx_ascii 1f
+  rx_member 0,Lrx_fail
+  plus(R,16)
+  rx_next
+1:
+  cmp P,C
+  hs 2f
+  shrq(A,START_BLOCK)
+#ifdef __aarch64__
+  lsr B,B,A
+  tbz B,0,Lrx_fail
+#else
+  bt B,A
+  jnc Lrx_fail
+#endif
+2:
+  plus(R,16)
+  rx_next
+// Try longer strings first. The choice holds the bound of the next one.
+rx_handler strings
+  invoke(Lregexp_first_string)
+1:
+  jz(A,Lrx_fail)
+  jz(E,2f)
+  keep(E,E)
+  rx_push R,P
+2:
+  mov P,D
+  plus(R,16)
+  rx_next
+rx_handler strings_retry
+  take(A,C)
+  minus(R,16)
+  invoke(Lregexp_next_string)
+  jump 1b
 
 // Slots at offset B. The undo instruction follows if one is needed.
-rx_handler open
+rx_handler open,info=RXI_BEGIN
   plus(B,K)
   st(P,B,0)
   rx_next
-rx_handler zero
+rx_handler zero,info=RXI_BEGIN
   plus(B,K)
   imm(A,0)
   st(A,B,0)
   rx_next
-rx_handler mark
+rx_handler mark,info=RXI_BEGIN
   mov D,P
   jump 1f
-rx_handler zero_mark
+rx_handler zero_mark,info=RXI_BEGIN
   imm(D,0)
 1:
   plus(B,K)
@@ -395,13 +519,13 @@ rx_handler undo
   plus(B,K)
   st(P,B,0)
   jump Lrx_fail
-rx_handler empty
+rx_handler empty,info=RXI_EMPTY
   plus(B,K)
   ld(A,B,0)
   cmp P,A
   eq Lrx_fail
   rx_next
-rx_handler empty_counted
+rx_handler empty_counted,info=RXI_EMPTY+16
   plus(B,K)
   ld(A,B,0)
   cmp P,A
@@ -449,9 +573,9 @@ rx_handler empty_counted
   rx_next
 .endif
 .endm
-rx_handler count
+rx_handler count,info=RXI_COUNT+32
   rx_count 0
-rx_handler count_lazy
+rx_handler count_lazy,info=RXI_COUNT+32
   rx_count 1
 
 // Set the capture at offset B. The next pair undoes it and holds the slot
@@ -488,12 +612,28 @@ rx_handler close_reverse
   rx_close reverse
 rx_handler close_fixed
   rx_close fixed
+// Start the capture at offset B. The next pair restores both of its ends, so
+// that open can set the other one. If the newest entry is from the same pair,
+// it already goes back to older ends.
+rx_handler begin,info=RXI_BEGIN
+  plus(B,K)
+  ld(A,SP,0)
+  cmp A,R
+  eq 1f
+  ld(E,B,0)
+  ld(F,B,8)
+  keep(E,F)
+  rx_push R,B
+1:
+  st(P,B,0)
+  plus(R,16)
+  rx_next
 rx_handler capture_undo
   take(E,F)
   st(E,P,0)
   st(F,P,8)
   jump Lrx_fail
-rx_handler reset
+rx_handler reset,info=16
   plus(B,K)
   ld(D,R,0)
   imm(A,0)
@@ -516,19 +656,19 @@ rx_handler reset
   rx_next
 
 // Assertions save the stack and the position in two slots.
-rx_handler look
+rx_handler look,info=RXI_BEGIN
   plus(B,K)
   mov A,SP
   st(A,B,0)
   st(P,B,8)
   rx_next
-rx_handler look_end
+rx_handler look_end,info=RXI_LOOKED
   plus(B,K)
   ld(A,B,0)
   ld(P,B,8)
   mov SP,A
   rx_next
-rx_handler look_fail
+rx_handler look_fail,info=RXI_LOOKED
   plus(B,K)
   ld(A,B,0)
   mov SP,A
@@ -537,7 +677,7 @@ rx_handler push_clear
   rx_push R,P
   plus(R,32)
   rx_next
-rx_handler clear
+rx_handler clear,info=16
   plus(B,K)
   ld(D,R,0)
   imm(A,0)
@@ -552,8 +692,10 @@ rx_handler clear
 
 // Repeat one character: node, set, minimum and maximum, then the retry
 // instruction with its flags and the set of what can follow. A choice
-// holds the shortest end next to the current one.
-rx_handler greedy
+// holds the shortest end next to the current one. Machine code also tests the
+// set of the unit after the one that follows, and the blocks of both.
+#define RUN_DATA 96
+rx_handler greedy,info=RXI_CHOICE+RUN_DATA
   ld(E,R,16)
   shlq(E,1)
   plus(E,P)
@@ -601,7 +743,7 @@ Lrx_greedy_end:
   plus(C,32)
   rx_push C,P
 6:
-  plus(R,64)
+  plus(R,RUN_DATA)
   rx_next
 rx_handler greedy_retry
   take(E,C)
@@ -682,7 +824,7 @@ Lrx_run_other:
   leave
 
 // F counts the characters that the run can still take.
-rx_handler lazy
+rx_handler lazy,info=RXI_CHOICE+RUN_DATA
   ld(E,R,16)
   ld(F,R,24)
   minus(F,E)
@@ -719,7 +861,7 @@ Lrx_lazy_end:
   plus(C,32)
   rx_push C,P
 5:
-  plus(R,64)
+  plus(R,RUN_DATA)
   rx_next
 3:
   cmp F,0

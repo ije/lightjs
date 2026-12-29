@@ -30,6 +30,15 @@ typedef struct ljs_shared ljs_shared;
 // of the memory first, so a smaller one can give LJS_LIMIT too.
 #define LJS_MAX_SOURCE (32 * 1024 * 1024)
 
+// Signals. Compiled code can keep live data below the stack pointer, where the
+// system puts the frame of a signal handler. So each handler that can run on a
+// thread while it compiles or runs scripts needs SA_ONSTACK in its sigaction, and the
+// thread needs a stack from sigaltstack. A handler without SA_ONSTACK can corrupt the script.
+// Block its signal in these threads if you can't change it. A thread that has no
+// such stack when it first calls the engine gets one of 64 KB until it ends. The engine keeps a
+// stack that the host has set before. It does not change any handlers of the host.
+// Handlers must not call this API.
+
 typedef struct {
   // A loader may return a named record with NULL source for an opaque
   // host module. Only import source and import.source() can load it.
@@ -47,7 +56,7 @@ typedef void (*ljs_print)(const char *text, int last, void *context);
 // The library itself has only English, and no dictionary for the words of Chinese,
 // Japanese and Thai. Scripts that are compiled later use the data. DATA must stay valid
 // and unchanged until the process ends. Any thread can call this. LJS_INVALID for other
-// data, a second call or a library without Intl.
+// data or a second call.
 int ljs_set_intl_data(const void *data, size_t length);
 
 // Source is NUL-terminated. On failure, compilation sets *script to NULL.
@@ -77,6 +86,13 @@ int ljs_compile_module(ljs_script **script, const ljs_module *module, const char
 
 // Expose createRealm and evalScript. Child realms run setup first.
 // Keep setup alive until the script is freed.
+// createRealm() returns the value of setup. Such a realm lives as long as the scripts
+// can reach any of its objects, functions or strings, or it has timers or jobs. A later
+// collection then frees its memory, but its address range, 2 GiB of the 128 TiB, stays
+// reserved until the main script runs again or ljs_free. A realm whose setup throws goes the
+// same way, and createRealm() throws a RangeError. The host can use such a realm, for example
+// from ljs_host_realm or ljs_sources, until the next entry. ljs_hold with one
+// of its values keeps the realm until ljs_free of the realm.
 void ljs_set_realm_host(ljs_script *script, const char *setup);
 
 // Receive each print argument during the call. A null callback restores stdout.
@@ -133,7 +149,8 @@ enum {
   LJS_ERROR,    // From the host only: throw an Error with this message
   LJS_EXTERNAL, // From the host only: an ArrayBuffer over this memory without a copy. The memory must
                 // stay valid and in place until ljs_released returns it or ljs_free of the main script.
-                // An entry that throws takes it too. LJS_INVALID and LJS_LIMIT for too many arguments do not.
+                // An entry that throws takes it too. LJS_INVALID and LJS_LIMIT for too many arguments
+                // do not. LJS_INVALID also means that there was no memory to keep track of it.
   LJS_REF,      // From the host only: the value that ljs_hold keeps. length: the ljs_ref
   LJS_SCRIPT,   // For ljs_resume only: a classic script. The host call runs it like
                 // ljs_eval, and gives its value or throws its error.
@@ -358,7 +375,7 @@ enum { LJS_THROWS_NONE, LJS_THROWS_UNCAUGHT, LJS_THROWS_ALL };
 // in the running functions. A finally block counts as one until it ends.
 void ljs_pause_on_throw(ljs_script *script, int mode);
 
-// The scripts with debug code. A frame has the index of its script here. This and
+// The scripts with debug code, or 0 without ljs_set_debug. A frame has the index of its script here. This and
 // the lists below stay valid until the next call of the same function or entry.
 typedef struct {
   const char *name, *text;
@@ -391,7 +408,7 @@ int ljs_frame_eval(ljs_script *script, size_t frame, const char *source, size_t 
 // Sample the functions of a started main script each INTERVAL microseconds, or each
 // millisecond for 0. Call this on the thread that runs the script. Running code
 // does not get slower. A function that the JIT inlined counts as its caller.
-// Linux uses SIGPROF. LJS_INVALID if this thread blocks it. LJS_LIMIT for x64 code
+// Linux uses SIGPROF with SA_ONSTACK, see the signals above. LJS_INVALID if this thread blocks it. LJS_LIMIT for x64 code
 // on Windows for ARM64.
 int ljs_profile_start(ljs_script *script, uint32_t interval);
 // The text of a .cpuprofile file, or NULL without a profile.

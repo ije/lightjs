@@ -34,7 +34,9 @@ Ltable_type:
   cmp B,0x74
   hi Lbad
   st(A,S,TableType)
+  // Entries of a defined table need an initializer unless they can be null.
   ld(B,S,TableInit)
+  bits(B,T)
   cmp B,0
   ne 7f
   mask(A,128)

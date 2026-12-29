@@ -88,6 +88,15 @@ Ljit_intrinsic:
   cmp \tmp,Exp-Sin
   ccmp \tmp,Pow-Sin,4,HI
 .endm
+// Flags EQ if native id \id is in date_jit_arm64.inc.
+.macro jit_is_date id,tmp
+  sub \tmp,\id,NativeRef+DateGet
+  cmp \tmp,DateOffset-DateGet
+  sub \tmp,\id,NativeDateValue
+  ccmp \tmp,NativeDateTime-NativeDateValue,0,HI
+  mov \tmp,NativeRef+DateSetTime
+  ccmp \id,\tmp,4,HI
+.endm
 // The caller has guarded the function and the numeric arguments.
 // In: w0 = native id, w2, w3 = registers of the arguments.
 Ljit_libm:
@@ -115,10 +124,10 @@ Ljit_libm:
   ldr x30,[sp],16
   ret
 Ljit_math_ops:
-  b ext(sin)
-  b ext(cos)
-  b ext(log)
-  b ext(exp)
+  host_branch b,ext(sin)
+  host_branch b,ext(cos)
+  host_branch b,ext(log)
+  host_branch b,ext(exp)
 // d0 ** d1. In C, 1 has a result for every exponent.
   fabs d2,d1
   fmov x16,d2
@@ -190,9 +199,23 @@ Ljit_call_native:
   b.EQ 9f
   cmp w10,ArrayMethods
   b.EQ 81f
+  jit_is_date w10,w11
+  b.EQ Ljit_date_call
   sub w11,w10,NativeRef+ViewMethods+6
   cmp w11,20
   b.LO Ljit_view_call
+  cmp w10,NativeRef+Big
+  ccmp w12,1,0,EQ
+  b.EQ 9f
+  sub w11,w10,BigIntN
+  cmp w11,BigUintN-BigIntN
+  ccmp w12,2,0,LS
+  b.NE 2f
+  str x30,[sp,-16]!
+  bl Ljit_bigint_width
+  ldr x30,[sp],16
+  cbnz w0,9f
+2:
   jit_native w10,w12,w11,9f,Ljit_call_plain
 8:
   sub x0,x9,3
@@ -248,6 +271,13 @@ Ljit_call_direct:
   ldr x30,[sp],48
   b Ljit_result16
 91:
+  cmp w9,NativeRef+Big
+  b.EQ Ljit_bigint_call
+  sub w10,w9,BigIntN
+  cmp w10,BigUintN-BigIntN
+  b.LS Ljit_bigint_call
+  jit_is_date w9,w10
+  b.EQ Ljit_date
   sub w10,w9,NativeRef+ViewMethods+6
   cmp w10,20
   b.LO Ljit_view
@@ -589,9 +619,6 @@ Ljit_call_array:
   orr w0,w0,w9,lsl 10
   str w0,[J],4
   jit_emit cmp x23,x17
-  jit_ins b.HI .
-  bl Ljit_bcold
-  jit_emit cmp x23,DENSE_LIMIT
   jit_ins b.HI .
   bl Ljit_bcold
   jit_emit ldr x17,[x22,INDEXED_PROTO]

@@ -160,14 +160,12 @@ Lwasm_function:
   eq 1f
   st(C,A,WASM_STUBS)
 #ifdef __aarch64__
-  // StubHeld is the upper half of x9.
+  // StubHeld is the upper half of x9. Numbers need no root, and 1 stands for several results.
   ldr x9,[C,StubResult]
-  cbz x9,2f
-  sub x10,x9,0x7c
-  cmp x10,3
-  ccmp x10,2,4,LS
-  b.EQ 1f
-2:
+  lsr x10,x9,32
+  cmp x9,1
+  ccmp x10,0,0,NE
+  b.NE 1f
   stp D,xzr,[A,WASM_PLAIN]
   str x9,[A,WASM_RESULT]
   ldr D,[R,Module]

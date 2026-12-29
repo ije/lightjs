@@ -7,6 +7,8 @@ Literator_consume:
   eq 2f
   minus(A,1)
   st(A,R,ITER_HELPER_INDEX)
+  mov B,R
+  plus(B,ITER_HELPER_REC)
   invoke(Literator_skip_step)
   cmp A,0
   ne Literator_end
@@ -185,6 +187,8 @@ Literator_resume_next:
   eq 1f
   minus(A,1)
   st(A,R,ITER_HELPER_ARG)
+  mov B,R
+  plus(B,ITER_HELPER_REC)
   invoke(Literator_skip_step)
   cmp A,0
   ne Literator_complete
@@ -388,10 +392,14 @@ Literator_concat_next:
   jump 1b
 
 // Advancing past discarded elements must not observe their value getters.
+// In: B = record of an iterator object
+// Out: A = 1 at the end, or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Literator_skip_step:
   entry
-  ld(A,R,ITER_HELPER_NEXT)
-  ld(B,R,ITER_HELPER_SRC)
+  ld(A,B,8)
+  ld(B,B,16)
   invoke(Literation_call)
   mov B,A
   addr(A,Literation_done_key)

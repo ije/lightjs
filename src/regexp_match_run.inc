@@ -129,6 +129,14 @@ Lregexp_run:
   st(B,K,32)
   st(D,K,40)
   st(F,K,72)
+  match_words C
+  st(J,C,MATCH_SAVED)
+  imm(G,0)
+  st(G,C,MATCH_START)
+  st(G,C,MATCH_FAILS)
+  st(G,C,MATCH_MEMO)
+  st(G,C,MATCH_LIMIT)
+  st(G,C,MATCH_NEEDS)
   ld(C,R,0)
   st(C,K,64)
   mov P,A
@@ -457,247 +465,369 @@ Lregexp_attempt:
   ld(B,K,8)
   cmp P,B
   hi Lregexp_miss
-#ifdef __aarch64__
-  ldr C,[K,40]
-  ldr A,[C,40]
-  cbz A,5f
-  // A sticky exec must try exactly lastIndex. Bulk split instead
-  // searches for the first successful sticky match at or after P.
-  ldr E,[C,8]
-  tbz E,7,1f
-  ldr E,[K,64]
-  cmp E,RegExpSplit
-  ne 5f
-1:
-  cmn A,2
-  ne 1f
-  ldr D,[K]
-  cmp P,D
-  eq 5f
-  regexp_class_run P,B,C,56
-  ldp D,E,[C,56]
-9:
-  cmp P,B
-  hs 5f
-  ldrh wa,[P]
-  cmp A,128
-  hs 5f
-  cmp A,64
-  csel F,D,E,LO
-  lsr F,F,A
-  tbnz F,0,5f
-  add P,P,2
-  b 9b
-1:
-  cmn A,1
-  ne 2f
-  ldr A,[K]
-  cmp P,A
-  ne Lregexp_miss
-  b 5f
-2:
-  // Search for the final required unit in sixteen possible starts.
-  ldr H,[A,56]
-  and H,H,REGEXP_I
-  lsl H,H,3
-  dup v2.8h,wh
-  ldr A,[A,16]
-  orr A,A,H
-  ldr F,[C,64]
-  ldr C,[C,96]
-  add D,P,C,lsr 32
-  cmp D,B
-  hs Lregexp_miss
-  dup v0.8h,wa
-  lsr x9,C,32
-  mov x10,0
-3:
-  sub E,B,D
-  cmp E,32
-  lo 31f
-  ldp q1,q4,[D]
-  orr v1.16b,v1.16b,v2.16b
-  orr v4.16b,v4.16b,v2.16b
-  cmeq v1.8h,v1.8h,v0.8h
-  cmeq v4.8h,v4.8h,v0.8h
-  cbz x10,32f
-  sub E,D,x10
-  ldp q5,q6,[E]
-  orr v5.16b,v5.16b,v2.16b
-  orr v6.16b,v6.16b,v2.16b
-  cmeq v5.8h,v5.8h,v3.8h
-  cmeq v6.8h,v6.8h,v3.8h
-  and v1.16b,v1.16b,v5.16b
-  and v4.16b,v4.16b,v6.16b
-32:
-  xtn v1.8b,v1.8h
-  xtn2 v1.16b,v4.8h
-  shrn v1.8b,v1.8h,4
-  fmov E,d1
-  cbnz E,8f
-  add D,D,32
-  b 3b
-31:
-  cmp E,16
-  lo 4f
-  ldr q1,[D]
-  orr v1.16b,v1.16b,v2.16b
-  cmeq v1.8h,v1.8h,v0.8h
-  xtn v1.8b,v1.8h
-  shrn v1.8b,v1.8h,4
-  fmov E,d1
-  cbnz E,8f
-  add D,D,16
-  b 3b
-8:
-  rbit E,E
-  clz E,E
-  lsr E,E,2
-  add D,D,E,lsl 1
-  add D,D,2
-  b 8f
-4:
-  cmp D,B
-  hs Lregexp_miss
-  ldrh we,[D],2
-  orr E,E,H
-  cmp E,A
-  ne 4b
-8:
-  cmp x9,6
-  lo 6f
-  ldr E,[D,-8]
-  cbz H,7f
-  orr E,E,0x0020002000200020
-7:
-  eor E,E,F
-  cbz E,6f
-  // Filter on the first mismatching unit too. Its distance from
-  // the final unit is two, four or six bytes.
-  rbit E,E
-  clz E,E
-  and E,E,48
-  lsr x10,F,E
-  dup v3.8h,w10
-  mov x10,6
-  sub x10,x10,E,lsr 3
-  b 3b
-6:
-  sub D,D,2
-  sub D,D,w2,uxtw
-  cmp D,P
-  csel P,D,P,HI
-5:
-#else
-  mov C,[K+40]
-  mov A,[C+40]
-  test A,A
-  jz 5f
-  test qword ptr [C+8],REGEXP_Y
-  jz 1f
-  cmp qword ptr [K+64],RegExpSplit
-  jne 5f
-1:
-  cmp A,-2
-  jb 3f
-  cmp P,[K]
-  je 5f
+  ld(C,K,40)
+  ld(A,C,40)
+  jz(A,2f)
+  ld(D,C,8)
+  mask(D,REGEXP_Y)
+  jnz(D,Lregexp_search_sticky)
+Lregexp_search_any:
   cmp A,-1
-  je Lregexp_miss
+  eq Lregexp_search_anchored
+  invoke(Lregexp_next_start)
+  jz(A,Lregexp_miss)
 2:
-  cmp P,B
-  jae 5f
-  rx_unit(a,P)
-  cmp A,128
-  jae 5f
-  bt [C+56],A
-  jc 5f
-  add P,2
-  jmp 2b
-3:
-  mov H,[A+56]
-  and H,REGEXP_I
-  shl H,3
-  mov A,[A+16]
-  or A,H
-  mov F,[C+64]
-  mov C,[C+96]
-  mov D,C
-  shr D,32
-  add D,P
-  movq xmm0,A
-  pshuflw xmm0,xmm0,0
-  punpcklqdq xmm0,xmm0
-  movq xmm2,H
-  pshuflw xmm2,xmm2,0
-  punpcklqdq xmm2,xmm2
-3:
-  lea E,[D+16]
-  cmp E,B
-  ja 4f
-  movdqu xmm1,[D]
-  por xmm1,xmm2
-  pcmpeqw xmm1,xmm0
-  pmovmskb T,xmm1
-  bsf T,T
-  jnz 6f
-  mov D,E
-  jmp 3b
-6:
-  lea D,[D+T+2]
-  jmp 8f
-4:
-  cmp D,B
-  jae Lregexp_miss
-  rx_unit(e,D)
-  add D,2
-  or E,H
-  cmp E,A
-  jne 4b
-8:
-  mov E,C
-  shr E,32
-  cmp E,6
-  jb 6f
-  mov E,[D-8]
-  test H,H
-  jz 7f
-  movabs T,0x0020002000200020
-  or E,T
-7:
-  cmp E,F
-  jne 3b
-6:
-  mov edx,edx
-  sub D,2
-  sub D,C
-  cmp D,P
-  cmova P,D
-5:
-#endif
-  invoke(Lregexp_try)
+  invoke(Lregexp_execute)
 Lregexp_tried:
   cmp A,0
   ne Lregexp_hit
   jump Lregexp_failed
 
-// Try a match at P and keep its start.
-Lregexp_try:
-  mov C,K
-  plus(C,80)
-  ld(D,K,32)
-  shlq(D,4)
-  plus(D,K)
-  plus(D,96)
-  imm(A,0)
+// A sticky exec must try exactly lastIndex. Bulk split instead
+// searches for the first successful sticky match at or after P.
+Lregexp_search_sticky:
+  ld(D,K,64)
+  cmp D,RegExpSplit
+  eq Lregexp_search_any
+  jump 2b
+Lregexp_search_anchored:
+  ld(A,K,0)
+  cmp P,A
+  eq 2b
+  jump Lregexp_miss
+
+// Find the next place where a match can start. The pattern has a required
+// literal or a bitmap of its first units.
+// In: P = first place to look at, up to B, the end of the input. C = pattern
+//   header, A = its word at 40
+// Out: A = 1 with the place in P, or 0 if no match can follow
+// Clobbers: B-H, T and x9-x13, v0-v7, v16, v17 or xmm0-xmm5. Preserves: K, J, S, R
+Lregexp_next_start:
+#ifdef __aarch64__
+  cmn A,2
+  ne 2f
+  ldr D,[K]
+  cmp P,D
+  eq Lregexp_start_here
+  // Stop at every unit above ASCII unless none of them can start a match.
+  ldr G,[C,REGEXP_OTHERS]
+// Go to the next unit in the set at C + 56 or the blocks of G, or to B.
+Lregexp_next_unit:
+  cmp G,0
+  csetm F,NE
+  dup v6.2d,F
+  regexp_class_run P,B,C,56
+Lregexp_starts_left:
+  ldp D,E,[C,56]
+9:
+  cmp P,B
+  hs Lregexp_start_here
+  ldrh wa,[P]
+  cmp A,128
+  hs 93f
+  cmp A,64
+  csel F,D,E,LO
+  lsr F,F,A
+  tbz F,0,92f
+91:
+  mov A,1
+  ret
+92:
+  add P,P,2
+  b 9b
+93:
+  lsr A,A,START_BLOCK
+  lsr F,G,A
+  tbnz F,0,91b
+  // Others are likely to follow.
+  add P,P,2
+  b Lregexp_blocks_run
+2:
+  // Search for the last and the first saved unit in sixteen possible places.
+  ldr F,[C,REGEXP_LITERAL]
+  ldr H,[C,REGEXP_FOLDS]
+  ldr x13,[C,REGEXP_FOLLOW]
+  ldr x10,[C,96]
+  add D,P,x10,lsr 32
+  cmp D,B
+  hs Lregexp_no_start
+  ldr x9,[K]
+  add x9,x9,8
+  // x10 is the distance between both in bytes, or zero for a single unit.
+  lsr x10,x10,32
+  mov E,6
+  cmp x10,E
+  csel x10,x10,E,LO
+  add x11,C,REGEXP_LITERAL+6
+  ld1r {v0.8h},[x11]
+  sub x11,x11,x10
+  ld1r {v3.8h},[x11]
+  add x11,C,REGEXP_FOLDS+6
+  ld1r {v2.8h},[x11]
+  sub x11,x11,x10
+  ld1r {v7.8h},[x11]
+3:
+  sub E,B,D
+  cmp E,32
+  lo 4f
+  sub E,D,x10
+  ldp q5,q6,[E]
+  ldp q1,q4,[D],32
+  orr v1.16b,v1.16b,v2.16b
+  orr v4.16b,v4.16b,v2.16b
+  orr v5.16b,v5.16b,v7.16b
+  orr v6.16b,v6.16b,v7.16b
+  cmeq v1.8h,v1.8h,v0.8h
+  cmeq v4.8h,v4.8h,v0.8h
+  cmeq v5.8h,v5.8h,v3.8h
+  cmeq v6.8h,v6.8h,v3.8h
+  and v1.16b,v1.16b,v5.16b
+  and v4.16b,v4.16b,v6.16b
+  uzp1 v1.16b,v1.16b,v4.16b
+  shrn v1.8b,v1.8h,4
+  fmov E,d1
+  cbz E,3b
+  // Keep one bit for each place in x12. D is behind the block.
+  and x12,E,0x1111111111111111
+31:
+  rbit E,x12
+  clz E,E
+  sub x11,D,30
+  add x11,x11,E,lsr 1
+  sub E,x12,1
+  and x12,x12,E
+  // The literal ends at x11. Compare all saved units if they are in the input.
+8:
+  cmp x11,x9
+  lo 6f
+  ldr E,[x11,-8]
+  orr E,E,H
+  cmp E,F
+  ne 7f
+6:
+  cbz x13,9f
+  cmp x11,B
+  hs 9f
+  ldrh we,[x11]
+  cmp E,128
+  hs 62f
+  lsr T,E,6
+  add T,C,T,lsl 3
+  ldr T,[T,56]
+  lsr T,T,E
+  tbnz T,0,9f
+7:
+  cbnz x12,31b
+  b 3b
+62:
+  ldr T,[C,REGEXP_OTHERS]
+  lsr E,E,START_BLOCK
+  lsr T,T,E
+  tbz T,0,7b
+9:
+  ldr E,[C,96]
+  sub D,x11,2
+  sub D,D,w4,uxtw
+  cmp D,P
+  csel P,D,P,HI
+  b 5f
+4:
+  // Few places are left.
+  mov x12,0
+  lsr A,F,48
+  lsr G,H,48
+41:
+  cmp D,B
+  hs Lregexp_no_start
+  ldrh we,[D],2
+  orr E,E,G
+  cmp E,A
+  ne 41b
+  mov x11,D
+  b 8b
+#else
+  cmp A,-2
+  jb 3f
+  cmp P,[K]
+  je Lregexp_start_here
+  mov G,[C+REGEXP_OTHERS]
+Lregexp_next_unit:
+2:
+  cmp P,B
+  jae Lregexp_start_here
+  rx_unit(a,P)
+  cmp A,128
+  jae 1f
+  bt [C+56],A
+  jc Lregexp_start_here
+  add P,2
+  jmp 2b
 1:
-  st(A,C,0)
-  st(A,C,8)
-  plus(C,16)
-  cmp C,D
-  lo 1b
-  st(P,K,80)
-  jump Lregexp_execute
+  shr A,START_BLOCK
+  bt G,A
+  jc Lregexp_start_here
+  add P,2
+  jmp 2b
+3:
+  // Search for the last and the first saved unit in eight possible places. F
+  // has the units, H the bits to ignore, G the distance between both.
+  mov F,[C+REGEXP_LITERAL]
+  mov H,[C+REGEXP_FOLDS]
+  mov E,[C+96]
+  shr E,32
+  lea D,[P+E]
+  mov T,6
+  cmp E,T
+  cmova E,T
+  sub T,E
+  shl T,3
+  mov G,E
+  neg G
+  movq xmm0,F
+  pshuflw xmm0,xmm0,0xff
+  punpcklqdq xmm0,xmm0
+  movq xmm2,H
+  pshuflw xmm2,xmm2,0xff
+  punpcklqdq xmm2,xmm2
+  movq xmm5,T
+  movq xmm3,F
+  psrlq xmm3,xmm5
+  pshuflw xmm3,xmm3,0
+  punpcklqdq xmm3,xmm3
+  movq xmm4,H
+  psrlq xmm4,xmm5
+  pshuflw xmm4,xmm4,0
+  punpcklqdq xmm4,xmm4
+3:
+  lea E,[D+16]
+  cmp E,B
+  ja 4f
+  movdqu xmm1,[D]
+  movdqu xmm5,[D+G]
+  por xmm1,xmm2
+  por xmm5,xmm4
+  pcmpeqw xmm1,xmm0
+  pcmpeqw xmm5,xmm3
+  pand xmm1,xmm5
+  pmovmskb eax,xmm1
+  mov D,E
+  // Keep one bit for each place in A. D is behind the block.
+  and eax,0x5555
+  jz 3b
+31:
+  bsf T,A
+  lea T,[D+T-14]
+  lea E,[A-1]
+  and A,E
+  // The literal ends at T. Compare all saved units if they are in the input.
+8:
+  lea E,[T-8]
+  cmp E,[K]
+  jb 6f
+  mov E,[E]
+  or E,H
+  cmp E,F
+  jne 7f
+6:
+  cmp qword ptr [C+REGEXP_FOLLOW],0
+  je 9f
+  cmp T,B
+  jae 9f
+  rx_unit(e,T)
+  cmp E,128
+  jae 62f
+  bt [C+56],E
+  jc 9f
+7:
+  test A,A
+  jnz 31b
+  jmp 3b
+62:
+  shr E,START_BLOCK
+  bt [C+REGEXP_OTHERS],E
+  jnc 7b
+9:
+  mov r8d,[C+96]
+  sub T,2
+  sub T,E
+  cmp T,P
+  cmova P,T
+  jmp 5f
+4:
+  // Few places are left.
+  xor eax,eax
+41:
+  cmp D,B
+  jae Lregexp_no_start
+  rx_unit(e,D)
+  add D,2
+  shl E,48
+  or E,H
+  xor E,F
+  shr E,48
+  jnz 41b
+  mov T,D
+  jmp 8b
+#endif
+  // The width of the prefix can lead into a character.
+  ld(C,K,16)
+  mask(C,REGEXP_U+REGEXP_V)
+  jz(C,5f)
+  ld(C,K,0)
+  cmp P,C
+  ls 5f
+  ld(C,K,8)
+  cmp P,C
+  hs 5f
+  mov D,P
+  regexp_pair 5f
+  mov P,D
+5:
+Lregexp_start_here:
+  imm(A,1)
+  ret
+Lregexp_no_start:
+  imm(A,0)
+  ret
+
+#ifdef __aarch64__
+// Skip units that are neither in the bitmap at 56 nor in the blocks of G.
+Lregexp_blocks_run:
+  ldr q3,[C,56]
+  fmov d6,G
+  movi v4.16b,1
+  movi v5.16b,7
+1:
+  sub E,B,P
+  cmp E,32
+  lo Lregexp_starts_left
+  ldp q16,q17,[P]
+  uqxtn v0.8b,v16.8h
+  uqxtn2 v0.16b,v17.8h
+  regexp_class_bits
+  // Bits 2 to 4 of the high byte select a bit of the byte at bits 5 to 7.
+  uzp2 v16.16b,v16.16b,v17.16b
+  ushr v17.16b,v16.16b,5
+  ushr v16.16b,v16.16b,2
+  tbl v17.16b,{v6.16b},v17.16b
+  and v16.16b,v16.16b,v5.16b
+  ushl v16.16b,v4.16b,v16.16b
+  cmtst v16.16b,v17.16b,v16.16b
+  // Saturated units above ASCII have the sign bit.
+  cmlt v0.16b,v0.16b,0
+  bsl v0.16b,v16.16b,v1.16b
+  shrn v0.8b,v0.8h,4
+  fmov E,d0
+  cbnz E,2f
+  add P,P,32
+  b 1b
+2:
+  rbit E,E
+  clz E,E
+  lsr E,E,2
+  add P,P,E,lsl 1
+  b Lregexp_starts_left
+#endif
 
 // The attempt is too deep for the native stack. Unwind it and repeat it on
 // a large temporary stack. BP moves too, since check_stack measures from it.
@@ -709,16 +839,19 @@ Lregexp_overflow:
   ld(A,K,8)
   cmp A,0
   eq Lthrow_limit
+  invoke(Lregexp_forget)
   ld(A,S,REGEXP_STACK)
   cmp A,0
   ne Lregexp_limit
   ld(R,K,24)
   ld(A,K,32)
-  mov SP,K
+  // Large capture buffers are not on the stack, so SP must not pass through K.
+  mov B,K
   cmp A,REGEXP_STACK_CAPTURES
   ls 1f
-  mov SP,R
+  mov B,R
 1:
+  mov SP,B
   imm(A,REGEXP_STACK_BYTES)
   system(js_vm_arena)
   cmp A,0
@@ -734,7 +867,7 @@ Lregexp_overflow:
   plus(A,C)
   mov BP,A
   ld(P,K,80)
-  invoke(Lregexp_try)
+  invoke(Lregexp_execute)
   ld(BP,SP,8)
   ld(B,SP,0)
   mov SP,B
@@ -746,6 +879,7 @@ Lregexp_limit:
   invoke(Lregexp_leave_stack)
   jump Lthrow_limit
 Lregexp_stopped:
+  invoke(Lregexp_forget)
   invoke(Lregexp_leave_stack)
   jump Linterrupted
 // Go back to the native stack if the attempt runs on the large one.

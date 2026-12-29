@@ -1,10 +1,14 @@
 // Array patterns over plain arrays. The four registers of the iterator hold
-// what the interpreter would have there: the raw index of the next element,
-// zero, the array and zero for its kind. An exit resumes with this record.
+// what the interpreter would have there: the index of the next element as a
+// number, zero, the array and zero for its kind. An exit resumes with this record.
 
 // In: x24 = iterated value
 Lopt_iter_open:
   cbz x24,Lopt_fail
+  opt_node x0,x24
+  ldrb w0,[x0,NODE_OP]
+  cmp w0,OP_BindRest
+  b.EQ Lopt_pair_open
   ldr x0,[S,ITERATION_CHANGED]
   cbnz x0,Lopt_fail
   bl Lopt_checkpoint
@@ -28,6 +32,13 @@ Lopt_iter_close:
   mov x1,x24
   bl Lopt_raw
   cbnz x10,Lopt_fail
+  bl Lopt_record
+  ldur w1,[x9,-8]
+  cbz w1,Lopt_fail
+  opt_node x1,x1
+  ldrb w1,[x1,NODE_OP]
+  cmp w1,OP_BindRest
+  b.EQ Lopt_pair_close
   // User code may have given the iterator a method to close it.
   bl Lopt_checkpoint
   mov w0,OP_JmpArrays
@@ -39,19 +50,27 @@ Lopt_iter_close:
 // The next element. The end of the array and a hole leave.
 Lopt_bind_next:
   bl Lopt_record
-  ldr w1,[x9]
-  bl Lopt_raw
-  tbz x10,63,1f
-  b Lopt_fail
-1:
-  bl Lopt_checkpoint
-  add x4,x10,1
+  ldr w10,[x9]
+  cbz w10,Lopt_fail
+  opt_node x1,x10
+  ldrb w0,[x1,NODE_OP]
+  cmp w0,SSAOP_CONST
+  b.NE Lopt_fail
+  ldr d0,[x1,NODE_IMM]
+  fmov d1,1.0
+  fadd d1,d0,d1
+  fmov x4,d1
   bl Lopt_new_constant
   mov x24,x0
-  ucvtf d0,x10
-  fmov x4,d0
-  bl Lopt_new_constant
-  mov x2,x0
+  bl Lopt_record
+  ldur w1,[x9,-8]
+  cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldrb w1,[x5,NODE_OP]
+  cmp w1,OP_BindRest
+  b.EQ Lopt_pair_next
+  bl Lopt_checkpoint
+  mov x2,x10
   opt_mark x2,NODE_NUM|NODE_INDEX
   bl Lopt_record
   ldur w1,[x9,-8]

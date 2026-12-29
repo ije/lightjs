@@ -174,6 +174,7 @@ Lopt_private_layout:
 // Object spread or rest of a source with one layout: check it, read the slots
 // and initialize a private object that already has the added names.
 #define COPY_INLINE_FIELDS 16
+#define CHECK_NO_SLOTS 1     // NODE_IMM of an OP_CheckThis
 Lopt_copy_fields:
   cbz x24,Lopt_fail
   ldr x0,[CTX,JIT_TRY]
@@ -201,8 +202,14 @@ Lopt_copy_fields:
   mov x1,x24
   ldr x4,[BCP,2+COPY_SOURCE]
   bl Lopt_unary
-  mov x10,x0
+  // The layout does not have the indexes in slots.
+  str x0,[sp,-16]!
   mov x1,x0
+  mov w0,OP_CheckThis
+  mov x4,CHECK_NO_SLOTS
+  bl Lopt_unary
+  mov x10,x0
+  ldr x1,[sp],16
   ldr x9,[BCP,2+COPY_MASK]
 1:
   cbz x9,2f
@@ -284,11 +291,11 @@ Lopt_inline_new:
   ldur x1,[x10,4]
   cbnz x1,1f
   ldrh w1,[x10,2]
-  cbnz w1,Lopt_invoke
+  cbnz w1,3f
   ldur x1,[x10,12]
   add x2,JS_TAG,ArrayCtor
   cmp x1,x2
-  b.NE Lopt_invoke
+  b.NE 3f
   b 2f
 1:
   ldur x1,[x10,IC_NEW_PLAN]
@@ -303,6 +310,11 @@ Lopt_inline_new:
   cmp w0,OP_NewResult
   b.NE Lopt_invoke
   ret
+3:
+  // A graph with effects can leave at a construction that has not run.
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbz x1,Lopt_mutate
+  b Lopt_invoke
 
 // The baseline learns the final layout and the argument or constant for
 // each field. Guard the plan once before using it throughout this region.
@@ -318,11 +330,11 @@ Lopt_new:
   cbnz x4,6f
   // Array() and new Array() use the same guard on the evaluated callee.
   ldrh w0,[BCP,4]
-  cbnz w0,Lopt_fail
+  cbnz w0,Lopt_unknown_new
   ldur x0,[BCP,14]
   add x1,JS_TAG,ArrayCtor
   cmp x0,x1
-  b.NE Lopt_fail
+  b.NE Lopt_unknown_new
   bl Lopt_checkpoint
   mov w4,ArrayCtor
   b Lopt_native_target
@@ -600,6 +612,39 @@ Lopt_new:
   b.LO 5b
   add BCP,BCP,IC_NEW+2
   b Lopt_next
+
+// The site has no feedback: it has not run, or it calls a built-in. Where
+// other paths avoid it, leave for the interpreter. After many such exits the
+// site makes a call.
+// In: BCP = New
+Lopt_unknown_new:
+  ldr x9,[CTX,OPT_DIAMOND]
+  ldr x0,[CTX,OPT_DEPTH]
+  orr x1,x0,x9
+  cbz x1,Lopt_cold_tail
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbz x1,Lopt_mutate
+  ldr x1,[CTX,OPT_DESC]
+  ldr x2,[x1,FNDESC_CODE]
+  sub x2,BCP,x2
+  mov w3,1
+  bl Ljit_marked_at
+  cbnz w0,Lopt_invoke
+  ldr x0,[CTX,OPT_DEPTH]
+  cbz x9,1f
+  ldr x1,[x9,DIAMOND_DEPTH]
+  cmp x0,x1
+  b.EQ Lopt_untrained_arm
+  cbz x0,Lopt_fail
+1:
+  // The body may have returned already.
+  ldr x1,[CTX,OPT_BRANCH]
+  ldr x2,[CTX,OPT_RECORD]
+  orr x1,x1,x2
+  cbnz x1,Lopt_invoke
+  bl Lopt_shared_result
+  cbz w9,Lopt_invoke
+  b Lopt_leave_inlined
 
 // Inline any other constructor that ends with its only return. The object
 // is real from the start, so an exit inside can show it.

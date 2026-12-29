@@ -96,6 +96,11 @@ Lgen_callee_member:
 // A call lays out the callee's frame header and the arguments in
 // consecutive registers.
 Lgen_call:
+  ld(A,R,AST_D)
+  jz(A,1f)
+  // The code of a direct eval can make closures.
+  invoke(Lgen_reach_cells)
+1:
   // For f()() and f()?.(), the inner call can use the same frame.
   ld(A,R,AST_A)
   ld32(b,A,AST_KIND)

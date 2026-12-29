@@ -1,20 +1,20 @@
-// Use the shortest decimal for omitted precision. For explicit precision,
-// 800 significant digits cover every binary64 value exactly, including
-// subnormals. Round the magnitude once, with ties away from zero.
+// Format a number with explicit digits. The magnitude rounds once, with ties
+// away from zero. Without digits, take the shortest decimal.
 Lfixed_key: .asciz "toFixed"
 Lprecision_key: .asciz "toPrecision"
 Lexponential_key: .asciz "toExponential"
-Lexact_digits: .asciz "%.800e"
 .p2align 3
 Lfixed_limit: .quad 0x444b1ae4d6e2ef50
+
+#include "number_round.inc"
 
 Ldecimal_method:
   entry
   check_stack
-  minus(SP,864)
+  minus(SP,FORMAT_FRAME)
   mov R,SP
-  st(A,R,0)
-  st(C,R,8)
+  st(A,R,FORMAT_VALUE)
+  st(C,R,FORMAT_KIND)
   imm(B,Tag)
   cmp F,0
   eq 1f
@@ -35,10 +35,10 @@ Ldecimal_method:
   invoke(Larray_integer)
   cmp A,100
   ls 2f
-  ld(C,R,8)
+  ld(C,R,FORMAT_KIND)
   cmp C,NumberFixed
   eq Lthrow_digits_fixed
-  ld(B,R,0)
+  ld(B,R,FORMAT_VALUE)
   shlq(B,1)
   imm(C,0xffe0000000000000)
   cmp B,C
@@ -46,8 +46,8 @@ Ldecimal_method:
   jump Lthrow_digits
 2:
   mov E,A
-  ld(C,R,8)
-  ld(A,R,0)
+  ld(C,R,FORMAT_KIND)
+  ld(A,R,FORMAT_VALUE)
 3:
   mov B,A
   shrq(B,63)
@@ -57,7 +57,7 @@ Ldecimal_method:
   ne 3f
   imm(B,0)
 3:
-  st(B,R,24)
+  st(B,R,FORMAT_SIGN)
   imm(B,Inf)
   cmp A,B
   hs Ldecimal_default
@@ -73,42 +73,112 @@ Ldecimal_method:
   cmp A,B
   hs Ldecimal_default
 5:
-  st(E,R,16)
+  st(E,R,FORMAT_DIGITS)
   cmp E,-1
-  ne 6f
+  eq Ldecimal_shortest
+  // Split the number into M * 2^E.
+  mov D,A
+  shrq(D,52)
+  shlq(A,12)
+  shrq(A,12)
+  imm(B,0x10000000000000)
+  jz(D,6f)
+  bits(A,B)
+  minus(D,1)
+6:
+  minus(D,1074)
+  st(A,R,FORMAT_M)
+  st(D,R,FORMAT_E)
+  cmp C,NumberFixed
+  ne 7f
+  // The digits end at the last one of the fraction.
+  st(E,R,FORMAT_POWER)
+  keep(E,E)
+  jz(A,8f)
+  invoke(Ldecimal_digits)
+  take(F,H)
+  plus(F,1)
+  invoke(Ldecimal_pad)
+  mov E,C
+  minus(E,F)
+  jump Ldecimal_layout
+7:
+  // Take one digit in front of the point of an exponential.
+  cmp C,NumberExponential
+  ne 71f
+  plus(E,1)
+71:
+  imm(H,0)
+  keep(E,H)
+  jz(A,8f)
+  // H is floor(log10(2^n)) for the leading bit n, so the leading digit is at
+  // H or one higher.
+#ifdef __aarch64__
+  clz H,A
+#else
+  bsr H,A
+  xor H,63
+#endif
+  plus(D,63)
+  minus(D,H)
+  mov H,D
+  imm32 F,1262611
+  product H,F
+  sarq(H,22)
+72:
+  st(H,SP,8)
+  ld(E,SP,0)
+  minus(E,1)
+  minus(E,H)
+  st(E,R,FORMAT_POWER)
+  invoke(Ldecimal_digits)
+  ld(E,SP,0)
+  ld(H,SP,8)
+  plus(H,1)
+  cmp C,E
+  hi 72b
+  minus(H,1)
+  mov E,H
+  plus(SP,16)
+  jump Ldecimal_layout
+8:
+  // Zero has only zeros.
+  take(F,E)
+  ld(D,R,FORMAT_KIND)
+  cmp D,NumberFixed
+  ne 81f
+  plus(F,1)
+81:
+  imm(E,0)
+  mov B,R
+  plus(B,FORMAT_TEXT_END)
+  imm(C,0)
+  invoke(Ldecimal_pad)
+  jump Ldecimal_layout
+
+// Write zeros in front of the text at B until it has F digits.
+// Out: B = text, C = number of digits
+// Clobbers: A
+Ldecimal_pad:
+  imm(A,48)
+1:
+  cmp C,F
+  hs 2f
+  minus(B,1)
+  put(a,B,0)
+  plus(C,1)
+  jump 1b
+2:
+  ret
+
+// Read the digits and the exponent of the shortest decimal.
+Ldecimal_shortest:
   mov B,A
   mov A,R
-  plus(A,32)
+  plus(A,FORMAT_TEXT)
   invoke(Lwrite_number)
-  jump 7f
-6:
-  st(A,R,32)
-  jump Ldecimal_scaled
-Ldecimal_exact:
-  ld(A,R,32)
-  argfp(A)
-  imm(B,832)
-  addr(C,Lexact_digits)
-#ifdef __aarch64__
-#ifdef __APPLE__
-  keep(A,A)
-#elif defined(_WIN32)
-  mov D,A
-#endif
   mov A,R
-  plus(A,32)
-  system(snprintf)
-#ifdef __APPLE__
-  plus(SP,16)
-#endif
-#else
-  lea rdi,[R+32]
-  mov eax,1
-  call_c ext(snprintf)
-#endif
-7:
-  mov A,R
-  plus(A,32)
+  plus(A,FORMAT_TEXT)
   mov B,A
   imm(C,0)
   imm(D,-1)
@@ -120,11 +190,8 @@ Ldecimal_exact:
   eq 5f
   cmp F,101
   eq 3f
-  mov G,F
-  minus(G,48)
-  cmp G,9
-  ls 2f
-  // snprintf writes the decimal point of the host's locale.
+  cmp F,46
+  ne 2f
   mov D,C
   jump 1b
 2:
@@ -160,7 +227,7 @@ Ldecimal_exact:
   plus(E,D)
   minus(E,1)
   mov A,R
-  plus(A,32)
+  plus(A,FORMAT_TEXT)
 6:
   cmp C,1
   ls 7f
@@ -172,18 +239,7 @@ Ldecimal_exact:
   minus(E,1)
   jump 6b
 7:
-  byte(g,A,0)
-  cmp G,48
-  ne 7f
-  imm(E,0)
-  mov A,R
-  plus(A,32)
-7:
-  ld(D,R,8)
-  ld(F,R,16)
-  cmp F,-1
-  ne 2f
-1:
+  // Drop the zeros at the end. Only zero itself starts with one.
   cmp C,1
   ls 8f
   byte(g,B,-1)
@@ -191,72 +247,14 @@ Ldecimal_exact:
   ne 8f
   minus(B,1)
   minus(C,1)
-  jump 1b
-2:
-  mov C,F
-  cmp D,NumberFixed
-  ne 3f
-  plus(C,E)
-3:
-  cmp D,NumberPrecision
-  eq 4f
-  plus(C,1)
-4:
-  cmp C,0
-  negv Ldecimal_zero
-  mov B,A
-  plus(B,C)
-  byte(g,B,0)
-  cmp G,53
-  lo 7f
-5:
-  cmp B,A
-  eq 6f
-  minus(B,1)
-  byte(g,B,0)
-  plus(G,1)
-  cmp G,58
-  ne 5f
-  imm(G,48)
-  put(g,B,0)
-  jump 5b
-5:
-  put(g,B,0)
-  jump 8f
-6:
-  plus(E,1)
-  imm(G,49)
-  put(g,A,0)
-  cmp D,NumberFixed
-  ne 8f
-  cmp C,0
-  eq 6f
-  mov B,A
-  plus(B,C)
-  imm(G,48)
-  put(g,B,0)
-6:
-  plus(C,1)
-  jump 8f
-7:
-  cmp C,0
-  ne 8f
-Ldecimal_zero:
-  imm(E,0)
-  mov C,F
-  plus(C,1)
-  mov B,A
-  mov G,C
-  imm(H,48)
-1:
-  put(h,B,0)
-  plus(B,1)
-  minus(G,1)
-  cmp G,0
-  ne 1b
-Ldecimal_layout:
+  jump 7b
 8:
-  // A points at C digits. E is the decimal exponent.
+  mov B,A
+// In: B = digits, C = their number, E = decimal exponent of the first,
+//     R = frame
+Ldecimal_layout:
+  mov A,B
+  ld(D,R,FORMAT_KIND)
   imm(F,1)
   cmp D,NumberExponential
   eq 2f
@@ -283,7 +281,7 @@ Ldecimal_layout:
   plus(H,SCRIPT_SIZE)
   cmp B,H
   hi Lthrow_limit
-  ld(H,R,24)
+  ld(H,R,FORMAT_SIGN)
   cmp H,0
   eq 4f
   imm(H,45)
@@ -372,202 +370,14 @@ Ldecimal_layout:
   st(G,S,HEAP)
   jump 1f
 Ldecimal_default:
-  ld(A,R,0)
+  ld(A,R,FORMAT_VALUE)
   invoke(Lformat_number)
 1:
   invoke(Lpool_string)
   imm(B,StrTag)
   bits(A,B)
-  plus(SP,864)
+  plus(SP,FORMAT_FRAME)
   leave
-
-// Scale the value M * 2^-e by a power of ten and round it to an integer.
-// This is exact while the product fits in 128 bits. The other values use
-// the exact digits.
-Ldecimal_scaled:
-  mov D,A
-  shrq(D,52)
-  cmp D,0
-  eq Ldecimal_exact
-  shlq(A,12)
-  shrq(A,12)
-  imm(B,0x10000000000000)
-  bits(A,B)
-  st(A,R,40)
-  st(D,R,48)
-  cmp C,NumberFixed
-  eq 3f
-  // The exponent of two bounds the decimal exponent.
-  cmp C,NumberExponential
-  ne 1f
-  plus(E,1)
-1:
-  cmp E,17
-  hi Ldecimal_exact
-  minus(D,1023)
-  imm(H,1233)
-  product D,H
-#ifdef __aarch64__
-  asr H,D,12
-#else
-  sar D,12
-  mov H,D
-#endif
-  imm(D,1)
-2:
-  keep(E,H)
-  minus(E,1)
-  minus(E,H)
-  invoke(Ldecimal_scale)
-  take(E,H)
-  cmp D,0
-  eq Ldecimal_exact
-  addr(B,Ldecimal_tens)
-  shlq(E,3)
-  plus(B,E)
-  shrq(E,3)
-  ld(C,B,0)
-  ld(B,B,-8)
-  cmp A,B
-  lo Ldecimal_exact
-  cmp A,C
-  lo 4f
-  plus(H,1)
-  jump 2b
-3:
-  imm(H,0)
-  minus(H,E)
-  plus(E,1)
-  keep(E,H)
-  minus(E,1)
-  invoke(Ldecimal_scale)
-  take(E,H)
-  cmp D,0
-  eq Ldecimal_exact
-4:
-  // Write at least E digits before R + 64. H is the exponent of the first
-  // digit, or of the last one for a fixed fraction.
-  mov B,R
-  plus(B,64)
-  imm(F,10)
-  mov G,E
-5:
-  mov E,A
-#ifdef __aarch64__
-  udiv A,A,F
-  msub C,A,F,E
-#else
-  xor edx,edx
-  div F
-#endif
-  plus(C,48)
-  minus(B,1)
-  put(c,B,0)
-  minus(G,1)
-  cmp G,0
-  negv 51f
-  jnz(G,5b)
-51:
-  jnz(A,5b)
-  mov C,R
-  plus(C,64)
-  minus(C,B)
-  mov A,B
-  ld(D,R,8)
-  mov E,H
-  cmp D,NumberFixed
-  ne 6f
-  plus(E,C)
-  minus(E,1)
-6:
-  jump Ldecimal_layout
-
-// In: [R + 40] = significand, [R + 48] = biased exponent, E = power of ten
-// Out: A = rounded product, D = 0 if it is out of range
-// Clobbers: B, C, E, F
-Ldecimal_scale:
-  imm(D,0)
-  addr(B,Ldecimal_tens)
-  cmp E,0
-  negv 3f
-  cmp E,19
-  hi 9f
-  shlq(E,3)
-  plus(B,E)
-  ld(D,R,48)
-  minus(D,1074)
-  imm(E,0)
-  minus(E,D)
-  mov D,E
-  // The shift is E + 1. Keep one more bit to round.
-  cmp D,126
-  hi 8f
-  ld(B,B,0)
-  ld(A,R,40)
-  wide_mul B
-  cmp D,64
-  hs 1f
-  shr_d A
-  mov F,C
-  shr_d F
-  jnz(F,8f)
-  shlq(C,1)
-  xorq(D,63)
-  shl_d C
-  bits(A,C)
-  jump 2f
-1:
-  minus(D,64)
-  mov A,C
-  shr_d A
-2:
-  cmp A,0
-  negv 8f
-  plus(A,1)
-  shrq(A,1)
-  imm(D,1)
-9:
-  ret
-3:
-  // A large number is an integer after its fraction is dropped.
-  ld(D,R,48)
-  cmp D,1085
-  hi 8f
-  ld(A,R,40)
-  minus(D,1075)
-  cmp D,0
-  negv 4f
-  shl_d A
-  jump 5f
-4:
-  mov C,D
-  imm(D,0)
-  minus(D,C)
-  shr_d A
-5:
-  shlq(E,3)
-  minus(B,E)
-  ld(B,B,0)
-  mov C,B
-  shrq(C,1)
-  plus(A,C)
-#ifdef __aarch64__
-  udiv A,A,B
-#else
-  xor edx,edx
-  div B
-#endif
-  imm(D,1)
-  ret
-8:
-  imm(D,0)
-  ret
-.p2align 3
-Ldecimal_tens:
-  .quad 1,10,100,1000,10000,100000,1000000,10000000,100000000,1000000000
-  .quad 10000000000,100000000000,1000000000000,10000000000000
-  .quad 100000000000000,1000000000000000,10000000000000000
-  .quad 100000000000000000,1000000000000000000,10000000000000000000
 
 #include "number_decimal.inc"
 

@@ -305,7 +305,19 @@ Lzip_next:
   keep(E,E)
   st(E,R,ITER_HELPER_INNER+16)
   mov B,E
+  ld(C,R,ITER_HELPER_INNER+8)
+  ld(D,R,ITER_HELPER_ARG)
+  cmp D,2
+  ne 2f
+  // After the end of the first iterator, the others only need to be at theirs.
+  jz(C,2f)
+  invoke(Literator_skip_step)
+  imm(B,1)
+  xorq(B,A)
+  jump 1f
+2:
   invoke(Literation_next)
+1:
   imm(C,0)
   st(C,R,ITER_HELPER_INNER+16)
   take(E,F)

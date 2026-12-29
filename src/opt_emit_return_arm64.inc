@@ -116,7 +116,12 @@ Lopt_back:
   cbnz w12,51f
   bl Lopt_box
   b 7f
+50:
+  bl Lword_source
+  b 7f
 51:
+  cmp w12,REP_BIG
+  b.EQ 50b
   bl Lopt_src
   cmp w1,w12
   b.NE Lopt_fail

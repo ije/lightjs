@@ -1,6 +1,9 @@
 // Turn a GetNamed miss into inline cache feedback.
 
 // The end of the frame of Linterp_get_learn
+#define SITE_DICTS      8    // plain dictionaries before a site stops to learn them
+#define SITE_READ       (1<<16)  // one read of the last dictionary, counted above their number
+#define SITE_READS_BIT  18   // set after four reads
 #define LEARN_GUARDS    112  // of the chain that it builds
 #define LEARN_ACCESSOR  (LEARN_GUARDS+24*IC_CHAIN_GUARDS)
 #define LEARN_FRAME     (LEARN_ACCESSOR+16)
@@ -55,6 +58,7 @@ Linterp_get_accessor:
   cmp x13,x24
   b.HS 1f
   ldr x13,[x10,OBJ_KIND]
+  if_attributes x13,x9,Linterp_own_getter
   cmp x13,Arguments
   b.NE 1f
   ldrh w9,[PC,2]
@@ -62,6 +66,7 @@ Linterp_get_accessor:
   ldr x9,[x11,x9,lsl 3]
   tbnz x9,49,Linterp_arguments_length
 1:
+Linterp_cached_getter:
   ldurh w9,[PC,-2]
   cmp w9,OP_GetNamed
   b.NE 9f
@@ -125,6 +130,8 @@ Linterp_call_getter:
   ldr x13,[x11,24]
   tbz x13,0,8f
   ldr x11,[x11,16]
+// The same with x11 = getter.
+Linterp_call_function:
   add x13,JS_TAG,NativeTypeThrow
   cmp x11,JS_TAG
   ccmp x11,x13,4,NE
@@ -182,6 +189,89 @@ Linterp_call_getter:
   mov x0,B
 8:
   cmp sp,0
+  ret
+
+// The offset of the code of function \fn in the script, for the optimizer.
+// \dst = 0 if it can go or isn't bytecode. Clobbers: flags
+.macro own_accessor_code dst,fn,t1,t2
+  mov \dst,0
+  eor \t1,\fn,FUNCTION_TAG
+  sub \t2,\t1,S
+  cmp \t2,x24
+  b.HS 977f
+  ldr \t1,[\t1,8]
+  ldr \t2,[S,POOL_START]
+  cmp \t1,\t2
+  b.HS 977f
+  ldr \t2,[\t1,ENTRY_PC]
+  adr \dst,Linterp_enter
+  cmp \t2,\dst
+  sub \dst,\t1,S
+  csel \dst,\dst,xzr,EQ
+977:
+.endm
+
+// A GetNamed that caches no accessor of a prototype keeps the kind of the last
+// object, the offset of the getter in it or in its vector, and its code in the
+// place of the epoch.
+// In: x0 = object with attributes, x10 = its address, x13 = its kind,
+//     PC = operands
+// Out: as Linterp_get_accessor
+Linterp_own_getter:
+  ldurh w9,[PC,-2]
+  ldp x11,x12,[PC,8]
+  ldr x14,[PC,24]
+  cmp x11,x13
+  mov w11,OP_GetNamed
+  ccmp w9,w11,0,EQ
+  b.NE 1f
+  cbnz x14,Linterp_cached_getter
+  ldr x11,[x10,OBJ_HEADER]
+  tst x13,1<<OUTLINE_KIND_BIT
+  csel x10,x10,x11,EQ
+  ldr x11,[x10,x12]
+  mov x12,x0
+  b Linterp_call_function
+1:
+  stp x30,x0,[sp,-32]!
+  stp x10,x13,[sp,16]
+  ldrh w9,[PC,2]
+  ldr x11,[K,FRAME_CONSTS]
+  ldr B,[x11,x9,lsl 3]
+  untag_key B
+  mov C,x10
+  bl Lattr_slot
+  ldp x10,x13,[sp,16]
+  ldp x30,x0,[sp],32
+  cbz D,Linterp_cached_getter
+  super_site x9,x11
+  b.EQ 8b
+  ldurh w9,[PC,-2]
+  tbz T,0,3f
+  ldr x11,[D]
+  mov x12,x0
+  cmp w9,OP_GetNamed
+  b.NE Linterp_call_function
+  // The getter of a single object can go.
+  ldr x9,[PC,24]
+  ldr x14,[PC,8]
+  cmp x9,0
+  ccmp x14,ACCESSOR_ONE,4,NE
+  b.NE Linterp_call_function
+  str xzr,[PC,24]
+  tbz x13,OUTLINE_KIND_BIT,2f
+  ldr x10,[x10,OBJ_HEADER]
+2:
+  sub D,D,x10
+  stp x13,D,[PC,8]
+  own_accessor_code x9,x11,x10,x14
+  str w9,[PC,4]
+  b Linterp_call_function
+3:
+  // The shared entries have only ordinary fields.
+  cmp w9,OP_GetNamedMega
+  b.NE 8b
+  ldr x0,[D]
   ret
 
 // In: x0 = arguments object, x10 = its address, PC = operands
@@ -350,8 +440,17 @@ Linterp_get_learn:
   sub x9,x2,S
   cmp x9,x24
   b.HS Linterp_get_learn_function
+  // Slots can gain an index without a change that a guard would see.
+  cmp x1,JS_TAG
+  b.HS 3f
+  ldrb w9,[x1]
+  sub w9,w9,48
+  cmp w9,9
+  b.LS Linterp_get_learn_done
+3:
   ldr x3,[x2,8]
   lsr x9,x3,48
+  fold_attributes x9
   sub x9,x9,SHAPE_KIND
   cmp x9,2
   b.HI Linterp_get_learn_dictionary
@@ -415,7 +514,7 @@ Linterp_get_learn:
   ldr x14,[PC,40]
   cbnz x14,22f
   interp_pool x14,IC_POLY_SIZE,x15,x16,Linterp_get_learn_done
-  str xzr,[x14,IC_POLY_TRIED]
+  stp xzr,xzr,[x14,IC_POLY_TRIED]
   str x14,[PC,40]
 22:
   // The site can be polymorphic for the second time.
@@ -489,7 +588,8 @@ Linterp_get_learn_shape:
   cmp x9,SHAPE_KIND+1
   b.EQ Linterp_get_learn_proto
   bl Lshape_find
-  cbz x3,Linterp_get_learn_proto
+  cbz x3,Linterp_get_learn_attribute
+Linterp_get_learn_own:
   bl Linterp_field_offset
   ldp x13,x14,[sp,64]
   mov w12,OP_GetNamedOwn
@@ -517,6 +617,16 @@ Linterp_get_learn_done:
   ldr x0,[sp,16]
   add sp,sp,LEARN_FRAME
   ret
+// The object has no ordinary field with the name.
+Linterp_get_learn_attribute:
+  ldr x3,[x2,OBJ_KIND]
+  tbz x3,ATTR_KIND_BIT,Linterp_get_learn_proto
+  bl Lattr_find
+  cbz x3,Linterp_get_learn_proto
+  ldr x9,[x3]
+  ldur x9,[x9,ATTR_FLAGS]
+  tbnz x9,0,Linterp_get_learn_done
+  b Linterp_get_learn_own
 Linterp_get_learn_dictionary:
   // An own data property of a dictionary or a function: the cache holds
   // the address of its value while MEMBER_EPOCH stays.
@@ -607,6 +717,9 @@ Linterp_get_learn_dictionary:
     cmp x3,\kind
     b.EQ 34f
   .endr
+  adr x14,Lgenerator_name
+  cmp x3,x14
+  b.EQ 34f
   sub x14,x3,SetCtor
   cmp x14,PromiseCtor-SetCtor
   b.LS 34f
@@ -637,12 +750,59 @@ Linterp_get_learn_dictionary:
   cmp x13,x15
   b.EQ Linterp_get_learn_done
   add x14,x14,16
+  cbz x3,341f
+342:
   ldr x11,[S,MEMBER_EPOCH]
   interp_retire_chain PC
   str w11,[PC,4]
   stp x3,x0,[PC,8]
   str x14,[PC,24]
   mov w12,OP_GetNamedSame
+  sturh w12,[PC,-2]
+  b Linterp_get_learn_done
+341:
+  // A site that keeps reading other plain dictionaries looks up each one. From
+  // the second one, cache a dictionary only after a run of reads, so that a
+  // site with long runs stays direct. An epoch of zero shows every read here.
+  ldurh w12,[PC,-2]
+  ldr x11,[PC,16]
+  ldr w15,[PC,4]
+  cmp w12,OP_GetNamedSame
+  ccmp x11,x0,0,EQ
+  ccmp w15,0,4,EQ
+  b.NE 342b
+  ldr x12,[PC,40]
+  cbnz x12,343f
+  interp_pool x12,IC_POLY_SIZE,x15,x16,Linterp_get_learn_done
+  str xzr,[x12]
+  stp xzr,xzr,[x12,IC_POLY_TRIED]
+  str x12,[PC,40]
+343:
+  ldp w11,w15,[x12,IC_POLY_DICTS]
+  cmp w15,w0
+  b.NE 344f
+  add w11,w11,SITE_READ
+  str w11,[x12,IC_POLY_DICTS]
+  tbz w11,SITE_READS_BIT,Linterp_get_learn_done
+  str xzr,[x12,IC_POLY_DICTS]
+  b 342b
+344:
+  and w11,w11,SITE_READ-1
+  add w11,w11,1
+  cmp w11,SITE_DICTS
+  b.HS 345f
+  stp w11,w0,[x12,IC_POLY_DICTS]
+  cmp w11,2
+  b.LO 342b
+  ldurh w12,[PC,-2]
+  cmp w12,OP_GetNamedSame
+  b.NE Linterp_get_learn_done
+  str wzr,[PC,4]
+  b Linterp_get_learn_done
+345:
+  super_site x15,x16
+  b.EQ 342b
+  mov w12,OP_GetNamedMega
   sturh w12,[PC,-2]
   b Linterp_get_learn_done
 39:
@@ -969,7 +1129,8 @@ Linterp_get_learn_accessor:
   ldurh w14,[PC,-2]
   cmp w14,OP_GetNamed
   b.NE Linterp_get_learn_done
-  stp x12,x13,[sp,LEARN_ACCESSOR]
+  add x10,sp,LEARN_ACCESSOR
+  stp x12,x13,[x10]
   str x16,[sp,88]
   add x16,x16,16
   mov x10,x9
@@ -977,7 +1138,8 @@ Linterp_get_learn_accessor:
   bl Linterp_fill_chain
   ldr w14,[S,MEMBER_EPOCH]
   str w14,[PC,4]
-  ldp x12,x13,[sp,LEARN_ACCESSOR]
+  add x16,sp,LEARN_ACCESSOR
+  ldp x12,x13,[x16]
   ldr x16,[sp,88]
   stp x12,x13,[PC,8]
   str x16,[PC,24]
@@ -999,7 +1161,7 @@ Linterp_get_learn_accessor:
   add x3,x3,24
   add x16,x9,x3
   cmp x11,IC_CHAIN_GUARDS
-  b.HS Linterp_get_learn_done
+  b.HS Linterp_get_long_chain
   ldp x13,x14,[x9]
   str x9,[x10]
   stp x13,x14,[x10,8]
@@ -1007,13 +1169,22 @@ Linterp_get_learn_accessor:
   b Linterp_get_chain_value
 5:
   cmp x11,IC_CHAIN_GUARDS
-  b.HS Linterp_get_learn_done
+  b.HS Linterp_get_long_chain
   ldp x13,x14,[x9]
   str x9,[x10],24
   stp x13,x14,[x10,-16]
   add x11,x11,1
   ldr x9,[x9,PROTO]
   b Linterp_get_chain_next
+Linterp_get_long_chain:
+  // The shared entries of inherited names have no limit.
+  ldr x14,[sp,80]
+  cbnz x14,Linterp_get_learn_done
+  super_site x14,x15
+  b.EQ Linterp_get_learn_done
+  mov w14,OP_GetNamedMega
+  sturh w14,[PC,-2]
+  b Linterp_get_learn_done
 Linterp_get_chain_value:
   ldr x13,[x16]
   add x14,JS_TAG,ArrayHole
@@ -1046,12 +1217,32 @@ Linterp_get_chain_value:
 // In:  x10 = owner or 0, x11 = number of guards at sp+LEARN_GUARDS, x13 = case,
 //      x16 = slot
 // Out: the record at x13+32
-// Clobbers: x9-x15, sp+56, sp+96 and sp+104
+// Clobbers: x9-x15, x17, sp+56, sp+96 and sp+104
 // Preserves: x0-x8 and x16
 Linterp_fill_chain:
   ldr x12,[x13,32]
-  cbnz x12,84f
-  interp_pool x12,IC_CHAIN_SIZE,x14,x15,Linterp_get_learn_done
+  cbz x12,82f
+  ldr x14,[x12,IC_CHAIN_ROOM]
+  cmp x11,x14
+  b.LS 84f
+  // Machine code can still check the version of the short record.
+  mov x15,x16
+  interp_retire_chain x13
+  mov x16,x15
+82:
+  mov x9,IC_CHAIN_SHORT
+  mov x14,IC_CHAIN_MEDIUM
+  cmp x11,x9
+  csel x9,x9,x14,LS
+  mov x14,IC_CHAIN_GUARDS
+  cmp x11,x9
+  csel x9,x9,x14,LS
+  add x12,x9,x9,lsl 1
+  lsl x12,x12,3
+  add x12,x12,IC_CHAIN_HEADER+IC_CHAIN_SLOTS
+  interp_pool x12,x12,x14,x15,Linterp_get_learn_done
+  add x12,x12,IC_CHAIN_HEADER
+  str x9,[x12,IC_CHAIN_ROOM]
   str x12,[x13,32]
 84:
   str x12,[sp,56]

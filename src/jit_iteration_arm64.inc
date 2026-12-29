@@ -44,6 +44,181 @@ Ljit_op_IterClose:
   bl Ljit_iter_call
   ldr x30,[sp],32
   ret
+Ljit_op_ForInOpen:
+  str x30,[sp,-16]!
+  bl Ljit_save
+  mov x2,BCP
+  bl Ljit_throw_pc
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,1
+  bl Ljit_argslot
+  mov w0,0
+  bl Ljit_record
+  adr x2,Lfor_in_open
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  mov x10,4
+  bl Ljit_new_homes
+  jit_epoch
+  ldr x30,[sp],16
+  ret
+// Read the property that the current key of a for-in loop names in the object of
+// that loop. Its layout lists the keys in the order of their slots.
+// In: w0 = register of the receiver, w1 = key from Ljit_key_number, w24 = register
+//     of the result
+// Out: x0 = branch of the code to patch to the end, or zero
+// Clobbers: x1-x11 and flags
+Ljit_read_enumerated:
+  ldr x9,[CTX,JIT_KEYS+8]
+  sub w1,w1,64
+  cmp BCP,x9
+  ccmp w1,31,2,LO
+  b.LS 1f
+  mov x0,0
+  ret
+1:
+  stp x30,x0,[sp,-32]!
+  str x1,[sp,16]
+  bl Ljit_keys_record
+  jit_emit ldp x17,x30,[x16,FORIN_OBJECT]
+  ldr w3,[sp,8]
+  mov w1,0
+  mov w2,17
+  jit_rrr cmp x0,x0
+  jit_emit b.NE .+104
+  jit_emit and x17,x17,0xffffffffffff
+  mov w1,w24
+  mov w2,17
+  mov w3,OBJ_KIND
+  jit_mem ldr x0,[x0]
+  mov w1,0
+  mov w2,w24
+  mov w3,30
+  jit_rrr cmp x0,x0
+  jit_emit b.NE .+88
+  jit_emit ldr x16,[x16,FORIN_CURSOR]
+  jit_ins ldr x0,[x16,-8]
+  orr w0,w0,w24
+  str w0,[J],4
+  jit_ins movk x0,StrTag>>48&65535,lsl 48
+  orr w0,w0,w24
+  str w0,[J],4
+  ldr w3,[sp,16]
+  mov w1,0
+  mov w2,w24
+  jit_rrr cmp x0,x0
+  jit_emit b.NE .+68
+  jit_emit tbnz x30,OUTLINE_KIND_BIT,.+24
+  // The slots and the names of a small layout have the same distance.
+  jit_emit sub x17,x17,x30
+  jit_emit add x17,x17,x16
+  jit_emit and x17,x17,0xffffffffffff
+  jit_ins ldr x0,[x17,OBJ_HEADER-16]
+  orr w0,w0,w24
+  str w0,[J],4
+  str J,[sp,24]
+  jit_emit b .
+  // The size and the end of the list give the index of a key in a vector.
+  jit_emit and x30,x30,0xffffffffffff
+  jit_emit ldr x30,[x30]
+  jit_emit add x30,x30,x16
+  bl Ljit_keys_record
+  jit_emit ldr x16,[x16,FORIN_END]
+  jit_emit sub x30,x30,x16
+  jit_emit ldr x17,[x17,OBJ_HEADER]
+  jit_emit add x17,x17,x30
+  jit_emit sub x17,x17,OBJ_HEADER-8
+  jit_emit b .-44
+  ldr x0,[sp,24]
+  ldr x30,[sp],32
+  ret
+// Emit the address of the record of the innermost for-in loop as x16.
+Ljit_keys_record:
+  ldr x3,[CTX,JIT_KEYS]
+  jit_ins add x16,x21,0
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  ret
+// The next key of an object that still has the layout which lends its keys.
+Ljit_op_ForIn:
+  stp x30,x24,[sp,-32]!
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  mov w0,16
+  bl Ljit_record
+  jit_emit ldr x17,[x16,FORIN_CURSOR]
+  jit_emit ldr x30,[x16,FORIN_END]
+  jit_ins mov x0,x25
+  orr w0,w0,w24
+  str w0,[J],4
+  jit_emit cmp x17,x30
+  str J,[sp,16]
+  jit_emit b.EQ .
+  jit_ins ldp x0,x30,[x16,FORIN_OBJECT]
+  orr w0,w0,w24
+  str w0,[J],4
+  mov w1,w24
+  mov w2,w24
+  mov w3,0
+  jit_rrr and x0,x0,0xffffffffffff
+  mov w1,w24
+  mov w2,w24
+  mov w3,OBJ_KIND
+  jit_mem ldr x0,[x0]
+  jit_ins cmp x30,x0
+  orr w0,w0,w24,lsl 16
+  str w0,[J],4
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_ins ldr x0,[x17],8
+  orr w0,w0,w24
+  str w0,[J],4
+  jit_emit str x17,[x16,FORIN_CURSOR]
+  jit_ins movk x0,StrTag>>48&65535,lsl 48
+  orr w0,w0,w24
+  str w0,[J],4
+  ldr x0,[sp,16]
+  bl Ljit_patch
+  bl Ljit_here
+  str x0,[sp,24]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  mov w0,0
+  bl Ljit_record
+  adr x2,Lfor_in_next
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  jit_rrr mov x0,x0
+  bl Ljit_here
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  jit_epoch
+  jit_ins cmp x0,x25
+  orr w0,w0,w24,lsl 5
+  str w0,[J],4
+  mov w0,0
+  bl Ljit_def_g
+  ldrsh x0,[BCP]
+  mvn x0,x0
+  bl Ljit_homeoff
+  ldrsw x9,[BCP,2]
+  add x9,BCP,x9,lsl 1
+  str x3,[CTX,JIT_KEYS]
+  str x9,[CTX,JIT_KEYS+8]
+  jit_ins b.EQ .
+  mov w9,w0
+  mov w24,OP_ForIn
+  b Ljit_cond_jump
 Ljit_op_BindRest:
   str x30,[sp,-16]!
   bl Ljit_save
@@ -223,6 +398,8 @@ Ljit_op_IterNext:
   mov w2,21
   ldr x3,[sp,16]
   jit_mem ldr x0,[x0]
+  jit_emit fmov d30,x17
+  jit_emit fcvtzu x17,d30
   jit_emit and x16,x16,0xffffffffffff
   jit_emit ldr x30,[x16,ARR_LENGTH]
   jit_emit cmp x17,x30
@@ -234,8 +411,13 @@ Ljit_op_IterNext:
   mov w3,0
   jit_rrr ldr x0,[x30,x17,lsl 3]
   jit_array_value
+  // Adding to the number itself keeps the conversion out of the chain of
+  // dependent steps. x17 only has to differ from zero.
   jit_emit add x17,x17,1
-  mov w1,17
+  jit_emit fmov d31,1.0
+  jit_emit fadd d30,d30,d31
+  jit_emit fmov x16,d30
+  mov w1,16
   mov w2,21
   ldr x3,[sp,16]
   jit_mem str x0,[x0]
@@ -257,32 +439,64 @@ Ljit_op_IterNext:
     and x30,x30,0xffffffffffff
     ldr x17,[x30,ARR_BACKING]
     cbnz x17,1f
-    ldr x17,[x16]
+    ldr d31,[x16]
+    fcvtzu x17,d31
     ldr x30,[x30,ARR_LENGTH]
     cmp x17,x30
     b.LO 1f
     mov x17,0
+    add x0,x25,2
     b .
   1:
+    ldr x17,[x16,8]
+    cmp x17,x28
   output_end
+  ldr w0,[J,-16]
+  orr w0,w0,w24
+  str w0,[J,-16]
+  bl Ljit_here
+  sub x0,x0,12
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  bl Ljit_step_known
+  cbnz w0,2f
+  // The code has never called a next method. Leave if there is one.
+  str J,[sp,16]
+  jit_emit b.HS .
+  b 3f
+2:
+  // The code after this step calls a next method that is a function.
+  jit_emit b.LO .+16
+  mov w1,w24
+  mov w2,0
+  mov w3,17
+  jit_rrr mov x0,x0
+  jit_emit mov x17,0
+  jit_emit b .
   bl Ljit_here
   sub x0,x0,4
   ldr x1,[sp,24]
   bl Ljit_fix
 3:
   bl Ljit_save
-  ldr x3,[sp,16]
+  ldrsh x0,[BCP]
+  mvn x0,x0
+  bl Ljit_homeoff
   jit_ins add x1,x21,0
   orr w0,w0,w3,lsl 10
   str w0,[J],4
+  bl Ljit_step_known
   ldurh w9,[BCP,-2]
-  cmp w9,OP_IterNext
+  cmp w0,0
   adr x2,Literation_next
-  adr x3,Ldestructure_next
+  adr x3,Literation_step
   csel x2,x2,x3,EQ
-  adr x3,Ldestructure_skip
+  cmp w9,OP_BindNext
+  adr x3,Ldestructure_next
+  csel x2,x2,x3,NE
   cmp w9,OP_BindSkip
-  csel x2,x3,x2,EQ
+  adr x3,Ldestructure_skip
+  csel x2,x2,x3,NE
   mov w1,16
   bl Ljit_imm
   jit_emit blr x16
@@ -296,16 +510,67 @@ Ljit_op_IterNext:
   ldr x1,[sp,24]
   bl Ljit_fix
   jit_emit b .
+  ldurh w9,[BCP,-2]
+  cmp w9,OP_IterNext
+  b.NE 4f
+  bl Ljit_step_known
+  cbnz w0,4f
+  ldr x0,[sp,16]
+  bl Ljit_patch
+  bl Ljit_exit_body
+4:
   bl Ljit_cold_end
   jit_epoch
   mov w0,0
   bl Ljit_def_g
   ldurh w24,[BCP,-2]
   jit_ins cbz x17,.
-  mov w9,w0
   cmp w24,OP_IterNext
-  b.EQ Ljit_cond_jump
+  b.EQ 5f
   ldp x30,x24,[sp],32
+  ret
+5:
+  str x0,[sp,16]
+  bl Ljit_step_known
+  ldr x9,[sp,16]
+  cbz w0,51f
+  // An array step keeps the registers that the call of a next method spills.
+  add x0,BCP,STEP_JUMP-2
+  bl Ljit_jump_target
+  ldr x1,[CTX,JIT_TARGETS]
+  add x1,x1,x0,lsl 2
+  ldr x1,[x1]
+  ldr x0,[x1,JIT_MARK_FLAGS]
+  orr x0,x0,1<<JIT_MARK_FIRST_BIT
+  str x0,[x1,JIT_MARK_FLAGS]
+  ldr x9,[sp,16]
+  b Ljit_cond_jump
+51:
+  // Skip the code that calls a next method.
+  add x9,BCP,STEP_JUMP-2
+  ldrsw x10,[x9],4
+  add x10,x9,x10,lsl 1
+  sub x9,x9,STEP_END-STEP_JUMP
+  adr x11,Lop_length
+  mov x13,0
+6:
+  ldrh w12,[x9],2
+  ldrb w12,[x11,x12]
+  add x9,x9,x12
+  add x13,x13,1
+  cmp x9,x10
+  b.LO 6b
+  str x13,[CTX,JIT_SKIP]
+  ldr x9,[sp,16]
+  add x0,BCP,STEP_END-2
+  b Ljit_cond_jump_at
+
+// Out: w0 = 1 if the code after this IterNext has called a next method
+// Clobbers: x1-x3
+Ljit_step_known:
+  ldr x1,[BCP,STEP_CALL-2]
+  cbz x1,Ljit_nospec
+  mov w0,1
   ret
 Ljit_op_AsyncValue:
   stp x30,x24,[sp,-32]!

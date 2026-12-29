@@ -526,6 +526,9 @@ Lproxy_keys:
   ld(B,A,OBJ_KIND)
   cmp B,0
   ne Lproxy_keys_exotic
+  object_slots B,A,11f
+  jump Lproxy_keys_exotic
+11:
   ld(E,A,NONEXT)
   mask(E,1)
   ld(D,A,0)

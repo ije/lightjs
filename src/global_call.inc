@@ -10,6 +10,23 @@ Lglobal_call:
   minus(C,NativeRef)
   jump Lnative_argument
 1:
+  cmp C,BigIntN
+  eq Lbigint_bits
+  cmp C,BigUintN
+  eq Lbigint_bits
+  cmp C,NativeRef+Keys
+  ne 1f
+  minus(C,NativeRef)
+  jz(F,Lnative_argument)
+  ld(A,D,-16)
+  keep(C,D)
+  keep(F,G)
+  invoke(Lkey_list)
+  take(F,G)
+  take(C,D)
+  eq Ldispatch_done
+  jump Lnative_argument
+1:
   cmp C,WasmModule
   lo 1f
   cmp C,WasmExports
@@ -43,10 +60,6 @@ Lglobal_call:
   eq Lmath_half
   cmp C,MathSum
   eq Lmath_sum
-  cmp C,BigIntN
-  eq Lbigint_bits
-  cmp C,BigUintN
-  eq Lbigint_bits
   cmp C,NativeRef+ShadowCtor
   eq Lthrow_needs_new
   cmp C,ShadowEvaluate

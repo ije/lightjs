@@ -40,9 +40,16 @@ Lproxy_create:
 2:
   keep(A,B)
   keep(D,D)
+  invoke(Lis_ctor)
+  imm(D,1)
+  eq 3f
+  imm(D,0)
+3:
+  st(D,SP,8)
   imm(B,64)
   invoke(Lallocate_object)
   take(A,D)
+  st(D,C,PROXY_CTOR)
   take(E,F)
   addr(B,Lproxy_marker)
   st(B,C,8)

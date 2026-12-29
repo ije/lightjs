@@ -370,6 +370,7 @@ Linterp_init_slot:
 1:
   bl Lscan_linear
   cbz x3,3f
+  bl Lnote_property
   ldr x5,[x3,24]
   bic x5,x5,WRITABLE+ENUMERABLE+CONFIG
   cbnz x5,2f
@@ -471,8 +472,9 @@ Linterp_validate_this:
   stp x0,x15,[x17,16]
   b Linterp_new_shape
 22:
-  // Inherited inline fields are writable. Check dictionaries for setters
-  // and other descriptors that would prevent an ordinary field addition.
+  // Inherited inline fields of an extensible object are writable. Check
+  // dictionaries for setters and other descriptors that would prevent an
+  // ordinary field addition.
   ldr x1,[x9,48]
   cmp x14,x1
   b.NE Linterp_new_fallback
@@ -484,6 +486,8 @@ Linterp_validate_this:
   b.NE Linterp_new_fallback
   ldr x3,[x2]
   cbnz x3,Linterp_new_fallback
+  ldr x3,[x2,NONEXT]
+  tbnz x3,0,Linterp_new_fallback
 21:
   // The chain has to end in Object.prototype after a few dictionaries.
   mov x1,PLAN_CHAIN
@@ -529,6 +533,7 @@ Linterp_validate_this:
   bic x4,x4,ENUMERABLE+CONFIG
   cmp x4,WRITABLE
   b.NE 7f
+  bl Lnote_property
 601:
   subs x16,x16,8
   b.NE 6b
@@ -565,6 +570,7 @@ Linterp_validate_this:
   add x2,S,FUNCTION_PROTO
   bl Lscan_linear
   cbz x3,7f
+  bl Lnote_property
   ldp x4,x5,[x3,16]
   add x6,JS_TAG,NativeApply
   bic x5,x5,WRITABLE+ENUMERABLE+CONFIG

@@ -34,7 +34,7 @@ Lopt_view_method:
   cinc w10,w10,NE
 1:
   add w13,w13,1
-  orr x10,x13,x10,lsl 32
+  orr x10,x13,x10,lsl AT_ORDER
   stp x9,x10,[sp,-32]!
   str x14,[sp,16]
   bl Lopt_checkpoint
@@ -66,6 +66,33 @@ Lopt_view_method:
   bl Lopt_new_constant
   b Lopt_result
 
+// In: w4 = native id of a call without arguments
+Lopt_date_method:
+  jit_is_date w4,w9
+  mov w9,NativeRef+DateSetTime
+  ccmp w4,w9,4,EQ
+  b.EQ 9f
+  bl Lopt_marked
+  cbnz w0,Lopt_invoke
+  str x4,[sp,-16]!
+  bl Lopt_checkpoint
+  ldrsh x9,[BCP,2]
+  neg x9,x9
+  add x9,STA,x9,lsl 2
+  ldr x4,[sp]
+  ldur w1,[x9,-12]
+  cbz w1,Lopt_fail
+  mov w0,SSAOP_BUILTIN
+  bl Lopt_unary
+  ldr x4,[sp],16
+  ldur w2,[x9,-8]
+  cbz w2,Lopt_fail
+  mov w1,0
+  b Lopt_new_lookup
+9:
+  mov w8,0
+  jit_native w4,w8,w9,Lopt_native_target,Lopt_invoke
+
 // In: w4 = native id of a call with one argument
 Lopt_lookup:
   str x4,[sp,-16]!
@@ -84,6 +111,7 @@ Lopt_lookup:
   cbz w2,Lopt_fail
   cmp w4,NativeRef+ArrayIs
   csel w1,w1,wzr,NE
+Lopt_new_lookup:
   mov w3,0
   mov w0,SSAOP_LOOKUP
   bl Lopt_node

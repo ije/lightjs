@@ -1,5 +1,10 @@
 // Signs, currencies, units and grouping.
 
+// Flags of Lintl_affix
+#define AFFIX_PLUS 2     // replace a minus with a plus
+#define AFFIX_COMPACT 4  // other text than spaces is of a compact number
+#define AFFIX_SIGN 8     // end after the sign
+
 Lintl_pattern:
   invoke(Lintl_start)
   ld(H,R,64)
@@ -148,8 +153,42 @@ Lintl_prefix:
   addr(B,Lintl_number_patterns)
   plus(A,B)
   mov D,G
+  // A compact text has the place of a currency, but no sign.
+  ld(C,R,144)
+  jz(C,3f)
+  ld(C,R,0)
+  cmp C,112
+  eq 3f
+  addr(B,Lintl_empty)
+  st(B,R,40)
+  jz(G,4f)
+  ld(A,H,480)
+  ld16(a,A,10)
+  addr(B,Lintl_number_patterns)
+  plus(A,B)
+  plus(D,AFFIX_SIGN)
+  invoke(Lintl_affix)
+  jump 4f
+3:
   invoke(Lintl_affix)
   st(A,R,40)
+4:
+  ld(C,R,56)
+  jnz(C,5f)
+  invoke(Lintl_compact_form)
+  ld(A,R,144)
+  jz(A,5f)
+  imm(D,AFFIX_COMPACT)
+  invoke(Lintl_affix)
+  st(A,R,144)
+  // The text for exactly one can be without the number.
+  byte(c,A,-1)
+  cmp C,35
+  eq 5f
+  minus(A,1)
+  st(A,R,144)
+  jump Lintl_style_suffix
+5:
   ld(C,R,56)
   cmp C,0
   eq Lintl_integral
@@ -202,40 +241,10 @@ Lintl_integral:
   addr(B,Lintl_fraction)
   invoke(Lintl_fragment)
 Lintl_suffix:
-  ld(G,R,144)
-  cmp G,0
-  eq 1f
-  byte(a,G,0)
-  cmp A,32
-  ne 2f
-  plus(G,1)
-  addr(A,Lintl_space)
-  jump 3f
-2:
-  cmp A,194
-  ne 2f
-  plus(G,2)
-  addr(A,Lintl_nbsp)
-  jump 3f
-2:
-  cmp A,226
-  ne 4f
-  plus(G,3)
-  addr(A,Lintl_narrow_space)
-3:
-  invoke(Lintl_separator)
-4:
-  mov E,G
-2:
-  byte(a,E,0)
-  cmp A,32
-  lo 3f
-  plus(E,1)
-  jump 2b
-3:
-  mov A,G
-  addr(B,Lintl_compact_type)
-  invoke(Lintl_fragment)
+  ld(A,R,144)
+  jz(A,1f)
+  imm(D,AFFIX_COMPACT)
+  invoke(Lintl_affix)
   jump Lintl_style_suffix
 1:
   ld(A,R,136)
@@ -292,9 +301,28 @@ Lintl_style_suffix:
   invoke(Lintl_unit_output)
   jump Lintl_finish
 
+// Find a separator of the locale.
+// In: R = frame of a number. Lintl_group_symbol: B = 1
+// Out: A = raw text. Clobbers: B, C
 Lintl_decimal_symbol:
-  ld(B,R,64)
-  ld(B,B,480)
+  imm(B,0)
+Lintl_group_symbol:
+  ld(C,R,0)
+  cmp C,117
+  ne 2f
+  // The kind of a number with the name of a currency is that of a unit.
+  ld(C,R,64)
+  ld(C,C,INTL_style)
+  untag C
+  byte(c,C,0)
+2:
+  cmp C,99
+  ne 1f
+  plus(B,NUMBER_RECORD_MONEY)
+1:
+  ld(C,R,64)
+  ld(C,C,480)
+  plus(B,C)
   byte(b,B,0)
   addr(A,Lintl_number_separators)
   plus(A,B)
@@ -314,8 +342,27 @@ Lintl_group_digits:
   cmp A,D
   lo 3f
   ld(B,R,64)
+  // Compact numbers have the groups of plain ones.
+  ld(C,B,INTL_notation)
+  untag C
+  byte(c,C,0)
   ld(B,B,480)
+  cmp C,99
+  eq 4f
+  ld(C,R,0)
+  cmp C,112
+  eq 5f
+  cmp C,99
+  eq 6f
+4:
   byte(b,B,3)
+  jump 7f
+5:
+  byte(b,B,NUMBER_RECORD_PERCENT)
+  jump 7f
+6:
+  byte(b,B,NUMBER_RECORD_PRICE)
+7:
   minus(A,3)
   cmp B,2
   eq 1f
@@ -336,11 +383,8 @@ Lintl_group_digits:
   mov E,G
   addr(B,Lintl_integer)
   invoke(Lintl_fragment)
-  ld(B,R,64)
-  ld(B,B,480)
-  byte(b,B,1)
-  addr(A,Lintl_number_separators)
-  plus(A,B)
+  imm(B,1)
+  invoke(Lintl_group_symbol)
   addr(B,Lintl_group)
   invoke(Lintl_emit)
   ld(C,SP,0)
@@ -357,8 +401,8 @@ Lintl_group_digits:
   take(G,H)
   leave
 
-// Emit a pattern of Lintl_number_patterns up to its number or end.
-// In: A = pattern, D = 2 to replace a minus with a plus
+// Emit a pattern of a number up to the number or its end.
+// In: A = pattern, D = AFFIX_* flags or 1 for a minus
 // Out: A = rest of the pattern
 // Clobbers: B, C, D, E, F, T
 // Preserves: G, H, P, K, J, S, R
@@ -369,13 +413,16 @@ Lintl_affix:
   mov G,A
 Lintl_affix_next:
   byte(c,G,0)
-  cmp C,0
-  eq 5f
   plus(G,1)
+  cmp C,32
+  lo 5f
   cmp C,35
   eq 5f
   cmp C,36
   eq Lintl_affix_money
+  ld(D,SP,0)
+  mask(D,AFFIX_COMPACT)
+  jnz(D,Lintl_affix_compact)
   addr(B,Lintl_percent)
   addr(A,Lintl_pct)
   cmp C,37
@@ -384,9 +431,9 @@ Lintl_affix_next:
   cmp C,38
   eq 4f
   ld(D,SP,0)
-  cmp D,2
+  mask(D,AFFIX_PLUS)
   addr(B,Lintl_minus)
-  ne 1f
+  jz(D,1f)
   addr(B,Lintl_plus)
 1:
   addr(A,Lintl_negative)
@@ -417,9 +464,14 @@ Lintl_affix_next:
   invoke(Lintl_fragment)
   jump Lintl_affix_next
 3:
-  cmp D,2
-  ne 4f
+  jz(D,3f)
   addr(A,Lintl_positive)
+3:
+  invoke(Lintl_emit)
+  ld(D,SP,0)
+  mask(D,AFFIX_SIGN)
+  jnz(D,5f)
+  jump Lintl_affix_next
 4:
   invoke(Lintl_emit)
   jump Lintl_affix_next
@@ -429,7 +481,75 @@ Lintl_affix_next:
   take(G,H)
   leave
 
-// A letter next to the number needs a space.
+// Text of a compact number, or the spaces and direction marks around it. G is after
+// its first byte.
+Lintl_affix_compact:
+  minus(G,1)
+  mov E,G
+1:
+  mov A,E
+  invoke(Lintl_unit_space)
+  jnz(C,2f)
+  invoke(Lintl_direction_mark)
+  jz(C,3f)
+2:
+  plus(E,C)
+  jump 1b
+3:
+  cmp E,G
+  addr(B,Lintl_literal)
+  ne 7f
+4:
+  // A space only ends the text at the end of the pattern or before a mark.
+  plus(E,1)
+  mov A,E
+  invoke(Lintl_affix_ends)
+  jnz(C,6f)
+  invoke(Lintl_unit_space)
+  jz(C,4b)
+  plus(A,C)
+  invoke(Lintl_affix_ends)
+  jz(C,4b)
+6:
+  addr(B,Lintl_compact_type)
+7:
+  mov A,G
+  mov G,E
+  invoke(Lintl_fragment)
+  jump Lintl_affix_next
+
+// In: A = place in a compact text. Out: C = 0 unless the text ends there
+// Clobbers: B
+Lintl_affix_ends:
+  byte(b,A,0)
+  imm(C,1)
+  cmp B,32
+  lo 1f
+  cmp B,35
+  eq 1f
+  cmp B,36
+  ne Lintl_direction_mark
+1:
+  ret
+
+// In: A = text. Out: C = bytes of the direction mark that it starts with, or 0
+// Clobbers: B
+Lintl_direction_mark:
+  // U+200E and U+200F
+  ld16(b,A,0)
+  imm(C,0x80e2)
+  cmp B,C
+  imm(C,0)
+  ne 1f
+  byte(b,A,2)
+  shrq(B,1)
+  cmp B,0x8e/2
+  ne 1f
+  imm(C,3)
+1:
+  ret
+
+// A letter or dot next to the number needs a space.
 Lintl_affix_money:
   ld(A,R,64)
   ld(A,A,504)
@@ -437,11 +557,8 @@ Lintl_affix_money:
   byte(c,G,-2)
   cmp C,35
   ne 1f
-  byte(c,H,0)
-  bits(C,32)
-  minus(C,97)
-  cmp C,25
-  hi 1f
+  invoke(Lintl_money_letter)
+  jz(B,1f)
   addr(A,Lintl_nbsp)
   invoke(Lintl_separator)
 1:
@@ -451,16 +568,55 @@ Lintl_affix_money:
   byte(c,G,0)
   cmp C,35
   ne Lintl_affix_next
+  mov A,H
 2:
   byte(c,H,0)
   plus(H,1)
-  cmp C,0
-  ne 2b
-  byte(c,H,-2)
-  bits(C,32)
-  minus(C,97)
-  cmp C,25
-  hi Lintl_affix_next
+  jz(C,3f)
+  // Remember the start of the last character.
+  mask(C,192)
+  cmp C,128
+  eq 2b
+  mov A,H
+  minus(A,1)
+  jump 2b
+3:
+  invoke(Lintl_money_letter)
+  jz(B,Lintl_affix_next)
   addr(A,Lintl_nbsp)
   invoke(Lintl_separator)
   jump Lintl_affix_next
+
+// The characters of hanidec are no digits and need no space.
+// In: A = raw text, R = frame of a number
+// Out: B is not 0 if the text starts with a letter or dot that needs a space
+// Clobbers: A, C, D, E, F, T
+// Preserves: G, H, P, K, J, S, R
+Lintl_money_letter:
+  imm(B,0)
+  ld(C,R,64)
+  ld(C,C,INTL_numberingSystem)
+  untag C
+  ld16(c,C,0)
+  imm(D,0x6168)  // "ha"
+  cmp C,D
+  eq 2f
+  entry
+  keep(G,H)
+  invoke(Lcollate_decode)
+  imm(B,2)
+  mov A,C
+  cmp C,46
+  eq 1f
+  bits(C,32)
+  minus(C,97)
+  cmp C,25
+  ls 1f
+  // The table of identifiers starts behind ASCII.
+  invoke(Lidentifier_class)
+  mask(B,2)
+1:
+  take(G,H)
+  leave
+2:
+  ret

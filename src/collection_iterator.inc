@@ -4,31 +4,43 @@ Lcollection_self:
   tag_object A,B
   jump Ldispatch_done
 
+// The time depends on the live entries alone. A table with many more buckets
+// is dropped and the next insertion starts a small one.
 Lcollection_clear:
+  ld(G,B,COLLECTION_MASK)
+  jz(G,3f)
+  ld(F,B,COLLECTION_SIZE)
+  shlq(F,2)
   imm(E,0)
   st(E,B,COLLECTION_SIZE)
-  ld(F,B,COLLECTION_MASK)
-  cmp F,0
-  eq 3f
   ld(D,B,COLLECTION_TABLE)
+  cmp G,F
+  ls 1f
+  st(E,B,COLLECTION_MASK)
+  st(E,B,COLLECTION_TABLE)
+  jump 2f
 1:
   st(E,D,0)
   plus(D,8)
-  minus(F,1)
-  cmp F,-1
+  minus(G,1)
+  cmp G,-1
   ne 1b
+2:
   literal Tag+ArrayHole
   ld(D,B,COLLECTION_HEAD)
   st(E,B,COLLECTION_HEAD)
   plus(B,COLLECTION_HEAD)
   st(B,B,COLLECTION_TAIL-COLLECTION_HEAD)
-2:
-  cmp D,0
-  eq 3f
+  // An iterator may keep an entry. Drop its links to the others.
+1:
+  jz(D,3f)
   st(A,D,COLLECTION_KEY)
   st(B,D,COLLECTION_PREV)
-  ld(D,D,COLLECTION_NEXT)
-  jump 2b
+  st(E,D,COLLECTION_CHAIN)
+  ld(F,D,COLLECTION_NEXT)
+  st(E,D,COLLECTION_NEXT)
+  mov D,F
+  jump 1b
 3:
   imm(A,Tag)
   jump Ldispatch_done

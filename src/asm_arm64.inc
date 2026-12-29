@@ -137,7 +137,33 @@
   fcvtzs \r,d0
 .endm
 #define invoke(l) bl l
-#define system(l) bl ext(l)
+#ifdef __linux__
+// place_engine in host.c can run a copy of the text from js_NAME_start to js_NAME_end
+// elsewhere. The copy needs the branches to C, which host_branch lists.
+.macro host_branch op,target
+.Lhost_branch\@:
+  \op \target
+.pushsection .text,3
+  .long .Lhost_branch\@-.
+.popsection
+.endm
+.macro image_end name
+.pushsection .text,2
+.p2align 2
+wasm_entry js_\name\()_branches
+.popsection
+.pushsection .text,4
+wasm_entry js_\name\()_end
+.popsection
+.endm
+#else
+.macro host_branch op,target
+  \op \target
+.endm
+.macro image_end name
+.endm
+#endif
+#define system(l) host_branch bl,ext(l)
 #define indirect(r) blr r
 #define goto(r) br r
 #define jump b

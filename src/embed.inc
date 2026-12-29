@@ -1,5 +1,20 @@
 // Entries from C on the engine stack. embed.c owns the policy.
 
+// Texts that C code passes as values
+.macro engine_text name,text
+wasm_entry js_text_\name
+  .asciz "\text"
+.endm
+engine_text empty,""
+engine_text eval,"eval"
+engine_text field_initializer,"<instance_members_initializer>"
+engine_text not_function,"not a function"
+engine_text rejection,"__ljsUnhandledRejection"
+engine_text stack,"stack"
+engine_text static_initializer,"<static_initializer>"
+engine_text uncaught,"uncaught exception"
+.p2align 4
+
 // In: T = saved host registers, BP = new stack, S = script
 // Out: SP = entry frame, BP = base of the outermost entry on this stack
 // Clobbers: C, D, E, F

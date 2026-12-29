@@ -1,5 +1,6 @@
 // Evaluate A for its effect. A postfix update needs no old value.
 Lgen_effect:
+  st(A,S,GEN_EFFECT)
   ld32(b,A,AST_KIND)
   cmp B,AST_ASSIGN
   ne Lgen_effect_update
@@ -760,11 +761,8 @@ Lgen_expr_class:
   cmp B,AST_LOCAL_FN
   ne 1f
   ld(A,R,AST_A)
-  ld(A,A,FUNC_DESC)
   imm(B,OP_LocalClosure)
-  st16(b,J,0)
-  st(A,J,2)
-  plus(J,10)
+  invoke(Lgen_closure_op)
   leave
 1:
 #endif
@@ -777,7 +775,6 @@ Lgen_expr_class:
   gen_position
   st32(c,A,FUNC_CREATED)
 11:
-  ld(A,A,FUNC_DESC)
   invoke(Lgen_closure)
   leave
 Lgen_expr_regexp:

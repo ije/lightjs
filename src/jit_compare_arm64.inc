@@ -209,7 +209,7 @@ Ljit_generic_binary:
   cmp w9,OP_Add
   mov w10,OP_AddAny
   ccmp w9,w10,4,NE
-  b.NE Ljit_binary_slow
+  b.NE Ljit_bigint_binary
   // For s += a + b, append two Latin-1 cells without a temporary.
   // A miss executes both operators in order with the original prefix.
   ldr x0,[CTX,JIT_END]
@@ -415,6 +415,7 @@ Ljit_binary_check_add:
   bl Ljit_base
 Ljit_binary_slow:
   bl Ljit_save
+Ljit_binary_saved:
   ldrsh x0,[BCP]
   jit_idx x0
   mov w1,1

@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { setFlagsFromString } from 'node:v8'
 import vm from 'node:vm'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 
@@ -18,7 +19,8 @@ const REDUCE_TIME = 15000 // ms
 // Print any value without text that depends on the engine.
 const prelude = `const show = (print => {
   const text = (v, d) => {
-    if (typeof v === 'string') return JSON.stringify(v)
+    // The engine keeps 1 MiB of output.
+    if (typeof v === 'string') return v.length < 20000 ? JSON.stringify(v) : JSON.stringify(v.slice(0, 2000) + v.slice(-2000)) + v.length
     if (typeof v === 'bigint') return v + 'n'
     if (typeof v === 'function') return 'function'
     if (v === null || typeof v !== 'object') return Object.is(v, -0) ? '-0' : String(v)
@@ -206,5 +208,7 @@ async function main() {
   process.exitCode = failed || !programs ? 1 : 0
 }
 
+// Maglev in V8 14 gives a hot loop with codePointAt and at() another result in some runs.
+setFlagsFromString('--no-maglev')
 if (isMainThread) await main()
 else await work(workerData)

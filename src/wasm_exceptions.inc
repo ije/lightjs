@@ -259,6 +259,7 @@ Lmake_exception:
   plus(D,B)
   plus(B,71)
   mask(B,-16)
+  imm(C,0)
   invoke(Lgc_allocate)
   ld(B,S,VmException)
   st(B,A,-GcWrapper)

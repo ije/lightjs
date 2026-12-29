@@ -3,7 +3,7 @@
 const keys = ["'m'", "'k'", "'x'", "'y'", "'0'", "'toString'", "'constructor'", 'A', 'A', 'B']
 
 export default function (r) {
-  const depth = 1 + r.int(9)
+  const depth = r.chance(0.2) ? 10 + r.int(14) : 1 + r.int(9)
   const value = () => r.pick(['1', '2.5', '"s"', 'undefined', 'null', '() => 4', '[1]'])
   const object = () => `o[${r.int(depth + 1)}]`
   const key = () => r.pick(keys)
@@ -32,13 +32,16 @@ ${r.times(depth, i => make === 'create' ? `o.push(Object.create(o[${i}]));` : `o
     () => `if (typeof x.m === 'function') r += x.m();`,
     () => `x.${r.pick(['x', 'y', 'k'])} = i;`,
     () => `r += ${key()} in x;`,
+    () => `r += ${r.pick(["'none'", key()])} in ${r.pick(['o[i % o.length]', 'p.x', 'o[0]'])};`,
+    () => `{ const f = {${r.pick(['x: i', 'x: i, z: 2', '__proto__: x, w: i', ''])}}; r += f.${r.pick(['none', 'm', 'y', 'w0'])} === undefined ? 1 : typeof f.x; if (i === ${r.pick([200, 1e9])}) keep = f; }`,
     () => `r += Object.hasOwn(x, ${key()});`,
     () => `r += x.hasOwnProperty(${key()});`,
     () => `r += typeof x[${key()}];`,
     () => `x[${r.pick(['A', 'B'])}] = i;`))
   return `const o = [], A = Symbol('a'), B = Symbol.iterator;
 ${chain}
-function hot(x) { let r = ''; for (let i = 0; i < ${r.pick([5, 300])}; i++) {
+let keep;
+function hot(x) { let r = ''; const p = {x}; for (let i = 0; i < ${r.pick([5, 300])}; i++) {
 r = '';
 ${body.join('\n')}
 } return r }

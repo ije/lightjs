@@ -1,6 +1,7 @@
 #include "win32.h"
 #include "intl.h"
 #include "../src/engine.h"
+#include "../src/embed.h"
 #include "../src/threads.h"
 #include <limits.h>
 #include <stdio.h>
@@ -75,7 +76,7 @@ ENGINE_ABI void js_agent_leave(ljs_script *s) {
 
 static void *worker(void *arg) {
   struct agent *a = arg;
-  js_run(a->script, NULL);
+  PLACED(js_run)(a->script, NULL);
   js_agent_leave(a->script);
   return NULL;
 }

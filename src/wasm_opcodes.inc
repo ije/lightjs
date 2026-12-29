@@ -37,6 +37,7 @@
 #define OpF64Const 0x44
 #define OpI32Eqz 0x45
 #define OpI64Eqz 0x50
+#define OpI64Eq 0x51
 #define OpI64GeU 0x5a
 #define OpI32Clz 0x67
 #define OpI64Rotr 0x8a

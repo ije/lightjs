@@ -25,6 +25,10 @@
 Lflow_is_native:
   mov T,Tag
   sub C,T
+  .irp id,BigIntN,BigUintN,NativeRef+Big,NativeRef+ToNumber
+    cmp C,\id
+    je 9f
+  .endr
   cmp C,ID_CHAR_CODE
   je 9f
   cmp C,NativeRef+Imul
@@ -34,6 +38,8 @@ Lflow_is_native:
   cmp C,ID_POP
   je 9f
   call Lflow_is_each
+  je 9f
+  call Lflow_is_date
   je 9f
   lea A,[C-CollectionMethods]
   cmp A,SETS_END-CollectionMethods
@@ -210,8 +216,15 @@ Lflow_native:
   je Lflow_push_pop
   cmp H,ID_POP
   je Lflow_push_pop
+  call Lflow_is_date
+  je Lflow_date
+  mov A,[R+FT_H]
   test A,A
   jz Lflow_op_generic
+  .irp id,BigIntN,BigUintN,NativeRef+Big,NativeRef+ToNumber
+    cmp H,\id
+    je Lflow_big_native
+  .endr
   cmp H,ID_CHAR_CODE
   je Lflow_char_code
   cmp H,NativeRef
@@ -314,15 +327,41 @@ Lflow_math_two:
   call Lflow_number
   mov F,A
   cmp H,NativeRef+Imul
-  je 1f
+  je 3f
   flow_reg FX_MOVAPD,0,E
   flow_reg FX_MOVAPD,14,F
+  // Numbers that are equal or not ordered need the runtime.
+  flow_emit
+    ucomisd xmm0,xmm14
+    je 1f
+1:
+  flow_done
+  mov G,J
+  // minsd or maxsd xmm0,xmm14
+  mov dword ptr [J],0x5d0f41f2
+  lea A,[H-NativeRef-Min]
+  add A,A
+  add [J+3],al
+  mov byte ptr [J+4],0xc6
+  add J,5
+  flow_emit
+    movq D,xmm0
+    jmp 1f
+1:
+  flow_done
+  mov A,J
+  sub A,G
+  mov [G-1],al
+  mov G,J
   lea C,[H-NativeRef-Min]
   mov A,RG_C
   call Lflow_const32
   flow_call Lflow_run_extreme
+  mov A,J
+  sub A,G
+  mov [G-1],al
   jmp Lflow_number_in_rcx
-1:
+3:
   mov G,RG_C
   mov A,E
   call Lflow_to_integer

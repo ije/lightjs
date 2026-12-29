@@ -68,6 +68,13 @@ Linterp_op_InstanceOf:
   add J,IC_INSTANCE-2
   mov C,InstanceOf
   jmp Linterp_bin
+Linterp_op_ForInOpen:
+  movsx T,word ptr [J]
+  lea A,[K+T*8]
+  mov B,R
+  add J,2
+  call Lfor_in_open
+  jmp Linterp_dispatch
 Linterp_op_ForIn:
   movsx T,word ptr [J]
   lea A,[K+T*8]
@@ -93,7 +100,7 @@ Linterp_op_IterNext:
   movsx T,word ptr [J]
   lea B,[K+T*8]
   add J,2
-  call Literation_next
+  call Literation_step
   mov R,A
   test B,B
   jz Linterp_op_Jmp

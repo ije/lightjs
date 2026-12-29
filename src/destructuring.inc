@@ -57,10 +57,10 @@ Ldestructure_collect:
   ld(E,B,ARR_BACKING)
   jnz(E,9f)
   ld(D,B,ARR_LENGTH)
-  ld(E,R,0)
+  cursor_index E,R
   cmp E,D
   hi 9f
-  st(D,R,0)
+  cursor_move R,D
   minus(D,E)
   ld(F,B,ARR_ELEMENTS)
   shlq(E,3)

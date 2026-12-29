@@ -151,7 +151,7 @@ Lcopy_layout_keys:
   cmp F,D
   hs 11f
   ldr C,[F],8
-  if_hidden C,C,wc,9f
+  if_private_key C,C,wc,9f
   jump 1b
 11:
 #endif
@@ -217,6 +217,9 @@ Lcopy_own:
   shrq(E,48)
   compare_shape E
   ne 1f
+  object_slots F,C,11f
+  jump 1f
+11:
   st(D,R,32)
 #ifdef __aarch64__
   bl Lmerge_fields
@@ -249,6 +252,7 @@ Lcopy_own:
   root_proto G,H
   cmp F,G
   ne 1f
+  plain_layout D,C,E
   mov E,D
   untag E
   ld(B,E,0)
@@ -257,7 +261,7 @@ Lcopy_own:
   mov F,B
 21:
   ldr H,[E,F]
-  if_hidden H,G,wg,1f
+  if_private_key H,G,wg,1f
   subs F,F,8
   ne 21b
 #endif
@@ -316,8 +320,12 @@ Lcopy_own:
   mov C,A
   shrq(C,48)
   jnz(C,11f)
+  if_symbol_key A,C,wc,12f
   imm(C,StrTag)
   bits(A,C)
+  jump 11f
+12:
+  ld(A,A,-SYMBOL_TEXT)
 11:
   plus(B,8)
   keep(B,D)
@@ -373,6 +381,12 @@ Lcopy_own:
   ld(E,E,8)
   mov H,A
   untag H
+  if_symbol_key E,G,wg,31f
+  jump 32f
+31:
+  ld(E,E,-SYMBOL_TEXT)
+  mov H,A
+32:
   cmp E,H
   ne 5f
   plus(B,32)
@@ -387,6 +401,13 @@ Lcopy_own:
   ld(A,B,0)
   jump 4f
 5:
+  ld(B,R,0)
+  imm(C,ENUMERABLE)
+  invoke(Lattr_read)
+  cmp D,0
+  negv 8f
+  ne 4f
+  ld(A,SP,0)
   ld(B,R,0)
   imm(C,Enumerable)
   invoke(Lbinary)
@@ -528,6 +549,24 @@ Lcreate_data_property:
   cmp D,-1
   eq Lreturn_false
   jump Lreturn_true
+1:
+  imm(D,ObjTag)
+  cmp C,D
+  lo 1f
+  maybe_index B,1f
+  keep(B,C)
+  untag C
+  sealed_object D,C
+  ne 2f
+  invoke(Larray_index)
+  cmp D,0
+  negv 2f
+  invoke(Lslots_put)
+  jnz(D,2f)
+  plus(SP,16)
+  jump Lreturn_true
+2:
+  take(B,C)
 1:
   imm(D,WRITABLE+ENUMERABLE+CONFIG)
   imm(E,HAS_VALUE+WRITABLE+ENUMERABLE+CONFIG)

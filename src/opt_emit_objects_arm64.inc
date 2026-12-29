@@ -445,7 +445,7 @@ Lopt_intrinsic:
 9:
   cmp w0,ArrayMethods+11
   b.LS Lopt_array_call
-  cmp w0,StringMethods+1
+  cmp w0,StringMethods+2
   b.LS Lopt_char_code
   cmp w0,NativeRef+FromChar
   b.EQ Lopt_from_char
@@ -657,18 +657,12 @@ Lopt_array_call:
   ldr w9,[STA,NODE_IMM]
   cmp w9,ArrayMethods+2
   b.EQ 2f
-  cbnz w8,101f
-  opt_emit cmp x13,DENSE_LIMIT
-  b 102f
-101:
+  cbz w8,103f
   opt_emit cmp x13,SPARSE_MIN
   opt_guard HS
   opt_emit sub x15,x13,x15
   opt_emit cmp x15,SPARSE_GAP
   opt_guard GT
-  b 103f
-102:
-  opt_guard HS
 103:
   opt_emit ldr x15,[x22,INDEXED_PROTO]
   opt_emit cmp x15,0
@@ -677,9 +671,16 @@ Lopt_array_call:
   ldr x0,[CTX,JIT_TRY]
   cbnz x0,6f
   cbnz w8,61f
+  // Only growth can reach the limit of dense storage.
   opt_guard HI
+  opt_emit b.LO .+40
+  opt_emit mov x17,DENSE_MAX
+  opt_emit cmp x13,x17
+  opt_guard HS
+  b 62f
 61:
   opt_emit b.LO .+28
+62:
   opt_emit stp x12,x13,[sp,-32]!
   opt_emit str x30,[sp,16]
   opt_emit ldr x17,[x22,RT_GROW]
@@ -887,9 +888,41 @@ Lopt_byte_char:
   opt_emit orr x16,x16,x17
   b Lopt_tagged
 
+// Join the high surrogate in w16 with the next unit.
+// In: STA = node of codePointAt. x17 has the index at runtime.
+Lopt_code_point:
+  str x30,[sp,-16]!
+  opt_emit lsr w12,w16,10
+  opt_emit cmp w12,0xd800>>10
+  str J,[sp,8]
+  opt_emit b.NE .
+  opt_emit mov w15,w16
+  ldr w0,[STA,NODE_B]
+  mov w1,13
+  bl Lopt_src
+  mov w3,w0
+  mov w1,16
+  mov w2,0
+  opt_rrr mov x0,x0
+  opt_emit str x30,[sp,-16]!
+  far_addr x2,Linterp_pair_code
+  mov w1,30
+  bl Ljit_imm
+  opt_emit blr x30
+  opt_emit ldr x30,[sp],16
+  opt_guard HS
+  ldr x0,[sp,8]
+  bl Ljit_patch
+  ldr x30,[sp],16
+  ret
+
 Lopt_char_code:
+  ldp w0,w1,[STA,NODE_IMM]
   ldr w0,[STA,NODE_SNAP]
-  mov w1,0
+  // An index can be past the end, or a unit have no string yet.
+  cmp w1,0
+  mov w1,EXIT_COUNTED+1
+  csel w1,w1,wzr,NE
   bl Lopt_exit
   ldr w0,[STA,NODE_A]
   mov w1,12
@@ -913,6 +946,10 @@ Lopt_char_code:
   ldr w0,[STA,NODE_IMM]
   cmp w0,StringMethods
   b.EQ Lopt_byte_char
+  cmp w0,StringMethods+1
+  b.EQ 1f
+  bl Lopt_code_point
+1:
   mov w1,w24
   mov w2,0
   mov w3,16

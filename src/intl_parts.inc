@@ -7,6 +7,7 @@ Lintl_space: .asciz " "
 Lintl_nbsp: .asciz " "
 Lintl_comma_space: .asciz ", "
 Lintl_dot: .asciz "."
+Lintl_colon: .asciz ":"
 .p2align 2
 
 // R is the formatting frame. Emit the same fragments for both APIs.

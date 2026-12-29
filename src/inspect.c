@@ -16,12 +16,12 @@
 #endif
 #ifdef __APPLE__
 #include <mach/mach.h>
+#include <signal.h>
 #elif !defined(_WIN32)
 #include <errno.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <ucontext.h>
-#define SIGNAL_STACK 0x10000
 #endif
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
@@ -107,6 +107,7 @@ struct function {
   uintptr_t key, text;  // descriptor and source
   ljs_script *realm;
   char name[NAME_BYTES];
+  uint32_t source, line, column;  // from 1, or 0 if it is not known
 };
 
 struct call {
@@ -175,11 +176,52 @@ static void capture(struct profile *p, uintptr_t s, uintptr_t k) {
     p->stack[p->count++].function = function;
     if (function) continue;
     struct function *found = p->found + p->fresh++;
-    *found = (struct function){f, text, w.script, ""};
+    *found = (struct function){.key = f, .text = text, .realm = w.script};
     uintptr_t name = WORD(f, FN_NAME);
     if (name - (uintptr_t)w.script < SCRIPT_BYTES - NAME_BYTES) strncpy(found->name, (char *)name, NAME_BYTES - 1);
   }
 }
+
+#ifdef _WIN32
+int js_signal_stack(void) {
+  return 1;
+}
+#else
+// Compiled code can keep live data below sp, where a signal would overwrite it. Handle
+// signals of this thread on another stack, which lasts as long as the thread. The
+// host can have one already. This only helps handlers with SA_ONSTACK.
+#define SIGNAL_STACK 0x10000
+static pthread_key_t stack_key;
+static int stack_key_error;
+
+static void free_stack(void *stack) {
+  stack_t current;
+  if (!sigaltstack(NULL, &current) && current.ss_sp == stack) sigaltstack(&(stack_t){.ss_flags = SS_DISABLE}, NULL);
+  free(stack);
+}
+
+static void create_stack_key(void) {
+  stack_key_error = pthread_key_create(&stack_key, free_stack);
+}
+
+int js_signal_stack(void) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  stack_t current;
+  if (sigaltstack(NULL, &current)) return 0;
+  if (!(current.ss_flags & SS_DISABLE)) return 1;
+  pthread_once(&once, create_stack_key);
+  if (stack_key_error) return 0;
+  void *stack = pthread_getspecific(stack_key);
+  if (!stack) {
+    stack = malloc(SIGNAL_STACK);
+    if (!stack || pthread_setspecific(stack_key, stack)) {
+      free(stack);
+      return 0;
+    }
+  }
+  return !sigaltstack(&(stack_t){.ss_sp = stack, .ss_size = SIGNAL_STACK}, NULL);
+}
+#endif
 
 #ifdef __APPLE__
 static void sample(struct profile *p) {
@@ -223,40 +265,6 @@ static void on_signal(int signal, siginfo_t *info, void *context) {
 #endif
   sem_post(&done);
   errno = error;
-}
-
-// The engine keeps live data below sp, where a signal would overwrite it. Handle
-// signals of this thread on another stack, which lasts as long as the thread. The
-// host can have one already.
-static pthread_key_t stack_key;
-static int stack_key_error;
-
-static void free_stack(void *stack) {
-  stack_t current;
-  if (!sigaltstack(NULL, &current) && current.ss_sp == stack) sigaltstack(&(stack_t){.ss_flags = SS_DISABLE}, NULL);
-  free(stack);
-}
-
-static void create_stack_key(void) {
-  stack_key_error = pthread_key_create(&stack_key, free_stack);
-}
-
-static int signal_stack(void) {
-  static pthread_once_t once = PTHREAD_ONCE_INIT;
-  stack_t current;
-  if (sigaltstack(NULL, &current)) return 0;
-  if (!(current.ss_flags & SS_DISABLE)) return 1;
-  pthread_once(&once, create_stack_key);
-  if (stack_key_error) return 0;
-  void *stack = pthread_getspecific(stack_key);
-  if (!stack) {
-    stack = malloc(SIGNAL_STACK);
-    if (!stack || pthread_setspecific(stack_key, stack)) {
-      free(stack);
-      return 0;
-    }
-  }
-  return !sigaltstack(&(stack_t){.ss_sp = stack, .ss_size = SIGNAL_STACK}, NULL);
 }
 
 static void sample(struct profile *p) {
@@ -362,7 +370,7 @@ int ljs_profile_start(ljs_script *s, uint32_t interval) {
 #if !defined(__APPLE__) && !defined(_WIN32)
   sigset_t blocked;
   if (pthread_sigmask(SIG_SETMASK, NULL, &blocked) || sigismember(&blocked, SIGPROF)) return LJS_INVALID;
-  if (!signal_stack()) return LJS_LIMIT;
+  if (!js_signal_stack()) return LJS_LIMIT;
 #endif
 #ifdef _WIN32
   if (!js_thread_stops()) return LJS_LIMIT;
@@ -408,12 +416,26 @@ void js_profile_free(ljs_script *s) {
   free(p->functions), free(p->table), free(p->calls), free(p->samples), free(p);
 }
 
+// Find the places of all functions once. They can have many nodes.
+static void place_functions(struct profile *p) {
+  struct debug *d = debug_of(p->script);
+  for (size_t i = 0; i < p->function_count; i++) {
+    struct function *f = p->functions + i;
+    struct source *source = js_source_find(d, f->realm, f->text);
+    if (!source) continue;
+    f->source = source - d->sources + 1;
+    f->line = js_source_line(source, f->text - (source->base ? source->base : WORD(f->realm, SOURCE_COPY)), &f->column);
+  }
+}
+
 char *ljs_profile_stop(ljs_script *s, size_t *length) {
   if (length) *length = 0;
   struct profile *p = s && s == ROOT(s) ? halt(s) : NULL;
   if (!p) return NULL;
   static const char *const names[] = {"(root)", "(idle)", "(program)"};
+  static const struct function none;
   struct out o = {0};
+  place_functions(p);
   put(&o, "{\"nodes\":[");
   for (uint32_t i = 0; i < p->call_count; i++) {
     struct call *c = p->calls + i;
@@ -422,22 +444,16 @@ char *ljs_profile_stop(ljs_script *s, size_t *length) {
     put_number(&o, i + 1, ',');
     put(&o, "\"callFrame\":{\"functionName\":");
     put_string(&o, name, strlen(name));
-    struct function *f = i > PROGRAM_NODE ? p->functions + c->function - 1 : NULL;
-    struct source *source = f ? js_source_find(debug_of(s), f->realm, f->text) : NULL;
-    const char *url = source ? source->info.name : "";
-    uint32_t line = 0, column = 0;
-    if (source) {
-      const char *base = (const char *)(source->base ? source->base : WORD(f->realm, SOURCE_COPY));
-      js_line(base, (const char *)f->text - base, &line, &column);
-    }
+    const struct function *f = i > PROGRAM_NODE ? p->functions + c->function - 1 : &none;
+    const char *url = f->source ? debug_of(s)->sources[f->source - 1].info.name : "";
     put(&o, ",\"scriptId\":\"");
-    put_number(&o, source ? source - debug_of(s)->sources + 1 : 0, '"');
+    put_number(&o, f->source, '"');
     put(&o, ",\"url\":");
     put_string(&o, url, strlen(url));
     put(&o, ",\"lineNumber\":");
-    put_number(&o, (int64_t)line - 1, ',');
+    put_number(&o, (int64_t)f->line - 1, ',');
     put(&o, "\"columnNumber\":");
-    put_number(&o, (int64_t)column - 1, '}');
+    put_number(&o, (int64_t)f->column - 1, '}');
     put(&o, ",\"hitCount\":");
     put_number(&o, c->hits, ',');
     put(&o, "\"children\":[");
@@ -602,8 +618,9 @@ struct own {
 
 static void own_start(struct own *o, uintptr_t p, int function) {
   uintptr_t kind = function ? 0 : WORD(p, OBJ_KIND), shape = kind & 0xffffffffffff;
+  uintptr_t tag = kind >> 48 & ~(uintptr_t)(ATTR_KIND - SHAPE_KIND);
   *o = (struct own){.next = WORD(p, OBJ_HEAD)};
-  if (kind >> 48 == SHAPE_KIND || kind >> 48 == OUTLINE_KIND) {
+  if (tag == SHAPE_KIND || tag == OUTLINE_KIND) {
     o->next = 0;
     if (!shape) return;
     o->count = WORD(shape, 0) / 8;
@@ -611,7 +628,7 @@ static void own_start(struct own *o, uintptr_t p, int function) {
     if (o->count > MAX_SHAPE_FIELDS) shape = WORD(shape, 8);
 #endif
     o->keys = shape + 8;
-    o->values = kind >> 48 == OUTLINE_KIND ? WORD(p, OBJ_HEADER) : p + OBJ_HEADER;
+    o->values = tag == OUTLINE_KIND ? WORD(p, OBJ_HEADER) : p + OBJ_HEADER;
     o->step = o->value_step = 8;
   } else if (kind - INLINE_BASE <= INLINE_BYTES) {
     o->next = 0;
@@ -630,6 +647,16 @@ static int own_next(struct heap *h, struct own *o) {
     o->keys += o->step;
     o->values += o->value_step;
     o->count--;
+    if (o->key < Tag && *(unsigned char *)o->key == ATTR_NAME) {
+      int accessor = WORD(o->key, ATTR_FLAGS) & ACCESSOR;
+      o->key = WORD(o->key, ATTR_BASE);
+      if (accessor) {
+        o->setter = WORD(o->values, 0);
+        o->keys += o->step;
+        o->values += o->value_step;
+        o->count--;
+      }
+    }
     return 1;
   }
   uintptr_t p = o->next;
@@ -752,6 +779,7 @@ static const char *key_text(uint64_t key) {
 #ifdef __aarch64__
   if (*(unsigned char *)key == HIDDEN_NAME) return (char *)POINTER(WORD(key - PRIVATE_TEXT, 0));
 #endif
+  if (*(unsigned char *)key == SYMBOL_NAME) return "<symbol>";
   return (char *)key;
 }
 
@@ -768,6 +796,13 @@ static void link_properties(struct heap *h, uint32_t node, uintptr_t p, int func
     link_value(h, &h->edges, PROPERTY, o.setter ? literal(h, key) : 0, o.setter);
   }
   uint64_t fields = WORD(p, NONEXT);
+  uintptr_t slots = fields & 0x7ffffffffff8;
+  if (!function && fields >> 48 == SLOTS_MARK && absorb(h, node, slots)) {
+    uintptr_t items = WORD(slots, ARR_ELEMENTS), base = WORD(slots, SLOTS_BASE);
+    if (items != slots + SLOTS_HEADER) absorb(h, node, items);
+    for (size_t i = 0; i < WORD(slots, ARR_LENGTH); i++)
+      if (WORD(items, i * 8) != Tag + ArrayHole) link_value(h, &h->edges, ELEMENT, base + i, WORD(items, i * 8));
+  }
   uintptr_t record = fields & 0x7ffffffffff8;
   if (fields >> 63 && absorb(h, node, record))
     for (uintptr_t q = record + PRIVATE_FIRST; q < record + WORD(record, PRIVATE_USED); q += PRIVATE_ENTRY)

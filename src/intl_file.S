@@ -17,14 +17,17 @@ Lintl_file:
 .p2align 3
 #include "intl_locale_data.inc"
 #include "intl_date_data.inc"
-.p2align 1
-#include "intl_zone_names.inc"
+#include "intl_zone_data.inc"
 #include "intl_display_data.inc"
 #include "intl_relative_data.inc"
 .p2align 1
 #include "intl_units.inc"
 #include "intl_currency_blocks.inc"
+#include "intl_notation_data.inc"
 #include "intl_words_data.inc"
+#include "intl_pinyin_data.inc"
+#include "intl_stroke_data.inc"
+#include "intl_kanji_data.inc"
 js_intl_file_end:
 Lintl_file_end:
 // Only for the numbers of plural rules in the tables above.

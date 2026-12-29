@@ -216,10 +216,41 @@ Linterp_op_Binary:
   add J,2
 Linterp_bin:
   mov A,R
-  call Lbinary
+  call Loperate
 Linterp_result:
   mov R,A
   jmp Linterp_dispatch
+
+// Lbinary with a short way for BigInts
+// In: A = right operand, B = left operand, C = operator
+// Out: A = result
+// Preserves: P, K, J, S, R
+Loperate:
+  // Every BigInt has bit 47.
+  bt A,47
+  jnc Lbinary
+  big_test A,D
+  jne Lbinary
+  big_test B,D
+  jne Lbinary
+  push R
+  mov R,C
+#if !defined(LJS_VM_NOJIT) && !defined(LJS_VM_NOOPT)
+  call Ljit_saw_bigint
+#endif
+  call Lbigint_short
+  cmp T,SHORT_WORDS
+  jb 1f
+  ja 2f
+  call Lbigint_cell
+2:
+  pop R
+  ret
+1:
+  mov C,R
+  pop R
+  jmp Lbinary
+
 Linterp_op_Concat:
   movsx A,word ptr [J]
   lea A,[K+A*8]
@@ -245,31 +276,22 @@ Linterp_op_Dec:
   subsd xmm0,xmm1
   jmp Linterp_number
 1:
-  mov A,R
-  mov C,ToNumeric
-  call Lunary
-  mov B,A
-  mov C,Tag
-  cmp A,C
-  jae 1f
-  mov A,One
-  mov C,43
-  cmp word ptr [J-2],OP_Inc
-  je 2f
-  mov C,45
-2:
-  call Lbinary
-  jmp Linterp_result
-1:
   mov C,Inc
   cmp word ptr [J-2],OP_Inc
-  je 2f
+  je Linterp_unary_slow
   mov C,Dec
-2:
-  call Lunary
-  jmp Linterp_result
+  jmp Linterp_unary_slow
 Linterp_op_Neg:
   mov C,45
+// Unary operator C on a value that can be a BigInt
+Linterp_unary_slow:
+#if !defined(LJS_VM_NOJIT) && !defined(LJS_VM_NOOPT)
+  big_test R,D
+  jne Linterp_unary
+  push C
+  call Ljit_saw_bigint
+  pop C
+#endif
   jmp Linterp_unary
 Linterp_op_Not:
   mov A,R
@@ -292,10 +314,12 @@ Linterp_op_IsType:
   jmp Linterp_bool
 Linterp_op_ToNumeric:
   mov C,ToNumeric
-  jmp Linterp_unary
+  jmp Linterp_unary_slow
 Linterp_op_Unary:
   movzx edx,word ptr [J]
   add J,2
+  cmp C,126
+  je Linterp_unary_slow
 Linterp_unary:
   mov A,R
   call Lunary_code

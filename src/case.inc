@@ -3,7 +3,6 @@
 Lcase_string:
   keep(P,K)
   imm(B,0)
-#ifndef LJS_NO_INTL
   cmp R,STRING_METHOD_toLocaleLower
   lo 4f
   keep(A,R)
@@ -47,7 +46,6 @@ Lcase_string:
 3:
   take(A,R)
 4:
-#endif
   // Map ASCII text byte by byte. Stop at the first other byte.
   cmp B,0
   ne 5f

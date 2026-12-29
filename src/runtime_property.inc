@@ -14,6 +14,9 @@ Ldata_slot_object:
   cmp A,SCRIPT_SIZE
   hs 10f
   ld(D,C,OBJ_KIND)
+  object_slots A,C,12f
+  jump 11f
+12:
   cmp D,0
   eq 4f
   mov A,D
@@ -21,11 +24,11 @@ Ldata_slot_object:
   imm(E,0xffff)
   cmp A,E
   eq 4f
+  fold_attributes A
   cmp A,SHAPE_KIND
   ne 3f
   invoke(Lshape_find)
-  cmp D,0
-  eq 5f
+  jz(D,13f)
   ld(E,C,OBJ_KIND)
   untag E
   minus(D,E)
@@ -33,6 +36,10 @@ Ldata_slot_object:
   // The shape's first key follows its size word.
   plus(D,OBJ_HEADER-8)
   jump 6f
+13:
+  ld(D,C,OBJ_KIND)
+  if_attributes D,E,9f
+  jump 5f
 10:
   // Ordinary functions keep their own data descriptors in the same
   // list. A callable proxy must still go through the runtime.
@@ -48,6 +55,16 @@ Ldata_slot_object:
   eq 9f
   invoke(Lscan_named)
   jump 8f
+11:
+  // An index can be in the slots.
+  imm(A,Tag)
+  cmp B,A
+  hs 12b
+  byte(a,B,0)
+  minus(A,48)
+  cmp A,9
+  hi 12b
+  jump 9f
 3:
   minus(D,INLINE_BASE)
   cmp D,INLINE_BYTES

@@ -15,8 +15,8 @@ Liso_number:
   ne 1b
   cmp B,0
   ne 1b
-  plus(SP,32)
   mov D,SP
+  plus(D,32)
 3:
   byte(c,F,0)
   put(c,E,0)
@@ -24,6 +24,7 @@ Liso_number:
   plus(E,1)
   cmp F,D
   ne 3b
+  plus(SP,32)
   ret
 
 .macro iso_char ch

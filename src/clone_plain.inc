@@ -189,6 +189,23 @@ Lplain_value:
   jnz(F,Lplain_listed)
   cmp E,SHAPE_KIND
   ne Lplain_other
+  // The clone has no symbols, and private fields need the general way.
+  mov E,D
+  untag E
+  ld(F,E,0)
+  plus(F,E)
+4:
+  cmp E,F
+  eq 5f
+  plus(E,8)
+  ld(T,E,0)
+  if_hidden T,T,wt,Lplain_hidden
+  jump 4b
+5:
+  object_slots E,C,6f
+  jump Lplain_keys
+6:
+  plain_layout D,C,E
 #ifdef __aarch64__
   // Layouts outside the trees of this realm have no spare slots.
   mov G,D
@@ -234,12 +251,6 @@ Lplain_value:
 1:
   cmp E,D
   hs 3f
-#ifdef __aarch64__
-  ldr T,[E]
-  ldrb wt,[T]
-  cmp T,HIDDEN_NAME
-  eq Lplain_give_up
-#endif
   ld(A,F,0)
   cmp A,H
   hs 2f
@@ -282,6 +293,10 @@ Lplain_listed:
   ld(F,F,PROP_NEXT)
   jnz(F,Lplain_listed)
   jump 1f
+Lplain_hidden:
+  ld(T,E,0)
+  if_private_key T,T,wt,Lplain_give_up
+  jump Lplain_keys
 Lplain_other:
   jz(D,1f)
   cmp E,(EMPTY_KIND>>48)
@@ -292,6 +307,7 @@ Lplain_other:
   cmp D,INLINE_BYTES
   hi Lplain_give_up
 1:
+Lplain_keys:
   invoke(Lnew_fields)
   invoke(Lplain_record)
   keep(A,R)

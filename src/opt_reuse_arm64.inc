@@ -19,6 +19,7 @@
 #define FACT_GLOBAL 3
 #define FACT_SHAPE  4
 #define FACT_ARRAY  5     // an array with the usual prototype
+#define FACT_LIST   6     // an array of this script, or a typed array with elements of kind FACT_NAME
 #define REUSE_ALIAS 0     // four words per node
 #define REUSE_FACTS 4     // list length at a select
 #define REUSE_USES  8
@@ -115,6 +116,10 @@ Lreuse_node:
   b.EQ Lreuse_store
   cmp w10,OP_New
   b.EQ Lreuse_new
+  .irp op,OP_IterOpen,OP_GetArrayLength,OP_GetTypedField,SSAOP_AT
+    cmp w10,\op
+    b.EQ Lreuse_list
+  .endr
   cmp w10,SSAOP_SLOT
   b.LO Lreuse_plain
   cmp w10,SSAOP_SELECT
@@ -160,7 +165,7 @@ Lreuse_plain:
   sub w0,w10,OP_TestEqAny
   cmp w0,OP_TestSneAny-OP_TestEqAny
   b.LS Lreuse_next
-  .irp op,OP_AddAny,OP_Debug,OP_IterOpen,OP_JmpArrays,OP_ToNumeric,SSAOP_LOOKUP,OP_BitAndAny,OP_Return,OP_Not,OP_GetKeyed,OP_SetKeyed,OP_GetArrayLength,OP_LdaContext,OP_GetNamedArray,OP_GetNamedOne,OP_GetNamedFn,OP_GetNamedStr,OP_GetNamedKind,OP_GetNamedChain,OP_GetNamedProto,OP_IsNumber,OP_IsType,OP_GetPrivate
+  .irp op,OP_AddAny,OP_Debug,OP_IterOpen,OP_JmpArrays,OP_ToNumeric,SSAOP_LOOKUP,OP_BitAndAny,OP_Return,OP_Not,OP_GetKeyed,OP_SetKeyed,OP_GetArrayLength,OP_LdaContext,OP_GetNamedArray,OP_GetNamedOne,OP_GetNamedFn,OP_GetNamedStr,OP_GetNamedKind,OP_GetNamedChain,OP_GetNamedProto,OP_IsNumber,OP_IsType,OP_GetPrivate,OP_IterNext,OP_BindNext,OP_GetTypedField
     cmp w10,\op
     b.EQ Lreuse_next
   .endr
@@ -173,6 +178,7 @@ Lreuse_effect:
   b.HS Lreuse_next
   ldr w2,[x0]
   cmp w2,FACT_CELL
+  ccmp w2,FACT_LIST,4,NE
   csel w2,w2,wzr,EQ
   str w2,[x0],1<<FACT_SHIFT
   b 1b
@@ -261,6 +267,25 @@ Lreuse_array:
   mov x2,0
   mov x3,0
   reuse_add FACT_ARRAY
+  b Lreuse_next
+// Mark a read of a list whose receiver passed the same check before.
+Lreuse_list:
+  ldr x2,[x9,NODE_IMM]
+  cbz x2,2f
+  cmp x2,SSA_TYPED_KINDS
+  b.HI Lreuse_next
+  cmp w10,OP_GetTypedField
+  mov w0,SSAOP_AT
+  ccmp w10,w0,4,NE
+  b.NE Lreuse_next
+2:
+  reuse_find FACT_LIST,1f
+  mov w0,1
+  strb w0,[x15,BCP]
+  b Lreuse_next
+1:
+  mov x3,0
+  reuse_add FACT_LIST
   b Lreuse_next
 Lreuse_new:
   mov w1,w23

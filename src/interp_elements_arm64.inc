@@ -70,6 +70,16 @@ Linterp_array_stage:
 
 #include "interp_set_add_arm64.inc"
 
+// The bits that tell a BigInt from other values
+#define BIGINT_MASK 0xffff800000000007
+
+// Set EQ if REG is a BigInt. Clobbers: TMP
+.macro quick_test reg,tmp
+  eor \tmp,\reg,JS_TAG
+  eor \tmp,\tmp,CellBase
+  tst \tmp,BIGINT_MASK
+.endm
+
 Linterp_get_keyed:
   interp_save
   ldrsh x9,[PC],2
@@ -121,15 +131,18 @@ Linterp_get_keyed:
 .endm
 // In: x13 = left and x14 = right operand
 // Out: x23 = result and EQ, or NE unless both are numbers, booleans, null
-// or undefined
+// or undefined, or both short BigInts
 // Clobbers: x15-x17, d30, d31
-.macro quick_number name,op,cc
+.macro quick_number name,op,token,cc
 Lquick_\name:
   cmp x13,x25
   ccmp x14,x25,2,LO
   fmov d30,x13
   fmov d31,x14
   b.LO 1f
+  quick_test x13,x16
+  mov x23,\token
+  b.EQ Lquick_bigint
   mov x15,x30
   bl Lquick_primitives
   mov x30,x15
@@ -165,14 +178,16 @@ Lquick_primitives:
 .balign 8
 Lquick_values:  // undefined, null, false, true
   .quad NaNValue,0,0,0x3ff0000000000000
-quick_number AddAny,fadd
-quick_number SubAny,fsub
-quick_number MulAny,fmul
-quick_number DivAny,fdiv
-quick_number TestLtAny,fcmp,MI
-quick_number TestGtAny,fcmp,GT
-quick_number TestLeAny,fcmp,LS
-quick_number TestGeAny,fcmp,GE
+quick_number AddAny,fadd,43
+quick_number SubAny,fsub,45
+quick_number MulAny,fmul,42
+quick_number DivAny,fdiv,47
+quick_number TestLtAny,fcmp,60,MI
+quick_number TestGtAny,fcmp,62,GT
+quick_number TestLeAny,fcmp,LessEq,LS
+quick_number TestGeAny,fcmp,MoreEq,GE
+#include "bigint_quick_arm64.inc"
+
 // The same for the conversion of x14 to a number or a string.
 Lquick_to_number:
   mov x23,x14
@@ -237,7 +252,15 @@ Linterp_text_get:
   local_object x13,3f
   ldr x17,[x16,OBJ_KIND]
   cbz x17,3f
+  ldr x23,[x16,NONEXT]
+  tbz x23,SLOTS_BIT,31f
+  ldrb w23,[x15]
+  sub w23,w23,48
+  cmp w23,9
+  b.LS 3f
+31:
   lsr x23,x17,48
+  fold_attributes x23
   compare_shape x23
   b.NE 3f
 4:
@@ -249,8 +272,9 @@ Linterp_text_get:
   add x23,x0,x23,lsl 5
   sub x23,x23,SHAPE_CACHE_OFFSET
   ldp x0,x1,[x23]
-  cmp x0,x15
-  ccmp x1,x17,0,EQ
+  eor x1,x1,x17
+  tst x1,0xffffffffffff
+  ccmp x0,x15,0,EQ
   ldp x0,x1,[x23,16]
   ldr x23,[S,MEMBER_EPOCH]
   ccmp x1,x23,0,EQ
@@ -258,10 +282,9 @@ Linterp_text_get:
   ldp x0,x1,[sp],16
   b.NE 5f
   cbz x23,8f
+  tst x17,1<<OUTLINE_KIND_BIT
   and x15,x17,0xffffffffffff
-  lsr x17,x17,48
-  cmp x17,OUTLINE_KIND
-  b.NE 6f
+  b.EQ 6f
   ldr x16,[x16,32]
   sub x16,x16,32
 6:
@@ -304,7 +327,8 @@ Linterp_text_get:
   ldr x17,[x16,OBJ_KIND]
   b 4b
 8:
-  // The name is absent or inherited.
+  // The name is absent or inherited, or has attributes.
+  tbnz x17,ATTR_KIND_BIT,3f
   stp x0,x1,[sp,-128]!
   stp x2,x3,[sp,16]
   stp x4,x5,[sp,32]
@@ -391,11 +415,51 @@ Linterp_static_set:
 #endif
 1:
   ret
+// Store a number to an integer element of a typed array.
+// In: x16 = address of an object, x17 = index, d31 = value
+// Out: EQ, or NE without an effect
+// Clobbers: x16, x23, d31
+Linterp_view_store:
+  ldr x23,[x16,OBJ_KIND]
+  cmp x23,TypedMarker
+  b.NE Linterp_dense_miss
+  ldr x23,[x16,TYPED_COUNT]
+  cmp x17,x23
+  b.HS Linterp_dense_miss
+  typed_immutable x16,x23
+  b.NE Linterp_dense_miss
+  fmov x23,d31
+  cmp x23,JS_TAG
+  b.HS Linterp_dense_miss
+  // The low bits are right unless the conversion saturates.
+  fcvtzs x23,d31
+  cmn x23,1
+  ccmp x23,1,1,VC
+  b.VS Linterp_dense_miss
+  fmov d31,x23
+  ldr x23,[x16,TYPED_KIND]
+  ldr x16,[x16,TYPED_DATA]
+  sub x23,x23,TypedMarker
+  cmp x23,2 // Uint8ClampedArray
+  b.LO 1f
+  b.EQ Linterp_dense_miss
+  cmp x23,4
+  b.LS 2f
+  cmp x23,6
+  b.HI Linterp_dense_miss
+  str s31,[x16,x17,lsl 2]
+  b Linterp_dense_hit
+1:
+  str b31,[x16,x17]
+  b Linterp_dense_hit
+2:
+  str h31,[x16,x17,lsl 1]
+  b Linterp_dense_hit
 // In: x12 = key, x13 = receiver, x14 = value
 // Out: EQ if the element is stored, or NE
 // Clobbers: x15-x17, x23, d30, d31
 Linterp_dense_set:
-  dense_index x13,x12,Linterp_dense_miss,Linterp_dense_miss
+  dense_index x13,x12,Linterp_dense_miss,Linterp_slot_set
   b.HS 3f
   // Frozen and shared elements require the ordinary setter.
   orr x15,x23,x23,lsr 3
@@ -443,6 +507,77 @@ Linterp_dense_set:
   add x15,x17,1
   str x15,[x16]
   b 2b
+// The same with a tagged receiver in x16, the index in x17 and the value in x23.
+// Out: EQ, or NE without an effect
+// Clobbers: x16, x17, x23, x30, d31
+Linterp_slot_store:
+  fmov d31,x23
+  local_object x16,Linterp_dense_miss
+  ldr x23,[x16,NONEXT]
+  tbz x23,SLOTS_BIT,Linterp_view_store
+  stp x13,x14,[sp,-32]!
+  stp x15,x30,[sp,16]
+  mov x13,ObjTag
+  orr x13,x13,x16
+  fmov x14,d31
+  bl Linterp_slot_set
+  ldp x15,x30,[sp,16]
+  ldp x13,x14,[sp],32
+  ret
+// The same for an object with slots.
+Linterp_slot_set:
+  fmov d31,x14
+  local_object x13,Linterp_dense_miss
+  ldr x23,[x16,NONEXT]
+  tbz x23,SLOTS_BIT,Linterp_view_store
+  tbnz w17,31,Linterp_dense_miss
+  object_slots x23,x16,Linterp_dense_miss
+  ldr x15,[x23,SLOTS_BASE]
+  sub x17,x17,x15
+  ldr x15,[x23,ARR_LENGTH]
+  cmp x17,x15
+  b.HS 3f
+  ldr x15,[x23,ARR_ELEMENTS]
+  ldr x15,[x15,x17,lsl 3]
+  sub x15,x15,JS_TAG
+  cmp x15,ArrayHole
+  b.EQ 4f
+1:
+  ldr x16,[x23,ARR_ELEMENTS]
+  str x14,[x16,x17,lsl 3]
+  b 2b
+3:
+  ldr x15,[x23,ARR_CAPACITY]
+  cmp x17,x15
+  b.HS Linterp_dense_miss
+4:
+  // A new index. No prototype may have one. The first selects the base.
+  ldr x15,[x16,NONEXT]
+  tbnz x15,0,Linterp_dense_miss
+  fmov d31,x17
+  bare_proto x16,x15,x17,Linterp_dense_miss
+  fmov x17,d31
+  ldr x15,[x23,SLOTS_USED]
+  cbz x15,Linterp_dense_miss
+  add x15,x15,1
+  str x15,[x23,SLOTS_USED]
+  ldr x15,[x23,ARR_LENGTH]
+  cmp x17,x15
+  b.LO 1b
+  // Append into spare capacity, and mark the slots between as holes.
+  add x16,JS_TAG,ArrayHole
+  fmov d31,x16
+  ldr x16,[x23,ARR_ELEMENTS]
+  b 6f
+5:
+  str d31,[x16,x15,lsl 3]
+  add x15,x15,1
+6:
+  cmp x15,x17
+  b.NE 5b
+  add x15,x17,1
+  str x15,[x23,ARR_LENGTH]
+  b 1b
 Linterp_set_number:
   cmp ACC,JS_TAG
   b.HS Linterp_set_keyed
@@ -482,8 +617,15 @@ Linterp_set_keyed:
   bl Linterp_nospec_mark
 0:
   ldrsh x9,[PC,-2]
-  mov x2,x1
-  ldr x1,[K,x9,lsl 3]
+  // The fast write uses the register of the accumulator.
+  mov x14,ACC
+  mov x13,x1
+  ldr x12,[K,x9,lsl 3]
+  bl Linterp_dense_set
+  mov ACC,x14
+  b.EQ 1f
+  mov x2,x13
+  mov x1,x12
   mov x0,ACC
   bl Lset_index_value
   cmn x3,1
@@ -541,6 +683,34 @@ Lfunction_record:
   ldp x14,x15,[sp,112]
   ldp x16,x17,[sp,128]
   ldp x0,x1,[sp],160
+  ret
+
+// An operator without another form for BigInts saw one. New machine code
+// calls the runtime there and does not guess a number.
+// In: x15 = instruction, or its copy in machine code
+// Clobbers: x9-x15. Preserves: x0-x8, x16, x17
+Linterp_saw_bigint:
+  ldr x9,[K,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr x10,[x9,FNDESC_CODE]
+  ldr x11,[x9,FNDESC_CODE_END]
+  cmp x15,x10
+  ccmp x15,x11,2,HS
+  b.HS 1f
+  str x30,[sp,-16]!
+  orr x15,x15,1
+  bl Linterp_nospec_function
+  mov w15,w14
+  cbz w14,2f
+  // An earlier guess of a number says nothing about BigInts.
+  sub x12,x12,1
+  ldrb w9,[x10,x12]
+  bic w9,w9,w13
+  strb w9,[x10,x12]
+2:
+  bl Linterp_code_stale
+  ldr x30,[sp],16
+1:
   ret
 
 // x15 = an instruction of the function in the frame: machine code makes

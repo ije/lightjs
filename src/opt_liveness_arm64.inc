@@ -104,7 +104,7 @@
   ccmp w0,w1,4,NE
   mov w1,SSAOP_SCOPE
   ccmp w0,w1,4,NE
-  .irp op,OP_SuperBase,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_CloneArray
+  .irp op,OP_SuperBase,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_CloneArray,OP_BindNext,OP_BindRest
     mov w1,\op
     ccmp w0,w1,4,NE
   .endr
@@ -140,6 +140,13 @@
   b.NE 301b
   b Lssa_live_inputs
 31:
+  cmp w0,SSAOP_LOOKUP
+  b.NE 33f
+  ldr w1,[x9,NODE_IMM]
+  tbz w1,16,Lssa_live_inputs
+  ldr w1,[x9,NODE_SNAP]
+  cbz w1,Lssa_drop_unused
+33:
   cmp w0,SSAOP_INT_BOOL
   b.EQ Lssa_drop_unused
   cmp w0,OP_ToNumeric

@@ -284,6 +284,21 @@ Lwasm_copy_words:
 2:
   ret
 
+// Convert the only result of a call to JS if it is no i32, f32 or f64.
+// In: A = guest value, B = type, D = instance
+// Out: A = JS value
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lwasm_result:
+  cmp B,0x7e
+  ne Lwasm_ref_out
+  entry
+  mov E,A
+  imm(F,BigIntView)
+  invoke(Lbig_value)
+  mov A,E
+  leave
+
 // Convert an i64 or a reference for a converter with the frame R.
 // In: A = JS value, B = type
 // Out: A = guest value and B = 1, or B = 0 if this has side effects or throws

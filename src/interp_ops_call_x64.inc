@@ -41,7 +41,7 @@ Linterp_op_CallEval:
 1:
   mov H,[K+FRAME_CONSTS]
   mov B,[H+T*8]
-  call Lcompile_eval
+  call Leval_code
   // Linterp_run copies the caller's context, this, callee and arguments.
   mov E,A
   xor A,A
@@ -171,7 +171,7 @@ Linterp_stage_deep:
   jmp Linterp_stage_ready
 // Test if a call can replace the frame K, which must be below TAIL_SPACE.
 // In: T = instruction after the call
-// Out: ZF = 1 if only a Return follows
+// Out: ZF = 1 if it can
 // Clobbers: H, T
 Linterp_replaceable:
   lea H,[SP+TAIL_SPACE]
@@ -184,18 +184,46 @@ Linterp_replaceable:
   mov H,[K+FRAME_CONSTS]
   mov H,[H+CODE_HDR_DESC]
   test dword ptr [H+FLAGS],RETURNS_CALL
-  jz 3f
+  jnz Linterp_only_return
+3:
+  test SP,SP
+  ret
+// Test if nothing is left to do in a function after a call. A handler needs
+// the frame, even if only a Return follows the call.
+// In: T = instruction after the call, H = descriptor of its function
+// Out: ZF = 1 if only a Return follows and no handler covers the call
+// Clobbers: H, T
+// Preserves: all others
 Linterp_only_return:
+  keep(H,T)
+1:
   cmp word ptr [T],OP_Jmp
   jne 2f
   movsxd H,dword ptr [T+2]
   lea T,[T+H*2+6]
-  jmp Linterp_only_return
+  jmp 1b
 2:
   cmp word ptr [T],OP_Return
-  ret
+  take(H,T)
+  jne 5f
+  mov H,[H+FNDESC_CONSTS]
+  sub T,[H+CODE_HDR_CODE]
+  mov H,[H+CODE_HDR_HANDLERS]
+  test H,H
+  jz 5f
 3:
+  cmp dword ptr [H+RANGE_START],-1
+  je 5f
+  cmp dt,[H+RANGE_START]
+  jbe 4f
+  cmp dt,[H+RANGE_END]
+  ja 4f
   test SP,SP
+  ret
+4:
+  add H,RANGE_SIZE
+  jmp 3b
+5:
   ret
 Linterp_tail_call:
   // Keep the staged pairs while dropping the entry and its handler.
@@ -219,11 +247,103 @@ Linterp_op_NewResult:
   add J,2
   jmp Linterp_dispatch
 
+// Make the environment and the arguments object of a frame in one cell, like
+// Ldispatch does for functions with NEED_ARGS.
+// In: E = descriptor, K = frame
+// Out: A = argument count, B = arguments object, C = B without its tag and
+//      without the values, F = first value that it needs, G = environment
+//      with undefined slots
+// Clobbers: D, H, T, flags
+// Preserves: E, P, K, J, S, R
+Linterp_environment:
+  mov A,[K+FRAME_ARGC]
+  mov G,[E+FRAME_SIZE]
+  lea B,[G+A*8+ARG_VALUES]
+  cmp B,1008
+  ja 5f
+  reserve_cell 5f
+1:
+  mov H,[K+FRAME_CONTEXT]
+  mov [C+PARENT],H
+  mov H,[K+FRAME_THIS]
+  mov [C+RECEIVER],H
+  mov H,[K+FRAME_CALLEE]
+  mov [C+SELF],H
+  mov D,FIRST_SLOT
+  mov H,Tag
+2:
+  mov [C+D],H
+  add D,8
+  cmp D,G
+  jb 2b
+  // The caller of a frame from Ldispatch is below its dispatch frame.
+  cmp [K+FRAME_BCP],H
+  mov H,[K+FRAME_CALLER]
+  je 3f
+  mov H,[K+FRAME_BCP]
+  mov H,[H]
+3:
+  mov T,K
+  mov K,C
+  add C,G
+  mov G,K
+  call Larguments_head
+  mov B,[K+ARGS]
+  mov K,T
+  ret
+5:
+  call Lreserve
+  jmp 1b
+
 // Dispatch keeps the original argument pairs above this frame.
 Linterp_op_SaveArgs:
   mov A,[K+FRAME_RETURN]
   mov [K+FRAME_ARGS],A
   jmp Linterp_dispatch
+Linterp_op_LdaArg:
+  movsx T,word ptr [J]
+  add J,2
+  mov R,[K+T*8]
+  call Linterp_parameter
+  jb Linterp_dispatch
+  mov R,[A]
+  jmp Linterp_dispatch
+Linterp_op_StaArg:
+  movsx T,word ptr [J]
+  add J,2
+  call Linterp_parameter
+  jb 1f
+  mov [A],R
+  jmp Linterp_dispatch
+1:
+  mov [K+T*8],R
+  not T
+  cmp T,[K+FRAME_ARGC]
+  jae Linterp_dispatch
+  shl T,4
+  sub A,T
+  mov [A-16],R
+  jmp Linterp_dispatch
+// In: T = register of a parameter in a function that starts with SaveArgs
+// Out: CF = 1 and A = end of the saved arguments, or
+//      CF = 0 and A = its slot in the environment of the arguments object
+// Clobbers: B
+// Preserves: all others
+Linterp_parameter:
+  mov A,[K+FRAME_ARGS]
+  mov B,ObjTag
+  cmp A,B
+  jb 1f
+  xor A,B
+  mov B,[K+FRAME_CONSTS]
+  mov B,[B+CODE_HDR_DESC]
+  sub A,[B+FRAME_SIZE]
+  mov B,T
+  not B
+  lea A,[A+B*8+FIRST_SLOT]
+  test A,A
+1:
+  ret
 Linterp_op_ArgLength:
   mov B,[K+FRAME_ARGS]
   mov A,ObjTag
@@ -261,23 +381,37 @@ Linterp_op_ArgAt:
   // The key is an exact integer. Restore it.
   movq R,xmm0
 1:
-  mov B,[K+FRAME_ARGS]
-  keep(R,K)
-  mov R,[K+FRAME_BCP]
-  mov D,B
-  mov A,[K+FRAME_ARGC]
   mov E,[K+FRAME_CONSTS]
   mov E,[E+CODE_HDR_DESC]
-  mov K,[K+FRAME_CALLER]
-  // The environment can be on the stack. Do not refer to it later.
-  keep(D,E)
-  lea B,[A*8+ARG_VALUES]
-  call Lreserve
-  take(D,E)
-  call Larguments_init
+  call Linterp_environment
+  // The environment also gets the parameters, which can be mapped.
+  mov D,[K+FRAME_ARGS]
+  xor F,F
+1:
+  cmp F,A
+  jae 2f
+  sub D,16
+  mov H,[D]
+  mov [C+F*8+ARG_VALUES],H
+  cmp F,[E+FNDESC_NPARAMS]
+  jae 3f
+  mov [G+F*8+FIRST_SLOT],H
+3:
+  inc F
+  jmp 1b
+2:
+  mov D,F
+  not D
+3:
+  cmp F,[E+FNDESC_NPARAMS]
+  jae 4f
+  mov H,[K+D*8]
+  mov [G+F*8+FIRST_SLOT],H
+  dec D
+  inc F
+  jmp 3b
+4:
   call Larguments_expand
-  mov B,[K+ARGS]
-  take(R,K)
   mov [K+FRAME_ARGS],B
 Linterp_arg_property:
   mov A,R

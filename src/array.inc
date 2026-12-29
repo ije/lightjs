@@ -259,6 +259,9 @@ Larray_clone_tree:
   bits(A,C)
   leave
 
+// A longer new array starts sparse. The holes of a dense one take memory.
+#define HOLES_MAX 0x2000000
+
 // F restores the caller's stack.
 // In: A = count, B = arguments on the stack
 // Out: A = tagged array
@@ -282,7 +285,8 @@ Lmake_array:
   array_uint Lthrow_array_length
 Lmake_holes:
   imm(G,0)
-  cmp D,DENSE_LIMIT
+  imm(E,HOLES_MAX)
+  cmp D,E
   lo 1f
   keep(D,F)
   imm(C,91)

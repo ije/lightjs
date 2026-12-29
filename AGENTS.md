@@ -36,6 +36,12 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
   overwrites memory below sp. The stack is committed first. On x64 mark each C function that
   assembly calls, or that calls it, with `ENGINE_ABI`, and add calls of libc to `asm_x64.inc`.
   Write `Tag>>48&65535`, as `>>` keeps the sign there.
+- Linux on ARM64 loads a position-independent executable or a shared library above 47 bits, where tagged
+  values can't hold code addresses. `place_engine` in `host.c` then runs a low copy of the engine. So C reaches
+  an engine symbol through `PLACED(symbol)` and a static text through `ENGINE_TEXT` (`embed.h`), and ARM64
+  assembly calls C through `host_branch` or `system`. Check with a `-fPIE -pie` link of `tests/api.c`.
+- Keep live data at or above sp, also between two instructions: a signal can overwrite the rest.
+  Read a frame before you release it, and never let sp point into other memory.
 - `Lthrow_*` and `Lraise` never return. Branch to `Lreturn_*` only with an
   `entry` frame open.
 - Core routines list `In`, `Out`, `Clobbers` and `Preserves`. The conventions
@@ -92,10 +98,16 @@ region checks, exits and representation choices.
   records what is known about a value, `FR_*` an inlined function and `RC_*` a
   cached property. See `flow_join` for liveness and joins, `flow_fields` and
   `flow_calls` for guards and inlining, `flow_native` and `flow_each` for
-  built-ins and their callbacks, `flow_super` for classes, and `Lflow_exit`
-  for the way back to the interpreter. `Lflow_count` retires code whose
-  guesses fail too often.
+  built-ins and their callbacks, `flow_date` for dates, `flow_super` for
+  classes, and `Lflow_exit` for the way back to the interpreter. `Lflow_count`
+  retires code whose guesses fail too often. `Lflow_scan` decides if a function
+  with loops can be inlined, and `Lflow_repeat` emits their back edges.
+- Both optimizers keep a BigInt that fits in registers as a word and make its cell when it
+  leaves them. See `opt_bigint_forms` (ARM64) and `flow_bigint` (x64).
 - On x64, `Lfield_other` and `Ladd_other` share learned layouts between sites.
+- `EVAL_CACHE` keeps the bytecode of recent texts of direct evals, indirect evals and `Function` (`Leval_row`).
+- A loop scope with captured variables has a flag in `SCOPE_CLEAN`. While no closure or direct eval can reach
+  its cells, iterations share them. `Lgen_reach_cells` clears the flag and `Lgen_fresh_cells` tests it.
 - `fuse.inc` copies the constructors of a class and its parents into one function
   after `FUSE_COUNT` constructions. `gen_super` compiles `super()` and
   the fields of classes that can't be fused. See `Lunfuse` for a new parent.
@@ -108,6 +120,22 @@ region checks, exits and representation choices.
   `PROP_*` stores properties. `DESC_*` in `object_descriptor` tracks changes.
   See `Lgrow_elements` for growth, `array_storage` for sparse storage and
   `array_properties` for holes, inherited setters and length changes.
+- Ordinary objects keep plain values with an index in a vector beside their layout or property list
+  (`NONEXT` with `SLOTS_TAG`, see `object_slots`). `SLOTS_BASE` is the first index, so a queue stays dense.
+  `Lslots_expand` turns the slots into records for attributes, accessors and sparse indexes. `Lslots_gather`
+  goes back. Only without slots are all own properties in the layout or list. No cache may hold a key that
+  starts with a digit.
+- A layout names a symbol by a text of a table (`symbol_key`). `if_hidden` finds these
+  texts and private names. `Ldelete_field` in `object_shrink` moves an object to the layout
+  without a field. Objects that get the same accessors and other attributes in the same way share a
+  layout of the kind `ATTR_KIND`, see `object_attributes`. Prototypes and objects whose attributes
+  change have descriptors. On ARM64 `Lliteral_room` gives the first object of a literal with accessors
+  the same room as the later ones.
+- The cursor of a record that steps an array or typed array is a JS number, on both CPUs and in all tiers.
+  `opt_iterate_arm64` lowers a step of a plain or typed array to a length, a comparison and an
+  element. `opt_emit_table_arm64` has the steps of maps and sets.
+- `Literation_open` finds `@@iterator` and `next` through `Literation_recall` in `iteration_methods`, which
+  remembers them by layout and prototype. Closing finds `return` the same way.
 - Calls enter `Ldispatch` in `function_dispatch`. `native_call` and
   `global_call` select a built-in by its immediate ID. See `builtin_table`.
 - `gen_text` turns a sum with text into one `OP_Concat`, or `OP_Append` for a
@@ -116,6 +144,9 @@ region checks, exits and representation choices.
   (`TOK_SEAL`). `runtime_concat` makes ropes.
 - `scanner` reads the literals that `parser_lexer` hands over: separators, radix
   prefixes, doubles and BigInts. `number` parses runtime strings.
+- `regexp_program` compiles a pattern to a linear program that `regexp_match` interprets and `regexp_jit`
+  compiles. After `MATCH_WINDOW` failures, `regexp_memo` restarts an attempt in a copy of the program
+  that enters each state only once.
 - GC allocates in `gc_allocate`. Marking follows `gc_mark` (roots) →
   `gc_drain` (references) → `gc_sweep` (reuse). `gc_trim` gives pages back
   after a spike and while the event loop is idle.
@@ -127,8 +158,6 @@ region checks, exits and representation choices.
   lists their offsets, both for the English set in the engine (`intl_english`) and for the
   file of all languages (`intl_file.S`) that hosts pass to `ljs_set_intl_data`. Raise
   `INTL_VERSION` when a table changes its layout. Without the dictionary `TABLE_WORDS_CJ` is NULL.
-- `LJS_NO_INTL` replaces `intl` and `temporal_calendar` with `intl_none`. Locale methods
-  then give the text of `toString`.
 
 ## Follow a Wasm function
 
@@ -151,13 +180,14 @@ region checks, exits and representation choices.
 names binary opcodes (`Op*`) and runtime helpers (`Rt*`). For references,
 follow `Lref_compile` in `wasm_ref` → `Lref_emit` in `wasm_jit` →
 `Lref_runtime` in `wasm_ref_runtime`. See `wasm_gc` for the heap and roots.
+Code that puts a reference into an existing object needs the write barrier
+(`Lemit_barrier`, `LTbarrier`, `Lgc_remember`).
 
 ## Build and test
 
 Use trusted inputs. There is no execution timeout. `make` builds
 `build/<arm64|x64>/liblightjs.a` and `lightjs-intl.bin`, the data of all languages for
-`ljs_set_intl_data`. `make NO_INTL=1` builds without `Intl` and the calendars of `Temporal`
-in `build/<arm64|x64>-no-intl`. Test shared changes on both CPUs.
+`ljs_set_intl_data`. The library itself has `Intl` with English only. Test shared changes on both CPUs.
 On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
 On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 systems also run `ARCH=x64`.
 
@@ -167,8 +197,8 @@ On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 syste
   With `TEST262_DEBUG=1` it runs debug code. Do this after a change of the parser, codegen or `debug.c`.
 - After a change of object layouts, property records or frames, check `inspect.c` with `make api`.
 - `make api` tests the host API for long-lived scripts.
-- After a change of Intl or its tables, also run `make NO_INTL=1 api test262`. With `TEST262_ENGLISH=1`
-  the tests run without the data file, and tests of other languages fail.
+- After a change of Intl or its tables, also run Test262 with `TEST262_ENGLISH=1`. The tests then run
+  without the data file, and tests of other languages fail.
 - `make fuzz` compares random programs with V8 in Node.js for `FUZZ_SECONDS` (30) in `FUZZ_JOBS` (4).
   It writes reduced failures to `build/fuzz`. Repeat one with `node tests/fuzz.mjs numbers:1234`.
   Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code.
@@ -179,18 +209,26 @@ On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 syste
 ```sh
 node scripts/calendar.mjs | cmp - src/calendar_data.inc
 node scripts/collation.mjs | cmp - src/intl_collation_data.inc
+node scripts/collation.mjs --pinyin | cmp - src/intl_pinyin_data.inc
+node scripts/collation.mjs --stroke | cmp - src/intl_stroke_data.inc
+node scripts/collation.mjs --kanji | cmp - src/intl_kanji_data.inc
 node scripts/currencies.mjs --check
 node scripts/dates.mjs | cmp - src/intl_date_data.inc
 node scripts/decimal.mjs | cmp - src/decimal_data.inc
 node scripts/english.mjs | cmp - src/intl_english.inc
+node scripts/notations.mjs | cmp - src/intl_notation_data.inc
 node scripts/numbers.mjs | cmp - src/intl_number_data.inc
 node scripts/segmenter.mjs | cmp - src/intl_segmenter_data.inc
 node scripts/words.mjs --check
+node scripts/zonenames.mjs | cmp - src/intl_zone_data.inc
+node scripts/zonenames.mjs --rules | cmp - src/intl_zone_rules.inc
 node scripts/zones.mjs | cmp - src/zones.inc
 ```
 
 `node scripts/currencies.mjs` writes `src/intl_currency_data.bin`,
 `src/intl_currency_blocks.inc` and `src/intl_currency_data.inc` from the ICU data of Node.js.
+It compresses names with `scripts/model.mjs`, as `zonenames.mjs` does. Run `zonenames.mjs` again
+after a change of `src/zones.inc` or the locales of `src/intl_date_data.inc`, and `english.mjs` last.
 
 Both `Intl.Segmenter` scripts download their inputs by default. To run offline,
 pass a local data directory as the first argument.

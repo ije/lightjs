@@ -1,5 +1,6 @@
 #include "win32.h"
 #include "lightjs.h"
+#include "intl.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,7 @@ static void print(const char *text, int last, void *context) {
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
   binary_streams();
+  load_intl(argv[0]);
   unsigned seconds = (unsigned)atoi(argv[1]);
   ljs_set_debug(getenv("FUZZ_DEBUG") != NULL);
   static char source[LJS_MAX_SOURCE + 1];

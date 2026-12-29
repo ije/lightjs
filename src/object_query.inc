@@ -1,6 +1,4 @@
-// The record holds the key cursor, the end of the keys, the object and the
-// mode: zero before the first key, the object itself while it is the only
-// source of keys, or null for a list with the keys of its prototypes too.
+// Step the record of a for-in loop, see FORIN_CURSOR.
 // In: A = record
 // Out: A = next key, or undefined at the end
 // Clobbers: B, C, D, E, F, G, H, T
@@ -9,15 +7,15 @@ Lfor_in_next:
   entry
   mov R,A
 Lfor_next_key:
-  ld(B,R,0)
-  ld(E,R,8)
+  ld(B,R,FORIN_CURSOR)
+  ld(E,R,FORIN_END)
   cmp B,E
-  eq Lfor_next_end
+  eq Lreturn_undefined
   ld(A,B,0)
   plus(B,8)
-  st(B,R,0)
-  ld(C,R,16)
-  ld(D,R,24)
+  st(B,R,FORIN_CURSOR)
+  ld(C,R,FORIN_OBJECT)
+  ld(D,R,FORIN_SOURCE)
   imm(E,Tag)
   cmp A,E
   hs 7f
@@ -25,11 +23,26 @@ Lfor_next_key:
   bits(A,E)
 7:
   cmp C,D
-  ne Lfor_next_chain
-  // An own key is still present while its layout holds the key slot.
-  untag D
-  ld(D,D,OBJ_KIND)
+  eq 7f
   mov E,D
+  shrq(E,48)
+  fold_attributes E
+  compare_shape E
+  ne Lfor_next_chain
+  // The object has a key of its layout. A layout that it changed to can
+  // share the list.
+  mov E,C
+  untag E
+  ld(E,E,OBJ_KIND)
+  cmp D,E
+  eq 8f
+  plus(E,FORIN_LISTED)
+  cmp D,E
+  eq 8f
+  mask(D,FORIN_LISTED)
+  jnz(D,7f)
+  minus(E,FORIN_LISTED)
+  mov D,E
   shrq(E,48)
   compare_shape E
   ne 7f
@@ -43,19 +56,75 @@ Lfor_next_key:
   cmp B,E
   lo 8f
 7:
-  mov B,C
-Lfor_next_own:
-  keep(A,B)
-  imm(C,Enumerable)
-  invoke(Lbinary)
-  tagged B,3
-  cmp A,B
-  take(A,B)
-  ne Lfor_next_key
+  // Only a text that starts with a digit can be in the slots.
+  mov D,A
+  untag D
+  byte(d,D,0)
+  minus(D,48)
+  cmp D,9
+  hi Lfor_next_changed
+  invoke(Lfor_next_slot)
+  eq Lfor_next_changed
 8:
   leave
 
-// The first owner on the chain decides whether the key is enumerable.
+// Look for a key in an array or the slots of an object.
+// In: A = flat tagged string, C = any object
+// Out: NE if it is there, EQ if that is unknown
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: A, P, K, J, S, R
+Lfor_next_slot:
+  mov D,C
+  untag C
+  shrq(D,48)
+  imm(E,(ArrTag>>48)&65535)
+  cmp D,E
+  eq 3f
+  imm(E,(ObjTag>>48)&65535)
+  cmp D,E
+  ne 1f
+  object_slots E,C,1f
+  entry
+  mov B,A
+  invoke(Larray_index)
+  cmp D,0
+  negv 2f
+  invoke(Lslots_find)
+  cmp D,0
+  leave
+2:
+  cmp S,S
+  leave
+3:
+  entry
+  mov B,A
+  invoke(Larray_index)
+  ld(E,C,ARR_LENGTH)
+  cmp D,E
+  hs 2b
+  ld(E,C,ARR_ELEMENTS)
+  shlq(D,3)
+  plus(D,E)
+  ld(E,D,0)
+  tagged D,ArrayHole
+  cmp E,D
+  leave
+1:
+  cmp S,S
+  ret
+
+// Visit a key that is still on the chain. Its attributes were read when the loop
+// began. Only the traps of a proxy are called here.
+Lfor_next_changed:
+  ld(B,R,FORIN_OBJECT)
+  keep(A,B)
+  imm(C,HasOwn)
+  invoke(Lown_state)
+  tagged B,3
+  cmp A,B
+  take(A,C)
+  ne Lfor_next_chain
+  leave
 Lfor_next_chain:
   imm(D,FORIN_PROXIES)
   keep(D,D)
@@ -64,13 +133,13 @@ Lfor_next_chain:
   if_proxy B,D,E,4f
   keep(A,B)
   imm(C,HasOwn)
-  invoke(Lbinary)
+  invoke(Lown_state)
   tagged B,3
   cmp A,B
   take(A,B)
   ne 2f
   plus(SP,16)
-  jump Lfor_next_own
+  leave
 4:
   ld(D,SP,0)
   minus(D,1)
@@ -109,18 +178,65 @@ Lfor_next_chain:
   plus(SP,16)
   jump Lfor_next_key
 
-Lfor_next_end:
-  ld(A,R,24)
-  cmp A,0
-  ne Lreturn_undefined
-  ld(A,R,16)
+// Open a for-in loop.
+// In: A = record, B = value of the loop head
+// Out: nothing
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lfor_in_open:
+  // Most loops visit a layout below prototypes that FORIN_CLEAN knows.
+  mov C,B
+  imm(E,ObjTag)
+  xorq(C,E)
+  mov D,C
+  shrq(D,48)
+  jnz(D,Lfor_in_walk)
+  ld(D,C,OBJ_KIND)
+  mov E,D
+  shrq(E,48)
+  fold_attributes E
+  compare_shape E
+  ne Lfor_in_walk
+  if_slots C,Lfor_in_walk
+  ld(H,S,REALM_ROOT)
+1:
+  ld(C,C,PROTO)
+  tagged E,1
+  cmp C,E
+  eq Lfor_in_lend
+  imm(E,ObjTag)
+  xorq(C,E)
+  mov E,C
+  shrq(E,48)
+  jnz(E,Lfor_in_walk)
+  ld(E,C,OBJ_KIND)
+  jnz(E,Lfor_in_walk)
+  if_slots C,Lfor_in_walk
+  ld(E,C,OBJ_HEAD)
+  clean_row G,E,H
+  ld(T,G,FORIN_CLEAN)
+  cmp E,T
+  eq 1b
+  ld(T,G,FORIN_CLEAN+8)
+  cmp E,T
+  eq 1b
+Lfor_in_walk:
+  entry
+  mov R,A
+  mov A,B
+  tagged B,1
+  st(A,R,FORIN_OBJECT)
+  st(B,R,FORIN_SOURCE)
+  imm(B,0)
+  st(B,R,FORIN_CURSOR)
+  st(B,R,FORIN_END)
   invoke(Lis_object)
   hs 1f
   imm(C,Tag)
   mov D,A
   minus(D,C)
   cmp D,1
-  ls Lreturn_undefined
+  ls Lfor_in_done
   imm(C,Wrap)
   invoke(Lunary)
 1:
@@ -131,20 +247,44 @@ Lfor_next_end:
   hs 1f
   invoke(Lnative_object)
 1:
-  st(C,R,16)
+  st(C,R,FORIN_OBJECT)
   if_proxy C,D,E,Lfor_in_chain
   // Most prototypes have no enumerable properties.
 1:
+  // An ordinary object holds its prototype.
+  mov D,C
+  shrq(D,48)
+  imm(E,0xfffd)
+  cmp D,E
+  ne 3f
+  mov D,C
+  untag D
+  ld(E,D,OBJ_KIND)
+  cmp E,0
+  eq 2f
+  shrq(E,48)
+  compare_shape E
+  ne 3f
+2:
+  ld(A,D,PROTO)
+  tagged E,1
+  cmp A,E
+  eq 4f
+  imm(E,ArrTag)
+  cmp A,E
+  hs 4f
+3:
   mov A,C
   imm(C,GetProto)
   invoke(Lunary)
+4:
   invoke(Lfor_in_empty)
   ne Lfor_in_chain
   cmp C,0
   ne 1b
-  ld(A,R,16)
-  st(A,R,24)
-  // A shaped object without index keys lends its key list.
+  ld(A,R,FORIN_OBJECT)
+  st(A,R,FORIN_SOURCE)
+  // A layout without index keys lends its list.
   mov C,A
   shrq(C,48)
   imm(D,0xfffd)
@@ -152,35 +292,15 @@ Lfor_next_end:
   ne 5f
   mov C,A
   untag C
-  ld(D,C,OBJ_KIND)
-  mov E,D
-  shrq(E,48)
-  compare_shape E
-  ne 5f
-  untag D
-  ld(E,D,0)
-#ifdef __aarch64__
-  shape_keys D,E
-#endif
-  plus(D,8)
-  plus(E,D)
-  mov F,D
-7:
-  ld(G,F,0)
-  byte(g,G,0)
-#ifdef __aarch64__
-  cmp G,HIDDEN_NAME
-  eq 5f
-#endif
-  minus(G,48)
-  cmp G,9
-  ls 5f
-  plus(F,8)
-  cmp F,E
-  lo 7b
-  st(D,R,0)
-  st(E,R,8)
-  jump Lfor_next_key
+  invoke(Llayout_keys)
+  ne 4f
+  st(D,R,FORIN_CURSOR)
+  st(E,R,FORIN_END)
+  st(B,R,FORIN_SOURCE)
+Lfor_in_done:
+  leave
+4:
+  invoke(Lfor_in_listed)
 5:
   imm(C,Keys)
   invoke(Lunary)
@@ -190,12 +310,122 @@ Lfor_in_list:
   ld(C,A,ARR_LENGTH)
   shlq(C,3)
   plus(C,B)
-  st(B,R,0)
-  st(C,R,8)
-  jump Lfor_next_key
+  st(B,R,FORIN_CURSOR)
+  st(C,R,FORIN_END)
+  leave
 
-// List the own names of each object on the chain once, in chain order.
-// Enumerability is checked when a key is returned.
+// Lend the keys of a layout to a loop.
+// In: A = record, B = value of the loop head, D = its layout
+// Out: the record
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lfor_in_lend:
+  ld(E,S,KEYS_LAYOUT)
+  cmp D,E
+  ne 1f
+  st(D,A,FORIN_SOURCE)
+  st(B,A,FORIN_OBJECT)
+  untag D
+  ld(E,D,0)
+#ifdef __aarch64__
+  shape_keys D,E
+#endif
+  plus(D,8)
+  plus(E,D)
+  st(D,A,FORIN_CURSOR)
+  st(E,A,FORIN_END)
+  ret
+1:
+  entry
+  mov R,A
+  mov H,B
+  mov C,B
+  untag C
+  invoke(Llayout_keys)
+  ne 2f
+  st(D,R,FORIN_CURSOR)
+  st(E,R,FORIN_END)
+  st(H,R,FORIN_OBJECT)
+  st(B,R,FORIN_SOURCE)
+  leave
+2:
+  st(H,R,FORIN_OBJECT)
+  st(H,R,FORIN_SOURCE)
+  mov A,H
+  invoke(Lfor_in_listed)
+  imm(C,Keys)
+  invoke(Lunary)
+  jump Lfor_in_list
+
+// Remember the layout of an object whose keys are in an array. While the object
+// keeps it, it has all of them. The mark tells the array from a lent list.
+// In: C = raw ordinary object, R = record
+// Clobbers: D, E and flags
+// Preserves: all others
+Lfor_in_listed:
+  if_slots C,1f
+  ld(D,C,OBJ_KIND)
+  mov E,D
+  shrq(E,48)
+  fold_attributes E
+  compare_shape E
+  ne 1f
+  plus(D,FORIN_LISTED)
+  st(D,R,FORIN_SOURCE)
+1:
+  ret
+
+// Test for a layout whose keys are the names that a loop visits, in order. Private
+// names, symbols and names that could be an index need Lunary.
+// In: C = raw ordinary object
+// Out: EQ if so, B = its kind, D = first key, E = end of the keys
+// Clobbers: F, G, T
+// Preserves: A, C, H, P, K, J, S, R
+Llayout_keys:
+  // The indexes in slots come first. If the object gets some later, it still has
+  // all names of the layout.
+  object_slots D,C,1f
+  jump 8f
+1:
+  ld(B,C,OBJ_KIND)
+  mov D,B
+  shrq(D,48)
+  compare_shape D
+  ne 9f
+  mov D,B
+  untag D
+  ld(E,D,0)
+#ifdef __aarch64__
+  shape_keys D,E
+#endif
+  plus(D,8)
+  plus(E,D)
+  ld(F,S,KEYS_LAYOUT)
+  cmp F,B
+  eq 9f
+  mov F,D
+1:
+  cmp F,E
+  hs 2f
+  ld(G,F,0)
+  byte(g,G,0)
+  cmp G,SYMBOL_NAME
+  hs 8f
+  plus(F,8)
+  minus(G,48)
+  cmp G,9
+  hi 1b
+8:
+  cmp SP,0
+  ret
+2:
+  st(B,S,KEYS_LAYOUT)
+  cmp B,B
+9:
+  ret
+
+// List the enumerable names on the chain, in chain order. The first owner of a
+// name hides those behind it. A proxy gives the attributes later.
 Lfor_in_chain:
   imm(C,91)
   invoke(Lunary)
@@ -203,13 +433,12 @@ Lfor_in_chain:
   invoke(Lnew_object)
   st(A,SP,8)
   imm(D,FORIN_PROXIES)
-  ld(C,R,16)
+  ld(C,R,FORIN_OBJECT)
   keep(C,D)
 1:
   if_proxy C,D,E,2f
-  mov A,C
-  invoke(Lfor_in_empty)
-  eq 5f
+  invoke(Lfor_in_rest)
+  eq 8f
   jump 3f
 2:
   ld(D,SP,8)
@@ -240,6 +469,15 @@ Lfor_in_chain:
   cmp D,0
   ne 7f
   invoke(Ladd_property)
+  ld(B,SP,32)
+  if_proxy B,D,E,71f
+  ld(A,SP,0)
+  imm(C,Enumerable)
+  invoke(Lown_state)
+  tagged B,3
+  cmp A,B
+  ne 7f
+71:
   ld(A,SP,0)
   ld(B,SP,48)
   invoke(Larray_append)
@@ -248,7 +486,6 @@ Lfor_in_chain:
   jump 4b
 6:
   plus(SP,16)
-5:
   ld(A,SP,0)
   imm(C,GetProto)
   invoke(Lunary)
@@ -257,15 +494,38 @@ Lfor_in_chain:
   tagged D,1
   cmp C,D
   ne 1b
+8:
+  tagged D,1
   plus(SP,16)
   take(A,B)
-  st(D,R,24)
+  st(D,R,FORIN_SOURCE)
   jump Lfor_in_list
 
+// Test an object and its prototypes.
+// In: C = object that is not a proxy
+// Out: EQ if none has enumerable string properties, NE also before a proxy
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lfor_in_rest:
+  entry
+1:
+  mov A,C
+  invoke(Lfor_in_empty)
+  ne 2f
+  cmp C,0
+  eq 2f
+  mov A,C
+  imm(C,GetProto)
+  invoke(Lunary)
+  mov C,A
+  jump 1b
+2:
+  leave
+
 // Test for an object without enumerable string properties. The root realm
-// remembers two property lists that have none.
-// In: A = object that is not a proxy, or null
-// Out: EQ if it has none, C = the object or zero for null
+// remembers property lists that have none.
+// In: A = object or null
+// Out: EQ if it has none, NE for a proxy, C = the object or zero for null
 // Clobbers: A, B, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lfor_in_empty:
@@ -281,6 +541,9 @@ Lfor_in_empty:
   ne 5f
   mov D,C
   untag D
+  object_slots E,D,1f
+  jump 5f
+1:
   ld(E,D,OBJ_KIND)
   cmp E,0
   eq 1f
@@ -289,13 +552,14 @@ Lfor_in_empty:
 1:
   ld(D,D,OBJ_HEAD)
   ld(F,S,REALM_ROOT)
-  ld(E,F,FORIN_CLEAN)
+  clean_row G,D,F
+  ld(E,G,FORIN_CLEAN)
   cmp D,E
   eq 9f
-  ld(E,F,FORIN_CLEAN+8)
+  ld(E,G,FORIN_CLEAN+8)
   cmp D,E
   eq 9f
-  mov G,D
+  mov F,D
 2:
   cmp D,0
   eq 3f
@@ -306,10 +570,10 @@ Lfor_in_empty:
   ld(D,D,PROP_NEXT)
   jump 2b
 3:
-  ld(D,F,FORIN_CLEAN)
-  st(D,F,FORIN_CLEAN+8)
-  st(G,F,FORIN_CLEAN)
-  cmp G,G
+  ld(D,G,FORIN_CLEAN)
+  st(D,G,FORIN_CLEAN+8)
+  st(F,G,FORIN_CLEAN)
+  cmp F,F
   ret
 4:
   shrq(E,48)
@@ -355,6 +619,17 @@ Ltyped_variable:
 1:
   ret
 
+// Lbinary(HasOwn) or Lbinary(Enumerable) for a flat key.
+// In: A = key, B = any object, also a built-in function without a cell, C = operation
+// Out: A = tagged true if the object owns the property, and it is enumerable
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lown_state:
+  entry
+  mov R,C
+  mov C,B
+  mov B,A
+  jump 4f
 Lobject_binary:
   cmp R,Create
   eq Lobject_create
@@ -364,6 +639,7 @@ Lobject_binary:
   eq Ldefine_many
   mov C,B
   mov B,A
+4:
   imm(D,ArrTag)
   cmp C,D
   hs 2f
@@ -391,6 +667,14 @@ Lindexed_query:
   mov D,C
   untag D
   ld(E,D,OBJ_KIND)
+  object_slots F,D,4f
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  hs 1f
+  // Only a number or a text that starts with a digit can be in the slots.
+  maybe_index B,1f
+  jump Lown_slot
+4:
   cmp E,TypedMarker
   ne 1f
   mov C,D
@@ -417,28 +701,29 @@ Lindexed_query:
   bits(C,D)
 1:
   // Answer from a shape's keys without materializing descriptors.
-  cmp R,Descriptor
-  eq 1f
   mov D,C
   shrq(D,48)
   imm(E,0xfffd)
   cmp D,E
   ne 1f
-  imm(E,StrTag)
-  cmp B,E
-  lo 1f
   imm(E,ArrTag)
   cmp B,E
   hs 1f
+  imm(E,Tag)
+  cmp B,E
+  lo 1f
   mov F,C
   untag F
   ld(D,F,8)
+  cmp R,Descriptor
+  eq Lattr_own
+  if_attributes D,E,Lattr_own
   mov E,D
   shrq(E,48)
   compare_shape E
   ne 1f
   keep(B,C)
-  untag B
+  untag_key B
   invoke(Lshape_find)
   take(B,C)
   cmp D,0
@@ -446,6 +731,7 @@ Lindexed_query:
   cmp R,InOp
   ne Lreturn_false
 1:
+Lown_general:
   cmp R,InOp
   eq Lhas_property_chain
   invoke(Lfind_own)
@@ -470,6 +756,35 @@ Lindexed_query:
   cmp A,0
   ne Lreturn_true
   jump Lreturn_false
+
+Lown_slot:
+  keep(B,C)
+  untag C
+  invoke(Larray_index)
+  cmp D,0
+  negv 6f
+  invoke(Lslots_find)
+  jz(D,5f)
+  plus(SP,16)
+  cmp R,Descriptor
+  ne Lreturn_true
+  ld(E,D,0)
+  imm(F,WRITABLE+ENUMERABLE+CONFIG)
+  imm(D,Tag)
+  jump Ldescribe_fields
+5:
+  cmp R,InOp
+  ne 5f
+  invoke(Lslots_bare)
+  ne 6f
+5:
+  plus(SP,16)
+  cmp R,Descriptor
+  eq Lreturn_undefined
+  jump Lreturn_false
+6:
+  take(B,C)
+  jump 1b
 
 Larray_has:
   cmp R,InOp
@@ -563,15 +878,22 @@ Lobject_create:
   ne Lthrow_prototype
   imm(B,0)
 1:
-  // An object without a prototype is most likely a map.
+#ifdef __aarch64__
+  bl Lnew_fields
+#else
   tagged A,1
   cmp B,A
-  eq 1f
-  invoke(Lnew_fields)
-  jump 2f
+  je 1f
+  call Lnew_object
+  jmp 2f
 1:
-  invoke(Lnew_object)
+  fresh_layout A
+  push D
+  call Lallocate_object
+  pop D
+  mov [C+OBJ_KIND],D
 2:
+#endif
   take(D,B)
   st(B,C,PROTO)
   imm(E,Tag)

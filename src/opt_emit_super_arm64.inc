@@ -10,7 +10,8 @@ Lopt_emit_pinned:
   bl Ljit_valid
   b Lopt_advance
 
-// OP_SuperBase, or OP_CheckThis with an object that the input must be or 0
+// OP_SuperBase, or OP_CheckThis with an object that the input must be, 0 or
+// CHECK_NO_SLOTS for the raw object of a guard
 Lopt_emit_super:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
@@ -18,16 +19,30 @@ Lopt_emit_super:
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_src
-  cbnz w1,Lopt_fail
   mov w2,w0
   cmp w28,OP_CheckThis
-  b.NE 1f
+  b.NE 11f
   ldr x8,[STA,NODE_IMM]
+  cmp x8,CHECK_NO_SLOTS
+  b.EQ 5f
+11:
+  cbnz w1,Lopt_fail
+  cmp w28,OP_CheckThis
+  b.NE 1f
   cbnz x8,4f
   mov w1,0
   mov w3,0
   opt_rrr cmp x0,x26
   opt_guard LO
+  b Lopt_advance
+5:
+  cmp w1,REP_RAW
+  b.NE Lopt_fail
+  mov w1,16
+  mov w3,NONEXT
+  opt_mem ldr x0,[x0]
+  opt_emit tst x16,1<<SLOTS_BIT
+  opt_guard NE
   b Lopt_advance
 4:
   mov w9,w2

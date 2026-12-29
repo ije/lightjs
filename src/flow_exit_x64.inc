@@ -81,6 +81,8 @@ Lflow_exit:
   je 3f
   dec C
   je 4f
+  cmp C,EL_WORD-EL_HOME
+  jae 41f
   mov D,[D+C*8-8]
   or D,[G+A*8]
   push D
@@ -107,6 +109,35 @@ Lflow_exit:
 4:
   call Lflow_address
   push [A]
+  jmp 1b
+41:
+  // A BigInt in registers. C = EL_WORD, or one more for a sign, without EL_HOME
+  .irp reg,B,E,F,G,T
+    push \reg
+  .endr
+  sub C,EL_WORD-EL_HOME
+  mov E,C
+  mov A,[G+A*8]
+  movzx esi,byte ptr [B-2]   // bits 16-23 of the location, a register below 16
+  shr esi,4
+  mov C,[G+128+B*8]
+  jnz 42f
+  mov C,A
+  sar C,63
+  neg E
+  and C,E
+  jmp 43f
+42:
+  neg E
+43:
+  mov D,C
+  sar D,63
+  and E,D
+  call Lbigint_cell
+  .irp reg,T,G,F,E,B
+    pop \reg
+  .endr
+  push A
   jmp 1b
 5:
   cmp SP,T
@@ -136,8 +167,14 @@ Lflow_exit:
   add C,S
   mov A,[C+FNDESC_CONSTS]
   mov [T+FRAME_CONSTS],A
-  mov A,T
-  sub A,[C+FNDESC_FRAME]
+  // The size that Linterp_run gives this frame
+  movzx eax,word ptr [B+EF_ARGC]
+  lea A,[A*8+15]
+  and A,-16
+  cmp A,[C+FNDESC_FRAME]
+  cmovb A,[C+FNDESC_FRAME]
+  neg A
+  add A,T
   mov [T+FRAME_SP],A
   mov A,[T+FRAME_CALLEE]
   sub A,[S+JIT_AT_FUNCTION]
@@ -150,6 +187,13 @@ Lflow_exit:
   mov [T+FRAME_RETURN],K
   movzx eax,word ptr [B+EF_ARGC]
   mov [T+FRAME_ARGC],A
+  flow_saves_args C
+  jne 82f
+  shl A,4
+  lea A,[T+A+FLOW_LINK]
+  mov [T+FRAME_ARGS],A
+  mov [T+FRAME_RETURN],A
+82:
   // The same words as protect and Ljit_local_frame
   lea A,[K+80]
   mov [T+80],A
@@ -221,6 +265,9 @@ Lflow_tag_values:
 Lflow_deep:
   mov E,[K+FRAME_CONSTS]
   mov E,[E+CODE_HDR_DESC]
+  // Without code for the function this can be the code of a loop.
+  cmp qword ptr [E+FNDESC_JIT],0
+  je Linterp_dispatch
   mov A,[E+FNDESC_BASE_JIT]
   test A,A
   jz Linterp_dispatch
@@ -403,6 +450,36 @@ Lflow_count:
 // In: A = offset of the record from S, C = raw receiver, D = RC_* type
 // Out: ZF = 1 if the record is valid
 Lflow_refresh:
+  cmp D,RC_OWN
+  jne 1f
+  // The usual change is another dictionary that all sites know.
+  keep(A,B)
+  keep(E,F)
+  push G
+  lea A,[S+A]
+  mov B,[A+RC_KEY]
+  mov E,[S+MEMBER_TABLE]
+  test E,E
+  jz 2f
+  scan_entry 2f
+  mov G,[F+32]
+  test G,G
+  jz 2f
+  mov [A+RC_EPOCH],D
+  mov D,[C]
+  mov [A+RC_HOLDER],D
+  mov [A+RC_SLOT],G
+  pop G
+  take(E,F)
+  take(A,B)
+  cmp D,D
+  ret
+2:
+  pop G
+  take(E,F)
+  take(A,B)
+  mov D,RC_OWN
+1:
   flow_save
   lea R,[S+A]
   mov B,[R+RC_KEY]
@@ -839,7 +916,16 @@ Lflow_literal:
   push B
   mov B,A
   untag B
+  mov T,B
+  sub T,[S+SHAPE_BASE]
+  cmp T,0x1000000
+  jb 1f
+  // The literal has no tree yet.
   mov B,[B]
+  jmp 4f
+1:
+  mov B,[B-24]
+4:
   add B,OBJ_HEADER
   cmp B,1008
   ja 2f
@@ -1481,13 +1567,14 @@ Lflow_has_name:
   jz 3f
   mov T,D
   shr T,48
+  fold_attributes T
   cmp edi,SHAPE_KIND+1
   je 2f
   cmp edi,SHAPE_KIND
   jne 9f
   push B
   push C
-  call Lshape_find
+  call Llayout_find
   pop C
   pop B
   test D,D
@@ -1697,5 +1784,170 @@ Lflow_run_store:
   jmp Lflow_run_end
 8:
   test SP,SP
+9:
+  ret
+
+// Go to SLOW if the next cell needs more than the open run. Clobbers: D, flags
+.macro big_room slow
+  mov D,[S+POOL_TOP]
+  add D,BIG_CELL_MAX
+  cmp D,[S+POOL_END]
+  ja \slow
+.endm
+
+// Make a BigInt from the two halves on the stack.
+// In: [SP+8] = low half, [SP+16] = high half
+// Out: the result replaces them
+// Clobbers: flags
+#define BOX_LOW   72
+#define BOX_HIGH  80
+Lflow_box_signed:
+  push A
+  mov A,[SP+24]
+  sar A,63
+  jmp 1f
+Lflow_box_unsigned:
+  push A
+  xor eax,eax
+1:
+  .irp reg,B,C,D,E,F,G,T
+    push \reg
+  .endr
+  mov E,A
+  mov A,[SP+BOX_LOW]
+  mov C,[SP+BOX_HIGH]
+  big_room 3f
+  call Lbigint_cell
+2:
+  mov [SP+BOX_HIGH],A
+  .irp reg,T,G,F,E,D,C,B,A
+    pop \reg
+  .endr
+  ret 8
+3:
+  sub SP,128
+  .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+    movsd [SP+\n*8],xmm\n
+  .endr
+  call Lbigint_cell
+  .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+    movsd xmm\n,[SP+\n*8]
+  .endr
+  add SP,128
+  jmp 2b
+
+// In: C = left operand, A = right operand, D = operator
+// Out: ZF = 1 and D = result, or ZF = 0 if one is no BigInt
+// Clobbers: A, C, T, xmm0, xmm14, xmm15, flags
+Lflow_run_bigint:
+  .irp reg,B,E,F,G,H,R
+    push \reg
+  .endr
+  mov R,D
+  mov B,C
+  big_test A,D
+  jne 8f
+  big_test B,D
+  jne 8f
+  big_room 1f
+  call Lbigint_short
+  cmp T,SHORT_WORDS
+  jb 1f
+  ja 7f
+  call Lbigint_cell
+7:
+  mov D,A
+  cmp A,A
+8:
+  .irp reg,R,H,G,F,E,B
+    pop \reg
+  .endr
+  ret
+1:
+  mov C,B
+  mov D,R
+  .irp reg,R,H,G,F,E,B
+    pop \reg
+  .endr
+  flow_save
+  mov B,C
+  mov C,D
+  call Lbinary
+  jmp Lflow_run_end
+
+// Tell the object tier that the instruction at INTERP_PC had BigInts.
+// Clobbers: C, D, E, G, T, flags
+Ljit_saw_bigint:
+  mov G,[K+FRAME_CONSTS]
+  mov G,[G+CODE_HDR_DESC]
+  // The instruction can be of other code, like that of a fused class.
+  mov T,[S+INTERP_PC]
+  cmp T,[G+FNDESC_CODE]
+  jbe 9f
+  cmp T,[G+FNDESC_CODE_END]
+  jae 9f
+  mov E,[G+FNDESC_NOSPEC]
+  test E,E
+  jz 2f
+1:
+  mov D,[S+INTERP_PC]
+  sub D,[G+FNDESC_CODE]
+  // INTERP_PC is behind the opcode.
+  shr D,1
+  dec D
+  mov C,D
+  and D,3
+  add D,D
+  shr C,2
+  mov edi,2
+  shl edi,cl
+  or [E+C],dil
+9:
+  ret
+2:
+  keep(A,B)
+  flow_map_size
+  add D,WAY_ROOM
+  call Lflow_feedback
+  mov E,A
+  take(A,B)
+  test E,E
+  jz 9b
+  mov [G+FNDESC_NOSPEC],E
+  jmp 1b
+
+// Out: ZF = 0 if an operator between JIT_FIRST and JIT_END had BigInts
+// Clobbers: A, C, D, F, G, T, flags
+Ljit_had_bigint:
+  mov G,[P+FNDESC_NOSPEC]
+  test G,G
+  jz 9f
+  mov F,[R+JIT_FIRST]
+1:
+  cmp F,[R+JIT_END]
+  jae 8f
+  movzx eax,word ptr [F]
+  // Other instructions use this bit for a path without a cache.
+  lea C,[A-OP_Add]
+  cmp C,OP_ToNumeric-OP_Add
+  ja 3f
+  mov T,F
+  sub T,[P+FNDESC_CODE]
+  shr T,1
+  mov D,T
+  and D,3
+  add D,D
+  shr T,2
+  movzx edx,byte ptr [G+T]
+  shr edx,cl
+  test dl,2
+  jnz 9f
+3:
+  lea C,[rip+Lop_length]
+  movzx edx,byte ptr [C+A]
+  lea F,[F+C+2]
+  jmp 1b
+8:
+  cmp A,A
 9:
   ret

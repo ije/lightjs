@@ -252,6 +252,33 @@ Lcoerce_remainder:
   lo Lcompare_less
   jump Lcompare_greater
 4:
+  // BigInts need no conversion for the operators of the language. Every
+  // BigInt has bit 47.
+  cmp R,UnsignedShift
+  hi 5f
+  mov D,A
+  bits(D,B)
+#ifdef __aarch64__
+  tbz D,47,5f
+#else
+  bt D,47
+  jnc 5f
+#endif
+  big_test A,D
+  ne 6f
+  big_test B,D
+  eq Lbigint_binary
+  imm(C,Tag)
+  cmp B,C
+  lo Lbigint_number_pair
+  jump 5f
+6:
+  big_test B,D
+  ne 5f
+  imm(C,Tag)
+  cmp A,C
+  lo Lbigint_number_pair
+5:
   // Only concatenation keeps ropes.
   cmp R,43
   eq 1f
@@ -281,6 +308,18 @@ Lcoerce_remainder:
   // Delete takes the receiver in B and the key in A.
   st(A,S,DELETE_KEY)
   st(B,S,DELETE_OBJECT)
+  invoke(Lbinary_delete)
+  // Only a failure needs its operands.
+  tagged B,3
+  cmp A,B
+  ne Lreturn_value
+  imm(B,0)
+  st(B,S,DELETE_KEY)
+  st(B,S,DELETE_OBJECT)
+  leave
+
+Lbinary_delete:
+  entry
   if_proxy B,C,D,Lproxy_delete
   imm(C,ArrTag)
   cmp B,C
@@ -462,19 +501,6 @@ Lprimitive_pair:
   ne 3f
   big_test B,D
   ne 4f
-  cmp R,Equal
-  eq Lbigint_compare
-  cmp R,Unequal
-  eq Lbigint_compare
-  imm(D,0)
-  cmp R,60
-  eq Lbigint_order
-  cmp R,62
-  eq Lbigint_order
-  cmp R,LessEq
-  eq Lbigint_order
-  cmp R,MoreEq
-  eq Lbigint_order
   jump Lbigint_binary
 3:
   big_test B,D

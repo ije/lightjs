@@ -11,13 +11,24 @@
 #define CURSOR_USED 48  // mark that a rule has used
 #define CURSOR_DIGITS 56  // digits left in a number
 #define CURSOR_CASE 64
-#define CURSOR_SIZE 72
-#define COLLATE_ACCENT 144  // first difference in accents and in case
-#define COLLATE_CASE 152
-#define COLLATE_PLAIN 160  // each ASCII character has its own weight
-#define COLLATE_NORMAL 168  // both strings are in NFD
-#define COLLATE_TEMP 176
-#define COLLATE_SIZE 192
+#define CURSOR_KANA 72  // last kana as normal hiragana
+#define CURSOR_KANA_END 80  // text after it
+#define CURSOR_SIZE 88
+#define COLLATE_ACCENT 176  // first difference in accents and in case
+#define COLLATE_CASE 184
+#define COLLATE_PLAIN 192  // each ASCII character has its own weight
+#define COLLATE_NORMAL 200  // both strings are in NFD
+#define COLLATE_TEMP 208
+#define COLLATE_SIZE 224
+#define NATIVE_PINYIN 1  // flags of the ranges
+#define NATIVE_KANA 2  // of Japanese: small kana first, and ideographs after kana
+#define NATIVE_STROKE 4
+#define NATIVE_KANA_WEIGHT 0x4000  // of the first kana, after Latin
+#define NATIVE_KANJI_WEIGHT 0x4200
+#define KANJI_WORDS 656  // of 32 characters
+#define MARK_VOICED 0xe0  // ranks of marks outside the table
+#define MARK_THAI 0xe1
+#define MARK_BEFORE_NONE -1
 #define COLLATION_OTHER 0x10000  // no table entry
 #define COLLATION_PAIR 0x3fff  // weight of a rule that adds an e
 
@@ -214,7 +225,7 @@ Lcollate_ascii:
   st(F,K,CURSOR_SIZE+CURSOR_PTR)
 Lcollate_normalize:
   mov E,K
-  plus(E,CURSOR_CASE)
+  plus(E,CURSOR_KANA_END)
   imm(A,0)
   mov B,K
   mov C,K
@@ -423,6 +434,30 @@ Lcollate_skip:
   eq Lcollate_skip
   leave
 2:
+  // Voiced kana and the marks of Thai and Lao
+  mov D,C
+  imm(E,0x3099)
+  minus(D,E)
+  cmp D,1
+  hi 6f
+  plus(D,MARK_VOICED)
+  jump 7f
+6:
+  mov D,C
+  mask(D,-0x81)
+  minus(D,0xe47)
+  cmp D,7
+  hi 6f
+  cmp D,5
+  ne 8f
+  imm(D,-1)
+8:
+  plus(D,MARK_THAI+1)
+7:
+  st(A,P,CURSOR_PTR)
+  mov A,D
+  leave
+6:
   imm(B,0)
   cmp C,160
   lo 4f
@@ -441,7 +476,7 @@ Lcollate_skip:
   lo 4f
   imm(D,65535)
   cmp C,D
-  hi 4f
+  hi 9f
 3:
   mov A,C
   shlq(A,16)
@@ -453,6 +488,12 @@ Lcollate_skip:
   ld(D,P,CURSOR_CHAR)
   mask(B,65535)
   cmp C,D
+  eq 4f
+  // Variation selectors change no order.
+  imm(B,0)
+  mov C,D
+  shrq(C,4)
+  cmp C,0xfe0
   eq 4f
   addr(B,Lintl_collation_numbers)
   invoke(Lnormalize_find)
@@ -470,6 +511,25 @@ Lcollate_skip:
   shlq(B,6)
   bits(B,0x8000)
   bits(B,63)
+  jump 4f
+9:
+  // The Latin letters of mathematics are variants in 13 styles, upper case first.
+  mov A,C
+  calendar_const D,0x1d400
+  minus(A,D)
+  cmp A,13*52
+  hs 4f
+  calendar_div 52
+  imm(B,0x8000|10<<6|63)
+  cmp C,26
+  lo 91f
+  minus(C,26)
+  jump 92f
+91:
+  plus(B,1<<14)
+92:
+  shlq(C,6)
+  plus(B,C)
 4:
   st(B,P,CURSOR_INFO)
   cmp B,0
@@ -622,6 +682,17 @@ Lcollate_weight:
 
 // Other characters keep the order of their lower case code points.
 Lcollate_other:
+  mov D,C
+  imm(E,0x3041)
+  minus(D,E)
+  cmp D,0xbb
+  ls Lcollate_kana
+  mov D,C
+  minus(D,0xe00)
+  cmp D,0xff
+  ls Lcollate_thai
+Lcollate_plain:
+  invoke(Lcollate_compose)
   mov A,C
   mov B,C
   imm(D,0x2e80)
@@ -643,7 +714,7 @@ Lcollate_other:
 1:
   mov A,C
 2:
-  // Symbols come before the digits.
+  // Symbols come before the currencies and digits.
   mov B,A
   minus(B,0x2000)
   cmp B,0xc00
@@ -652,8 +723,355 @@ Lcollate_other:
   plus(A,0x1000)
   jump Lcollate_weight
 3:
+  mov B,A
+  shrq(B,10)
+  minus(B,124)
+  cmp B,3
+  hs 4f
+  // Letters and digits in frames are no symbols.
+  mov B,A
+  shrq(B,8)
+  cmp B,0x1f1
+  ne 5f
+  mov B,A
+  mask(B,255)
+  cmp B,0xe6
+  lo 4f
+5:
+  // Emoji follow the other symbols.
+  imm(B,0x1c00)
+  shlq(B,32)
+  plus(A,B)
+  leave
+4:
+  // Marks for a repetition or a long vowel follow the emoji.
+  imm(B,0x30fe)
+  cmp A,B
+  hi 7f
+  addr(D,Lcollate_repeats)
+6:
+  ld16(b,D,0)
+  jz(B,7f)
+  plus(D,2)
+  cmp B,A
+  ne 6b
+  imm(B,0x1c80)
+  shlq(B,32)
+  plus(A,B)
+  leave
+7:
+  invoke(Lcollate_native)
+  leave
+
+// Weigh a letter that has no table entry.
+// In: A = character, R = collator
+// Out: A = weight
+// Clobbers: B, C, D, E, T
+Lcollate_native:
+  // The language can put its scripts before Latin.
+  ld(D,R,INTL_nativeScripts)
+  jz(D,3f)
+  mov B,A
+  imm(E,0x4e00)
+  minus(B,E)
+  imm(E,0x5200)
+  cmp B,E
+  hs 5f
+  ld16(e,D,8)
+  cmp E,NATIVE_KANA
+  eq 4f
+  jz(E,1f)
+  cmp E,NATIVE_PINYIN
+  intl_table(E,TABLE_PINYIN)
+  eq 0f
+  intl_table(E,TABLE_STROKE)
+0:
+  jz(E,1f)
+  shlq(B,1)
+  plus(B,E)
+  ld16(a,B,0)
+  imm(E,0x4e00)
+  plus(A,E)
+1:
+  mov B,A
+  ld16(e,D,0)
+  minus(B,E)
+  ld16(e,D,2)
+  cmp B,E
+  lo 2f
+  mov B,A
+  ld16(e,D,4)
+  minus(B,E)
+  ld16(e,D,6)
+  cmp B,E
+  hs 3f
+2:
+  imm(B,COLLATION_NATIVE)
+  shlq(B,32)
+  plus(A,B)
+  ret
+3:
   plus(A,0x10000)
+  shlq(A,32)
+  ret
+4:
+  // Count the characters of JIS before this one.
+  intl_table(E,TABLE_KANJI)
+  jz(E,3b)
+  mov D,B
+  shrq(D,5)
+  shlq(D,1)
+  plus(E,D)
+  ld16(a,E,KANJI_WORDS*4)
+  plus(E,D)
+  ld32(c,E,0)
+  minus(E,D)
+  minus(E,D)
+  mov D,B
+  mask(D,31)
+6:
+  jz(D,7f)
+  minus(D,1)
+  mov T,C
+  mask(T,1)
+  plus(A,T)
+  shrq(C,1)
+  jump 6b
+7:
+  mask(C,1)
+  jnz(C,8f)
+  mov A,B
+  imm(C,KANJI_COUNT)
+  plus(A,C)
+  jump 9f
+8:
+  shlq(A,1)
+  plus(A,E)
+  ld16(a,A,KANJI_WORDS*6)
+9:
+  imm(C,NATIVE_KANJI_WEIGHT)
+  plus(A,C)
+  shlq(A,32)
+  ret
+5:
+  ld16(e,D,8)
+  cmp E,NATIVE_KANA
+  ne 1b
+  mov B,A
+  imm(E,0x3041)
+  minus(B,E)
+  cmp B,0xbf
+  hs 3b
+  mov A,B
+  imm(E,NATIVE_KANA_WEIGHT)
+  plus(A,E)
+  shlq(A,32)
+  ret
+
+// Hiragana and katakana are the same letters. Japanese only sorts the small ones first,
+// other languages also the hiragana.
+// In: C = character, D = its number from U+3041 on
+Lcollate_kana:
+  cmp D,0xbb
+  eq Lcollate_long_kana
+  // E adds 1 for normal size and 2 for katakana. In Japanese only the size counts.
+  imm(E,1)
+  cmp D,0x60
+  lo 1f
+  minus(D,0x60)
+  imm(E,3)
+1:
+  cmp D,0x55
+  hi Lcollate_plain
+  imm(C,0x3041)
+  plus(C,D)
+  addr(D,Lcollate_small_kana)
+2:
+  byte(a,D,0)
+  jz(A,3f)
+  byte(b,D,1)
+  plus(D,2)
+  imm(F,0x3000)
+  plus(A,F)
+  cmp A,C
+  ne 2b
+  mov C,B
+  imm(D,0x3000)
+  plus(C,D)
+  minus(E,1)
+3:
+  ld(D,R,INTL_nativeScripts)
+  jz(D,4f)
+  ld16(d,D,8)
+  mask(D,NATIVE_KANA)
+  jz(D,4f)
+  mask(E,1)
+  shlq(E,1)
+4:
+  st(E,P,CURSOR_CASE)
+  st(C,P,CURSOR_KANA)
+  ld(A,P,CURSOR_PTR)
+  st(A,P,CURSOR_KANA_END)
+  mov A,C
+  invoke(Lcollate_native)
+  leave
+
+// The mark for a long vowel stands for the vowel of the kana before it.
+Lcollate_long_kana:
+  ld(A,P,CURSOR_PTR)
+  minus(A,3)
+  ld(B,P,CURSOR_KANA_END)
+  cmp A,B
+  eq 1f
+  // A voiced mark can be between them.
+  minus(A,3)
+  cmp A,B
+  ne Lcollate_plain
+1:
+  ld(B,P,CURSOR_KANA)
+  addr(D,Lcollate_vowels-0x3041)
+  plus(D,B)
+  byte(d,D,0)
+  jz(D,Lcollate_plain)
+  imm(A,MARK_BEFORE_NONE)
+  st(A,P,CURSOR_MARK)
+  imm(A,0x3000)
+  plus(A,D)
+  st(A,P,CURSOR_KANA)
+  ld(B,P,CURSOR_PTR)
+  st(B,P,CURSOR_KANA_END)
+  imm(B,2)
+  st(B,P,CURSOR_CASE)
+  invoke(Lcollate_native)
+  leave
+
+// Vowels written before a consonant of Thai or Lao follow it.
+Lcollate_thai:
+  mov D,C
+  mask(D,-0x81)
+  cmp D,0xe2f
+  eq 1f
+  cmp D,0xe46
+  ne 2f
+1:
+  // Signs for abbreviation and repetition come before the letters.
+  imm(A,0x1c00)
+  shlq(A,32)
+  plus(A,C)
+  leave
+2:
+  mov D,C
+  minus(D,0xe00)
+  mov E,D
+  shrq(E,5)
+  shlq(E,2)
+  addr(A,Lcollate_unassigned)
+  plus(A,E)
+  ld32(a,A,0)
+  mask(D,31)
+4:
+  jz(D,4f)
+  shrq(A,1)
+  minus(D,1)
+  jump 4b
+4:
+  mask(A,1)
+  jz(A,4f)
+  // Characters without a meaning follow all others.
+  calendar_const A,0x130000
+  plus(A,C)
   jump Lcollate_weight
+4:
+  mov D,C
+  mask(D,-0x81)
+  minus(D,0xe40)
+  cmp D,4
+  hi Lcollate_plain
+  ld(A,P,CURSOR_PTR)
+  byte(b,A,0)
+  jz(B,Lcollate_plain)
+  invoke(Lcollate_decode)
+  mov D,C
+  mask(D,-0x81)
+  minus(D,0xe01)
+  cmp D,0x2d
+  hi 3f
+  st(A,P,CURSOR_PTR)
+  ld(A,P,CURSOR_CHAR)
+  st(C,P,CURSOR_CHAR)
+  invoke(Lcollate_native)
+  st(A,P,CURSOR_WEIGHT)
+  ld(C,P,CURSOR_CHAR)
+  jump Lcollate_plain
+3:
+  ld(C,P,CURSOR_CHAR)
+  jump Lcollate_plain
+
+// A bit for each unassigned character from U+0E00 to U+0EFF
+.p2align 2
+Lcollate_unassigned:
+  .long 0x1,0x78000000,0xf0000000,0xffffffff,0x829,0xc0000050,0xc0080a0,0xffffffff
+// The low byte of small kana and of the normal ones
+Lcollate_small_kana:
+  .byte 0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x63,0x64,0x83,0x84
+  .byte 0x85,0x86,0x87,0x88,0x8e,0x8f,0x95,0x4b,0x96,0x51,0
+// The low byte of the vowel for each hiragana
+Lcollate_vowels:
+  .byte 66,66,68,68,70,70,72,72,74,74,66,66,68,68,70,70,72,72,74,74
+  .byte 66,66,68,68,70,70,72,72,74,74,66,66,68,68,70,70,70,72,72,74
+  .byte 74,66,68,70,72,74,66,66,66,68,68,68,70,70,70,72,72,72,74,74
+  .byte 74,66,68,70,72,74,66,66,70,70,74,74,66,68,70,72,74,66,66,68
+  .byte 72,74,0,70,66,72
+.p2align 2
+Lcollate_repeats:
+  .short 0x3005,0x303b,0x309d,0x309e,0x30fc,0x30fd,0x30fe,0
+
+// Some letters with a mark are letters of their own.
+// In: C = character, P = cursor behind it
+// Out: C, CURSOR_CHAR = the letter with the mark, if there is one. The cursor
+// is behind the mark then.
+// Clobbers: A, B, D, E, F
+Lcollate_compose:
+  mov E,C
+  mask(E,-0x21)
+  cmp E,0x418
+  eq 1f
+  cmp C,0x627
+  eq 1f
+  cmp C,0x648
+  eq 1f
+  cmp C,0x64a
+  eq 1f
+  ret
+1:
+  entry
+  mov E,C
+  ld(A,P,CURSOR_PTR)
+  byte(c,A,0)
+  jz(C,3f)
+  invoke(Lcollate_decode)
+  shlq(C,16)
+  bits(C,E)
+  addr(B,Lcollate_composed)
+2:
+  ld32(d,B,0)
+  jz(D,3f)
+  ld32(f,B,4)
+  plus(B,8)
+  cmp C,D
+  ne 2b
+  mov E,F
+  st(A,P,CURSOR_PTR)
+  st(F,P,CURSOR_CHAR)
+3:
+  mov C,E
+  leave
+
+.p2align 2
+Lcollate_composed:
+  .long 0x3060418,0x419,0x3060438,0x439
+  .long 0x6530627,0x622,0x6540627,0x623,0x6540648,0x624,0x6550627,0x625,0x654064a,0x626
+  .long 0
 
 // Out: B value of the digit at A or more than 9, A text after it.
 // Clobbers: C, D. Preserves: E, F.

@@ -1,7 +1,28 @@
+// 16 bytes can start 17 units, as the last byte can lead a surrogate pair.
+#define UNIT_BLOCK 17
+// Repeated walks over at least WALK_MIN units pay for decoding the text when
+// their sum exceeds the position WALK_SHIFT times doubled.
+#define WALK_MIN 1024
+#define WALK_SHIFT 3
+// endsWith remembers the end of flat text from this size.
+#define END_MEASURE 4096
+// A row of the string cursors. The walked units are above the position.
+#define CURSOR_TEXT 0
+#define CURSOR_UNITS 8
+#define CURSOR_WALKED 12
+#define CURSOR_AT 16
+#define CURSOR_EPOCH 24
+
 Lstring_needle:
+  // Flat text needs no conversion.
+  imm(B,StrTag)
+  xorq(B,A)
+  shrq(B,47)
+  jz(B,2f)
   imm(C,Template)
   invoke(Lunary)
   st(A,SP,0)
+2:
   ld(A,SP,8)
   cmp R,STRING_METHOD_endsWith
   ne 1f
@@ -18,17 +39,24 @@ Lstring_position:
 Lstring_decode:
   ld(A,S,HEAP)
   keep(A,A)
+  cmp R,STRING_METHOD_split
+  eq Lstring_split_bytes
   cmp R,STRING_METHOD_indexOf
   lo Lstring_decode_units
   cmp R,STRING_METHOD_includes
   hi Lstring_decode_units
   ld(A,SP,32)
+  st(A,SP,8)
+  if_rope A,1f
+  jump 2f
+1:
   invoke(Lsearch_units)
   jnz(A,Lstring_grown)
   st(B,SP,32)
   // The text of a flattened rope stays.
   ld(C,S,HEAP)
   st(C,SP,0)
+2:
   cmp R,STRING_METHOD_indexOf
   eq Lstring_bytes_find
   cmp R,STRING_METHOD_lastIndexOf
@@ -36,37 +64,8 @@ Lstring_decode:
   cmp R,STRING_METHOD_includes
   eq Lstring_bytes_find
   cmp R,STRING_METHOD_startsWith
-  ne Lstring_decode_units
-  // Compare bytes at the position unless a surrogate may be split.
-  ld(A,SP,32)
-  untag A
-  ld(C,SP,24)
-  mov D,C
-  shrq(D,63)
-  jz(D,1f)
-  imm(C,0)
-1:
-  invoke(Lstring_seek)
-  cmp H,C
-  ne Lstring_decode_units
-  ld(B,SP,16)
-  untag B
-1:
-  byte(c,B,0)
-  cmp C,0
-  eq 2f
-  cmp C,237
-  eq Lstring_decode_units
-  byte(d,A,0)
-  plus(A,1)
-  plus(B,1)
-  cmp C,D
-  eq 1b
-  literal Tag+2
-  jump Lstring_return
-2:
-  literal Tag+3
-  jump Lstring_return
+  eq Lstring_bytes_start
+  jump Lstring_bytes_end
 Lstring_decode_units:
   ld(A,SP,32)
   if_rope A,Lstring_slice_view
@@ -202,7 +201,6 @@ Lstring_locale_compare:
   invoke(Lunary)
   take(B,R)
   take(D,F)
-#ifndef LJS_NO_INTL
   keep(B,A)
   cmp F,0
   eq 1f
@@ -214,14 +212,17 @@ Lstring_locale_compare:
   mov R,A
   untag R
   take(A,B)
-#else
-  mov C,A
-  mov A,B
-  mov B,C
-#endif
   jump Lintl_compare
 
 Lstring_integer:
+  mov B,A
+  shlq(B,1)
+  imm(C,0x83c0000000000000)
+  cmp B,C
+  hs 1f
+  to_int A
+  ret
+1:
   entry
   invoke(Lto_number)
   mov B,A
@@ -570,7 +571,7 @@ Lshared_units:
   ld(F,B,16)
   cmp F,T
   hi 5f
-  ld(H,B,8)
+  ld32(h,B,CURSOR_UNITS)
   mov G,F
 5:
   // A walk longer than the rest of the text does not pay off.
@@ -579,42 +580,12 @@ Lshared_units:
   plus(F,T)
   cmp F,C
   hi 4b
-  // Count the first bytes, and those of surrogate pairs twice.
-  unit_masks
-50:
-  mov F,T
-  minus(F,G)
-  cmp F,16
-  lo 51f
-#ifdef __aarch64__
-  ldr q0,[G],16
-#else
-  movdqu xmm0,[G]
-  add G,16
-#endif
-  count_units F
-  plus(H,F)
-  jump 50b
-51:
-  cmp G,T
-  hs 52f
-  byte(f,G,0)
-  plus(G,1)
-  cmp F,128
-  lo 53f
-  cmp F,192
-  lo 51b
-  cmp F,240
-  lo 53f
-  plus(H,1)
-53:
-  plus(H,1)
-  jump 51b
-52:
   entry
   keep(A,T)
   mov A,T
   mov T,B
+  mov B,G
+  invoke(Lunits_between)
   invoke(Lstring_cursor)
   take(A,T)
 #ifdef __aarch64__
@@ -763,6 +734,130 @@ Lstring_mixed:
   cset E,HS
   sub B,B,E
   b Lstring_decode_next
+
+// Decode a run of characters of three or of four bytes in blocks. Commit only
+// the characters before the first other one.
+// In: A = lead byte, B = text behind it, C, D and H of Lstring_decode_bytes
+// Clobbers: E, F, v0, v1, v30, v31
+// Preserves: other vector registers, which machine code can use
+Lstring_wide:
+  // Try only when a later character has the same kind of lead.
+  sub F,B,1
+  and E,F,4095
+  cmp E,4096-48
+  hi Lstring_wide_scalar
+  add E,D,32
+  cmp E,C
+  hi Lstring_wide_scalar
+  cmp A,240
+  hs 3f
+  ldrb we,[F,9]
+  lsr E,E,4
+  cmp E,14
+  ne Lstring_wide_scalar
+  stp q2,q3,[sp,-32]!
+1:
+  ld3 {v0.16b,v1.16b,v2.16b},[F]
+  // After removing each prefix, a lead must fit four bits and a tail six.
+  movi v30.16b,224
+  movi v31.16b,128
+  eor v0.16b,v0.16b,v30.16b
+  eor v1.16b,v1.16b,v31.16b
+  eor v2.16b,v2.16b,v31.16b
+  orr v3.16b,v1.16b,v2.16b
+  ushr v3.16b,v3.16b,2
+  orr v3.16b,v3.16b,v0.16b
+  movi v30.16b,16
+  cmhs v3.16b,v3.16b,v30.16b
+  shrn v3.8b,v3.8h,4
+  fmov E,d3
+  sli v2.16b,v1.16b,6
+  ushr v3.16b,v1.16b,2
+  sli v3.16b,v0.16b,4
+  st2 {v2.16b,v3.16b},[D]
+  cbnz E,2f
+  add F,F,48
+  add D,D,32
+  and E,F,4095
+  cmp E,4096-48
+  hi 5f
+  add E,D,32
+  cmp E,C
+  ls 1b
+5:
+  mov B,F
+8:
+  ldp q2,q3,[sp],32
+  b Lstring_decode_next
+2:
+  rbit E,E
+  clz E,E
+  lsr E,E,2
+  cbz E,7f
+  add D,D,E,lsl 1
+  add E,E,E,lsl 1
+  add B,F,E
+  b 8b
+3:
+  ldrb we,[F,8]
+  cmp E,240
+  lo Lstring_wide_scalar
+  stp q2,q3,[sp,-32]!
+4:
+  ld4 {v0.8b,v1.8b,v2.8b,v3.8b},[F]
+  movi v30.8b,240
+  movi v31.8b,128
+  eor v0.8b,v0.8b,v30.8b
+  eor v1.8b,v1.8b,v31.8b
+  eor v2.8b,v2.8b,v31.8b
+  eor v3.8b,v3.8b,v31.8b
+  orr v30.8b,v1.8b,v2.8b
+  orr v30.8b,v30.8b,v3.8b
+  ushr v30.8b,v30.8b,3
+  orr v30.8b,v30.8b,v0.8b
+  movi v31.8b,8
+  cmhs v30.8b,v30.8b,v31.8b
+  fmov E,d30
+  // The first unit is 0xd7c0 plus the bits above the last ten.
+  shl v1.8b,v1.8b,2
+  ushr v30.8b,v2.8b,4
+  orr v1.8b,v1.8b,v30.8b
+  zip1 v0.16b,v1.16b,v0.16b
+  movi v31.8h,0xd7,lsl 8
+  orr v31.8h,0xc0
+  add v0.8h,v0.8h,v31.8h
+  sli v3.8b,v2.8b,6
+  ushr v2.8b,v2.8b,2
+  movi v30.8b,3
+  and v2.8b,v2.8b,v30.8b
+  zip1 v1.16b,v3.16b,v2.16b
+  orr v1.8h,0xdc,lsl 8
+  st2 {v0.8h,v1.8h},[D]
+  cbnz E,6f
+  add F,F,32
+  add D,D,32
+  and E,F,4095
+  cmp E,4096-32
+  hi 5b
+  add E,D,32
+  cmp E,C
+  ls 4b
+  b 5b
+6:
+  rbit E,E
+  clz E,E
+  lsr E,E,3
+  cbz E,7f
+  add D,D,E,lsl 2
+  add B,F,E,lsl 2
+  b 8b
+7:
+  // The block starts with another character, or with broken text.
+  add E,F,1
+  cmp E,B
+  ne 5b
+  ldp q2,q3,[sp],32
+  b Lstring_wide_scalar
 #endif
 
 // Decode into a short-lived UTF-16 buffer after argument coercions.
@@ -837,6 +932,9 @@ Lstring_decode_next:
 7:
 #endif
   byte(a,B,0)
+#ifdef __aarch64__
+Lstring_decode_lead:
+#endif
 9:
   cmp A,0
   eq 6f
@@ -867,29 +965,49 @@ Lstring_decode_next:
   jump 5f
 #endif
 4:
-  imm(F,2)
-  imm(E,15)
-  cmp A,240
-  lo 2f
-  plus(F,1)
-  imm(E,7)
-2:
-  mask(A,E)
-3:
+#ifdef __aarch64__
+Lstring_wide_scalar:
+#endif
+  // Three or four bytes. NUL cuts off broken text.
   byte(e,B,0)
-  cmp E,0
-  eq Lthrow_string_argument
+  jz(E,Lthrow_string_argument)
+  mask(E,63)
+  shlq(A,6)
+  bits(A,E)
+  byte(e,B,1)
+  jz(E,Lthrow_string_argument)
+  mask(E,63)
+  shlq(A,6)
+  bits(A,E)
+  plus(B,2)
+  cmp A,240<<12
+  hs 2f
+  // The lead keeps the bits above the unit.
+  write16(a,D)
+  plus(D,2)
+#ifdef __aarch64__
+Lstring_wide_next:
+  // The second of these characters in a row can start a block.
+  ldrb wa,[B]
+  tbz A,7,Lstring_decode_next
+  cmp A,224
+  lo Lstring_decode_lead
+  cmp D,C
+  hi Lstring_decode_lead
+  add B,B,1
+  b Lstring_wide
+#else
+  jump 1b
+#endif
+2:
+  byte(e,B,0)
+  jz(E,Lthrow_string_argument)
   plus(B,1)
   mask(E,63)
   shlq(A,6)
   bits(A,E)
-  minus(F,1)
-  cmp F,0
-  ne 3b
-  imm(E,65536)
-  cmp A,E
-  lo 5f
-  minus(A,E)
+  mask(A,0x1fffff)
+  minus(A,65536)
   mov E,A
   shrq(E,10)
   imm(F,0xd800)
@@ -899,6 +1017,10 @@ Lstring_decode_next:
   mask(A,1023)
   imm(E,0xdc00)
   bits(A,E)
+#ifdef __aarch64__
+  strh wa,[D],2
+  b Lstring_wide_next
+#endif
 5:
   write16(a,D)
   plus(D,2)

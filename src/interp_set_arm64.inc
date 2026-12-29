@@ -1,5 +1,4 @@
-// Recheck the shape, link and descriptor lifetime of a cached setter on the
-// direct prototype.
+// Recheck the shape, link and descriptor lifetime of a cached setter.
 // In: PC = operands, x2 = receiver
 // Out: x11 = setter and HS, or LO. Clobbers: x9, x10, x13-x16
 Linterp_cached_setter:
@@ -13,7 +12,7 @@ Linterp_cached_setter:
   ldp x9,x11,[PC,8]
   lsr x13,x9,48
   compare_shape x13
-  b.NE 1f
+  b.NE 2f
   ldr x13,[x10]
   cbnz x13,1f
   ldp x13,x14,[x10,8]
@@ -27,6 +26,20 @@ Linterp_cached_setter:
   ldr x13,[x11,24]
   tbz x13,0,1f
   ldr x11,[x11,32]
+  cmp x11,FUNCTION_TAG
+  ret
+2:
+  // The setter of the object itself, see Linterp_own_setter.
+  ldr x13,[x10,OBJ_KIND]
+  ldr x14,[PC,24]
+  cmp x9,x13
+  ccmp x14,0,0,EQ
+  b.NE 1f
+  tbz x9,ATTR_KIND_BIT,1f
+  ldr x13,[x10,OBJ_HEADER]
+  tst x9,1<<OUTLINE_KIND_BIT
+  csel x13,x10,x13,EQ
+  ldr x11,[x13,x11]
   cmp x11,FUNCTION_TAG
   ret
 1:
@@ -46,11 +59,11 @@ Linterp_jit_setter:
   stp x0,x9,[sp,-16]!
   stp P,ACC,[sp,-16]!
   mov x9,sp
-  sub sp,sp,80
+  sub sp,sp,96
   str x9,[K,FRAME_SP]
   str PC,[K,FRAME_BCP]
   mov x12,x11
-  mov x11,sp
+  add x11,sp,16
   stp x2,x12,[x11,FRAME_THIS]
   str x0,[x11,-8]
   mov x10,1
@@ -117,6 +130,10 @@ Linterp_set_learn:
   b.NE 1f
   invalidate_method_write x10,x4
 Linterp_set_record:
+  mov x3,x4
+  str x30,[sp,-16]!
+  bl Lnote_property
+  ldr x30,[sp],16
   str x0,[x4,16]
   ldr x11,[PC,8]
   ldr x15,[S,MEMBER_EPOCH]
@@ -146,11 +163,25 @@ Linterp_set_record:
   mov w15,1
   ret
 3:
+  if_attributes x12,x11,Linterp_own_setter
+Linterp_set_other:
   cmp x12,RegExpCtor
   b.EQ 3f
+  // Misses of a site with many layouts are fields of others.
   ldurh w11,[PC,-2]
   cmp w11,OP_SetNamed
-  b.NE 1f
+  b.EQ 31f
+  cmp w11,OP_SetNamedPoly
+  ldr w11,[PC,4]
+  ccmp w11,4,0,EQ
+  b.HS 1f
+  // The oldest of the last kinds, see below.
+  ldurh w11,[PC,-2]
+  cmp w11,OP_SetNamedPoly
+  b.EQ 31f
+  ldr x11,[PC,32]
+  cbnz x11,1f
+31:
   mov x9,x0
   mov x10,x2
   mov x11,x1
@@ -162,8 +193,22 @@ Linterp_set_record:
   mov x0,x9
   mov x1,x11
   mov x2,x10
-  tbnz x13,0,4b
-  b 6f
+  tbz x13,0,6f
+  // Keep a cached setter. A site with several layouts would only replace it.
+  // The other forms cache fields.
+  ldurh w9,[PC,-2]
+  cmp w9,OP_SetNamed
+  b.NE 4b
+  ldr w9,[PC,4]
+  ldr x10,[S,MEMBER_EPOCH]
+  ldr x12,[PC,8]
+  cmp x9,x10
+  ccmp x12,0,4,EQ
+  b.NE 4b
+  stp x4,x30,[sp,-16]!
+  bl Linterp_record_accessor
+  ldp x4,x30,[sp],16
+  b 4b
 5:
   mov x0,x9
   mov x1,x11
@@ -251,6 +296,7 @@ Linterp_set_field:
   eor x2,x2,OBJECT_TAG
   ldr x13,[x2,8]
   lsr x9,x13,48
+  fold_attributes x9
   cmp x9,SHAPE_KIND
   b.EQ 2f
   cmp x9,OUTLINE_KIND
@@ -265,26 +311,15 @@ Linterp_set_field:
   mov x3,x13
   bl Lshape_find
   cbnz x3,20f
+  tbnz x13,ATTR_KIND_BIT,Linterp_set_learn_attribute
   ldurh w10,[PC,-2]
   cmp w10,OP_SetNamed
   b.NE Linterp_set_learn_done
-  ldp x12,x13,[x2,8]
-  eor x2,x13,OBJECT_TAG
-  sub x10,x2,S
-  cmp x10,x24
-  b.HS Linterp_set_learn_done
-  ldr x10,[x2,8]
-  cbnz x10,Linterp_set_learn_done
-  bl Lscan_prototype
-  cbz x3,Linterp_set_learn_done
-  ldr x10,[x3,24]
-  tbz x10,0,Linterp_set_learn_done
-  ldr w14,[S,MEMBER_EPOCH]
-  str w14,[PC,4]
-  stp x12,x13,[PC,8]
-  str x3,[PC,24]
+  add x2,x2,OBJECT_TAG
+  bl Linterp_record_accessor
   b Linterp_set_learn_done
 20:
+Linterp_set_learn_own:
   ldurh w10,[PC,-2]
   cmp w10,OP_SetNamedPoly
   b.NE 21f
@@ -361,12 +396,141 @@ Linterp_set_learn_done:
   ldr x30,[sp,8]
   add sp,sp,32
   ret
+
+// The store changed a property that the layout x13 has with attributes.
+Linterp_set_learn_attribute:
+  ldr x3,[x2,OBJ_KIND]
+  bl Lattr_find
+  cbz x3,Linterp_set_learn_done
+  ldr x9,[x3]
+  ldur x9,[x9,ATTR_FLAGS]
+  tbz x9,1,Linterp_set_learn_done
+  b Linterp_set_learn_own
+
+// Look for a setter of the object itself. A SetNamed that caches nothing else
+// keeps the kind of the last object and the offset, like Linterp_own_getter.
+// In: as Linterp_set_learn, x10 = raw object with attributes, x12 = its kind
+// Out: x11 = setter and w15 = 1 if there is one
+Linterp_own_setter:
+  ldurh w9,[PC,-2]
+  ldp x11,x13,[PC,8]
+  ldr x14,[PC,24]
+  cmp w9,OP_SetNamed
+  ccmp x11,x12,0,EQ
+  ccmp x14,0,0,EQ
+  b.NE 1f
+  ldr x11,[x10,OBJ_HEADER]
+  tst x12,1<<OUTLINE_KIND_BIT
+  csel x11,x10,x11,EQ
+  ldr x11,[x11,x13]
+  b 3f
+1:
+  stp x0,x1,[sp,-48]!
+  stp x2,x30,[sp,16]
+  stp x10,x12,[sp,32]
+  untag_key x1
+  mov x2,x10
+  bl Lattr_slot
+  ldp x10,x12,[sp,32]
+  ldp x2,x30,[sp,16]
+  ldp x0,x1,[sp],48
+  cbz x3,Linterp_set_other
+  tbz T,0,Linterp_set_other
+  ldr x11,[x3,8]!
+  ldurh w9,[PC,-2]
+  ldr x14,[PC,24]
+  cmp w9,OP_SetNamed
+  ccmp x14,0,0,EQ
+  b.NE 3f
+  ldr x13,[x10,OBJ_HEADER]
+  tst x12,1<<OUTLINE_KIND_BIT
+  csel x13,x10,x13,EQ
+  sub x13,x3,x13
+  stp x12,x13,[PC,8]
+  own_accessor_code x13,x11,x9,x14
+  str w13,[PC,4]
+3:
+  cmp x11,FUNCTION_TAG
+  b.LO Linterp_set_other
+  mov w15,1
+  ret
+
+// Cache the setter that an object with a shape inherits.
+// In:  PC = operands of SetNamed, x1 = tagged key, x2 = tagged receiver
+// Clobbers: x3-x17 and flags. Preserves: x0-x2
+Linterp_record_accessor:
+  stp x30,x0,[sp,-32]!
+  stp x1,x2,[sp,16]
+  eor x2,x2,OBJECT_TAG
+  ldp x12,x13,[x2,8]
+  lsr x10,x12,48
+  sub x10,x10,SHAPE_KIND
+  cmp x10,OUTLINE_KIND-SHAPE_KIND
+  b.HI 1f
+  and x1,x1,0xffffffffffff
+  bl Linterp_inherited_accessor
+  cbz x3,1f
+  ldr w14,[S,MEMBER_EPOCH]
+  str w14,[PC,4]
+  stp x12,x13,[PC,8]
+  str x3,[PC,24]
+1:
+  ldp x1,x2,[sp,16]
+  ldp x30,x0,[sp],32
+  ret
+
+// Find an accessor in the dictionaries that an object inherits from. The epoch
+// covers those that do not have the key.
+// In:  x1 = raw key, x13 = tagged prototype of the object
+// Out: x3 = descriptor or 0
+// Clobbers: x0, x2, x4-x11, x16, x17 and flags
+Linterp_inherited_accessor:
+  str x30,[sp,-32]!
+  mov x2,x13
+  mov x14,IC_CHAIN_GUARDS
+1:
+  eor x2,x2,OBJECT_TAG
+  sub x10,x2,S
+  cmp x10,x24
+  b.HS 8f
+  ldr x10,[x2,8]
+  cbnz x10,8f
+  stp x13,x14,[sp,16]
+  bl Lscan_prototype
+  ldp x13,x14,[sp,16]
+  cbnz x3,2f
+  sub x10,x2,S
+  cmp x10,COMPACT_SIZE
+  b.LO 8f
+  ldr x10,[x2]
+  cbz x10,8f
+  ldp x11,x10,[x2,PROTO]
+  orr x10,x10,WATCHED_PROTO
+  str x10,[x2,NONEXT]
+  mov x2,x11
+  subs x14,x14,1
+  b.NE 1b
+8:
+  mov x3,0
+  b 9f
+2:
+  ldr x10,[x3,PROP_FLAGS]
+  tst x10,1
+  csel x3,x3,xzr,NE
+9:
+  ldr x30,[sp],32
+  ret
+
 Linterp_set_learn_transition:
   cmp x15,MAX_SHAPE_FIELDS*8
   b.HI Linterp_set_learn_done
+  // A setter can have added the field and frozen the object.
+  ldr x9,[x2,NONEXT]
+  tbnz x9,0,Linterp_set_learn_done
 5:
   // The write added the last field of the new shape.
   lsr x9,x12,48
+  fold_attributes x9
   sub x9,x9,SHAPE_KIND
   cmp x9,1
   b.HI Linterp_set_learn_done
@@ -448,7 +612,7 @@ Linterp_set_learn_transition:
   // Watch nonempty dictionaries above the receiver. A collection can
   // recycle their addresses, so deep chains use the full member epoch.
   // A shaped immediate prototype is guarded by its head and kind.
-  mov x14,8
+  mov x14,PLAN_CHAIN
   sub x0,x2,S
   cmp x0,COMPACT_SIZE
   b.LO Linterp_set_learn_done

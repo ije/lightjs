@@ -160,6 +160,27 @@ Lopt_inline_scan:
   tbnz w1,0,Lopt_invoke
   b 2f
 17:
+  // The step of a loop is its test. The code before the body calls a next
+  // method, which never runs here.
+  cmp w0,OP_IterNext
+  b.NE 172f
+  cbnz x15,Lopt_invoke
+  sub x1,x10,2
+  ldr x2,[x1,STEP_CALL]
+  cbnz x2,Lopt_invoke
+  add w17,w17,1
+  ldrsw x2,[x1,STEP_JUMP]
+  add x1,x1,x2,lsl 1
+  add x10,x1,STEP_JUMP+4
+  b Lopt_inline_scan
+172:
+  sub w1,w0,OP_JmpIfPresent
+  cmp w1,OP_JmpIfNullish-OP_JmpIfPresent
+  b.HI 171f
+  cbnz x15,Lopt_invoke
+  add w17,w17,1
+  b 2f
+171:
   sub w1,w0,OP_Jmp
   cmp w1,OP_JmpIfFalse-OP_Jmp
   cinc w17,w17,LS
@@ -174,8 +195,34 @@ Lopt_inline_scan:
   b.NE Lopt_invoke
   cbz x14,Lopt_mutate
   sub x16,x10,2
-  b 2f
+  // The code between a loop over values and its end handles exceptions.
+  ldrsw x1,[x10]
+  add x1,x10,x1,lsl 1
+  ldrh w2,[x1,4]!
+  cmp w2,OP_IterNext
+  b.NE 2f
+  ldrsw x2,[x1,STEP_END]
+  add x1,x1,x2,lsl 1
+  add x10,x1,STEP_END+4
+  b Lopt_inline_scan
 16:
+  cmp w0,OP_SetNamed
+  b.NE 161f
+  sub x0,x10,2
+  mov x1,x4
+  bl Lopt_setter_at
+  cbz x0,Lopt_invoke
+  mov w0,OP_SetNamed
+  b 2f
+161:
+  cmp w0,OP_GetNamed
+  b.NE 162f
+  sub x0,x10,2
+  bl Lopt_accessor_at
+  cmp x0,0
+  mov w0,OP_GetNamed
+  b.NE 2f
+162:
   // A conditional getter may have a field read that has not run yet.
   cmp w0,OP_GetNamed
   ccmp w17,0,4,EQ
@@ -424,7 +471,9 @@ Lopt_inline_receiver:
   ccmp w0,w1,4,NE
   b.EQ Lopt_super_receiver
   cmp w0,OP_GetNamed
-  b.EQ Lopt_find_getter
+  mov w1,OP_SetNamed
+  ccmp w0,w1,4,NE
+  b.EQ Lopt_find_accessor
   opt_forwarded BCP,0
   b.EQ Lopt_forward_receiver
   ldrsh x10,[BCP,2]
@@ -530,7 +579,7 @@ Lopt_inline_target:
   cmp w17,1
   b.NE Lopt_invoke
   bl Lopt_unary
-  mov x0,48
+  mov x0,LOOP_BYTES
   bl Ljit_alloc
   ldrsw x1,[x16,2]
   add x1,x16,x1,lsl 1
@@ -599,11 +648,13 @@ Lopt_inline:
   lsr x11,x11,3
   str x11,[CTX,OPT_NREGS]
   ldr x12,[x4,FNDESC_NPARAMS]
-  // The read of a getter passes no arguments.
+  // A getter has no argument and a setter one.
   ldrh w0,[BCP]
   ldrh w13,[BCP,4]
   cmp w0,OP_GetNamed
   csel w13,wzr,w13,EQ
+  cmp w0,OP_SetNamed
+  csinc w13,w13,wzr,NE
   opt_forwarded BCP,0
   cset w14,EQ
   sub w13,w13,w14
@@ -681,6 +732,13 @@ Lopt_inline:
   ldur w3,[x1,-12]
   add x0,STA,x11,lsl 2
   stp w2,w3,[x0,4]
+  // The value of an assignment does not depend on its setter.
+  ldr x2,[sp,8]
+  ldrh w2,[x2]
+  cmp w2,OP_SetNamed
+  b.NE 21f
+  str w24,[x0]
+21:
   mov x24,0
   ldr w2,[CTX,OPT_FRESH+4]
   str xzr,[CTX,OPT_FRESH]
@@ -862,12 +920,30 @@ Lopt_native:
   sub w9,w4,NativeRef+ViewMethods+6
   cmp w9,20
   b.LO Lopt_view_method
+  cmp w4,NativeRef+Big
+  ccmp w8,1,0,EQ
+  b.EQ Lopt_bigint_call
+  cmp w4,NativeRef+ToNumber
+  ccmp w8,1,0,EQ
+  b.EQ Lopt_bigint_number
+  sub w9,w4,BigIntN
+  cmp w9,BigUintN-BigIntN
+  ccmp w8,2,0,LS
+  b.EQ Lopt_bigint_call
+  cbz w8,Lopt_date_method
   cmp w8,1
   b.NE 1f
   opt_lookup w4,w9
   b.EQ Lopt_lookup
   opt_number_test w4,w9
   b.EQ Lopt_native_target
+  sub w9,w4,StringMethods+2
+  cmp w9,1
+  b.LS Lopt_text_native
+  cmp w4,ArrayMethods+ARRAY_AT
+  mov w9,NativeRef+TypedMethods+ARRAY_AT
+  ccmp w4,w9,4,NE
+  b.EQ Lopt_at_native
 1:
   jit_native w4,w8,w9,Lopt_native_target,Lopt_invoke
 Lopt_native_target:
@@ -899,6 +975,10 @@ Lopt_native_target:
   add x9,STA,x9,lsl 2
   opt_number_test w4,w0
   b.EQ Lopt_number_test
+  cmp w4,ArrayMethods+ARRAY_AT
+  mov w0,NativeRef+TypedMethods+ARRAY_AT
+  ccmp w4,w0,4,NE
+  b.EQ Lopt_at_element
   cmp w4,ArrayMethods+11
   b.LS 4f
   ldr w1,[x9]
@@ -910,11 +990,15 @@ Lopt_native_target:
   mov w2,0
   b 3f
 20:
-  cmp w4,StringMethods+1
+  cmp w4,StringMethods+3
   b.HI 21f
-  opt_mark x1,NODE_INDEX
   ldur w2,[x9,-8]
   cbz w2,Lopt_fail
+  b.EQ Lopt_text_at
+  opt_mark x1,NODE_INDEX
+  cmp w4,StringMethods+2
+  b.NE 3f
+  orr x4,x4,TEXT_ELEMENT
   b 3f
 21:
   mov w2,0
@@ -969,6 +1053,13 @@ Lopt_native_target:
   ldr w2,[x5,NODE_A]
   cmp w2,w1
   b.EQ Lopt_mutate
+  // The check runs before the loop, so it needs an array from there.
+  opt_node x2,x1
+  ldrb w2,[x2,NODE_FLAGS]
+  and w2,w2,NODE_PRE|NODE_PHI
+  cmp w2,NODE_PRE
+  b.NE Lopt_mutate
+  ldr w2,[x5,NODE_A]
   mov w0,SSAOP_DISJOINT
   bl Lopt_binary
   mov w2,NODE_PRE
@@ -1059,9 +1150,13 @@ Lopt_invoke:
   ccmp w28,w1,4,NE
   mov w1,OP_Unary
   ccmp w28,w1,4,NE
+  mov w1,OP_Mod
+  ccmp w28,w1,4,NE
+  b.EQ 72f
+  opt_unary_operator w28,w1
   b.EQ 72f
   sub w1,w28,OP_AddAny
-  cmp w1,OP_TestGeAny-OP_AddAny
+  cmp w1,OP_TestSneAny-OP_AddAny
   b.LS 72f
   sub w1,w28,OP_BitOrAny
   cmp w1,OP_ShrAny-OP_BitOrAny
@@ -1203,6 +1298,8 @@ Lopt_invoke:
   mov w0,0
   cmp w28,OP_Unary
   b.EQ 38f
+  opt_unary_operator w28,w1
+  b.EQ 38f
   bl Lopt_operand
 38:
   opt_node x5,x24
@@ -1338,6 +1435,10 @@ Lopt_invoke:
   mov w0,OP_Call
   ccmp w28,w0,0,EQ
   b.NE 61f
+  ldr x0,[sp,8]
+  ldrh w0,[x0]
+  cmp w0,OP_SetNamed
+  b.EQ 61f
   ldr x0,[CTX,OPT_DIAMOND]
   cbz x0,62f
   ldr x0,[x0,DIAMOND_DEPTH]
@@ -1378,11 +1479,17 @@ Lopt_guarded_result:
   ldr BCP,[sp],16
 63:
   cmp w28,OP_SetKeyed
-  b.EQ Lopt_next
+  b.EQ 64f
   ldr x1,[CTX,JIT_OPLEN]
   ldrb w1,[x1,x28]
   cmp w1,IC_SET
-  b.EQ Lopt_next
+  b.NE Lopt_inlined_result
+64:
+  // A store has no result to check, but its setter can change a prototype.
+  mov w0,OP_GetNamed
+  mov x4,0
+  bl Lopt_input
+  b Lopt_next
 Lopt_inlined_result:
   mov w0,SSAOP_UNBOX
   mov x1,x24

@@ -280,12 +280,7 @@ Lgen_assign_property:
 41:
   gen_at R
   take(B,C)
-  imm(A,OP_SetNamed)
-  invoke(Lgen_op_reg)
-  keep(R,R)
-  ld(R,R,AST_B)
-  invoke(Lgen_key)
-  take(R,A)
+  invoke(Lgen_set_member)
   jump Lgen_assign_done
 5:
   // o[k] = v
@@ -569,12 +564,13 @@ Lgen_update:
   keep(A,A)
   invoke(Lgen_step)
   ld(B,SP,16)
-  imm(A,OP_SetNamed)
-  invoke(Lgen_op_reg)
-  keep(R,R)
-  ld(R,R,AST_B)
-  invoke(Lgen_key)
-  take(R,A)
+  ld(C,SP,0)
+  cmp C,0
+  negv 43f
+  // The old value is the result.
+  st(R,S,GEN_EFFECT)
+43:
+  invoke(Lgen_set_member)
   take(B,C)
   plus(SP,16)
   cmp B,0
@@ -632,6 +628,41 @@ Lgen_update:
 Lgen_update_done:
   take(A,B)
   st(A,S,GEN_TEMP)
+  leave
+
+// Store the accumulator in the named member of assignment R. Keep a value that
+// is still used in a register, so that machine code can run a setter in place:
+// an exit in its body returns another value.
+// In: B = object register, R = assignment or update (AST_*)
+// Out: J advanced. The code preserves the accumulator
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lgen_set_member:
+  entry
+  keep(B,B)
+  ld(C,S,GEN_EFFECT)
+  cmp C,R
+  eq 1f
+  invoke(Lgen_temp)
+  st(A,SP,8)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  ld(B,SP,0)
+1:
+  imm(A,OP_SetNamed)
+  invoke(Lgen_op_reg)
+  keep(R,R)
+  ld(R,R,AST_B)
+  invoke(Lgen_key)
+  take(R,A)
+  take(C,B)
+  ld(D,S,GEN_EFFECT)
+  cmp D,R
+  eq 2f
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+2:
   leave
 
 // Convert the computed key of the target of node R before it is used twice.

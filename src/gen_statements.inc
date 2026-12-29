@@ -1,7 +1,186 @@
-// A = list head, B = 0 fresh variables, 1 copy the loop bindings before
-// the update, 2 block declarations, 3 single binding. The first captured
-// binding copies the context. The rest share that copy.
+// Give the bindings of a scope cells of their own for a new iteration. The
+// old cells do if no closure can hold them. Their scope has a slot for that.
+// In: A = list head, B = 0 fresh variables, 1 copy the loop bindings before
+//   the update, 2 block declarations, 3 single binding
+// Out: J advanced. The code preserves the accumulator only for 0 and 3
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+#define ITER_FRESH  0
+#define ITER_COPY   1
+#define ITER_BLOCK  2
+#define ITER_SINGLE 3
 Lgen_iteration:
+  ld(C,S,PARSE_FN)
+  ld32(c,C,FUNC_NITER)
+  jz(C,9f)
+  entry
+  keep(A,B)
+  invoke(Lgen_clean_scope)
+  mov R,A
+  take(A,B)
+  jnz(R,1f)
+  invoke(Lgen_fresh_cells)
+  leave
+1:
+  ld(C,S,GEN_TEMP)
+  keep(C,C)
+  keep(A,B)
+  jnz(B,2f)
+  invoke(Lgen_temp)
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+2:
+  imm(G,OP_LdaContext)
+  invoke(Lgen_clean_slot)
+  imm(A,OP_JmpIfTrue)
+  invoke(Lgen_jump)
+  mov C,A
+  take(A,B)
+  keep(A,B)
+  keep(C,C)
+  invoke(Lgen_fresh_cells)
+  gen_op OP_LdaTrue
+  imm(G,OP_StaContext)
+  invoke(Lgen_clean_slot)
+  take(A,B)
+  ld(B,SP,8)
+  cmp B,ITER_COPY
+  eq 3f
+  mov C,A
+  imm(A,OP_Jmp)
+  invoke(Lgen_jump)
+  keep(A,A)
+  mov A,C
+  invoke(Lgen_label)
+  invoke(Lgen_empty_cells)
+  take(A,B)
+3:
+  invoke(Lgen_label)
+  take(A,B)
+  jnz(B,4f)
+  ld(B,SP,0)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+4:
+  take(A,B)
+  st(A,S,GEN_TEMP)
+  leave
+9:
+  ret
+
+// Access the slot SCOPE_CLEAN of scope R in this frame.
+// In: G = OP_LdaContext or OP_StaContext
+// Out: J advanced
+// Clobbers: A, B, E
+// Preserves: C, D, F, G, H, T, P, K, S, R
+Lgen_clean_slot:
+  imm(B,0)
+  ld32(e,R,SCOPE_CLEAN)
+  jump Lgen_context_slot
+
+// The scope that owns all cells of a list, if it has a SCOPE_CLEAN.
+// In: A, B as for Lgen_iteration
+// Out: A = scope or 0
+// Clobbers: C, D, E, F, G, H
+// Preserves: B, T, P, K, J, S, R
+Lgen_clean_scope:
+  mov D,A
+  imm(A,0)
+  imm(H,0)
+  cmp B,ITER_SINGLE
+  eq 9f
+1:
+  jz(D,5f)
+  mov E,D
+  cmp B,ITER_BLOCK
+  ne 2f
+  ld32(f,D,AST_KIND)
+  cmp F,AST_DECLARE
+  ne 5f
+  ld(E,D,AST_B)
+2:
+  ld32(f,E,VAR_WHERE)
+  cmp F,WHERE_ITER
+  ne 3f
+  ld(G,E,VAR_LOOP)
+  jz(G,8f)
+  mov A,G
+  plus(H,1)
+3:
+  cmp B,ITER_BLOCK
+  ne 4f
+  ld(D,D,AST_NEXT)
+  jump 1b
+4:
+  ld(D,D,VAR_NEXT)
+  jump 1b
+5:
+  jz(A,9f)
+  ld32(f,A,SCOPE_CELLS)
+  cmp F,H
+  eq 9f
+8:
+  imm(A,0)
+9:
+  ret
+
+// Empty all cells of scope R.
+// Out: J advanced
+// Clobbers: A, B, C, D, E, F, G, H
+// Preserves: T, P, K, S, R
+Lgen_empty_cells:
+  entry
+  tagged A,ArrayHole
+  invoke(Lgen_load_const)
+  ld(H,R,SCOPE_VARS)
+1:
+  jz(H,2f)
+  ld(A,H,VAR_LOOP)
+  cmp A,R
+  ne 11f
+  imm(G,OP_StaCell)
+  imm(B,0)
+  ld(E,H,VAR_SLOT)
+  invoke(Lgen_context_slot)
+11:
+  ld(H,H,VAR_NEXT)
+  jump 1b
+2:
+  leave
+
+// The code that follows makes a closure that can hold the cells of scope A
+// and of the ones around it.
+// In: A = innermost scope
+// Out: J advanced. The code clobbers the accumulator
+// Clobbers: A, B, C, D, E, G
+// Preserves: F, H, T, P, K, S, R
+Lgen_reach_cells:
+  entry
+  mov R,A
+1:
+  jz(R,9f)
+  ld(D,R,SCOPE_FN)
+  ld(C,S,PARSE_FN)
+  cmp D,C
+  ne 2f
+  ld32(c,R,SCOPE_CLEAN)
+  jz(C,2f)
+  gen_op OP_LdaUndefined
+  imm(G,OP_StaContext)
+  invoke(Lgen_clean_slot)
+2:
+  ld(R,R,SCOPE_PARENT)
+  jump 1b
+9:
+  leave
+
+// The first captured binding copies the context. The rest share that copy.
+// In: A, B as for Lgen_iteration
+// Out: J advanced. The code preserves the accumulator
+// Clobbers: A, C, D, E, F, G
+// Preserves: B, H, T, P, K, S, R
+Lgen_fresh_cells:
   entry
   ld(C,S,PARSE_FN)
   ld32(c,C,FUNC_NITER)
@@ -227,7 +406,6 @@ Lgen_statement:
 14:
   ld(A,R,AST_A)
   jz(A,11f)
-  ld(A,A,FUNC_DESC)
   invoke(Lgen_closure)
   jump 12f
 11:

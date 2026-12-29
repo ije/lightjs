@@ -25,7 +25,13 @@ Lset_property:
   hs Lset_property_receiver
   imm(F,Tag)
   cmp B,F
-  lo Lset_expand_index
+  lo Lset_index
+  object_slots F,D,2f
+  maybe_index B,1f
+  jump Lset_index
+1:
+  ld(E,D,OBJ_KIND)
+2:
 #ifdef __aarch64__
   // A cached addition is valid only while the receiver is extensible
   // and neither prototype has acquired a shadowing property.
@@ -70,7 +76,7 @@ Lshape_check:
   ldr x11,[D,OBJ_HEAD]
   ldp F,G,[T,16]
   ldr x9,[S,MEMBER_EPOCH]
-  // A private record does not affect other properties.
+  // A private record or slots do not affect other properties.
   and x10,x10,7
   orr x10,x10,x11
   cmp F,H
@@ -126,41 +132,61 @@ Lshape_slow:
   mov R,C
 7:
 #endif
+  if_attributes E,F,Lattr_store
+  ld(F,D,NONEXT)
+  mask(F,1)
+  jz(F,8f)
+  // Descriptors deny a write to a frozen layout.
+  mov F,E
+  shrq(F,48)
+  compare_shape F
+  ne 8f
+  mov F,E
+  untag F
+  fixed_level G,F
+  cmp G,FIXED_FREEZE
+  eq Lset_property_receiver
+8:
+  imm(F,StrTag)
+  cmp B,F
+  lo Lset_symbol
+Lset_layout_name:
   shape_access B,write
   minus(E,INLINE_BASE)
   cmp E,INLINE_BYTES
   hi Lset_property_receiver
   inline_access B,write
   jump Lset_property_receiver
-Lset_expand_index:
-  // Expand before the first indexed write so it can start a dense run.
+// D = raw object with kind E, C = the same with its tag
+Lset_symbol:
   mov F,E
   shrq(F,48)
-  cmp F,SHAPE_KIND+1
-  ne 5f
-  imm(F,0)
-  st(F,D,OBJ_KIND)
-  jump Lset_plain
-5:
   compare_shape F
-  ne 3f
+  ne Lset_layout_name
+  keep(B,C)
   mov C,D
-  invoke(Lshape_expand)
-  jump 4f
-3:
-  minus(E,INLINE_BASE)
-  cmp E,INLINE_BYTES
-  hi Lset_property_receiver
-  mov C,D
+#ifdef __aarch64__
   mov D,E
-  invoke(Linline_expand)
-4:
-  mov D,C
-  mov C,R
+  bl Lsymbol_slot
+#else
+  call Lshape_slot
+#endif
+  take(B,C)
+  jz(D,Lset_property_receiver)
+  st(A,D,0)
+#ifdef __aarch64__
+  bl Lfact_slot
+#endif
+  imm(D,0)
+  leave
 Lset_plain:
   imm(E,Tag)
   cmp B,E
-  lo Lset_ordinary_index
+  lo Lset_index
+  object_slots E,D,Lset_plain_name
+  maybe_index B,Lset_plain_name
+  jump Lset_index
+Lset_plain_name:
 #ifdef __aarch64__
 Lset_member:
   ldr E,[S,MEMBER_TABLE]
@@ -187,6 +213,101 @@ Lset_member:
   mov D,0
   leave
 #endif
+  jump Lset_property_receiver
+// Set an own index with the default attributes, or a new one if no prototype
+// has indexes. B = key that can be an index, C = R, D = raw object
+Lset_index:
+  keep(B,C)
+  mov C,D
+  invoke(Larray_index)
+  cmp D,0
+  negv 8f
+  mov R,D
+1:
+  object_slots E,C,2f
+  mov D,R
+  invoke(Lslots_find)
+  jz(D,4f)
+  st(A,D,0)
+  jump 7f
+2:
+  invoke(Lslots_plain)
+  ne 9f
+  ld(E,C,OBJ_KIND)
+  jz(E,3f)
+  ld(F,S,SLOTS_BARE)
+  cmp E,F
+  eq 4f
+  mov F,E
+  shrq(F,48)
+  cmp F,SHAPE_KIND+1
+  eq 3f
+  jz(F,21f)
+  mov E,C
+  invoke(Lslots_free)
+  eq 4f
+21:
+  // The layout of a literal has indexes.
+  invoke(Lslots_expand_layout)
+  imm(D,-1)
+  invoke(Lslots_gather)
+  jump 1b
+3:
+  ld(E,C,OBJ_HEAD)
+  jz(E,4f)
+  mov D,R
+  invoke(Lslots_listed)
+  jz(D,4f)
+  ld(E,D,PROP_FLAGS)
+  bits(E,ENUMERABLE+CONFIG)
+  cmp E,WRITABLE+ENUMERABLE+CONFIG
+  ne 9f
+  st(A,D,PROP_VALUE)
+  jump 7f
+4:
+  sealed_object E,C
+  ne 9f
+  invoke(Lslots_bare)
+  ne 9f
+  mov D,R
+  ld(E,C,OBJ_HEAD)
+  jnz(E,5f)
+  cmp D,SLOTS_START
+  hs 5f
+  // Its layout has no index, so it can get slots at once.
+  object_slots E,C,41f
+  jump 5f
+41:
+  invoke(Lslots_new)
+  invoke(Lslots_set)
+  jump 7f
+5:
+  invoke(Lslots_put)
+  jz(D,7f)
+  // It is known to be absent.
+  keep(A,C)
+  mov A,R
+  invoke(Lslots_text)
+  mov B,A
+  take(A,C)
+  invoke(Ladd_property)
+7:
+  imm(D,0)
+  plus(SP,16)
+  leave
+8:
+  // Another number does not go into a layout.
+  ld(B,SP,0)
+  imm(E,Tag)
+  cmp B,E
+  hs 9f
+  invoke(Lslots_plain)
+  ne 9f
+  invoke(Lslots_expand_layout)
+9:
+  take(B,C)
+  mov R,C
+  jump Lset_property_receiver
 Lset_property_receiver:
   invoke(Lfind_property)
   imm(F,ObjTag)
@@ -281,6 +402,7 @@ Lset_property_receiver:
   stp F,R,[T]
   stp xzr,G,[T,16]
   stp D,xzr,[T,32]
+  bl Lnote_property
 #endif
   jump Lstored_property
 Lset_array_length:
@@ -295,6 +417,20 @@ Lset_array_length:
 Lset_absent:
   sealed_object E,C
   ne Lset_denied
+  tag_object E,C
+  cmp E,R
+  ne 1f
+  keep(D,D)
+  invoke(Lslots_name)
+  cmp D,0
+  negv 2f
+  invoke(Lslots_put)
+  jnz(D,2f)
+  plus(SP,16)
+  leave
+2:
+  take(D,E)
+1:
 #ifdef __aarch64__
   // Only a proven absent, writable property may extend the shape.
   // The ordinary prototype walk above also handles inherited setters.
@@ -308,9 +444,12 @@ Lshape_extend:
   lo 1f
   // Dictionaries keep their own keys.
   lsr F,E,48
+  fold_attributes F
   sub F,F,SHAPE_KIND
   cmp F,OUTLINE_KIND-SHAPE_KIND
   hi Lset_add_property
+  cmp B,JS_TAG
+  hs Lshape_extend_symbol
   keep(B,E)
   bl Lintern_key
   take(G,E)
@@ -318,12 +457,24 @@ Lshape_extend:
   csel B,G,B,EQ
   eq Lset_add_property
 1:
+  b Lshape_extend_permanent
+// A symbol that cannot be a key gives the object descriptors.
+Lshape_extend_symbol:
+  mov G,D
+  mov H,E
+  bl Lsymbol_name
+  mov E,D
+  mov D,G
+  cbz E,Lset_add_property
+  mov B,E
+  mov E,H
 // The same for a permanent key. E = kind of the object
 Lshape_extend_permanent:
   ldr G,[S,HEAP_START]
   lsr F,E,48
   cmp F,SHAPE_KIND+1
   eq Lshape_empty
+  fold_attributes F
   compare_shape F
   ne Lset_add_property
   untag E
@@ -341,38 +492,10 @@ Lshape_root:
   hs Lset_add_property
   ldr F,[E,-8]
   cbnz F,5f
-  mov x9,0
   mov x10,E
   mov x11,32
-Lshape_grow:
-  ldr x12,[x10]
-  cmp x12,MAX_SHAPE_FIELDS*8
-  hs Lset_add_property
-4:
-  cmp x12,x11
-  lo 4f
-  lsl x11,x11,1
-  b 4b
-4:
-  ldr G,[S,SHAPE_NEXT]
-  ldr H,[S,SHAPE_BASE]
-  sub H,G,H
-  cmp H,0x1000000-4096
-  hs Lset_add_property
-  add G,G,32
-  stp x10,G,[G,-32]
-  stp x11,xzr,[G,-16]
-  str G,[x10,-8]
-  mov H,0
-4:
-  ldr T,[x10,H]
-  str T,[G,H]
-  add H,H,8
-  cmp H,x12
-  ls 4b
-  add G,G,H
-  str G,[S,SHAPE_NEXT]
-  cbnz x9,Lshape_lookup
+  bl Lshape_grow
+  cbz G,Lset_add_property
 5:
   // Already allocated literals have no spare slots. Move their values
   // into a vector. A zero-field object has no slot for its pointer.
@@ -401,6 +524,18 @@ Lshape_grow:
 Lshape_empty:
   ldr F,[C,OBJ_HEAD]
   cbnz F,Lset_add_property
+  // An object without a prototype that starts with a computed key is a map.
+  ldr F,[C,PROTO]
+  tagged G,1
+  cmp F,G
+  ne 1f
+  ldr F,[S,NAMED_STORE]
+  cmp F,B
+  eq 1f
+  str xzr,[C,OBJ_KIND]
+  b Lset_add_property
+1:
+  ldr G,[S,HEAP_START]
   and E,E,0xffffffffffff
   cbnz E,1f
   add E,S,SHAPE_ROOTS
@@ -436,7 +571,9 @@ Lshape_capacity:
   cmp H,x9
   ne 3f
   lsl x11,F,1
-  b Lshape_grow
+  bl Lshape_grow
+  cbz G,Lset_add_property
+  b Lshape_lookup
 2:
   ldr H,[C,PROTO]
   shape_hint G,H,T
@@ -461,40 +598,45 @@ Lshape_lookup:
   cmp F,H
   hs Lshape_outline
   ldp E,H,[C,OBJ_KIND]
-  lsr T,E,48
-  cmp T,OUTLINE_KIND
-  eq Lshape_append
+  tbnz E,OUTLINE_KIND_BIT,Lshape_append
   mov T,SHAPE_TAG
   orr G,G,T
+  keep_attributes G,C,T
   cmn D,1
   eq 7f
+  // The cache has symbols without their keys.
+  ldrb wt,[B]
+  mov x11,StrTag
+  orr x11,x11,B
+  cmp wt,SYMBOL_NAME
+  ne 60f
+  ldr x11,[B,-SYMBOL_TEXT]
+60:
   mov T,ObjTag
   eor x9,H,T
   sub x10,x9,S
   cmp x10,SCRIPT_SIZE
-  hs 7f
-  ldp x10,x11,[x9]
-  prototype_state x10,x11,7f
+  hs 64f
+  ldp x10,x13,[x9]
+  prototype_state x10,x13,7f
   ldr x12,[x9,PROTO]
-  mov x11,StrTag
-  orr x11,x11,B
+63:
   member_bucket T,x9,x11,E,H
   sub T,T,0x40000
-  root_proto x9,x13
-  cmp x12,x9
-  ccmp H,x9,4,NE
-  eq 6f
-  cache_parents x9,x10,7f,56
-6:
+  tbnz x10,63,62f
   // On an absent key, nonempty plain dictionaries can guard the whole
   // chain through MEMBER_EPOCH. An insertion clears WATCHED_PROTO.
-  cbnz D,62f
+  cbnz D,65f
+  stp x12,x11,[sp,-16]!
   mov x12,H
 61:
   eor x13,x12,OBJECT_TAG
+  sub x14,x13,S
+  cmp x14,SCRIPT_SIZE
+  hs 66f
   ldp x14,x15,[x13]
-  cbz x14,62f
-  cbnz x15,62f
+  cbz x14,66f
+  cbnz x15,66f
   ldp x12,x14,[x13,PROTO]
   orr x14,x14,WATCHED_PROTO
   str x14,[x13,NONEXT]
@@ -502,6 +644,16 @@ Lshape_lookup:
   cmp x13,OBJECT_PROTO
   b.NE 61b
   orr x10,x10,0x8000000000000000
+  ldp x12,x11,[sp],16
+  b 62f
+66:
+  ldp x12,x11,[sp],16
+65:
+  root_proto x9,x13
+  cmp x12,x9
+  ccmp H,x9,4,NE
+  eq 62f
+  cache_parents x9,x10,7f,56
 62:
   ldr x9,[S,MEMBER_EPOCH]
   stp x11,E,[T]
@@ -509,6 +661,15 @@ Lshape_lookup:
   ldr x11,[S,OBJECT_PROTO]
   stp x10,x11,[T,32]
   stp G,D,[T,48]
+  b 7f
+64:
+  // Nothing can shadow a property without a prototype.
+  tagged T,1
+  cmp H,T
+  ccmp D,0,0,EQ
+  ne 7f
+  mov x10,0x8000000000000000
+  b 63b
 7:
   and x9,G,0xffffffffffff
   bl Lfact_join
@@ -578,9 +739,7 @@ Lshape_outline:
   take(C,H)
   add x10,C,32
   ldr x9,[C,OBJ_KIND]
-  lsr x9,x9,48
-  cmp x9,OUTLINE_KIND
-  ne 1f
+  tbz x9,OUTLINE_KIND_BIT,1f
   ldr x10,[x10]
 1:
   mov x9,0
@@ -600,11 +759,47 @@ Lshape_append:
   mov x9,G
   mov H,OUTLINE_TAG
   orr G,G,H
+  keep_attributes G,C,H
   str G,[C,OBJ_KIND]
   str A,[x11,F]
   bl Lfact_join
   mov D,0
   leave
+
+// Make the root of a new transition tree for a literal.
+// In: x10 = layout of the literal, x11 = least capacity in bytes
+// Out: G = root, or zero if there is no room
+// Clobbers: H, T, x11, x12
+// Preserves: all others
+Lshape_grow:
+  ldr x12,[x10]
+  cmp x12,MAX_SHAPE_FIELDS*8
+  hs Lshape_full
+1:
+  cmp x12,x11
+  lo 2f
+  lsl x11,x11,1
+  b 1b
+2:
+  ldr G,[S,SHAPE_NEXT]
+  ldr H,[S,SHAPE_BASE]
+  sub H,G,H
+  cmp H,0x1000000-4096
+  hs Lshape_full
+  add G,G,32
+  stp x10,G,[G,-32]
+  stp x11,xzr,[G,-16]
+  str G,[x10,-8]
+  mov H,0
+3:
+  ldr T,[x10,H]
+  str T,[G,H]
+  add H,H,8
+  cmp H,x12
+  ls 3b
+  add H,H,G
+  str H,[S,SHAPE_NEXT]
+  ret
 
 // Find or create the layout that adds a key.
 // In: B = permanent key, E = layout, F = its size, x9 = root of its tree,
@@ -620,12 +815,17 @@ Lshape_child:
   mov H,G
   cmp F,MAX_SHAPE_FIELDS*8
   lo 6f
+  // A layout that only adds an integrity level keeps the size.
+  ldr H,[G]
+  cmp H,F
+  eq 41f
   ldr H,[G,8]
 6:
   add H,H,F
   ldr H,[H,8]
   cmp H,B
   eq 7f
+41:
   ldr G,[G,-16]
   add x10,x10,1
   b 4b
@@ -670,6 +870,9 @@ Lshape_child:
   ccmp F,x10,2,EQ
   mov x11,FACT_ANY
   csel x11,xzr,x11,LO
+  // An integrity level is no key.
+  cmp B,FIXED_FREEZE
+  ls 61f
   // Stores to private fields do not join.
   lsr x12,B,48
   cbnz x12,61f
@@ -765,70 +968,84 @@ Lshape_vector:
   stp x10,x12,[G]
   ret
 #else
-  // Only constructor layouts have spare slots. The prototype walk
-  // above has already ruled out setters and non-writable properties.
+  // Constructor layouts and the trees of literals have spare slots. The
+  // prototype walk above has already ruled out setters and non-writable
+  // properties.
+Lshape_extend:
   mov E,C
   sub E,S
   cmp E,SCRIPT_SIZE
-  jae Lset_add_property
-  lea E,[S+COMPACT_SIZE]
-  cmp B,E
-  jb Lset_add_property
-  cmp B,[S+HEAP_START]
   jae Lset_add_property
   mov E,[C+8]
   movabs F,EMPTY_KIND
   cmp E,F
   jne 1f
   mov E,[S+SHAPE_BASE]
-  jmp 2f
+  // An object without a prototype that starts with a computed key is a map.
+  tagged F,1
+  cmp F,[C+PROTO]
+  jne 2f
+  cmp B,[S+NAMED_STORE]
+  je 2f
+  mov qword ptr [C+OBJ_KIND],0
+  jmp Lset_add_property
 1:
   movabs F,SHAPE_TAG
   xor E,F
-  cmp E,[S+SHAPE_BASE]
+  btr E,ATTR_KIND_BIT
+  mov F,E
+  shr F,48
+  jnz Lset_add_property
+2:
+  mov F,Tag
+  cmp B,F
+  jb 1f
+  push E
+  call Lsymbol_name
+  pop E
+  test D,D
+  jz Lset_add_property
+  mov B,D
+  jmp 3f
+1:
+  lea F,[S+COMPACT_SIZE]
+  cmp B,F
   jb Lset_add_property
-  cmp E,[S+SHAPE_NEXT]
+  cmp B,[S+HEAP_START]
   jae Lset_add_property
+3:
+  mov F,E
+  sub F,[S+SHAPE_BASE]
+  cmp F,0x1000000
+  jb 2f
+  // Its instances have no spare slots, but later ones will.
+  mov T,E
+  sub T,S
+  cmp T,COMPACT_SIZE
+  jb Lset_add_property
+  cmp E,[S+HEAP_START]
+  jae Lset_add_property
+  mov F,[E]
+  mov G,[E-8]
+  test G,G
+  jz 1f
+  cmp F,[G-24]
+  jb Lset_add_property
+1:
+  mov T,E
+  lea H,[F+8]
+  call Lshape_grow
+  jmp Lset_add_property
 2:
   mov F,[E]
   cmp F,[E-24]
   jae 8f
-  mov G,[E-8]
-3:
+  call Lshape_child
   test G,G
-  jz 4f
-  cmp B,[G+F+8]
-  je 7f
-  mov G,[G-16]
-  jmp 3b
-4:
-  mov G,[S+SHAPE_NEXT]
-  lea H,[G+F+40]
-  mov T,H
-  sub T,[S+SHAPE_BASE]
-  cmp T,0x1000000-16
-  ja Lset_add_property
-  mov [S+SHAPE_NEXT],H
-  mov H,[E-24]
-  mov [G],H
-  mov H,[E-8]
-  mov [G+8],H
-  mov qword ptr [G+16],0
-  add G,24
-  mov [E-8],G
-  lea H,[F+8]
-  mov [G],H
-  mov [G+H],B
-  jmp 6f
-5:
-  mov T,[E+H]
-  mov [G+H],T
-6:
-  sub H,8
-  jnz 5b
-7:
+  jz Lset_add_property
   movabs H,SHAPE_TAG
   or G,H
+  keep_attributes G,C,H
   mov [C+8],G
   mov [C+F+32],A
   xor D,D
@@ -836,25 +1053,26 @@ Lshape_vector:
 8:
   cmp F,LAYOUT_WIDEST
   jae Lset_add_property
-  mov G,[C+PROTO]
-  root_proto H,T
-  cmp G,H
-  je Lset_add_property
-  layout_hint T,G
-  inc G
-  cmp F,LAYOUT_WIDE
-  jb 9f
-  inc G
-9:
-  mov [T+LAYOUT_HINTS],G
+  lea H,[F+8]
+  call Llayout_wider
 #endif
 Lset_add_property:
-#ifdef __aarch64__
-  // Only private names have keys among the layouts.
+#ifndef __aarch64__
+  mov E,B
+  sub E,[S+SHAPE_BASE]
+  cmp E,0x1000000
+  jae 1f
+  mov B,[B-SYMBOL_TEXT]
+1:
+#else
+  // Only private names and symbols have keys among the layouts.
   ldr D,[S,SHAPE_BASE]
   sub D,B,D
   tst D,0xffffffffff000000
-  eq Lprivate_refused
+  ne 1f
+  if_private_key B,D,wd,Lprivate_refused
+  ldr B,[B,-SYMBOL_TEXT]
+1:
 #endif
   invoke(Ladd_property)
 Lstored_property:
@@ -882,6 +1100,138 @@ Lset_denied:
   imm(D,-1)
   leave
 
+#ifndef __aarch64__
+// Find or create the layout that adds a key.
+// In: B = permanent key or that of a symbol, E = layout, F = its size
+// Out: G = new layout, or zero if there is no room
+// Clobbers: H, T and flags
+// Preserves: all others
+Lshape_child:
+  mov G,[E-8]
+  mov T,NAME_BRANCHES
+3:
+  test G,G
+  jz 4f
+  cmp B,[G+F+8]
+  je 7f
+  mov G,[G-16]
+  dec T
+  jmp 3b
+4:
+  // Do not search a long list for each of many symbols.
+  test T,T
+  jg 4f
+  cmp B,[S+HEAP_START]
+  jae 8f
+4:
+  mov G,[S+SHAPE_NEXT]
+  lea H,[G+F+48]
+  mov T,H
+  sub T,[S+SHAPE_BASE]
+  cmp T,0x1000000-16
+  ja 8f
+  mov [S+SHAPE_NEXT],H
+  mov H,[E-32]
+  mov [G],H
+  mov H,[E-24]
+  mov [G+8],H
+  mov H,[E-8]
+  mov [G+16],H
+  mov qword ptr [G+24],0
+  add G,32
+  mov [E-8],G
+  lea H,[F+8]
+  mov [G],H
+  mov [G+H],B
+  jmp 6f
+5:
+  mov T,[E+H]
+  mov [G+H],T
+6:
+  sub H,8
+  jnz 5b
+7:
+  ret
+8:
+  xor G,G
+  ret
+
+// Give later objects of the same literal or prototype more room.
+// In: C = raw object, E = its layout in a tree, F = its size, H = bytes that it lacks room for
+// Clobbers: F, G, H, T and flags
+// Preserves: all others
+Llayout_wider:
+  // The tree of a literal has its layout.
+  mov T,[E-32]
+  mov T,[T-16]
+  test T,T
+  jz 1f
+  mov G,[T-8]
+  cmp F,[G-24]
+  jae Lshape_grow
+  ret
+1:
+  mov G,[C+PROTO]
+  root_proto H,T
+  cmp G,H
+  je 3f
+  layout_hint T,G
+  inc G
+  cmp F,LAYOUT_WIDE
+  jb 2f
+  inc G
+2:
+  mov [T+LAYOUT_HINTS],G
+3:
+  ret
+
+// Make the root of a new transition tree for a literal, if there is room.
+// In: T = layout of the literal, H = its size, or a least capacity if that is more
+// Out: G = root, or zero
+// Clobbers: F, H and flags
+// Preserves: all others
+Lshape_grow:
+  cmp H,[T]
+  je 2f
+  // Take a capacity that constructor layouts also have.
+  mov F,SHAPE_FIELDS*8
+  cmp H,F
+  jbe 1f
+  mov F,LAYOUT_WIDE
+  cmp H,F
+  jbe 1f
+  mov F,LAYOUT_WIDEST
+  cmp H,F
+  ja 9f
+1:
+  mov H,F
+2:
+  mov G,[S+SHAPE_NEXT]
+  mov F,G
+  sub F,[S+SHAPE_BASE]
+  cmp F,0x1000000-4096
+  jae 9f
+  add G,32
+  mov [G-32],G
+  mov [G-24],H
+  mov [G-16],T
+  mov qword ptr [G-8],0
+  mov [T-8],G
+  mov F,[T]
+1:
+  mov H,[T+F]
+  mov [G+F],H
+  sub F,8
+  jns 1b
+  mov F,[T]
+  lea F,[G+F+8]
+  mov [S+SHAPE_NEXT],F
+  ret
+9:
+  xor G,G
+  ret
+#endif
+
 // Define an own data property with the default attributes. A receiver
 // with a layout keeps it.
 // In: A = value, B = tagged key, C = tagged ordinary extensible object
@@ -889,10 +1239,24 @@ Lset_denied:
 // Preserves: A, P, K, J, S, R
 Lput_data:
   entry
+  maybe_index B,1f
+  keep(B,C)
+  untag C
+  invoke(Larray_index)
+  cmp D,0
+  negv 2f
+  invoke(Lslots_put)
+  jnz(D,2f)
+  plus(SP,16)
+  leave
+2:
+  take(B,C)
+1:
 #ifdef __aarch64__
   and D,C,0xffffffffffff
   ldp E,F,[D]
   lsr F,F,48
+  fold_attributes F
   sub F,F,SHAPE_KIND
   cmp F,OUTLINE_KIND-SHAPE_KIND
   ccmp E,0,0,LS
@@ -900,7 +1264,12 @@ Lput_data:
   mov G,StrTag
   eor G,G,B
   lsr H,G,47
-  cbnz H,1f
+  cbz H,4f
+  if_symbol B,G,3f
+  b 1f
+3:
+  mov G,B
+4:
   mov B,G
   mov C,D
   mov D,0
@@ -909,12 +1278,72 @@ Lput_data:
   bl Lshape_slot
 2:
   cbnz D,3f
+  ldr D,[C,OBJ_KIND]
+  tbnz D,ATTR_KIND_BIT,5f
+4:
   mov D,-1
   b Lshape_extend
+5:
+  bl Lattr_find
+  cbz D,4b
+  mov E,StrTag
+  cmp B,JS_TAG
+  orr E,B,E
+  csel B,E,B,LO
+  orr C,C,OBJECT_TAG
+  b 1f
 3:
   str A,[D]
   bl Lfact_slot
   leave
+1:
+#else
+  mov D,C
+  untag D
+  mov E,[D+OBJ_KIND]
+  shr E,48
+  fold_attributes E
+  sub E,SHAPE_KIND
+  cmp E,1
+  ja 1f
+  cmp qword ptr [D+OBJ_HEAD],0
+  jne 1f
+  mov F,StrTag
+  xor F,B
+  mov G,F
+  shr G,47
+  jz 3f
+  if_symbol B,F,4f
+  jmp 1f
+3:
+  mov B,F
+4:
+  mov C,D
+  test E,E
+  jne 2f
+  call Lshape_slot
+  test D,D
+  jz 5f
+  mov [D],A
+  leave
+2:
+  jmp Lshape_extend
+5:
+  mov D,[C+OBJ_KIND]
+  if_attributes D,E,6f
+  jmp Lshape_extend
+6:
+  call Lattr_find
+  test D,D
+  jz Lshape_extend
+  mov E,Tag
+  cmp B,E
+  jae 7f
+  mov E,StrTag
+  or B,E
+7:
+  tag_object E,C
+  mov C,E
 1:
 #endif
   invoke(Lput_property)

@@ -534,6 +534,11 @@ Lopt_child_exit:
   ldr x0,[CTX,OPT_ARMS]
   cbnz x0,71f
   add x12,BCP,10
+  bl Lopt_arm_leaves
+  cmp w0,0
+  csel x1,BCP,xzr,NE
+  str x1,[CTX,OPT_LEAVING]
+  cbnz w0,81f
   ldr x1,[CTX,JIT_OPLEN]
   mov x0,x12
 80:
@@ -589,6 +594,11 @@ Lopt_child_exit:
   ldrh w4,[BCP,4]
   mov w3,OP_JmpIfTrue+OP_JmpIfFalse
   sub w4,w3,w4
+  ldr x0,[CTX,OPT_LEAVING]
+  cmp x0,BCP
+  mov x0,EXIT_LEAVING
+  orr x0,x4,x0,lsl 32
+  csel x4,x0,x4,EQ
   sub BCP,x10,10
   b Lopt_numeric_branch
 71:

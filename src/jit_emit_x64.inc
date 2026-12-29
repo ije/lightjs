@@ -130,8 +130,20 @@ Ljit_baseline:
   je Ljit_nullish
   cmp A,OP_IterNext
   je Ljit_iteration
+  cmp A,OP_IterOpen
+  je Ljit_emit_pattern
+  cmp A,OP_IterClose
+  je Ljit_emit_pattern
+  cmp A,OP_BindNext
+  je Ljit_emit_pattern
+  cmp A,OP_BindSkip
+  je Ljit_emit_pattern
+  cmp A,OP_RestArgs
+  je Ljit_emit_pattern
   cmp A,OP_ForIn
   je Ljit_iteration
+  cmp A,OP_ForInOpen
+  je Ljit_emit_pattern
   cmp A,OP_TDZ
   je Ljit_tdz
   cmp A,OP_Debug
@@ -146,6 +158,8 @@ Ljit_baseline:
   je Ljit_saved_length
   cmp A,OP_ArgAt
   je Ljit_saved_at
+  cmp A,OP_LdaArg
+  je Ljit_saved_parameter
   cmp A,OP_NewResult
   je Ljit_next
   cmp A,OP_IsNumber
@@ -166,6 +180,8 @@ Ljit_baseline:
   jae Ljit_generic
   cmp A,OP_JmpFused
   je Ljit_fused
+  cmp A,OP_JmpArrays
+  je Ljit_arrays
   .irp op,OP_NewContext,OP_LdaIn,OP_StaIn,OP_ClosureIn
     cmp A,\op
     je Ljit_generic
@@ -208,6 +224,10 @@ Ljit_saved_at:
 Ljit_late:
   jit_pc K
   jit_runtime Ljit_load_late
+  jmp Ljit_next
+Ljit_emit_pattern:
+  jit_pc K
+  jit_runtime Ljit_pattern
   jmp Ljit_next
 Ljit_exit:
   jit_leave K
@@ -327,6 +347,19 @@ Ljit_save_args:
     mov [K+FRAME_ARGS],A
   jit_template_end
   jmp Ljit_next
+// The register has the value until there is an arguments object.
+Ljit_saved_parameter:
+  jit_template_begin
+    mov A,[K+FRAME_ARGS]
+    cmp A,[S+JIT_TAGS]
+    cmovb R,[K+JIT_DISP32]
+  jit_template_end
+  jit_slot
+  jit_template_begin
+    jb 1f
+1:
+  jit_template_end
+  jmp Ljit_fast
 // The interpreter goes on while the debugger can stop.
 Ljit_debug:
   jit_template_begin
@@ -349,8 +382,8 @@ Ljit_tdz:
   jit_template_end
   jmp Ljit_fast
 Ljit_require:
-  cmp word ptr [K+2],0
-  jne 1f
+  cmp word ptr [K+2],REQUIRE_CALLABLE
+  je 1f
   jit_template_begin
     mov A,ArrTag
     cmp R,A

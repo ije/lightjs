@@ -12,15 +12,18 @@
   .long Lintl_scripts-Lintl_file
   .long Lintl_regions-Lintl_file
   .long Lintl_date_locales-Lintl_file
+  .long Lintl_date_index-Lintl_file
   .long Lintl_date_rows-Lintl_file
   .long Lintl_date_tables-Lintl_file
+  .long Lintl_date_blocks-Lintl_file
   .long Lintl_date_groups-Lintl_file
   .long Lintl_date_literals-Lintl_file
   .long Lintl_date_patterns-Lintl_file
+  .long Lintl_date_periods-Lintl_file
   .long Lintl_date_names-Lintl_file
-  .long Lintl_zone_codes-Lintl_file
-  .long Lintl_zone_rules-Lintl_file
-  .long Lintl_zone_names-Lintl_file
+  .long Lintl_zone_locales-Lintl_file
+  .long Lintl_zone_formats-Lintl_file
+  .long Lintl_zone_text-Lintl_file
   .long Ldisplay_names_languages-Lintl_file
   .long Ldisplay_names_tables-Lintl_file
   .long Lintl_rel_codes-Lintl_file
@@ -37,6 +40,9 @@
   .long Lcurrency_scripts-Lintl_file
   .long Lcurrency_languages-Lintl_file
   .long Lcurrency_data-Lintl_file
+  .long Lintl_notation_locales-Lintl_file
+  .long Lintl_notation_rows-Lintl_file
+  .long Lintl_notation_text-Lintl_file
 #ifdef INTL_FILE
   .long Lwords_cj-Lintl_file
   .long Lwords_cj_data-0x2000-Lintl_file
@@ -46,6 +52,10 @@
   .long Lwords_kana-Lintl_file
   .long Lwords_voiced-Lintl_file
   .long Lwords_kana_cost-Lintl_file
+  .long Lintl_pinyin-Lintl_file
+  .long Lintl_stroke-Lintl_file
+  .long Lintl_kanji-Lintl_file
 #else
-  .fill 8,4,0
+  .fill 11,4,0
 #endif
+  .long Lintl_date_pages-Lintl_file

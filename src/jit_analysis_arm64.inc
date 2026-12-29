@@ -1,3 +1,11 @@
+// The arguments of the call at x11 that are in registers. A direct eval with
+// spread arguments has an array in the accumulator instead.
+.macro jit_call_args count
+  ldrh \count,[x11,4]
+  tst \count,0x8000
+  csel \count,\count,wzr,EQ
+.endm
+
 // Find the jump targets, the loops and the range of positions in which
 // each register is mentioned. Reads JIT_CODE..JIT_END and populates
 // JIT_TARGETS, JIT_LOOPS and the live sets. Treat x0-x17 and flags as scratch.
@@ -49,6 +57,8 @@ Ljit_analyze_op:
   b.NE 84f
   str x11,[CTX,JIT_ARGS]
 84:
+  cmp w12,OP_EvalVar
+  b.EQ Ljit_analyze_eval
   cbz w15,10f
   cmp w15,5
   b.EQ 5f
@@ -69,7 +79,7 @@ Ljit_analyze_op:
 3:
   // A call: callee, this and the arguments around the callee frame.
   ldrsh x5,[x11,2]
-  ldrh w6,[x11,4]
+  jit_call_args w6
   mvn x5,x5
   add x6,x6,x5
   sub x5,x5,2
@@ -115,6 +125,7 @@ Ljit_analyze_op:
   cmp w1,6
   cset x1,EQ
   add x1,x11,x1,lsl 1
+50:
   ldrsw x0,[x1,2]
   add x1,x1,6
   add x1,x1,x0,lsl 1
@@ -179,6 +190,26 @@ Ljit_analyze_op:
   add x11,x11,x14
   add x11,x11,2
   b Ljit_analyze_op
+// An EvalVar names the register of the owner or has a jump offset.
+Ljit_analyze_eval:
+  ldrh w5,[x11,2]
+  ldr w0,[x11,6]
+  cmp w5,EVAL_OWNER
+  b.EQ 1f
+  sub w0,w5,EVAL_THROUGH
+  and w0,w0,EVAL_THROUGH_LOAD-1
+  b.HI 1f
+  cmp w5,EVAL_DECLARE
+  b.HS 10b
+  b 2f
+1:
+  bl Ljit_mention_idx
+  ldrh w5,[x11,2]
+  cmp w5,EVAL_OWNER
+  b.EQ 10b
+2:
+  add x1,x11,4
+  b 50b
 Ljit_analyze_liveness:
 #ifndef LJS_VM_NOOPT
   // Optimized code of this function can go on here at some offsets.
@@ -476,6 +507,15 @@ Ljit_live_backwards:
   // What flows in from the instructions that follow.
   adr x0,Ljit_opfmt
   ldrb w5,[x0,x12]
+  cmp w12,OP_EvalVar
+  b.NE 100f
+  add x1,x11,4
+  ldrh w0,[x11,2]
+  sub w0,w0,EVAL_DECLARE
+  cmp w0,EVAL_OWNER-EVAL_DECLARE
+  b.HI 102f
+  b 16f
+100:
   cmp w5,5
   ccmp w5,8,4,NE
   b.NE 15f
@@ -484,6 +524,7 @@ Ljit_live_backwards:
   cmp w1,6
   cset x1,EQ
   add x1,x11,x1,lsl 1
+102:
   ldrsw x0,[x1,2]
   add x1,x1,6
   add x1,x1,x0,lsl 1
@@ -530,6 +571,8 @@ Ljit_live_backwards:
   cmp x0,x9
   b.LO 151b
 16:
+  cmp w12,OP_EvalVar
+  b.EQ Ljit_live_eval
   // What the instruction writes is dead before it.
   adr x0,Ljit_opacc
   ldrb w4,[x0,x12]
@@ -609,7 +652,7 @@ Ljit_live_backwards:
   sub x0,x6,1
   bl Ljit_bit_set
 213:
-  ldrh w7,[x11,4]
+  jit_call_args w7
 212:
   cbz w7,30f
   add x0,x6,x7
@@ -627,6 +670,8 @@ Ljit_live_backwards:
   mov w0,OP_AsyncOpen
   ccmp w12,w0,4,NE
   mov w0,OP_GenDelegate
+  ccmp w12,w0,4,NE
+  mov w0,OP_ForInOpen
   ccmp w12,w0,4,NE
   b.NE 26f
   // These create the record.
@@ -780,6 +825,26 @@ Ljit_live_merge:
 41:
   ldr x30,[sp],16
   ret
+Ljit_live_eval:
+  ldrh w7,[x11,2]
+  ldr w0,[x11,6]
+  cmp w7,EVAL_OWNER
+  b.LO 2f
+  b.HI 1f
+  bl Ljit_bit_clear
+  b 31b
+1:
+  sub w0,w7,EVAL_THROUGH
+  and w0,w0,EVAL_THROUGH_LOAD-1
+  bl Ljit_bit_set
+2:
+  mov x0,x16
+  jit_eval_loads w7,3f
+  bl Ljit_bit_set
+  b 31b
+3:
+  bl Ljit_bit_clear
+  b 31b
 // x0 = register operand: set or clear its bit in the set x8. Uses x0-x3.
 Ljit_op_set:
   cmp x0,0

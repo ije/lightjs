@@ -339,7 +339,16 @@ Lwasm_import_global:
   ld(A,R,80)
   mov F,R
   plus(F,96)
+  mov B,A
+  mask(B,127)
+  cmp B,0x7b
+  hs 5f
+  invoke(Lwasm_store_ref)
+  jz(B,Lwasm_link_error)
+  jump 6f
+5:
   invoke(Lwasm_store)
+6:
   ld(A,R,0)
   plus(SP,80)
   take(C,R)

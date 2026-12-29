@@ -83,7 +83,9 @@ Lopt_src:
 3:
   cmp w4,NODE_REG_SPILL
   b.EQ 31f
-  cmp w4,OPT_GP_COUNT
+  // The result of a call can stay in x23.
+  cmp w4,23
+  ccmp w4,OPT_GP_COUNT,0,NE
   b.HS 2f
   cmp w5,REP_FP
   b.EQ 2f
@@ -170,6 +172,10 @@ Lopt_int:
 
 // w0 node, w1 scratch. Return a tagged register in w0.
 Lopt_box:
+  opt_node x2,x0
+  ldrb w2,[x2,NODE_REP]
+  cmp w2,REP_BIG
+  b.EQ Lword_box
   stp x30,x1,[sp,-16]!
   bl Lopt_src
   cmp w1,REP_CURSOR

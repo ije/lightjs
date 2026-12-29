@@ -71,6 +71,7 @@
 #define JIT_LWORDS   360   // words of a live set
 #define JIT_LIVESETS 368   // a live set per code unit
 #define JIT_FIXED    376   // bit 3: signed integer before any branch, never overwritten
+#define ASSIGNED_NUMBER 16   // bit 4 of a slot in Ljit_assigned
 #define JIT_CHECKED  392   // 1: a failed check takes a cold path instead of leaving
 #define JIT_NEWFIX   400   // nonzero in a call that New checked: its branch over it
 #define JIT_LEAVE    408   // 1: the next exit is the planned end of loop code
@@ -98,6 +99,7 @@
 #define JIT_WATCH    0x3328  // epoch of the last dominating validity check
 #define JIT_RESUMES  0x3330  // loop exits and suspensions in descending bytecode order
 #define JIT_LEAF     0x3338  // tagged direct entry offset, see FNDESC_RESUME
+#define JIT_KEYS     0x3340  // innermost for-in loop: home of its record and its end in the bytecode, or 0
 #define CALL_OPERANDS 12     // bytes behind the opcode of Call
 #define JIT_TDZ      0x5000  // value numbers checked in the current epoch
 #define JIT_BINDINGS 0x6000  // global and context reads in the current epoch
@@ -158,6 +160,7 @@
 #define JIT_MARK_RESUME_BIT 2
 #define JIT_MARK_OUTER_BIT  3
 #define JIT_MARK_NO_OSR_BIT 4
+#define JIT_MARK_FIRST_BIT  5     // prefer the state of the first path
 #define JIT_MARK_ACC_BIT    6
 #define JIT_MARK_ENTRY_MASK ((1<<JIT_MARK_RESUME_BIT)|(1<<JIT_MARK_OUTER_BIT))
 
@@ -174,6 +177,32 @@
 #define JA_SITE     8     // branch to patch, or -1 for the code above
 #define JA_STATE    16
 #define JA_SIZE     24
+
+// The record of OP_EvalVar and its modes. Mode EVAL_THROUGH + r stores
+// through the owner in register r, with EVAL_THROUGH_LOAD it loads.
+#define EVAL_COUNT      8    // number of objects, or below
+#define EVAL_OBJECTS    16   // context depth and slot of each object
+#define EVAL_GLOBAL_REF -3
+#define EVAL_STORE      1
+#define EVAL_DECLARE    3    // a var, 4 for a function
+#define EVAL_OWNER      5    // register for the object that has the name
+#define EVAL_THROUGH    6
+#define EVAL_THROUGH_LOAD 0x8000
+
+// Branch if an EvalVar with this mode replaces the accumulator when it finds
+// the name. Clobbers flags.
+.macro jit_eval_loads mode,label
+  cmp \mode,EVAL_THROUGH
+  b.LO 981f
+  tbnz \mode,15,\label
+  b 982f
+981:
+  // 0 loads and 2 deletes.
+  cmp \mode,EVAL_DECLARE
+  b.HS 982f
+  tbz \mode,0,\label
+982:
+.endm
 
 // jit_ins loads w0 from a nearby instruction literal. jit_emit also advances
 // J by four bytes. Registers in op belong to the generated code.
@@ -809,9 +838,11 @@ Ljit_alloc:
 #include "jit_unary_arm64.inc"
 #include "jit_control_arm64.inc"
 #include "jit_arguments_arm64.inc"
+#include "jit_eval_arm64.inc"
 #include "jit_construct_arm64.inc"
 #include "jit_calls_arm64.inc"
 #include "jit_native_arm64.inc"
+#include "date_jit_arm64.inc"
 #include "jit_dispatch_arm64.inc"
 #include "jit_store_arm64.inc"
 #include "jit_load_arm64.inc"

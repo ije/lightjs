@@ -309,7 +309,8 @@ Ldefine_prototype_length:
 Larray_set_slow:
   ld(E,C,ARR_LENGTH)
   cmp D,E
-  hs 1f
+  eq Larray_set_next
+  hi 1f
   ld(E,C,ARR_ELEMENTS)
   mov F,D
   shlq(F,3)
@@ -323,6 +324,28 @@ Larray_set_slow:
   cmp F,0
   ne Lset_denied
   jump Larray_set_dense
+// Filling a sparse array in order appends to its dense part. Nothing can
+// hold the index if the backing has no properties and the usual prototype.
+Larray_set_next:
+  ld(E,C,ARR_CAPACITY)
+  imm(F,SEALED_FLAG+LENGTH_LOCK+FROZEN_FLAG)
+  mask(E,F)
+  jnz(E,1f)
+  ld(E,C,ARR_BACKING)
+  jz(E,1f)
+  untag E
+  ld(F,E,OBJ_HEAD)
+  jnz(F,1f)
+  ld(F,S,INDEXED_PROTO)
+  jnz(F,1f)
+  sealed_object F,E
+  ne 1f
+  ld(E,E,PROTO)
+  mov F,S
+  plus(F,ARRAY_PROTO)
+  untag E
+  cmp E,F
+  eq Larray_set_dense
 1:
   ld(E,C,ARR_BACKING)
   cmp E,0

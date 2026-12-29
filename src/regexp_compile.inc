@@ -24,6 +24,12 @@
 #define REGEXP_FIXED_CAPTURE 24
 #define REGEXP_REVERSE 256
 #define REGEXP_TAIL 128 // field of the pattern with its steps from the end
+#define REGEXP_FOLDS 136 // bits to ignore in the units of the literal
+#define REGEXP_OTHERS 144 // blocks above ASCII that belong to the bitmap at 56
+#define REGEXP_LITERAL 152 // last units of the required literal, up to four
+#define REGEXP_FOLLOW 160 // set if the bitmap has the units behind the literal
+#define REGEXP_HEADER 168
+#define REGEXP_FORMS 8 // more than the characters of one case class
 #define REGEXP_TAIL_BYTES 2048 // decoded input that a replacement refers to
 // Only appear inside sets.
 #define REGEXP_EMOJI 20
@@ -61,7 +67,7 @@
 Lregexp_compile:
   entry
   keep(P,K)
-  regexp_alloc K,REGEXP_TAIL+8,D,E
+  regexp_alloc K,REGEXP_HEADER,D,E
   st(A,K,32)
   st(C,K,64)
   imm(C,0)
@@ -74,6 +80,8 @@ Lregexp_compile:
   st(C,K,96)
   st(C,K,104)
   st(C,K,REGEXP_TAIL)
+  st(C,K,REGEXP_OTHERS)
+  st(C,K,REGEXP_FOLLOW)
   st(B,K,48)
   untag B
 1:
@@ -202,10 +210,6 @@ Lregexp_compile:
   cmp A,0
   eq 8f
   ld(B,K,8)
-  mov C,B
-  mask(C,REGEXP_U+REGEXP_V)
-  cmp C,0
-  ne 8f
   ld(C,A,8)
   cmp C,REGEXP_START
   ne 9f
@@ -406,6 +410,32 @@ Lregexp_edges_done:
   take(P,K)
   leave
 
+// Tell the search what can follow the literal. Only machine code is worth it.
+// In: K = pattern header
+// Clobbers: A-H, T. Preserves: P, K, J, S, R
+Lregexp_follow:
+  ld(A,K,40)
+  cmp A,0
+  eq 1f
+  cmp A,-2
+  hs 1f
+  // Other units repeat or belong to a list around this one.
+  ld(B,A,32)
+  cmp B,1
+  ne 1f
+  ld(A,A,0)
+  jz(A,1f)
+  entry
+  imm(B,0)
+  st(B,K,56)
+  st(B,K,64)
+  invoke(Lregexp_first)
+  xorq(A,1)
+  st(A,K,REGEXP_FOLLOW)
+  leave
+1:
+  ret
+
 // Return true if an interior match may be empty. Optional prefixes
 // contribute their characters as well as those of the next atom.
 Lregexp_first:
@@ -436,60 +466,12 @@ Lregexp_first:
 2:
   cmp A,REGEXP_ANY
   eq 7f
-  ld(C,R,48)
-  cmp C,0
-  negv 2f
   mov C,K
   plus(C,56)
-  ld(B,R,56)
-  cmp A,0
-  eq Lregexp_first_char
-  invoke(Lregexp_bitmap_add)
-  jump 4f
-2:
-  untag C
-  ld(D,C,0)
-  ld(E,C,8)
-  ld(F,K,56)
-  ld(G,K,64)
-  bits(D,F)
-  bits(E,G)
-  st(D,K,56)
-  st(E,K,64)
-  jump 4f
-Lregexp_first_char:
-  ld(D,R,16)
-  cmp D,128
-  hs 4f
-#ifdef __aarch64__
-  lsr E,D,6
-  mov F,1
-  lsl F,F,D
-  tbz B,2,3f
-  orr G,D,32
-  sub G,G,97
-  cmp G,25
-  hi 3f
-  eor D,D,32
-  mov G,1
-  lsl G,G,D
-  orr F,F,G
-3:
-  ldr G,[C,E,lsl 3]
-  orr G,G,F
-  str G,[C,E,lsl 3]
-#else
-  bts [C],D
-  test B,REGEXP_I
-  jz 4f
-  mov E,D
-  or E,32
-  sub E,97
-  cmp E,25
-  ja 4f
-  xor D,32
-  bts [C],D
-#endif
+  invoke(Lregexp_start_units)
+  ld(B,K,REGEXP_OTHERS)
+  bits(A,B)
+  st(A,K,REGEXP_OTHERS)
   jump 4f
 Lregexp_first_group:
   ld(A,R,16)
@@ -536,13 +518,13 @@ Lregexp_first_group:
   imm(A,0)
   leave
 
-// D bounds the width of the prefix in non-Unicode mode. B is zero
+// D bounds the width of the prefix in bytes. B is zero
 // inside optional groups and alternatives, where no literal is required.
 Lregexp_prefix:
   entry
   check_stack
   mov R,A
-1:
+Lregexp_prefix_node:
   cmp R,0
   eq 8f
   ld(C,R,8)
@@ -562,58 +544,30 @@ Lregexp_prefix:
   ld(A,R,24)
   cmp A,0
   eq 2f
-  ld(G,R,56)
-  mask(G,REGEXP_I)
-  // Save up to four required units ending at the search character.
-  imm(E,0)
-  imm(F,0)
-9:
-  ld(A,R,16)
-  cmp G,0
-  eq 81f
-  cmp A,128
-  hs 7f
-  bits(A,32)
-81:
-  shrq(F,16)
-  shlq(A,48)
-  bits(F,A)
-  ld(A,R,32)
-  cmp A,1
-  ne 9f
-  ld(A,R,0)
-  cmp A,0
-  eq 9f
-  ld(C,A,8)
-  cmp C,0
-  ne 9f
-  ld(C,A,24)
-  cmp C,0
-  eq 9f
-  ld(C,A,56)
-  mask(C,REGEXP_I)
-  cmp C,G
-  ne 9f
-  mov R,A
-  plus(D,2)
-  plus(E,2)
-  jump 9b
-9:
-  st(R,K,40)
-  st(F,K,64)
-  shlq(E,32)
-  bits(D,E)
-  st(D,K,96)
-  jump 7f
+  keep(B,D)
+  invoke(Lregexp_literal)
+  take(B,D)
+  jnz(A,7f)
 2:
+  // A class with strings has no bound here.
+  ld(A,R,48)
+  cmp A,0
+  negv 1f
+  ne 7f
+1:
   ld(A,R,32)
   shlq(A,1)
+  ld(C,R,56)
+  mask(C,REGEXP_U+REGEXP_V)
+  jz(C,1f)
+  shlq(A,1)
+1:
   plus(D,A)
   cmp D,16
   hi 7f
 3:
   ld(R,R,0)
-  jump 1b
+  jump Lregexp_prefix_node
 4:
   ld(A,R,32)
   cmp A,1
@@ -664,6 +618,135 @@ Lregexp_prefix:
   imm(D,17)
 8:
   leave
+
+// Save up to four required units for the search. It ignores the bits in which
+// the characters that match a unit differ and looks for the last unit first.
+// In: R = character node, D = bound of the width before it in bytes
+// Out: A = 0 if the node does not match single units that are alike
+// Clobbers: B-H, T. Preserves: P, K, J, S, R
+Lregexp_literal:
+  entry
+  keep(P,J)
+  keep(D,D)
+  // Missing units have all bits ignored.
+  imm(P,-1)
+  imm(J,-1)
+  st(P,SP,8)
+1:
+  ld(A,R,16)
+  ld(B,R,56)
+  mask(B,REGEXP_I)
+  jnz(B,4f)
+  cmp A,0xd000
+  lo 5f
+4:
+  invoke(Lregexp_literal_unit)
+  cmp A,-1
+  eq 2f
+5:
+  shrq(P,16)
+  shlq(A,48)
+  bits(P,A)
+  shrq(J,16)
+  shlq(B,48)
+  bits(J,B)
+  st(R,K,40)
+  ld(A,SP,8)
+  plus(A,1)
+  st(A,SP,8)
+  ld(A,R,32)
+  cmp A,1
+  ne 2f
+  ld(R,R,0)
+  jz(R,2f)
+  ld(A,R,8)
+  cmp A,REGEXP_CHAR
+  ne 2f
+  ld(A,R,24)
+  jnz(A,1b)
+2:
+  take(D,E)
+  imm(A,0)
+  cmp E,-1
+  eq 3f
+  st(P,K,REGEXP_LITERAL)
+  st(J,K,REGEXP_FOLDS)
+  shlq(E,1)
+  plus(D,E)
+  shlq(E,32)
+  bits(D,E)
+  st(D,K,96)
+  imm(A,1)
+3:
+  take(P,J)
+  leave
+
+// In: R = character node
+// Out: B = bits in which the units that match differ, A = unit with these bits
+//   set, or -1 if not all of them are single units
+// Clobbers: C-H, T. Preserves: P, K, J, S, R
+Lregexp_literal_unit:
+  ld(A,R,16)
+  ld(B,R,56)
+  mov C,A
+  shrq(C,16)
+  jnz(C,9f)
+  mov C,B
+  mask(C,REGEXP_U+REGEXP_V)
+  jz(C,1f)
+  mov C,A
+  shrq(C,11)
+  cmp C,27
+  eq 9f
+1:
+  mov C,B
+  mask(C,REGEXP_I)
+  jz(C,4f)
+  cmp A,128
+  hs 3f
+  // Only k and s match others above ASCII, and only in Unicode mode.
+  mov C,A
+  bits(C,32)
+  minus(C,97)
+  cmp C,25
+  hi 4f
+  bits(A,32)
+  mask(B,REGEXP_U+REGEXP_V)
+  jz(B,2f)
+  cmp A,107
+  eq 3f
+  cmp A,115
+  eq 3f
+2:
+  imm(B,32)
+  ret
+4:
+  imm(B,0)
+  ret
+3:
+  ld(A,R,16)
+  ld(B,R,56)
+  entry
+  minus(SP,REGEXP_FORMS*8)
+  mov C,SP
+  invoke(Lregexp_case_forms)
+  mov C,SP
+  ld(D,R,16)
+  imm(B,0)
+2:
+  ld(E,C,0)
+  xorq(E,D)
+  bits(B,E)
+  plus(C,8)
+  minus(A,1)
+  jnz(A,2b)
+  mov A,D
+  bits(A,B)
+  plus(SP,REGEXP_FORMS*8)
+  leave
+9:
+  imm(A,-1)
+  ret
 
 // The stubs Lregexp_bad_NAME get here.
 Lregexp_reject:
@@ -805,6 +888,8 @@ Lregexp_source:
   bits(A,B)
   leave
 
+#include "regexp_alternatives.inc"
 #include "regexp_compile_pattern.inc"
+#include "regexp_starts.inc"
 #include "regexp_program.inc"
 #include "regexp_compile_escape.inc"

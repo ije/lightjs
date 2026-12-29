@@ -4,6 +4,7 @@
 #include "wasm_opcodes.inc"
 
 .text
+wasm_entry js_wasm_start
 #ifdef __aarch64__
 #include "wasm_context_arm64.inc"
 #include "wasm_jit_arm64.inc"
@@ -67,7 +68,7 @@ wasm_entry js_wasm_parse
   st(A,J,TypeRoot)
   st(D,J,Options)
   ld(A,J,Pool)
-  imm(E,WASM_CODE_SIZE-256)
+  imm(E,WASM_CODE_SIZE-CodeReserve)
   plus(A,E)
   st(A,J,WritableEnd)
   mov P,B
@@ -279,6 +280,9 @@ Lreturn:
 #include "wasm_cast_runtime.inc"
 #include "wasm_gc.inc"
 #include "wasm_instance.inc"
+#ifdef __aarch64__
+image_end wasm
+#endif
 #ifdef __ELF__
 .section .note.GNU-stack,"",%progbits
 #endif

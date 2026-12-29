@@ -162,6 +162,11 @@ Linterp_inherit_fill:
   mov x1,x2
   permanent_name x1,x11
   b.HS Linterp_inherit_done
+  // Slots can gain an index without a change of the first two words.
+  ldrb w11,[x1]
+  sub w11,w11,48
+  cmp w11,10
+  b.LO Linterp_inherit_done
   bl Linterp_inherit_entry
   b.NE Linterp_inherit_done
   // Do not repeat a walk that failed.
@@ -211,16 +216,31 @@ Linterp_inherit_fill:
   cmp x9,x24
   b.HS 7f
   ldr x10,[sp,FILL_COUNT]
+  ldp x13,x3,[x2]
+  cmp x10,INHERIT_LIMIT-1
+  b.LO 32f
+  // The epoch can guard a nonempty plain dictionary. Leave the last guard to
+  // another object.
+  cbz x13,31f
+  cbnz x3,31f
+  cmp x9,COMPACT_SIZE
+  b.LO 31f
+  ldr x11,[x2,NONEXT]
+  orr x11,x11,WATCHED_PROTO
+  str x11,[x2,NONEXT]
+  b 33f
+31:
   cmp x10,INHERIT_LIMIT
   b.HS Linterp_inherit_done
+32:
   ldr x9,[sp,FILL_ENTRY]
   mov x11,GUARD_SIZE
   madd x9,x10,x11,x9
   add x10,x10,1
   str x10,[sp,FILL_COUNT]
-  ldp x13,x3,[x2]
   str x2,[x9,INHERIT_GUARDS]
   stp x13,x3,[x9,INHERIT_GUARDS+8]
+33:
   lsr x14,x3,48
   cmp x14,SHAPE_KIND
   b.EQ 5f

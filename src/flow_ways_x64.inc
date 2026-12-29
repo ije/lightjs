@@ -39,7 +39,7 @@ Lflow_is_way:
   test edx,edx
   jg 9f
   jz 1f
-  cmp edx,IC_ABSENT_SLOT
+  cmp edx,IC_OWN_GETTER
   jae 8f
   cmp word ptr [B],OP_GetNamed
   jne 8f
@@ -343,6 +343,7 @@ Lflow_call_ways:
 1:
   mov C,[B+D*8]
   mov C,[C+IC_WAY]
+  and C,~CALL_SHORT
   mov [G+D*8+WY_LIST],C
   inc D
   cmp D,A
@@ -407,13 +408,8 @@ Lflow_next_way:
   mov qword ptr [C+LB_PREDS],1
   mov [G+WY_NEXT],C
   push C
-  mov D,[R+FL_FRAME]
-  mov A,K
-  sub A,[D+FR_CODE]
-  shl A,2
-  add A,[D+FR_LIVE]
-  mov C,[A]
-  mov A,[SP]
+  mov A,C
+  call Lflow_live
   call Lflow_arrive
   mov T,[H+FR_DESC]
   mov B,E
@@ -438,6 +434,55 @@ Lflow_next_way:
   jne Lflow_op_generic
   mov qword ptr [R+FL_WAYS],0
   jmp Lflow_op_generic
+
+// Let the other objects of a site with a getter in a field take the general
+// read behind the inlined getter.
+// In: K = GetNamed, E = register of the receiver, F = its record
+// Clobbers: A, B, C, D, G, T
+Lflow_getter_way:
+  test byte ptr [F+V_FLAGS],VF_KIND
+  jnz 9f
+  mov qword ptr [R+FL_COLD],1
+  mov B,WY_SIZE
+  call Lflow_reserve
+  mov G,C
+  mov qword ptr [G+WY_COUNT],0
+  mov B,LB_SIZE
+  call Lflow_reserve
+  mov qword ptr [C+LB_PREDS],2
+  mov [G+WY_JOIN],C
+  mov B,LB_SIZE
+  call Lflow_reserve
+  mov qword ptr [C+LB_PREDS],1
+  mov [G+WY_NEXT],C
+  mov [R+FL_WAYS],G
+  push C
+  mov A,C
+  call Lflow_live
+  call Lflow_arrive
+  mov T,[K+10]
+  mov B,E
+  mov C,OBJ_KIND
+  call Lflow_test_word
+  pop C
+  mov A,CC_NE
+  call Lflow_jump
+  mov C,[K+10]
+  mov [F+V_KIND],C
+  or byte ptr [F+V_FLAGS],VF_KIND
+9:
+  ret
+
+// Out: C = live slots of the current frame before the instruction K
+// Clobbers: D, T, flags
+Lflow_live:
+  mov T,[R+FL_FRAME]
+  mov C,K
+  sub C,[T+FR_CODE]
+  shl C,2
+  add C,[T+FR_LIVE]
+  mov C,[C]
+  ret
 
 // The end of an inlined function that has other callees behind it.
 // In: G = FR_* record of the function, K = call

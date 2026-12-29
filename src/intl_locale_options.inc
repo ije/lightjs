@@ -130,6 +130,8 @@ Llocale_next:
   lo Llocale_option_next
   jump Llocale_finish
 
+Llocale_inherited: .asciz "Zinh"
+.p2align 2
 Llocale_base_alias:
   entry
   ld(A,R,LOCALE_LANG)
@@ -162,6 +164,16 @@ Llocale_base_alias:
   invoke(Llocale_region)
   st(A,R,LOCALE_REGION)
 2:
+  // The only alias of a script.
+  ld(A,R,LOCALE_SCRIPT)
+  jz(A,1f)
+  ld32(c,A,0)
+  calendar_const D,0x69616151  // "Qaai"
+  cmp C,D
+  ne 1f
+  addr(A,Llocale_inherited)
+  st(A,R,LOCALE_SCRIPT)
+1:
   ld(A,R,LOCALE_REGION)
   cmp A,0
   eq 3f

@@ -135,9 +135,7 @@ Lfact_slot:
   and x11,C,0xffffffffffff
   ldr x9,[x11,OBJ_KIND]
   add x10,x11,OBJ_HEADER
-  lsr x12,x9,48
-  cmp x12,OUTLINE_KIND
-  b.NE 1f
+  tbz x9,OUTLINE_KIND_BIT,1f
   ldr x10,[x10]
 1:
   sub x10,D,x10

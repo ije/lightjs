@@ -357,6 +357,7 @@ Ltyped_learn_species:
   addr(B,Lconstructor_key)
   invoke(Lscan_own)
   jz(D,8f)
+  invoke(Lnote_property)
   st(D,R,SPECIES_CTOR)
   ld(A,S,MEMBER_EPOCH)
   st(A,R,SPECIES_EPOCH)

@@ -15,7 +15,8 @@ Lweak_deref:
   jump Ldispatch_done
 
 // R is a registry job. Call the callback once for each cell whose target
-// was collected. The collector marks those targets undefined.
+// was collected. The collector marks those targets undefined. An error ends
+// the run, so the first callback queues the job again for the other cells.
 Lfinal_job:
   entry
   imm(A,0)
@@ -38,6 +39,13 @@ Lfinal_job:
   mov B,C
   jump 2b
 3:
+  ld(E,R,24)
+  jnz(E,4f)
+  imm(E,1)
+  st(E,R,24)
+  mov D,R
+  invoke(Lenqueue_job)
+4:
   // Continue after the callback unless a collection unlinked a cell.
   ld(D,C,0)
   st(D,B,0)

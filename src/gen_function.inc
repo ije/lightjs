@@ -319,13 +319,26 @@ Lgen_function:
   ld(A,R,FUNC_FLAGS)
   mask(A,FUNC_FLAG_ARGUMENTS)
   jz(A,Lgen_check_parameters)
-  // No parameter aliases, escapes, generators, dynamic scopes or direct
-  // eval. Keep the incoming vector until a property lookup needs an object.
+  // No escapes, generators, dynamic scopes or direct eval. Keep the incoming
+  // vector until a property lookup needs an object. On x64 the function can
+  // have simple parameters, see Lgen_unmap.
   ld(B,R,FUNC_FLAGS)
+#ifdef __aarch64__
   imm(A,-1-FUNC_FLAG_ARGUMENTS-FUNC_FLAG_STRICT)
+#else
+  imm(A,-1-FUNC_FLAG_ARGUMENTS-FUNC_FLAG_STRICT-FUNC_FLAG_METHOD)
+#endif
   mask(B,A)
   jnz(B,Lgen_reserve_arguments)
   ld(B,R,FUNC_NPARAMS)
+#ifndef __aarch64__
+  jz(B,96f)
+  // The debugger looks for mapped parameters in the context.
+  ld(B,S,DEBUG_STATE)
+  jnz(B,Lgen_reserve_arguments)
+96:
+  ld(B,R,FUNC_DEFAULTS)
+#endif
   jnz(B,Lgen_reserve_arguments)
   ld(B,R,FUNC_NCONTEXT)
   jnz(B,Lgen_reserve_arguments)
@@ -428,6 +441,10 @@ Lgen_function:
   imm(A,AST_EMPTY)
   st32(a,D,AST_KIND)
 95:
+#ifndef __aarch64__
+  xor F,F                    // reads of arguments[i]
+951:
+#endif
   ld32(a,E,AST_KIND)
 #ifdef __aarch64__
   cmp A,AST_CALL
@@ -445,7 +462,13 @@ Lgen_function:
   st32(a,E,AST_KIND)
   ld(E,E,AST_A)
   ld(E,E,AST_C)
+#ifdef __aarch64__
   jnz(E,95b)
+#else
+  minus(A,AST_ARG_LENGTH)
+  bits(F,A)
+  jnz(E,951b)
+#endif
 97:
   ld(A,R,FUNC_FLAGS)
   mask(A,-1-FUNC_FLAG_ARGUMENTS)
@@ -465,7 +488,28 @@ Lgen_function:
   jump Lgen_init_locals
 #else
   gen_op OP_SaveArgs
+  jz(F,Lgen_unmap)
   jump Lgen_check_parameters
+
+// Without a read of arguments[i] nothing shows that the parameters of a
+// sloppy function are mapped. Keep them in registers like all others.
+// Otherwise LdaArg and StaArg access them.
+Lgen_unmap:
+  ld(D,R,FUNC_SCOPE)
+  ld(D,D,SCOPE_VARS)
+1:
+  jz(D,Lgen_check_parameters)
+  ld32(a,D,VAR_WHERE)
+  cmp A,WHERE_CONTEXT
+  ne 2f
+  imm(A,WHERE_REGISTER)
+  st32(a,D,VAR_WHERE)
+  ld(A,D,VAR_SLOT)
+  add A,[R+FUNC_NPARAMS]
+  st(A,D,VAR_SLOT)
+2:
+  ld(D,D,VAR_NEXT)
+  jump 1b
 #endif
 
 #include "gen_parameters.inc"
@@ -659,6 +703,11 @@ Lgen_init_super:
   ld32(b,R,VAR_WHERE)
   cmp B,WHERE_CONTEXT
   ne 4f
+#ifndef __aarch64__
+  mov A,R
+  call Lgen_saved_parameter
+  je 4f
+#endif
   ld32(b,R,VAR_HOME)
   mov E,B
   imm(A,32767)
@@ -959,6 +1008,12 @@ Lgen_function_return:
   st(J,B,PLACES_PC)
   ld(C,B,PLACES_END)
   plus(B,PLACES_SIZE)
+  mov A,C
+  minus(A,B)
+  plus(A,J)
+  ld(D,S,ARENA_END)
+  cmp A,D
+  hs Lcompile_limit
 1:
   cmp B,C
   hs 2f

@@ -228,7 +228,8 @@ Larray_methods:
   ldr G,[S,INDEXED_PROTO]
   cbnz G,3f
   add G,H,F
-  cmp G,DENSE_LIMIT
+  mov T,DENSE_MAX
+  cmp G,T
   hi 3f
   cmp G,E
   ls 1f

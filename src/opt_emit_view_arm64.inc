@@ -96,7 +96,8 @@ Lopt_view_store:
   mov w14,17
   mov w2,17
 3:
-  ldr w0,[STA,NODE_IMM+4]
+  ldr x0,[STA,NODE_IMM]
+  ubfx x0,x0,AT_ORDER,AT_ORDER_BITS
   cmp w0,2
   ccmp w12,3,0,EQ
   b.LS 4f
@@ -111,7 +112,8 @@ Lopt_view_store:
 // Reverse the bytes of register w2 into x17 for a big endian element.
 // In: w12 = kind. Clobbers: x0, x1
 Lopt_view_order:
-  ldr w0,[STA,NODE_IMM+4]
+  ldr x0,[STA,NODE_IMM]
+  ubfx x0,x0,AT_ORDER,AT_ORDER_BITS
   cmp w0,2
   b.NE 1f
   cmp w12,3
@@ -153,11 +155,40 @@ Lopt_view_reverse:
   rev w17,w0
   rev x17,x0
 
+// A getter of the date B
+Lopt_emit_date:
+  ldr w0,[STA,NODE_B]
+  mov w1,16
+  bl Lopt_box
+  mov w2,w0
+  ldr w4,[STA,NODE_IMM]
+  bl Ljit_date_read
+  opt_guard NE
+  ldr w4,[STA,NODE_IMM]
+  sub w9,w4,NativeRef+DateGet
+  cmp w9,DateOffset-DateGet
+  b.HS 1f
+  stp x24,x9,[sp,-16]!
+  mov w24,17
+  bl Ljit_date_field
+  ldp x24,x9,[sp],16
+  opt_emit scvtf d31,w17
+  opt_emit fmov x16,d31
+  b Lopt_tagged
+1:
+  bl Ljit_date_number
+  b Lopt_tagged
+
 // Look B up in the map or set A, or test if B is an array.
 Lopt_emit_lookup:
+  ldr w0,[STA,NODE_IMM]
+  tbnz w0,16,Lopt_emit_bigint
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
+  ldr w4,[STA,NODE_IMM]
+  jit_is_date w4,w0
+  b.EQ Lopt_emit_date
   ldr w0,[STA,NODE_A]
   cbz w0,1f
   mov w1,17
@@ -191,6 +222,7 @@ Lopt_emit_lookup:
   opt_emit blr x16
   opt_ins ldr x0,[sp]
   bl Lopt_call_regs
+2:
   opt_guard NE
   b Lopt_tagged
 
@@ -200,6 +232,8 @@ Lopt_emit_open:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
+  ldr x0,[STA,NODE_IMM]
+  cbnz x0,1f
   opt_emit ldr x16,[x22,ITERATION_CHANGED]
   opt_emit cmp x16,0
   opt_guard NE
@@ -216,5 +250,32 @@ Lopt_emit_open:
   opt_guard HS
   opt_emit ldr x17,[x16,24]
   opt_emit cmp x17,0
+  opt_guard NE
+  b Lopt_advance
+1:
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_box
+  ldr x2,[STA,NODE_IMM]
+  tbnz x2,63,2f
+  tbnz x2,8,Lopt_check_table
+  sub w3,w2,OPEN_KIND
+  mov w1,0
+  mov w2,w0
+  opt_ins cmp x0,0
+  orr w0,w0,w2,lsl 5
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  opt_guard NE
+  b Lopt_advance
+2:
+  // The next method
+  str w0,[sp,-16]!
+  mov w1,17
+  bl Ljit_imm
+  ldr w2,[sp],16
+  mov w1,0
+  mov w3,17
+  opt_rrr cmp x0,x0
   opt_guard NE
   b Lopt_advance

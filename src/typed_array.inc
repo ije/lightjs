@@ -671,17 +671,13 @@ Ltyped_init:
 3:
   untag B
   ld(E,C,TYPED_DATA)
-  ld(C,S,INDEX_OWNER)
-  cmp B,C
-  ne Ltyped_copy_generic
-  ld(H,S,INDEX_COUNT)
-  cmp H,G
+  object_slots H,B,Ltyped_copy_generic
+  ld(C,H,SLOTS_BASE)
+  jnz(C,Ltyped_copy_generic)
+  ld(C,H,ARR_LENGTH)
+  cmp C,G
   lo Ltyped_copy_generic
-  ld(H,S,INDEX_HEAD)
-  ld(B,C,0)
-  cmp B,H
-  ne Ltyped_copy_generic
-  ld(H,S,INDEX_BASE)
+  ld(H,H,ARR_ELEMENTS)
   invoke(Ltyped_store_numbers)
   jump Ltyped_copy_generic
 Ltyped_copy_convert:
@@ -742,8 +738,7 @@ Ltyped_store_array:
   ld(H,A,16)
 // Convert a numeric prefix. Stop at the first getter, hole or value
 // requiring coercion, since it can change the rest of the source.
-// In: C = 0 if H points to values, else H points to property records,
-//     D = 0, E = first byte to write, F = kind, G = count
+// In: H = values, D = 0, E = first byte to write, F = kind, G = count
 // Out: D = number of elements stored
 // Clobbers: A, B, E, H, T
 // Preserves: C, F, G, P, K, J, S, R
@@ -755,16 +750,7 @@ Ltyped_store_numbers:
 4:
   ld(A,H,0)
   plus(H,8)
-  cmp C,0
-  ne 1f
   array_value A
-  jump 5f
-1:
-  ld(B,A,24)
-  cmp B,WRITABLE+ENUMERABLE+CONFIG
-  ne 3f
-  ld(A,A,16)
-5:
   mov B,A
   shlq(B,1)
   imm(T,0x87c0000000000000)

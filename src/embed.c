@@ -64,8 +64,9 @@ struct host {
   size_t taken;            // external values that have a buffer, of those to convert
   void **released;         // external memory that the collector gave up
   size_t release_count, release_capacity;
-  int status, running, started;
-  int state;               // atomic
+  size_t external;         // blocks that scripts have. RELEASED has room for them.
+  int status, started;
+  int running, state;      // atomic
   pthread_mutex_t realms;  // guards the list of realms against ljs_interrupt
 };
 
@@ -106,7 +107,8 @@ ROUTINE(module);
 ROUTINE(collect);
 ROUTINE(cancel);
 ROUTINE(install);
-#define ENGINE(s, name, a, b) js_engine(s, js_op_##name, a, b, 0)
+#define ENGINE(s, name, a, b) PLACED(js_engine)(s, PLACED(js_op_##name), a, b, 0)
+#define TEXT(name) (StrTag | (uintptr_t)ENGINE_TEXT(name))
 
 static struct host *host_of(ljs_script *s) {
   return (struct host *)WORD(ROOT(s), HOST_STATE);
@@ -172,10 +174,10 @@ static uint64_t text(ljs_script *s, const char *data, size_t length, int strict)
   int broken = 0;
   size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length, &broken) : length;
   if (strict && broken) return Tag;
-  if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+  if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, TEXT(empty), RangeErr);
   char *out = (char *)ENGINE(s, alloc, size + 1, 0);
   // Each U+0000 makes the text longer.
-  if (size == length && !broken) memcpy(out, data, length);
+  if (size == length && !broken) memcpy(out, length ? data : "", length);
   else js_text_copy(out, data, length, NULL);
   out[size] = 0;
   return StrTag | (uintptr_t)out;
@@ -193,10 +195,28 @@ static size_t give_back(ljs_script *s, const ljs_value *v, size_t count, size_t 
   return skip;
 }
 
-static int has_external(const ljs_value *v, size_t count) {
-  for (; count; count--, v++)
-    if (v->type == LJS_EXTERNAL || (v->type == LJS_ARRAY && has_external((const void *)v->data, v->length))) return 1;
-  return 0;
+static size_t count_external(const ljs_value *v, size_t count) {
+  size_t external = 0;
+  for (; count; count--, v++) {
+    if (v->type == LJS_ARRAY) external += count_external((const void *)v->data, v->length);
+    else external += v->type == LJS_EXTERNAL && v->length;
+  }
+  return external;
+}
+
+// The script takes the external memory in these values. Make room to give all of it
+// back, because the collector cannot report an error.
+static int take_external(struct host *h, const ljs_value *v, size_t count) {
+  size_t external = h->external + count_external(v, count), need = h->release_count + external;
+  if (need > h->release_capacity) {
+    size_t capacity = need < 16 ? 16 : need * 2;
+    void **list = realloc(h->released, capacity * sizeof *list);
+    if (!list) return 0;
+    h->released = list;
+    h->release_capacity = capacity;
+  }
+  h->external = external;
+  return 1;
 }
 
 // Say if the host can pass these values to realm S.
@@ -247,7 +267,7 @@ static uint64_t to_script(ljs_script *s, const ljs_value *v) {
       char *buffer = POINTER(value);
       if (v->length) {
         uintptr_t *map = v->length > BUFFER_MAX ? NULL : js_wasm_alloc(s, 16, MAP_EXTERNAL, v->length);
-        if (!map) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+        if (!map) ENGINE(s, raise, TEXT(empty), RangeErr);
         host_of(s)->taken++;
         map[1] = (uintptr_t)v->data;
         js_buffer_lend(buffer, map);
@@ -284,16 +304,16 @@ static ENGINE_ABI long convert_all(ljs_script *s, void *data) {
 // If a value fails, the host gets the external memory of the later ones back.
 static void convert(ljs_script *s, const ljs_value *values, size_t count, uint64_t *slots) {
   struct conversion c = {values, count, slots};
-  if (!has_external(values, count)) {
+  if (!count_external(values, count)) {
     convert_all(s, &c);
     return;
   }
   struct host *h = host_of(s);
   h->taken = 0;
-  long status = js_enter(s, convert_all, &c);
+  long status = PLACED(js_enter)(s, convert_all, &c);
   if (!status) return;
   give_back(s, values, count, h->taken);
-  if (status != LJS_THROWN) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+  if (status != LJS_THROWN) ENGINE(s, raise, TEXT(empty), RangeErr);
   uint64_t error = WORD(s, HOST_ERROR);
   WORD(s, HOST_ERROR) = 0;
   ENGINE(s, throw, error, 0);
@@ -351,7 +371,7 @@ static ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_
 // The bodies of js_enter.
 
 static ENGINE_ABI long run_routine(ljs_script *s, void *routine) {
-  js_engine(s, *(void (**)(void))routine, 0, 0, 0);
+  PLACED(js_engine)(s, *(void (**)(void))routine, 0, 0, 0);
   return LJS_OK;
 }
 
@@ -360,7 +380,7 @@ static ENGINE_ABI long describe(ljs_script *s, void *error) {
   uint64_t message = ENGINE(s, flat, ENGINE(s, string, value, 0), 0);
   WORD(s, HOST_VALUE) = message;
   if (value < ArrTag) return LJS_OK;
-  uint64_t stack = ENGINE(s, get, StrTag | (uintptr_t)"stack", value);
+  uint64_t stack = ENGINE(s, get, TEXT(stack), value);
   if (!is_string(stack)) return LJS_OK;
   stack = ENGINE(s, flat, stack, 0);
   size_t length = strlen(POINTER(message));
@@ -385,7 +405,7 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
   if (!c->text) {
     pair[0] = c->value;
     pair[1] = Tag;
-    if (!ENGINE(s, callable, c->value, 0)) ENGINE(s, raise, StrTag | (uintptr_t)"not a function", TypeErr);
+    if (!ENGINE(s, callable, c->value, 0)) ENGINE(s, raise, TEXT(not_function), TypeErr);
     WORD(s, HOST_VALUE) = ENGINE(s, call, c->length, (uintptr_t)slots);
     return LJS_OK;
   }
@@ -432,8 +452,12 @@ static ENGINE_ABI long run_frame(ljs_script *s, void *data) {
     js_debug_locals(c->locals, c->value, context, 0);
     WORD(c->value, FRAME_CONTEXT) = (uintptr_t)context;
   }
-  WORD(s, HOST_VALUE) = js_engine(s, js_op_frame, (uintptr_t)source, (uintptr_t)c->record, c->value);
+  WORD(s, HOST_VALUE) = PLACED(js_engine)(s, PLACED(js_op_frame), (uintptr_t)source, (uintptr_t)c->record, c->value);
   return LJS_OK;
+}
+
+static void free_record(uint64_t *record) {
+  free((char *)record - SITE_HEAD);
 }
 
 // Code of the debugger does not stop.
@@ -444,14 +468,14 @@ static ENGINE_ABI long eval_frame(ljs_script *s, void *data) {
   c.outer = h->evals;
   h->evals = &c;
   debug_of(s)->muted++;
-  long status = js_enter(s, run_frame, &c);
+  long status = PLACED(js_enter)(s, run_frame, &c);
   debug_of(s)->muted--;
   if (*context != before) {
     js_debug_locals(c.locals, c.value, (uint64_t *)*context, 1);
     *context = before;
   }
   h->evals = c.outer;
-  free((char *)c.record - SITE_HEAD);
+  free_record(c.record);
   return status;
 }
 
@@ -492,13 +516,13 @@ static ENGINE_ABI long cancel(ljs_script *s, void *data) {
 static ENGINE_ABI long begin(ljs_script *s, void *data) {
   (void)data;
   WORD(s, HOST_VALUE) = Tag;
-  return js_begin(s);
+  return PLACED(js_begin)(s);
 }
 
 static ENGINE_ABI long reject(ljs_script *s, void *promise) {
   uint64_t slots[6] = {0};
   uintptr_t p = *(uintptr_t *)promise;
-  slots[4] = ENGINE(s, get, StrTag | (uintptr_t)"__ljsUnhandledRejection", ObjTag | ((uintptr_t)s + GLOBAL_THIS));
+  slots[4] = ENGINE(s, get, TEXT(rejection), ObjTag | ((uintptr_t)s + GLOBAL_THIS));
   if (!ENGINE(s, callable, slots[4], 0)) return LJS_OK;
   slots[5] = Tag;
   slots[2] = WORD(p, PROMISE_VALUE);
@@ -514,19 +538,19 @@ static void note(ljs_script *s, long status, long *first, uint64_t *value) {
   if (status != LJS_THROWN) return;
   uint64_t error = WORD(s, HOST_ERROR);
   WORD(s, HOST_ERROR) = 0;
-  *value = js_enter(s, describe, &error) ? StrTag | (uintptr_t)"uncaught exception" : WORD(s, HOST_VALUE);
+  *value = PLACED(js_enter)(s, describe, &error) ? TEXT(uncaught) : WORD(s, HOST_VALUE);
 }
 
 // Run microtasks and report rejections until there are none left.
 static void settle(ljs_script *root, long *status, uint64_t *value) {
-  void (*drain)(void) = js_op_drain;
+  void (*drain)(void) = PLACED(js_op_drain);
   // A job that throws leaves its context behind. The collector finds this one on the stack.
   volatile uint64_t context = WORD(root, TASK_CONTEXT);
   // Objects that a WeakRef returned live until here.
   WORD(root, WEAK_EPOCH)++;
   for (;;) {
     while (WORD(root, JOBS_HEAD)) {
-      long error = js_enter(root, run_routine, &drain);
+      long error = PLACED(js_enter)(root, run_routine, &drain);
       if (error) note(root, error, status, value);
       WORD(root, TASK_CONTEXT) = context;
       if (stopped(root)) break;
@@ -545,7 +569,7 @@ static void settle(ljs_script *root, long *status, uint64_t *value) {
       if (!WORD(promise, PROMISE_TAIL)) continue;
       ljs_script *s = root;
       while (s && promise - (uintptr_t)s >= SCRIPT_BYTES) s = (void *)WORD(s, REALM_NEXT);
-      long error = s ? js_enter(s, reject, &promise) : LJS_OK;
+      long error = s ? PLACED(js_enter)(s, reject, &promise) : LJS_OK;
       if (error) note(s, error, status, value);
     }
   }
@@ -567,12 +591,12 @@ static ENGINE_ABI long execute(ljs_script *s, void *data) {
   do {
     WORD(s, HOST_VALUE) = Tag;
     status = 0;
-    note(s, c->body == begin ? begin(s, NULL) : js_enter(s, c->body, c), &status, &value);
+    note(s, c->body == begin ? begin(s, NULL) : PLACED(js_enter)(s, c->body, c), &status, &value);
     if (!status) value = WORD(s, HOST_VALUE);
     if (h->top && c->body != drain) break;
     settle(root, &status, &value);
     if (c->mode && status >= 0 && WORD(root, RUN_MODULE)) {
-      long waits = js_enter(root, check_module, NULL);
+      long waits = PLACED(js_enter)(root, check_module, NULL);
       if (waits < 0) note(root, waits, &status, &value);
       else if (waits) status = status == AGAIN ? AGAIN : LJS_PENDING;
       else if (c->body == begin) status = LJS_OK;
@@ -595,7 +619,7 @@ static int perform(struct host *h) {
   uintptr_t joins = WORD(root, JOIN_ACTIVE);
   struct outcome o = {&c, LJS_LIMIT};
   if (!h->top) WORD(root, RUN_MODE) = c.mode ? c.mode : RUN_POLL;
-  long failed = c.quiet ? js_enter(c.script, c.body, &c) : js_enter(c.script, execute, &o);
+  long failed = c.quiet ? PLACED(js_enter)(c.script, c.body, &c) : PLACED(js_enter)(c.script, execute, &o);
   if (!h->top) {
     WORD(root, RUN_MODE) = 0;
     // An exit without an exception leaves the handlers of other realms behind.
@@ -614,7 +638,7 @@ static int perform(struct host *h) {
 static ENGINE_ABI void launch(void *data) {
   struct host *h = data;
   h->status = perform(h);
-  js_switch(&h->inside, h->outside, NULL, NULL);
+  PLACED(js_switch)(&h->inside, h->outside, NULL, NULL);
 }
 
 // Leave the engine stack until the host resumes FRAME.
@@ -622,7 +646,7 @@ static void suspend(struct host *h, struct frame *frame, int status) {
   h->top = frame;
   h->status = status;
   for (;;) {
-    js_switch(&h->inside, h->outside, NULL, NULL);
+    PLACED(js_switch)(&h->inside, h->outside, NULL, NULL);
     if (!h->command) break;
     h->status = perform(h);
   }
@@ -656,7 +680,7 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   ljs_value few[8], *args = few;
   if (count > sizeof few / sizeof *few) {
     struct block *b = new_block(&frame.blocks, count);
-    if (!b) ENGINE(s, raise, StrTag | (uintptr_t)"", RangeErr);
+    if (!b) ENGINE(s, raise, TEXT(empty), RangeErr);
     args = b->values;
   }
   size_t budget = MAX_VALUES;
@@ -672,7 +696,7 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   }
   if (!result) return Tag;
   if (result->type == LJS_ERROR)
-    js_engine(s, js_op_raise, text(s, result->data, result->length, 0), Error, environment);
+    PLACED(js_engine)(s, PLACED(js_op_raise), text(s, result->data, result->length, 0), Error, environment);
   if (result->type == LJS_SCRIPT) return evaluate(s, NULL, result->data, result->length);
   uint64_t value = Tag;
   convert(s, result, 1, &value);
@@ -722,18 +746,20 @@ ENGINE_ABI uint64_t js_host_encode(ljs_script *s, const uint64_t *pair) {
 
 static int transfer(ljs_script *s, const struct command *c) {
   struct host *h = host_of(s);
+  js_signal_ready();
   if (!c || !c->quiet) {
     if (!h->top) __atomic_store_n(&h->state, ACTIVE, __ATOMIC_SEQ_CST);
     else if (c && stopped(s)) {
       if (c->args) give_back(s, c->args, c->length, 0);
+      if (c->record) free_record(c->record);
       return LJS_INTERRUPTED;
     }
   }
   h->command = c;
-  h->running = 1;
-  if (h->top) js_switch(&h->outside, h->inside, NULL, NULL);
-  else js_switch(&h->outside, (void *)(WORD(ROOT(s), STACK_TOP) - 64), launch, h);
-  h->running = 0;
+  __atomic_store_n(&h->running, 1, __ATOMIC_RELAXED);
+  if (h->top) PLACED(js_switch)(&h->outside, h->inside, NULL, NULL);
+  else PLACED(js_switch)(&h->outside, (void *)(WORD(ROOT(s), STACK_TOP) - 64), launch, h);
+  __atomic_store_n(&h->running, 0, __ATOMIC_RELAXED);
   if (!h->top && __atomic_exchange_n(&h->state, IDLE, __ATOMIC_SEQ_CST) == STOPPING) {
     pthread_mutex_lock(&h->realms);
     set_interrupt(ROOT(s), 0);
@@ -848,7 +874,7 @@ void js_host_free(ljs_script *s) {
   if (!h) return;
   // What still waits is on the engine stack.
   for (struct frame *f = h->top; f; f = f->up) free_blocks(&f->blocks);
-  for (struct command *c = h->evals; c; c = c->outer) free((char *)c->record - SITE_HEAD);
+  for (struct command *c = h->evals; c; c = c->outer) free_record(c->record);
   free_blocks(&h->blocks);
   free_blocks(&h->spent);
   pthread_mutex_destroy(&h->realms);
@@ -859,13 +885,7 @@ void js_host_free(ljs_script *s) {
 // The collector calls this when nothing can reach external memory any more.
 void js_host_release(ljs_script *s, void *memory) {
   struct host *h = host_of(s);
-  if (h->release_count == h->release_capacity) {
-    size_t capacity = h->release_capacity ? h->release_capacity * 2 : 16;
-    void **list = realloc(h->released, capacity * sizeof *list);
-    if (!list) return;
-    h->released = list;
-    h->release_capacity = capacity;
-  }
+  h->external--;
   h->released[h->release_count++] = memory;
 }
 
@@ -878,6 +898,8 @@ ljs_ref ljs_hold(ljs_script *s, const ljs_value *value) {
   if (!ready(s) || !value || value->type != LJS_OBJECT || !value->data) return 0;
   struct refs *r = (struct refs *)WORD(s, HOST_REFS);
   uint64_t v = (uintptr_t)value->data;
+  // A realm that a script made now belongs to the host too, until ljs_free.
+  WORD(s, REALM_STATE) = 0;
   uint32_t index;
   if (r && r->free) {
     index = r->free - 1;
@@ -949,6 +971,7 @@ int ljs_resume(ljs_script *s, const ljs_value *result, ljs_value *out) {
   if (!ready(s) || !host_of(s)->top || host_of(s)->top->paused) return refuse(out, LJS_INVALID);
   if (result && (result->type == LJS_SCRIPT ? result->length && !result->data : !valid(host_of(s)->top->realm, result, 1, 0)))
     return refuse(out, LJS_INVALID);
+  if (result && !take_external(host_of(s), result, 1)) return refuse(out, LJS_INVALID);
   host_of(s)->result = result;
   return enter(s, out, NULL);
 }
@@ -956,6 +979,7 @@ int ljs_resume(ljs_script *s, const ljs_value *result, ljs_value *out) {
 int ljs_call(ljs_script *s, const char *function, const ljs_value *args, size_t count, ljs_value *out) {
   if (!ready(s) || !function || !valid(s, args, count, 0)) return refuse(out, LJS_INVALID);
   if (count > MAX_ARGS) return refuse(out, LJS_LIMIT);
+  if (!take_external(host_of(s), args, count)) return refuse(out, LJS_INVALID);
   return enter(s, out, &(struct command){.body = call, .script = s, .text = function, .length = count, .args = args});
 }
 
@@ -963,6 +987,7 @@ int ljs_call_ref(ljs_script *s, ljs_ref function, const ljs_value *args, size_t 
   uint64_t *slot = ready(s) ? held(s, function) : NULL;
   if (!slot || !valid(s, args, count, 0)) return refuse(out, LJS_INVALID);
   if (count > MAX_ARGS) return refuse(out, LJS_LIMIT);
+  if (!take_external(host_of(s), args, count)) return refuse(out, LJS_INVALID);
   return enter(s, out, &(struct command){.body = call, .script = s, .length = count, .args = args, .value = *slot});
 }
 
@@ -979,8 +1004,9 @@ ljs_script *js_host_top(ljs_script *s, int *paused) {
   return f ? f->realm : NULL;
 }
 
+// The thread of a profile calls this too.
 int js_host_running(ljs_script *s) {
-  return host_of(s)->running;
+  return __atomic_load_n(&host_of(s)->running, __ATOMIC_RELAXED);
 }
 
 int js_host_collect(ljs_script *s) {
@@ -1042,8 +1068,10 @@ void ljs_gc(ljs_script *s) {
   if (!ready(s)) return;
   // A collection can free other realms, so read the link after it.
   // A realm that was stopped before its first script ran has no pool.
+  js_group_begin(ROOT(s));
   for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT))
     if (WORD(r, POOL_START)) transfer(s, &(struct command){.body = collect, .script = r, .quiet = 1});
+  js_group_end(ROOT(s));
   js_release_arenas(s);
 }
 

@@ -44,10 +44,11 @@ Ljit_mega_probe:
   jit_emit and x30,x30,4095
   jit_emit add x30,x21,x30,lsl 5
   jit_emit sub x30,x30,SHAPE_CACHE_OFFSET
-  jit_emit ldr x21,[x30]
-  jit_emit cmp x23,x21
   jit_emit ldr x21,[x30,8]
-  jit_emit ccmp x17,x21,0,EQ
+  jit_emit eor x21,x21,x17
+  jit_emit tst x21,0xffffffffffff
+  jit_emit ldr x21,[x30]
+  jit_emit ccmp x23,x21,0,EQ
   jit_emit ldp x23,x30,[x30,16]
   jit_emit ldr x21,[x22,MEMBER_EPOCH]
   jit_emit ccmp x21,x30,0,EQ
@@ -56,9 +57,7 @@ Ljit_mega_probe:
   mov w0,0x54000000
   bl Ljit_bcold
   jit_emit and x30,x17,0xffffffffffff
-  jit_emit lsr x17,x17,48
-  jit_emit cmp x17,OUTLINE_KIND
-  jit_emit b.NE .+12
+  jit_emit tbz x17,OUTLINE_KIND_BIT,.+12
   jit_emit ldr x16,[x16,32]
   jit_emit sub x16,x16,32
   jit_emit ldr x17,[x30]

@@ -123,12 +123,17 @@ Lintl_option_default:
   ld(A,B,LOCALE_CAL)
   imm(B,Tag)
   cmp A,B
-  eq 1f
+  eq 2f
   untag A
   addr(B,Lintl_values_calendar)
   invoke(Lintl_member)
   cmp A,0
   ne Lreturn_string
+2:
+  ld(B,SP,32)
+  ld(A,B,40)
+  invoke(Lintl_locale_calendar)
+  jnz(B,Lreturn_string)
   imm(D,3)
 1:
 3:
@@ -146,6 +151,35 @@ Lintl_option_static:
   minus(A,48)
   invoke(Ldate_number)
   leave
+// In: A = locale. Out: A = its calendar if it is not Gregorian, else B = 0.
+// Clobbers: C-E
+Lintl_locale_calendar:
+  entry
+  keep(A,A)
+  ld(A,A,LOCALE_BASE)
+  untag A
+  addr(B,Lintl_locale_calendars)
+  invoke(Llocale_alias)
+  take(C,D)
+  jnz(B,1f)
+  ld(A,C,LOCALE_LANG)
+  untag A
+  addr(B,Lintl_locale_calendars)
+  invoke(Llocale_alias)
+  jz(B,2f)
+1:
+  byte(c,A,0)
+  cmp C,103
+  ne 2f
+  imm(B,0)
+2:
+  leave
+
+Lintl_locale_calendars:
+  .asciz "fa","persian","lrc","persian","lrc-IQ","gregory","mzn","persian","ps","persian","ps-PK","gregory"
+  .asciz "th","buddhist","ckb-IR","persian","shn-TH","buddhist","uz-AF","persian","uz-Arab","persian","uz-Arab-AF","persian",""
+.p2align 2
+
 Lintl_option_boolean:
   invoke(Lis_truthy)
   cmp A,0

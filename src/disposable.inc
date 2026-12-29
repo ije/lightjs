@@ -549,10 +549,12 @@ Linterp_require:
   ld16(b,J,0)
   plus(J,2)
   mov A,R
-  jnz(B,1f)
+  cmp B,REQUIRE_CALLABLE
+  eq 1f
   invoke(Lis_object)
-  lo Lthrow_not_object
-  jump Linterp_gen_next
+  hs Linterp_gen_next
+  jz(B,Lthrow_not_object)
+  jump Lthrow_iterator_result
 1:
   invoke(Lcallable)
   ne Lthrow_value_callback

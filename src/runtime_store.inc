@@ -11,6 +11,12 @@ Larray_append_body:
 // Clobbers: A, B, C, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lset_index_value:
+#ifdef __aarch64__
+  asr D,B,47
+  cmn D,CELL_SIGN
+  eq Lset_own_symbol
+Lset_value:
+#endif
   entry
   rope_test B,D
   ne Lset_flat
@@ -409,6 +415,11 @@ Lgrow_elements:
   st(D,E,-8)
   leave
 Lgrow_copy:
+  // The ends in these registers can be the starts of dead cells. The collector
+  // scans what Lreserve saves.
+  imm(H,0)
+  imm(T,0)
+  imm(R,0)
   plus(G,7)
   mask(G,-8)
   st(G,S,HEAP)

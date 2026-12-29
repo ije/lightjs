@@ -124,6 +124,7 @@ Lcall_results:
 1:
   subs w11, w11, #1
   b.lo 3f
+  space_check
   add w5, w27, w11
   add w1, w15, w11
   ldr w0, [x24, x5, lsl #2]
@@ -233,15 +234,7 @@ Lcall_indirect:
   mov w12, w23
   add x2, x28, #16
   bl Lpush_types
-1:
-  ldr w1, [x9]
-  ubfx w2, w1, #5, #19
-  sub x3, x22, x9
-  lsr x3, x3, #2
-  bfi w1, w3, #5, #19
-  str w1, [x9]
-  sub x9, x9, x2, lsl #2
-  cbnz w2, 1b
+  bl Lpatch_slow
   mov w6, w23
   mov w23, w12
   frame_addr x0
@@ -301,6 +294,19 @@ Ltable_load:
   template ldr x0, [x0, x0, lsl #3]
 1:
   orr w16, w16, w5, lsl #16
+  ret
+
+// Point the branches to the slow path that end at x9 to the code cursor.
+// Clobbers: x1, x2, x3, x9
+Lpatch_slow:
+  ldr w1, [x9]
+  ubfx w2, w1, #5, #19
+  sub x3, x22, x9
+  lsr x3, x3, #2
+  bfi w1, w3, #5, #19
+  str w1, [x9]
+  sub x9, x9, x2, lsl #2
+  cbnz w2, Lpatch_slow
   ret
 
 // Emit w16, a branch to the slow path, linking it to the previous one at x9.

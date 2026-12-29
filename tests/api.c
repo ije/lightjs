@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <sys/time.h>
+#endif
 #include <unistd.h>
 
 #define CHECK(x) do { \
@@ -560,6 +563,14 @@ static void arrays(void) {
   // The length of an array that was sparse before.
   CHECK(!eval(s, "var a = [], b = []; a[5000] = 1; a.length = 2; a[1] = 7; a.length = 1;"
     "b[9000] = 1; b.length = 3; b[2] = 5; b.pop(); a.length + '/' + b.length", &out) && is_text(out, "1/2"));
+  // Methods of arrays with more than 2 ** 24 elements.
+  CHECK(!eval(s, "var c = []; for (let i = 0; i < 16800000; i++) c.push(i); var d = c.slice(1); d.unshift(9); d.push(5);"
+    "[c.length, c[16799999], d.length, d[0], d[16799999], d[16800000], c.concat([1, 2]).length, d.splice(2, 1)[0], d[16799999]].join()", &out)
+    && is_text(out, "16800000,16799999,16800001,9,16799999,5,16800002,2,5"));
+  // The first index throws before any named property changes.
+  CHECK(!eval(s, "['seal', 'freeze'].map(f => { const t = new Uint8Array(2); t.x = 1; let e = ''; try { Object[f](t) } catch (error) { e = error.name }"
+    "const x = Object.getOwnPropertyDescriptor(t, 'x'); return [e, x.writable, x.configurable, Object.isExtensible(t)] }).join()", &out)
+    && is_text(out, "TypeError,true,true,false,TypeError,true,true,false"));
   ljs_free(s);
 }
 
@@ -1570,6 +1581,15 @@ static void debugger(void) {
   CHECK(!look(s, 0, "a === data && s > 0 && t >= 0 && t < 1000", &out) && out.type == LJS_BOOLEAN && out.number);
   CHECK(!look(s, 0, "s = 0.5; halt = 1", &out) && !ljs_continue(s, 0, &out) && out.type == LJS_NUMBER && out.number != (long)out.number);
   ljs_free(s);
+  // Code that an interrupt stops before it starts.
+  ljs_set_debug(1);
+  s = start("0");
+  ljs_set_debug(0);
+  CHECK(eval(s, "debugger; 1", &out) == LJS_PAUSED);
+  ljs_interrupt(s);
+  for (int i = 0; i < 3; i++) CHECK(ljs_frame_eval(s, 0, "1", 1, &out) == LJS_INTERRUPTED);
+  CHECK(ljs_continue(s, LJS_STEP_NONE, &out) == LJS_INTERRUPTED);
+  ljs_free(s);
 }
 
 static void wasm(void) {
@@ -1737,12 +1757,7 @@ static void leftovers(void) {
   };
   char text[300];
   for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
-#ifdef LJS_NO_INTL
-    if (strstr(forms[i], "date.") || strstr(forms[i], "relative.")) continue;
-    ljs_script *s = start("var last");
-#else
     ljs_script *s = start("var last, date = new Intl.DateTimeFormat('en'), relative = new Intl.RelativeTimeFormat('en')");
-#endif
     snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(%d); 0", forms[i], strstr(forms[i], "date.") ? 50000 : 200000);
     CHECK(!eval(s, text, NULL));
     ljs_gc(s);
@@ -1760,6 +1775,140 @@ static void leftovers(void) {
   CHECK(bytes[1] < bytes[0] + 20000);
   ljs_free(s);
 }
+
+static ljs_script *start_group(const char *source, const char *setup) {
+  ljs_script *s;
+  CHECK(!ljs_compile(&s, source, NULL));
+  ljs_set_realm_host(s, setup);
+  ljs_set_host(s, "host");
+  CHECK(!ljs_start(s, NULL));
+  return s;
+}
+
+// The collector frees a realm of createRealm() when nothing refers to it.
+static void created_realms(void) {
+  ljs_value out;
+  ljs_script *s = start_group("var kept = [], use = o => { let n = 0; for (let i = 0; i < 300; i++) n += o.get() + o.x; return n }", "globalThis");
+  size_t bytes[2];
+  for (int i = 0; i < 2; i++) {
+    // Layouts, machine code and strings of the main realm get to know the objects of each realm.
+    CHECK(!eval(s, "for (let i = 0; i < 40; i++) { let r = createRealm(), o = r.evalScript(`class A { constructor() { this.x = ${i} } get() { return this.x } }"
+      " var a = new A; globalThis.add = o => { o['late' + ${i}] = 'v' + ${i} }; a`); if (use(o) !== 600 * i) throw i; let p = {i}; r.add(p); if (p['late' + i] !== 'v' + i) throw i } 0", NULL));
+    ljs_gc(s);
+    bytes[i] = ljs_heap_bytes(s);
+  }
+  CHECK(bytes[1] < bytes[0] + 100000);
+  // One object, a function, a rope or a timer keeps its realm.
+  CHECK(!eval(s, "for (let i = 0; i < 9; i++) { let r = createRealm(); r.back = kept; kept.push([r.evalScript(`({deep: {i: ${i}}})`), r.evalScript(`() => 'f' + ${i}`),"
+    " r.evalScript(`let l = 'l'.repeat(200) + ${i}; l + 'r'.repeat(200)`), {}]); r.add = o => { o.mine = i }; r.evalScript('(o => { o.other = 1; add(o) })')(kept[i][3]) } 0", NULL));
+  for (int i = 0; i < 3; i++) {
+    CHECK(!eval(s, "{ let waste = []; for (let i = 0; i < 100000; i++) waste.push('w' + i, {i}) } createRealm(); 0", NULL));
+    ljs_gc(s);
+    CHECK(!eval(s, "kept.every(([o, f, t, p], i) => o.deep.i === i && f() === 'f' + i && t === 'l'.repeat(200) + i + 'r'.repeat(200) && p.other + p.mine === 1 + i"
+      " && Object.keys(p).join() === 'other,mine')", &out) && out.type == LJS_BOOLEAN && out.number);
+  }
+  // The host can keep one too.
+  CHECK(!eval(s, "kept = null; globalThis.jobs = 0; createRealm().evalScript('globalThis').evalScript('({x: 5})')", &out) && out.type == LJS_OBJECT);
+  ljs_ref ref = ljs_hold(s, &out);
+  ljs_gc(s);
+  CHECK(ref && eval(s, "host()", NULL) == LJS_HOST && !ljs_resume(s, &(ljs_value){.type = LJS_REF, .length = ref}, &out) && out.type == LJS_OBJECT);
+  ljs_free(s);
+  // A setup that throws leaves nothing behind.
+  s = start_group("0", "var big = new Array(1e5).fill(0).map((_, i) => ({i})); throw 1");
+  for (int i = 0; i < 2; i++) {
+    CHECK(!eval(s, "for (let i = 0; i < 5; i++) try { createRealm(); throw 0 } catch (e) { if (!e) throw e } 0", NULL));
+    ljs_gc(s);
+    CHECK(ljs_heap_bytes(s) < 2 << 20);
+  }
+  ljs_free(s);
+}
+
+// ljs_gc of many realms that refer to each other, also through jobs and Wasm.
+static void realm_groups(void) {
+  ljs_value out;
+  ljs_script *s = start_group("var ring = [], done = 0, cleaner = [];\n"
+    "for (let i = 0; i < 6; i++) { let r = createRealm(); ring.push(r); r.count = () => { done++ } }\n"
+    "for (let i = 0; i < 6; i++) { let r = ring[i], n = ring[(i + 1) % 6];\n"
+    "  r.evalScript(`var fill = Array.from({length: 20000}, (_, i) => ({i, s: 'fill' + i})), registry = new FinalizationRegistry(count)`);\n"
+    "  r.make = n.evalScript(`(i => [{i}, 'left'.repeat(50) + i + 'right'.repeat(50), new Map([[i, {i}]])])`); }\n"
+    "for (const r of ring) r.evalScript(`var held = Array.from({length: 500}, (_, i) => make(i))`);\n"
+    "for (const r of ring) r.evalScript(`for (let i = 0; i < 10; i++) registry.register({i}, i); 0`)", "globalThis");
+  for (int i = 0; i < 4; i++) {
+    CHECK(!eval(s, "for (const r of ring) r.evalScript(`{ let waste = []; for (let i = 0; i < 20000; i++) waste.push({w: i}, 'w' + i) }`); 0", NULL));
+    ljs_gc(s);
+    CHECK(!eval(s, "ring.every(r => r.held.every(([o, t, m], i) => o.i === i && t === 'left'.repeat(50) + i + 'right'.repeat(50) && m.get(i).i === i) && r.fill.every((o, i) => o.s === 'fill' + i))", &out));
+    CHECK(out.type == LJS_BOOLEAN && out.number);
+    while (ljs_poll(s, NULL) == LJS_PENDING);
+  }
+  CHECK(!eval(s, "done", &out) && out.number > 40);
+  // (module (func (export "f") (result i32) (i32.const 42)))
+  CHECK(!eval(s, "var code = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,3,2,1,0,7,5,1,1,102,0,0,10,6,1,4,0,65,42,11]);"
+    "var table = new WebAssembly.Table({element: 'anyfunc', initial: 9});"
+    "for (let i = 0; i < 9; i++) { let r = createRealm(); r.code = code; table.set(i, r.evalScript('new WebAssembly.Instance(new WebAssembly.Module(code)).exports.f')) } ring = null; 0", NULL));
+  for (int i = 0; i < 3; i++) {
+    ljs_gc(s);
+    CHECK(!eval(s, "{ for (let i = 0; i < 20; i++) new WebAssembly.Module(code); let n = 0; for (let i = 0; i < 9; i++) n += table.get(i)(); n }", &out) && is_number(out, 9 * 42));
+  }
+  ljs_free(s);
+}
+
+// Places in sources with long lines, after the texts of others died.
+static void source_places(void) {
+  ljs_value out;
+  const ljs_source *list;
+  ljs_script *s = start("var kept = [], column = e => +/:(\\d+)\\)?$/.exec(e.stack.split('\\n')[1])[1]");
+  CHECK(!ljs_sources(s, &list) && !list);
+  char text[200];
+  for (int i = 0; i < 60000; i++) {
+    snprintf(text, sizeof text, i % 1000 ? "%d" : "kept.push(() => /* %d */ new Error('x')); 0", i);
+    CHECK(!eval(s, text, NULL));
+  }
+  CHECK(!eval(s, "kept.length === 60 && kept.every((f, i) => /test:1:\\d+/.test(f().stack) && column(f()) === 24 + String(i * 1000).length)", &out) && out.number);
+  // Columns count UTF-16 units. The lines end with LF, CR LF or CR.
+  static const char *const units[] = {"a", "\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80"};
+  for (size_t i = 0; i < 4; i++) {
+    char *source = malloc(200000), *p = source + sprintf(source, "/* */\n\r\n\r '");
+    int count = 0;
+    while (p - source < 100000) p = stpcpy(p, units[i]), count += i == 3 ? 2 : 1;
+    int first = sprintf(p, "'; var one = new Error('1');");
+    p += first;
+    while (p - source < 180000) p = stpcpy(p, units[i][0] == 'a' ? " " : ";"), first++;
+    sprintf(p, "var two = new Error('2'); 0");
+    CHECK(!eval(s, source, NULL) && !eval(s, "/test:4:/.test(one.stack) && [column(one), column(two)]", &out) && out.type == LJS_ARRAY);
+    const ljs_value *v = (const void *)out.data;
+    CHECK(is_number(v[0], count + 16) && is_number(v[1], count + 2 + first + 11));
+    free(source);
+  }
+  ljs_free(s);
+}
+
+#ifndef _WIN32
+static volatile sig_atomic_t signals;
+
+static void count_signal(int signal) {
+  char frame[4096];
+  memset(frame, signal, sizeof frame);
+  signals += ((volatile char *)frame)[signals % sizeof frame] == signal;
+}
+
+// Handlers with SA_ONSTACK do not touch the stack of a script.
+static void signal_handlers(void) {
+  struct sigaction action = {.sa_handler = count_signal, .sa_flags = SA_ONSTACK | SA_RESTART}, before;
+  CHECK(!sigaction(SIGALRM, &action, &before));
+  struct itimerval timer = {{0, 200}, {0, 200}};
+  CHECK(!setitimer(ITIMER_REAL, &timer, NULL));
+  ljs_value out;
+  ljs_script *s = start("function work(n) { let bad = 0; for (let k = 0; k < n; k++) { let a = []; for (let i = 0; i < 200; i++) a.push({x: i, s: 'k' + i});"
+    " if (JSON.parse(JSON.stringify(a)).length !== 200) bad++; a.sort((p, q) => q.x - p.x); if (a[0].x !== 199) bad++;"
+    " if (a.map(o => o.s).join().replace(/k(\\d)/g, '$1').length !== 689) bad++ } return bad }");
+  double begin = now();
+  while (now() - begin < 500) CHECK(!ljs_call(s, "work", &NUMBER(20), 1, &out) && is_number(out, 0));
+  timer = (struct itimerval){0};
+  CHECK(!setitimer(ITIMER_REAL, &timer, NULL) && signals > 10);
+  CHECK(!sigaction(SIGALRM, &before, NULL));
+  ljs_free(s);
+}
+#endif
 
 static void *watchdog(void *script) {
   usleep(60000);
@@ -1806,9 +1955,9 @@ static void interrupts(void) {
     "JSON.stringify({toJSON() { for (;;); }})",
     "`${{toString() { for (;;); }}}`",
     "for (let k of new Proxy([1], {get(t, k, r) { for (;;); }}));",
-    "/^(a+)+$/.test('a'.repeat(60) + 'b')",
-    "/^(?:(\\w+)\\s?)*$/.test('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')",
-    "/(?:.*)*(?:.*)*(?:.*)*(?:.*)*=x/.test('\\u0100'.repeat(20000))",
+    "/^(a+)+\\1[cd]/.test('a'.repeat(60) + 'bc')",
+    "/^(?:(\\w+)\\s?)*\\1[cd]/.test('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!c')",
+    "/(?:.*)*(?:.*)*(?:.*)*(?:.*)*=x/.test('\\u0100'.repeat(20000) + '=+x')",
     "(function f() { queueMicrotask(f) })()",
     "(async function f() { for (;;) await 0 })()",
     "Promise.resolve().then(function f() { return Promise.resolve().then(f) })",
@@ -1884,6 +2033,127 @@ static void interrupts(void) {
 
 // The way of omapp-blood: some main scripts on one thread call each other while
 // a host call waits. Each gives the host its entry function when it starts.
+// A cleanup callback that throws or is stopped leaves the other dead cells to later jobs.
+static void cleanups(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "var seen = [], wait = false, registry = new FinalizationRegistry(i => {\n"
+    "  seen.push(i); if (wait) { wait = false; host() } if (i % 2) throw new Error('cleanup ' + i) });\n"
+    "function fill() { seen = []; for (let i = 0; i < 20; i++) registry.register({i}, i) }\n"
+    "function result() { return seen.sort((a, b) => a - b).join() }");
+  for (int stopped = 0; stopped < 2; stopped++) {
+    CHECK(!ljs_call(s, "fill", NULL, 0, &out));
+    if (stopped) CHECK(!eval(s, "wait = true", &out));
+    ljs_gc(s);
+    CHECK(ljs_drain(s, &out) == (stopped ? LJS_HOST : LJS_THROWN));
+    if (stopped) {
+      ljs_interrupt(s);
+      CHECK(ljs_resume(s, NULL, &out) == LJS_INTERRUPTED);
+    }
+    for (int i = 0; i < 3; i++) {
+      ljs_gc(s);
+      ljs_drain(s, &out);
+    }
+    CHECK(!ljs_call(s, "result", NULL, 0, &out) && is_text(out, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19"));
+  }
+  ljs_free(s);
+}
+
+// A cache of the realm keeps no dead objects past a collection that the script starts itself.
+static void dropped(void) {
+  static const char *const forms[] = {
+    "class A { constructor() { this.x = big.length } } for (let i = 0; i < 5; i++) new A()",
+    "delete holder.big",
+    "const f = eval('(x => x + big.length)'), a = new Array(20000).fill(1); a.map(f); a.map(f)",
+    "const m = new WeakMap(), k = {}; m.set(k, 1); m.get(k); m.big = big",
+    "[].concat(big, big); big.slice().push(1)",
+  };
+  char text[300];
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+    ljs_value out;
+    ljs_script *s = start("var ref, last; function churn(n) { for (let i = 0; i < n; i++) last = {i, j: [i]} }");
+    snprintf(text, sizeof text, "(() => { const big = [{}], holder = {a: 1, big}; ref = new WeakRef(big[0]); %s })(); 0", forms[i]);
+    CHECK(!eval(s, text, NULL));
+    // Overwrite what the stack still has, and the class of the last construction.
+    CHECK(!eval(s, "for (let i = 0; i < 5; i++) new class { constructor() { this.x = i } }; churn(1000); 0", NULL));
+    CHECK(!eval(s, "churn(6e6); 0", NULL));
+    CHECK(!eval(s, "typeof ref.deref()", &out) && is_text(out, "undefined"));
+    ljs_free(s);
+  }
+}
+
+// Each handler of a full heap can allocate, and as much as it drops can be allocated again. The
+// cells that die lie one by one between live ones.
+static void full_pool(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "const cells = new Array(3.2e7).fill(null), kept = []; let count = 0, made = 0, text = '';\n"
+    "function fill() { for (; count < cells.length; count++) cells[count] = {i: count, j: count} }\n"
+    "function refill(first, end) { made = 0; for (let i = first; i < end; i += 8) if (cells[i] === null) { cells[i] = {i, j: i}; made++ } }\n"
+    "function handler() { let list = null; for (let i = 0; i < 20000; i++) list = {list, i}; kept.push(list) }\n"
+    "function drop(first) { let n = 0; for (let i = first; i < count; i += 8) if (cells[i]) { cells[i] = null; n++ } return n }\n"
+    "function name(run) { try { run() } catch (e) { return e.name } return 'ok' }\n"
+    "for (let round = 0; round < 2; round++) {\n"
+    "  text += name(fill) + ' ' + name(handler) + ' ';\n"
+    "  const dropped = drop(round); text += name(() => refill(round, count * .8)) + ' ' + (made > dropped * .79) + ' ' }\n"
+    "cells.fill(null)");
+  CHECK(!eval(s, "text", &out));
+  CHECK(is_text(out, "RangeError ok ok true RangeError ok ok true "));
+  ljs_free(s);
+}
+
+// The modules "0" to "19999" import the one before. "member" waits in a cycle that has failed.
+#define CHAIN 20000
+static const ljs_module *load_failing(const char *from, const char *name, void *context) {
+  static ljs_module cycle[] = {
+    {"root", "import 'member'; import 'sync'", 0}, {"member", "import 'root'; await 0; null.x", 0}, {"sync", "throw 'sync'", 0},
+    {"leaf", "await new Promise(done => { globalThis.fail = done }); throw 'leaf'", 0}};
+  static ljs_module *chain;
+  static char (*text)[2][20];
+  (void)from, (void)context;
+  for (size_t i = 0; i < sizeof cycle / sizeof *cycle; i++) if (!strcmp(name, cycle[i].name)) return cycle + i;
+  if (!chain) chain = calloc(CHAIN, sizeof *chain), text = calloc(CHAIN, sizeof *text);
+  int i = atoi(name);
+  if (!chain[i].name) {
+    snprintf(text[i][0], sizeof text[i][0], "%d", i);
+    if (i) snprintf(text[i][1], sizeof text[i][1], "import '%d'", i - 1);
+    else strcpy(text[i][1], "import 'leaf'");
+    chain[i] = (ljs_module){text[i][0], text[i][1], 0};
+  }
+  return chain + i;
+}
+
+static void failures(void) {
+  ljs_script *s;
+  ljs_value out;
+  ljs_module main = {"main",
+    "let text = ''; for (const name of ['root', 'member', 'member']) {\n"
+    "  try { await import(name) } catch (e) { text += name + ' ' + (e.name ?? e) + ' ' }\n"
+    "  for (let i = 0; i < 20; i++) await 0 }\n"
+    "globalThis.cycle = text; let count = 0; import('leaf').catch(() => count++);\n"
+    "for (let i = 0; i < 20000; i++) { import(String(i)).catch(e => count += e === 'leaf'); if (i % 100 === 0) await new Promise(r => setTimeout(r, 0)) }\n"
+    "await new Promise(r => setTimeout(r, 5)); fail(); await new Promise(r => setTimeout(r, 0)); globalThis.chain = count", 0};
+  CHECK(!ljs_compile_module(&s, &main, NULL, load_failing, NULL, NULL));
+  int status = ljs_start(s, NULL);
+  while (status == LJS_PENDING) status = ljs_poll(s, NULL);
+  CHECK(!eval(s, "cycle", &out) && is_text(out, "root sync member sync member sync "));
+  for (int i = 0; i < 100000 && !eval(s, "globalThis.chain", &out) && out.type != LJS_NUMBER; i++) ljs_poll(s, NULL);
+  CHECK(is_number(out, CHAIN + 1));
+  ljs_free(s);
+}
+
+// Errors keep their lines behind many others in one function, also in machine code.
+static void far_places(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "function line(count, calls) {\n"
+    "  const f = new Function('g', 'o', 'g(o.a);\\n'.repeat(count) + 'g(o.b)'), g = v => { if (v) throw new Error('far') };\n"
+    "  for (let i = 0; i < calls; i++) f(g, {a: 0, b: 0});\n"
+    "  try { f(g, {a: 0, b: 1}) } catch (e) { return +/(\\d+):\\d+\\)?$/.exec(e.stack.split('\\n')[2])[1] - count } }");
+  CHECK(!eval(s, "[line(10, 0), line(150000, 0), line(6000, 150), line(6200, 150)].join()", &out) && is_text(out, "3,3,3,3"));
+  ljs_free(s);
+}
+
 static void contexts(void) {
   static const char source[] =
     "'use strict'; (() => {\n"
@@ -2099,9 +2369,16 @@ static void *sampled(void *data) {
   return data;
 }
 
+// Samples need processor time. On a busy machine that is a small part of the real time.
+static void call_for(ljs_script *s, const char *function, int ms) {
+  ljs_value out;
+  clock_t end = clock() + (clock_t)ms * CLOCKS_PER_SEC / 1000;
+  do CHECK(!ljs_call(s, function, NULL, 0, &out)); while (clock() < end);
+}
+
 static void profiler(void) {
   static const char code[] =
-    "function slow() { const end = Date.now() + 60; let n = 0; while (Date.now() < end) n++; return n }\n"
+    "function slow() { const end = Date.now() + 10; let n = 0; while (Date.now() < end) n++; return n }\n"
     "  function outer() { slow(); slow(); return 1 }\n";
   size_t length;
   ljs_value out;
@@ -2124,8 +2401,8 @@ static void profiler(void) {
   }
 #endif
   CHECK(!status && ljs_profile_start(s, 0) == LJS_INVALID);
-  CHECK(!ljs_call(s, "outer", NULL, 0, &out));
-  usleep(20000);
+  call_for(s, "outer", 100);
+  usleep(50000);
   char *text = ljs_profile_stop(s, &length);
   CHECK(!ljs_profile_stop(s, NULL));
   ljs_script *r = reading("profile", text, length);
@@ -2134,9 +2411,10 @@ static void profiler(void) {
   ljs_free(r);
   // A realm can go away during a profile.
   ljs_script *realm = ljs_new_realm(s, NULL);
-  CHECK(!ljs_profile_start(s, 100) && !ljs_eval(realm, "gone.js", code, strlen(code), &out) && !ljs_call(realm, "outer", NULL, 0, &out));
+  CHECK(!ljs_profile_start(s, 100) && !ljs_eval(realm, "gone.js", code, strlen(code), &out));
+  call_for(realm, "outer", 100);
   ljs_free(realm);
-  CHECK(!eval(s, "slow()", &out));
+  call_for(s, "slow", 100);
   ljs_gc(s);
   text = ljs_profile_stop(s, &length);
   r = reading("profile", text, length);
@@ -2155,7 +2433,9 @@ static void snapshots(void) {
     "class Vault { #gold; constructor(v) { this.#gold = v } has(o) { return #gold in o } }\n"
     "let secret = {deep: {text: 'n\\u00e9edle \\ud83d\\ude00 \\ud800 \"'.repeat(1)}};\n"
     "var wide = {}; for (let i = 0; i < 300; i++) wide['k' + i] = {i};\n"
+    "var indexed = {tag: {}}; for (let i = 0; i < 300; i++) indexed[i * 2] = {text: 'slot ' + i};\n"
     "var getter = {get now() { return secret }, 1: [1.5, 2.5]};\n"
+    "var getters = Array.from({length: 5}, (_, i) => ({id: i, get now() { return secret }, set now(v) { secret = v }, after: [i]}));\n"
     "var closure = (() => { const hidden = {inside: [secret]}; return () => hidden })();\n"
     "var map = new Map([[{key: 1}, {value: 1}]]), bytes = new Uint8Array(100000), again = items, vault = new Vault({coins: [7]});\n"
     "items[5].self = items[5]; function pause() { const local = new Item(-1); host(local); return local.id }");
@@ -2169,7 +2449,9 @@ static void snapshots(void) {
   TRUE("roots.items.to.element7.to.label.name === 'item 7' && roots.items.to.element5.to.self === roots.items.to.element5");
   TRUE("roots.secret.to.deep.to.text.name === 'n\\u00e9edle \\ud83d\\ude00 \\ud800 \"'");
   TRUE("Object.keys(roots.wide.to).filter(k => /^k\\d+$/.test(k)).length === 300");
-  TRUE("roots.getter.to.now.type === 'closure' && roots.getter.to[1].name === 'Array'");
+  TRUE("roots.indexed.to.element598.to.text.name === 'slot 299' && !roots.indexed.to.element1 && roots.indexed.to.tag && roots.indexed.size >= 4800");
+  TRUE("roots.getter.to.now.type === 'closure' && roots.getter.to.element1.name === 'Array'");
+  TRUE("getters = Object.values(roots.getters.to).filter(n => n.to.after), getters.length === 5 && getters.every(n => n.to.now.type === 'closure' && n.to.after.name === 'Array')");
   TRUE("roots.closure.type === 'closure' && Object.values(roots.closure.to.context.to).some(n => n.to.inside?.to.element0 === roots.secret)");
   TRUE("Object.entries(roots.vault.to).some(([k, n]) => (k === '#gold' || k === '<symbol>') && n.to.coins?.name === 'Array')");
   TRUE("roots.map.name === 'Map' && list.some(n => n.name === 'ArrayBuffer' && n.size >= 100000) && roots.Item.name === 'Item'");
@@ -2197,13 +2479,6 @@ static const char *program;
 static void intl(void) {
   ljs_value out;
   ljs_script *s = start("0");
-#ifdef LJS_NO_INTL
-  CHECK(!eval(s, "typeof Intl + (1234.5).toLocaleString() + 'a'.localeCompare('b') + '\\u00e9'.localeCompare('e\\u0301')", &out));
-  CHECK(is_text(out, "undefined1234.5-10"));
-  CHECK(!eval(s, "Temporal.PlainDate.from('2024-02-29').toLocaleString()", &out) && is_text(out, "2024-02-29"));
-  CHECK(!eval(s, "try { Temporal.PlainDate.from('2024-02-29[u-ca=gregory]') } catch (e) { e.name }", &out) && is_text(out, "RangeError"));
-  CHECK(load_intl(program) != LJS_OK);
-#else
   const char *german = "new Intl.NumberFormat('de').format(1234.5) + new Intl.DateTimeFormat('de', {month: 'long', timeZone: 'UTC'}).format(0)";
   const char *words = "Array.from(new Intl.Segmenter('zh', {granularity: 'word'}).segment('\xe4\xbb\x8a\xe5\xa4\xa9\xe5\x8e\xbb'), s => s.segment).join('|')";
   CHECK(!eval(s, german, &out) && is_text(out, "1,234.5January"));
@@ -2220,11 +2495,24 @@ static void intl(void) {
   CHECK(realm);
   CHECK(!eval(s, german, &out) && is_text(out, "1,234.5January"));
   CHECK(!eval(realm, german, &out) && is_text(out, "1,234.5January"));
+  ljs_script *full = start("0");
+  // The names of zones are decoded when a formatter first needs them and stay there.
+  const char *zones = "var f = new Intl.DateTimeFormat('de', {hour: 'numeric', timeZone: 'America/New_York', timeZoneName: 'long'});"
+    "[f.format(0), new Intl.DateTimeFormat('fr', {hour: 'numeric', timeZone: 'Asia/Tokyo', timeZoneName: 'shortGeneric'}).format(0),"
+    " f.format(15e9), new Intl.DateTimeFormat('th', {hour: 'numeric', timeZone: 'UTC', timeZoneName: 'shortGeneric'}).format(0), f.format(0)].join('|')";
+  CHECK(!eval(full, zones, &out) && is_text(out, "19 Uhr Nordamerikanische Ostk\xc3\xbcsten-Normalzeit|09 h heure : Japon|"
+    "10 Uhr Nordamerikanische Ostk\xc3\xbcsten-Sommerzeit|00 GMT+0|19 Uhr Nordamerikanische Ostk\xc3\xbcsten-Normalzeit"));
+  const char *hours = "var h = {hour: 'numeric', timeZone: 'UTC'}, r = (l, o, e) => new Intl.DateTimeFormat(l, {...h, ...o}).formatRange(324e5, e);"
+    "[r('en', {}, 36e6), r('en', {weekday: 'short'}, 54e6), r('de', {minute: '2-digit'}, 36e6), r('ko', {}, 36e6)].join('|')";
+  CHECK(!eval(full, hours, &out) && is_text(out, "9\xe2\x80\x89\xe2\x80\x93\xe2\x80\x89" "10 AM|Thu, 9 AM\xe2\x80\x89\xe2\x80\x93\xe2\x80\x89" "3 PM|"
+    "09:00\xe2\x80\x93" "10:00 Uhr|\xec\x98\xa4\xec\xa0\x84 9\xec\x8b\x9c ~ 10\xec\x8b\x9c"));
+  const char *order = "[...'\xe4\xb8\x81\xe4\xb8\x80\xe4\xba\x9c\xe4\xb9\x99'].sort(new Intl.Collator('ja').compare).join('') + [...'\xe4\xb8\x81\xe4\xb8\xa8\xe4\xb9\x99'].sort(new Intl.Collator('zh-TW').compare).join('')";
+  CHECK(!eval(full, order, &out) && is_text(out, "\xe4\xba\x9c\xe4\xb8\x80\xe4\xb9\x99\xe4\xb8\x81\xe4\xb8\xa8\xe4\xb9\x99\xe4\xb8\x81"));
+  ljs_free(full);
   ljs_free(s);
   s = start("0");
   CHECK(!eval(s, german, &out) && is_text(out, "1.234,5Januar"));
   CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a\xe5\xa4\xa9|\xe5\x8e\xbb"));
-#endif
   ljs_free(s);
 }
 
@@ -2234,7 +2522,11 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"created realms", created_realms}, {"realm groups", realm_groups}, {"source places", source_places},
+#ifndef _WIN32
+    {"signal handlers", signal_handlers},
+#endif
+    {"interrupts", interrupts}, {"cleanups", cleanups}, {"dropped", dropped}, {"full pool", full_pool}, {"failures", failures}, {"far places", far_places}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

@@ -65,6 +65,8 @@
   b.EQ Lopt_late
   cmp w28,OP_IterOpen
   b.EQ Lopt_iter_open
+  cmp w28,OP_IterNext
+  b.EQ Lopt_iter_next
   cmp w28,OP_RestArgs
   b.EQ Lopt_rest
   cmp w28,OP_IterClose
@@ -222,9 +224,7 @@ Lopt_predict:
   ldr x2,[CTX,OPT_RECORD]
   orr x1,x1,x2
   cbnz x1,93f
-  add x8,CTX,0x3000
-  add x8,x8,OPT_RETURNS-0x3000-4
-  ldr w9,[x8,x0,lsl 2]
+  bl Lopt_shared_result
   cbz w9,93f
   ldr x1,[CTX,OPT_DESC]
   ldr x2,[x1,FNDESC_CODE]
@@ -233,13 +233,19 @@ Lopt_predict:
   bl Ljit_marked_at
   cbnz w0,Lopt_fail
   ldr x0,[CTX,OPT_DEPTH]
-  str wzr,[x8,x0,lsl 2]
-  str x9,[sp,-16]!
+// Leave at the instruction that ends an inlined body and has no feedback.
+// In: x0 = depth, x8 and w9 from Lopt_shared_result
+Lopt_leave_inlined:
   mov x24,0
+  mov w4,LEAVE_FEEDBACK
+// The same for one that needs the accumulator, with w4 = LEAVE_*.
+Lopt_leave_body:
+  str wzr,[x8,x0,lsl 2]
+  stp x9,x4,[sp,-16]!
   str xzr,[CTX,OPT_RESTART]
   bl Lopt_checkpoint
   mov w0,SSAOP_LEAVE
-  mov x4,LEAVE_FEEDBACK
+  ldr x4,[sp,8]
   bl Lopt_input
   ldr x9,[sp],16
   b Lopt_return_join
@@ -321,7 +327,7 @@ Lopt_result:
   mov x24,x0
 Lopt_next:
   ldr x9,[CTX,OPT_ACCESS]
-  cbnz x9,Lopt_getter_found
+  cbnz x9,Lopt_accessor_found
   ldr x9,[CTX,OPT_MCALL]
   cbz x9,1f
   ldp x1,x2,[x9]
@@ -361,6 +367,102 @@ Lopt_over_slow:
   add BCP,BCP,x0,lsl 1
   add BCP,BCP,6
   b Lopt_bytecode
+
+// Leave if direct eval has declared a variable in one of the functions around
+// this name. The static access follows.
+Lopt_eval_var:
+  ldrh w9,[BCP,2]
+  subs w0,w9,EVAL_THROUGH
+  b.HS 4f
+  sub w0,w9,EVAL_DECLARE
+  cmp w0,EVAL_OWNER-EVAL_DECLARE
+  b.LO Lopt_fail
+  ldr x8,[CTX,OPT_DESC]
+  ldr x8,[x8,FNDESC_CONSTS]
+  ldrh w9,[BCP,4]
+  ldr x8,[x8,x9,lsl 3]
+  ldr x9,[x8,EVAL_COUNT]
+  cmp x9,0
+  b.LE Lopt_fail
+  add x8,x8,EVAL_OBJECTS
+  stp x8,x9,[sp,-16]!
+1:
+  ldp x8,x9,[sp]
+  ldp w0,w1,[x8],8
+  sub x9,x9,1
+  stp x8,x9,[sp]
+  orr w4,w0,w1,lsl 16
+  cmp w0,32
+  mov w0,4095
+  ccmp w1,w0,2,LS
+  b.HS Lopt_fail
+  bl Lopt_eval_object
+  ldr x9,[sp,8]
+  cbnz x9,1b
+  add sp,sp,16
+  ldrh w9,[BCP,2]
+  cmp w9,EVAL_OWNER
+  b.NE Lopt_next
+  mov x4,JS_TAG
+  bl Lopt_new_constant
+  ldr w1,[BCP,6]
+  str w0,[STA,x1,lsl 2]
+  b Lopt_next
+4:
+  // The start of the assignment has looked for an owner.
+  and w0,w0,EVAL_THROUGH_LOAD-1
+  ldr w1,[STA,x0,lsl 2]
+  cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,SSAOP_CONST
+  b.EQ Lopt_next
+  str x1,[sp,-16]!
+  bl Lopt_checkpoint
+  ldr x1,[sp],16
+  bl Lopt_undeclared
+  b Lopt_next
+
+// Check that a function has no eval object.
+// In: w4 = context depth and slot of the object
+// Clobbers: x0-x11 and flags
+Lopt_eval_object:
+  stp x30,x4,[sp,-32]!
+  mov w1,0
+  ldr x9,[CTX,OPT_DEPTH]
+  cbz x9,1f
+  ldr x9,[CTX,OPT_NREGS]
+  add x9,x9,FRAME_CALLEE/8
+  ldr w1,[STA,x9,lsl 2]
+  cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_ClosureIn
+  b.EQ Lopt_fail
+1:
+  // A check stays valid up to the next call.
+  bl Lopt_known_binding
+  cbnz x0,2f
+  str x1,[sp,16]
+  bl Lopt_checkpoint
+  ldr x1,[sp,16]
+  ldr x4,[sp,8]
+  bl Lopt_scope_node
+  mov w0,OP_LdaContext
+  mov w3,0
+  bl Lopt_node
+  mov x1,x0
+  bl Lopt_undeclared
+2:
+  ldp x30,x4,[sp],32
+  ret
+
+// In: x1 = node of an eval object
+// Clobbers: x0, x2-x7 and flags
+Lopt_undeclared:
+  mov w0,OP_TDZ
+  mov x4,TDZ_DECLARED
+  b Lopt_unary
 
 // Leave while the debugger can stop. One test is enough up to the next effect.
 Lopt_debug:
@@ -463,19 +565,45 @@ Lopt_is_number:
   mov w0,w28
   bl Lopt_unary
   b Lopt_result
-// An arm of an inlined function that throws leaves for the interpreter.
+// In:  x0 = depth of an inlined function
+// Out: w9 = node of the result that its returns share so far, or 0,
+//      x8 = table of these nodes
+// Clobbers: none. Preserves: all others and flags
+Lopt_shared_result:
+  add x8,CTX,0x3000
+  add x8,x8,OPT_RETURNS-0x3000-4
+  ldr w9,[x8,x0,lsl 2]
+  ret
+// An arm of an inlined function that throws leaves for the interpreter. The
+// arm can also be the rest of a body that returned on its other paths.
 Lopt_throw_arm:
   ldr x10,[CTX,OPT_MUTABLE]
   cbz x10,Lopt_mutate
+  ldr x0,[CTX,OPT_DEPTH]
+  cbz x0,Lopt_fail
   ldr x10,[CTX,OPT_DIAMOND]
-  cbz x10,Lopt_fail
-  ldr x0,[x10,DIAMOND_DEPTH]
-  ldr x1,[CTX,OPT_DEPTH]
-  cbz x1,Lopt_fail
+  cbz x10,1f
+  ldr x1,[x10,DIAMOND_DEPTH]
   cmp x0,x1
-  b.NE Lopt_fail
+  b.NE 1f
   mov w8,LEAVE_FORM
   b Lopt_cold_arm
+1:
+  ldr x1,[CTX,OPT_BRANCH]
+  ldr x2,[CTX,OPT_RECORD]
+  orr x1,x1,x2
+  cbnz x1,Lopt_fail
+  ldr x1,[CTX,OPT_DESC]
+  ldr x2,[x1,FNDESC_CODE]
+  sub x2,BCP,x2
+  mov w3,1
+  bl Ljit_marked_at
+  cbnz w0,Lopt_fail
+  ldr x0,[CTX,OPT_DEPTH]
+  bl Lopt_shared_result
+  cbz w9,Lopt_fail
+  mov w4,LEAVE_FORM
+  b Lopt_leave_body
 Lopt_op_unary:
   cbz x24,Lopt_fail
   ldrh w0,[BCP,2]
@@ -532,6 +660,76 @@ Lopt_op_unary:
 Lopt_folded:
   bl Lopt_new_constant
   b Lopt_result
+
+// Branch if \word is the result of a bitwise operator and \term an element.
+// Clobbers: x0, x3, x4 and flags
+.macro opt_whole_pair word,term,found
+  opt_node x3,\word
+  ldrb w0,[x3,NODE_OP]
+  sub w0,w0,OP_BitOr
+  cmp w0,OP_Sar-OP_BitOr
+  b.HI 988f
+  opt_node x3,\term
+  ldrb w0,[x3,NODE_OP]
+  ldr x4,[x3,NODE_IMM]
+  cmp w0,OP_GetKeyed
+  mov w3,SSAOP_AT
+  ccmp w0,w3,4,NE
+  ccmp x4,0,0,EQ
+  b.EQ \found
+988:
+.endm
+
+// The sum of a word and an element of an array that can have any numbers.
+// Guess that the element is a word as well, so that a sum which a bitwise
+// operator uses in the next iteration stays an integer.
+// In:  x1, x2 = inputs, w28 = opcode
+// Out: x1, x2 = the same, or with the element as a word
+// Clobbers: x0, x3-x9 and flags
+Lopt_whole_term:
+  ldr x0,[CTX,OPT_LOOP]
+  ldr x3,[CTX,OPT_DEPTH]
+  cmp x0,0
+  ccmp x3,0,0,NE
+  b.NE 3f
+  mov x8,x1
+  mov x9,x2
+  cmp w28,OP_Sub
+  b.EQ 1f
+  cmp w28,OP_Add
+  b.NE 3f
+  mov x8,x2
+  mov x9,x1
+  opt_whole_pair x8,x9,2f
+  mov x8,x1
+  mov x9,x2
+1:
+  // The first input of a difference can be -0.
+  opt_whole_pair x8,x9,2f
+3:
+  ret
+2:
+  stp x30,x9,[sp,-32]!
+  stp x1,x2,[sp,16]
+  bl Ljit_nospec
+  cbnz w0,4f
+  bl Lopt_checkpoint
+  ldr x1,[sp,8]
+  mov w0,OP_ToNumeric
+  mov x4,NUMERIC_WORD
+  bl Lopt_unary
+  ldp x1,x2,[sp,16]
+  ldr x9,[sp,8]
+  cmp x1,x9
+  csel x1,x0,x1,EQ
+  cmp x2,x9
+  csel x2,x0,x2,EQ
+  ldp x30,x9,[sp],32
+  ret
+4:
+  ldp x1,x2,[sp,16]
+  ldp x30,x9,[sp],32
+  ret
 
 // In: x0 = node of the arithmetic at BCP
 // Out: w0 = 1 if a guess about its result, or in the outer call that
@@ -655,6 +853,7 @@ Lopt_math:
   opt_mark x0,NODE_PRE
   b Lopt_result
 4:
+  bl Lopt_whole_term
   mov w0,w28
   mov x4,0
   bl Lopt_binary

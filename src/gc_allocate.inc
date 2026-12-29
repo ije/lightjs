@@ -470,6 +470,7 @@ Lcopy_refill:
 9:
   imm(A,0)
   st(A,S,POOL_FREE)
+  st(A,S,POOL_SPARE)
   st(A,S,POOL_SWEEP)
   st(A,S,POOL_USED)
   st(A,S,POOL_STATE)
@@ -626,24 +627,26 @@ Lpool_fresh:
   ne 42f
   // Small runs cannot keep a program with this much live data going. It can
   // have dropped references since the last mark, so ask a new one.
+  forget_texts
   invoke(Lpool_collect)
   ld(A,S,POOL_LIVE)
   imm(F,POOL_BYTES-2*GC_RECLAIM)
   cmp A,F
   lo 43f
-  invoke(Lsweep_rest)
+  // The sweep must not reach the cells of the handler.
+  invoke(Lpool_gather)
 41:
   // The handler can drop references, so the next request marks again.
   mov A,SP
   st(A,S,POOL_STATE)
-  // Give the error and the handler the last GC_RECLAIM bytes of the pool.
+  // Give the error and the handler the reserve.
   ld(D,S,POOL_FRESH)
   ld(C,S,POOL_MARK)
   st(C,S,POOL_FRESH)
   mov A,C
   minus(C,D)
   cmp C,32
-  lo Lthrow_limit
+  lo 45f
   ld(E,S,POOL_FREE)
   st(E,D,0)
   st(A,D,8)
@@ -654,8 +657,18 @@ Lpool_fresh:
   shrq(C,3)
   imm(B,0)
   system(memset)
+45:
+  ld(A,S,POOL_FREE)
+  ld(B,S,POOL_SPARE)
+  st(B,S,POOL_FREE)
+  imm(B,0)
+  st(B,S,POOL_SPARE)
+  // The handler can need long cells too.
+  imm(G,GC_CHUNK)
+  invoke(Lpool_shelve)
   jump Lthrow_limit
 42:
+  forget_texts
   invoke(Lpool_collect)
 43:
   imm(A,POOL_RETRIED)
@@ -748,28 +761,7 @@ Lpool_open:
   jz(A,2f)
   imm(G,POOL_BYTES)
 60:
-  ld(K,S,POOL_FREE)
-61:
-  jz(K,64f)
-  ld(J,K,0)
-  ld(D,K,8)
-  minus(D,K)
-  cmp D,G
-  hs 62f
-  st(A,K,0)
-  mov A,K
-  jump 63f
-62:
-  ld(B,S,POOL_COLD)
-  st(B,K,0)
-  imm(B,0)
-  st(B,K,16)
-  st(K,S,POOL_COLD)
-63:
-  mov K,J
-  jump 61b
-64:
-  st(A,S,POOL_FREE)
+  invoke(Lpool_shelve)
 2:
   take(J,R)
   take(P,K)

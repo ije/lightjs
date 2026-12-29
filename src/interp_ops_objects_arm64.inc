@@ -81,9 +81,7 @@ interp_op SetNamedPoly,OP_SetNamedPoly
 2:
   add x11,PC,IC_SET_OFFSETS
   ldr w10,[x11,x13,lsl 2]
-  mov x11,OUTLINE_KIND
-  cmp x11,x12,lsr 48
-  b.NE 3f
+  tbz x12,OUTLINE_KIND_BIT,3f
   ldr x1,[x1,OBJ_HEADER]
   str ACC,[x1,x10]
   b Linterp_store_fact
@@ -254,7 +252,7 @@ interp_op IterNext,OP_IterNext
   ldrsh x9,[PC],2
   add B,K,x9,lsl 3
   interp_save
-  bl Literation_next
+  bl Literation_step
   mov ACC,A
   ldrsw x9,[PC],4
   cbnz B,1f
@@ -711,6 +709,13 @@ interp_op CopyFields,OP_CopyFields
   bl Lcopy_fields
   mov ACC,A
   add PC,PC,IC_COPY
+  interp_next
+interp_op ForInOpen,OP_ForInOpen
+  ldrsh x9,[PC],2
+  interp_save
+  add A,K,x9,lsl 3
+  mov B,ACC
+  bl Lfor_in_open
   interp_next
 .p2align INTERP_SLOT_SHIFT
 Linterp_ops_end:

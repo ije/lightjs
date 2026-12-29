@@ -382,6 +382,7 @@ Lpromise_default_species:
   take(C,F)
   jz(E,8f)
   jz(D,8f)
+  invoke(Lnote_property)
   st(D,S,PROMISE_SPECIES_CACHE)
   st(E,S,PROMISE_SPECIES_CACHE+8)
   ld(F,S,MEMBER_EPOCH)

@@ -190,6 +190,7 @@ Linterp_get_mega:
   b.HS 3f
   ldr x3,[x2,8]
   cbz x3,6f
+  if_attributes x3,x9,8f
   lsr x9,x3,48
   compare_shape x9
   b.NE 3f
@@ -223,6 +224,28 @@ Linterp_get_mega:
   tbz x10,0,3f
   cmp x9,FUNCTION_TAG
   b.HS 5b
+  b 3f
+8:
+  mov R,x0
+  stp x1,xzr,[sp,-16]!
+  mov x1,x0
+  untag_key x1
+  bl Lattr_slot
+  ldp x1,xzr,[sp],16
+  mov x0,R
+  cbz D,3f
+  ldr x11,[D]
+  tbz T,0,9f
+  mov x0,x1
+  mov x12,x1
+  bl Linterp_call_function
+  b.EQ Lreturn_value
+  mov x1,x0
+  mov x0,R
+  b 3f
+9:
+  mov x0,x11
+  leave
 3:
   // x0 = tagged key, x1 = receiver
   mov R,x0
@@ -250,8 +273,7 @@ Linterp_shape_offset:
   shape_keys x10,x11
   sub x3,x3,x10
   add x3,x3,24
-  lsr x10,x9,48
-  cmp x10,SHAPE_KIND
+  tst x9,1<<OUTLINE_KIND_BIT
   b.EQ 1f
   sub x3,x3,32
 1:

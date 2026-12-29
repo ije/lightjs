@@ -33,6 +33,9 @@ Lrealm_init:
   leave
 
 Lhost_realm:
+  // The address space of the realm counts as memory.
+  imm(B,REALM_CHARGE)
+  invoke(Lshadow_charge)
   mov A,S
   imm(B,0)
   system(js_new_realm)

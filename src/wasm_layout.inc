@@ -6,6 +6,12 @@
 #define CurrentFunc 104
 #define InitCount 208
 
+// Code is written without a check of each instruction. Every loop that emits code
+// for operands, clauses or types compares the cursor with WritableEnd in each
+// iteration. The code between two checks is much shorter than CodeReserve, the
+// room behind WritableEnd: the longest is a call_indirect with about 230 bytes.
+#define CodeReserve 1024
+
 // AtFuncs holds one record per function. Compilation replaces the forward
 // call chains with the slot window, register entry offset and tail entry.
 #define FuncShift 5
@@ -48,9 +54,31 @@
 #define GcWrapper 16
 #define GcPin 8
 
-// Values in the start map, which is GcMarks of the state record.
-#define GcOccupied 1
-#define GcMarked 2
+// Set in the link word of a marked object that can hold references. Its GcOpen is 0
+// as long, so that compiled code leaves the fast path of a store into an array.
+#define GcOldBit 1
+
+// Forward from the object pointer: the length of an array, and the same again as the
+// bound for stores of references
+#define GcLength 8
+#define GcOpen 12
+
+// Bits of a byte in the map, which is GcMarks of the state record
+#define GcUnits 31     // size of an object / 16, or 31 if its header has the size
+#define GcLeaf 32      // the type of the object has no references
+#define GcLast 64      // the last byte of a marked object. It has no other bits.
+#define GcMarked 128
+#define GcObject (GcUnits | GcLeaf)
+
+// Set in the record of a struct or array type that has references to objects. An
+// i31ref (I31Ref, or with bit 7 if it is not null) is never one.
+#define TypeTraced 28
+#define I31Ref 0x6c
+
+// The largest payloads that compiled code allocates inline: of an object with an
+// operand for each field or element, and of an array with a computed length
+#define NewFields 240
+#define NewFilled 1024
 
 // How generated code tests the type of a reference
 #define CAST_RUNTIME 0

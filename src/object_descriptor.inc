@@ -14,6 +14,54 @@
   descriptor_field \key
 .endm
 
+#define DESCRIBED_FIELDS 4
+#define WRITABLE_SHIFT 1
+#define ENUMERABLE_SHIFT 2
+#define CONFIG_SHIFT 3
+// Out: \dst = the boolean of an attribute. In: F = PROP_FLAGS. Clobbers: flags
+.macro described_flag dst,shift
+  mov \dst,F
+  shrq(\dst,\shift)
+  mask(\dst,1)
+  plus(\dst,2)
+  imm(G,Tag)
+  plus(\dst,G)
+.endm
+// Fill a field of the new descriptor C. Clobbers: x64 G
+.macro described_field index,value,key
+#ifdef __aarch64__
+  str \value,[C,OBJ_HEADER+\index*8]
+#else
+  addr(G,\key)
+  mov [C+OBJ_HEADER+\index*16],G
+  mov [C+OBJ_HEADER+\index*16+8],\value
+#endif
+.endm
+#ifdef __aarch64__
+.macro described_cache dst
+  add \dst,S,CACHE_PAGE
+  add \dst,\dst,DESCRIBED_CACHE-CACHE_PAGE
+.endm
+.macro described_layout cell,first,second
+  bl Lnew_fields
+  keep(A,A)
+.irp key,\first,\second,Lenumerable_key,Lconfig_key
+  string_key \key
+  mov A,Tag
+  ldr C,[SP]
+  bl Lput_data
+.endr
+  take(C,A)
+  untag C
+  ldr D,[C,OBJ_KIND]
+  lsr E,D,48
+  cmp E,SHAPE_KIND
+  cset E,NE
+  csel D,D,E,EQ
+  str D,[R,\cell]
+.endm
+#endif
+
 Lmake_descriptor:
   cmp D,0
   eq Lreturn_undefined
@@ -42,28 +90,79 @@ Lmake_descriptor:
   jump Ldescribe_fields
 1:
   ld(D,D,PROP_SETTER)
+
+// Make the object that describes a property.
+// In: E = value or getter, D = setter, F = PROP_FLAGS, open entry frame
 Ldescribe_fields:
   keep(D,F)
   keep(E,F)
-  invoke(Lnew_object)
-  mov R,A
-  take(A,E)
-  mask(E,ACCESSOR)
-  cmp E,0
-  ne 1f
-  descriptor_field Ldata_key
-  descriptor_bool Lwritable_key,WRITABLE
+#ifdef __aarch64__
+Ldescribe_cached:
+  described_cache D
+  ldp D,E,[D]
+  tst F,ACCESSOR
+  csel D,D,E,EQ
+  cmp D,1
+  lo Ldescribe_learn
+  eq Ldescribe_listed
+  mov R,D
+  bl Lnew_fields
+  str R,[C,OBJ_KIND]
+#else
+  mov B,OBJ_HEADER+DESCRIBED_FIELDS*16
+  call Lallocate_object
+  mov qword ptr [C+OBJ_KIND],INLINE_BASE+DESCRIBED_FIELDS*16
+#endif
+  take(E,F)
+  take(D,G)
+  mov G,F
+  mask(G,ACCESSOR)
+  jnz(G,1f)
+  described_flag D,WRITABLE_SHIFT
+  described_field 0,E,Ldata_key
+  described_field 1,D,Lwritable_key
   jump 2f
 1:
+  described_field 0,E,Lget_key
+  described_field 1,D,Lset_key
+2:
+  described_flag D,ENUMERABLE_SHIFT
+  described_field 2,D,Lenumerable_key
+  described_flag D,CONFIG_SHIFT
+  described_field 3,D,Lconfig_key
+  leave
+
+#ifdef __aarch64__
+// Without a layout descriptors have property lists.
+Ldescribe_listed:
+  bl Lnew_object
+  mov R,A
+  take(A,E)
+  tbnz E,0,1f
+  descriptor_field Ldata_key
+  descriptor_bool Lwritable_key,WRITABLE
+  b 2f
+1:
   descriptor_field Lget_key
-  ld(A,SP,0)
+  ldr A,[SP]
   descriptor_field Lset_key
 2:
   descriptor_bool Lenumerable_key,ENUMERABLE
   descriptor_bool Lconfig_key,CONFIG
-  plus(SP,16)
+  add SP,SP,16
   mov A,R
   leave
+
+// Find the layouts of descriptors with a first object of each. They are in the
+// tree of ordinary objects, which stays. The fields are undefined, so there are
+// no facts about their values.
+Ldescribe_learn:
+  described_cache R
+  described_layout DESCRIBED_KIND,Ldata_key,Lwritable_key
+  described_layout DESCRIBED_PAIR,Lget_key,Lset_key
+  ldr F,[SP,8]
+  b Ldescribe_cached
+#endif
 
 // Pending descriptor from Lread_descriptor, before Lapply_descriptor
 // merges it with the stored PROP_* fields. Presence is separate from
@@ -118,29 +217,35 @@ Ldescribe_fields:
 // HasProperty, then Get. Only a proxy on the chain can observe both.
 Ldescriptor_lookup:
   entry
-#ifdef __aarch64__
   // An own field is read without giving up the layout of the object.
-  eor C,R,OBJECT_TAG
-  sub F,C,S
+  mov C,R
+  untag C
+  tag_object D,C
+  cmp D,R
+  ne 4f
+  mov F,C
+  minus(F,S)
   cmp F,SCRIPT_SIZE
   hs 4f
-  ldr D,[C,OBJ_KIND]
-  lsr F,D,48
+  ld(D,C,OBJ_KIND)
+  mov F,D
+  shrq(F,48)
   compare_shape F
   ne 4f
-  and B,B,0xffffffffffff
-  bl Lshape_slot
-  cbz D,4f
-  ldr A,[D]
-  mov F,Tag
-  add F,F,ArrayHole
+  untag B
+  invoke(Lshape_slot)
+  jz(D,5f)
+  ld(A,D,0)
+  tagged F,ArrayHole
   cmp A,F
   eq 4f
   leave
+5:
+  invoke(Lfind_inherited)
+  jump Ldescriptor_found
 4:
-  mov F,StrTag
-  orr B,B,F
-#endif
+  imm(F,StrTag)
+  bits(B,F)
   mov C,R
   mov E,R
   if_proxy C,D,F,2f
@@ -153,6 +258,7 @@ Ldescriptor_lookup:
   invoke(Larray_backing)
 1:
   invoke(Lfind_property)
+Ldescriptor_found:
   imm(F,ObjTag)
   cmp E,F
   lo Llookup_result
@@ -347,6 +453,7 @@ Lapply_descriptor:
   ldr H,[C,OBJ_KIND]
   ldr E,[C,NONEXT]
   lsr H,H,48
+  fold_attributes H
   sub H,H,SHAPE_KIND
   cmp F,WRITABLE+ENUMERABLE+CONFIG
   mov T,HAS_VALUE+WRITABLE+ENUMERABLE+CONFIG
@@ -354,11 +461,11 @@ Lapply_descriptor:
   ccmp H,OUTLINE_KIND-SHAPE_KIND,2,EQ
   hi 8f
   tbnz E,0,8f
-  cmp B,JS_TAG
-  hs 8f
   ldr A,[R,DESC_VALUE]
   mov T,StrTag
-  orr B,B,T
+  cmp B,JS_TAG
+  orr T,B,T
+  csel B,T,B,LO
   orr C,C,OBJECT_TAG
   bl Lput_data
   b Lreturn_true
@@ -369,6 +476,11 @@ Lapply_descriptor:
   ne 1f
   sealed_object E,C
   ne Lreturn_false
+  ld(A,R,DESC_VALUE)
+  ld(E,R,DESC_FLAGS)
+  ld(F,R,DESC_SETTER)
+  invoke(Lattr_add)
+  jnz(D,Lreturn_true)
   invoke(Ladd_property)
   // No cache can know the new property.
   ld(A,R,DESC_VALUE)
@@ -379,8 +491,7 @@ Lapply_descriptor:
   invoke(Lown_stack)
   ld(E,S,REALM_ROOT)
   imm(F,0)
-  st(F,E,FORIN_CLEAN)
-  st(F,E,FORIN_CLEAN+8)
+  forget_clean E,F
   ld(E,D,PROP_FLAGS)
   ld(F,R,DESC_FLAGS)
   ld(G,R,DESC_PRESENT)
@@ -459,12 +570,14 @@ Lapply_descriptor:
   mask(H,HAS_VALUE)
   cmp H,0
   eq 3f
+  keep(C,C)
   keep(D,E)
   ld(A,R,DESC_VALUE)
   ld(B,D,PROP_VALUE)
   imm(C,Is)
   invoke(Lbinary)
   take(D,E)
+  take(C,B)
   tagged B,3
   cmp A,B
   ne Lreturn_false
@@ -513,7 +626,9 @@ Ldescriptor_commit:
   ld(T,D,PROP_FLAGS)
   cmp T,E
   eq 6f
-  forget_descriptors T,H
+  mov T,E
+  invoke(Lforget_property)
+  mov E,T
 6:
   invalidate_iteration D,T
 Ldescriptor_write:

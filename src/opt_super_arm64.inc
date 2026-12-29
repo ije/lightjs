@@ -86,6 +86,7 @@ Lopt_pinned:
   ret
 
 // Give the next node an exit, or none if it can move before the loop.
+// Clobbers: x0-x7 and flags, see Lopt_checkpoint. Preserves: all others
 Lopt_invariant:
   ldr x0,[CTX,OPT_MUTABLE]
   cbnz x0,Lopt_checkpoint
@@ -140,6 +141,7 @@ Lopt_super_new:
   cbz w0,Lopt_fail
   bl Lopt_known_closure
   cbz x4,Lopt_fail
+  mov x10,x0
   ldr x0,[x4,ENTRY_PC]
   far_addr x1,Linterp_enter
   far_addr x2,Linterp_class_enter
@@ -162,9 +164,29 @@ Lopt_super_new:
   tst x0,DEFAULT_CTOR
   b.EQ Lopt_fail
 2:
+  str x4,[sp,-16]!
+  bl Lopt_watch_fused
   bl Lopt_checkpoint
+  ldr x4,[sp],16
   mov x14,1
   b Lopt_inline_body
+
+// The body of a fused class contains those of its parents. Drop the code
+// when Lunfuse takes the body from the class. Nothing else watches a parent.
+// In: x10 = raw closure, x4 = its descriptor
+// Clobbers: x0, x9-x15 and flags
+Lopt_watch_fused:
+  ldr x9,[x4,FNDESC_FUSED]
+  cmp x9,4096
+  b.LT 1f
+  str x30,[sp,-16]!
+  mov x11,0
+  adr x0,Lproto_key
+  bl Ljit_depend_key
+  ldr x30,[sp],16
+  cbz x0,Lopt_fail
+1:
+  ret
 // As at Lopt_new_receiver
 Lopt_super_receiver:
   bl Lopt_one_return
@@ -376,7 +398,8 @@ Lopt_super_setter:
   b 1b
 2:
   ldp x0,x1,[x12,PROP_FLAGS]
-  tbz x0,0,Lopt_fail
+  tst x0,1
+  b.EQ Lopt_fail
   mov x4,x1
   lsr x1,x1,48
   eor x1,x1,0xffff

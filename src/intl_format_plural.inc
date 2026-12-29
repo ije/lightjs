@@ -2,22 +2,26 @@
 #include "intl_plural_data.inc"
 
 Lintl_plural_defaults:
-  invoke(Lintl_number_locale)
   addr(A,Lintl_decimal)
   imm(B,StrTag)
   bits(A,B)
   st(A,R,INTL_style)
+  invoke(Lintl_number_locale)
   invoke(Lintl_plural_rule)
+  // Both types of numbers share the categories of ranges.
   byte(c,A,2)
+  minus(C,1)
+  calendar_mul C,PLURAL_RANGE_BYTES
+  addr(B,Lintl_plural_ranges)
+  plus(C,B)
+  st(C,R,480)
   ld(B,R,INTL_type)
   untag B
   byte(b,B,0)
   cmp B,111
   ne 2f
   plus(A,1)
-  imm(C,1)
 2:
-  st(C,R,480)
   byte(a,A,0)
   minus(A,1)
   shlq(A,3)
@@ -31,8 +35,7 @@ Lintl_plural_defaults:
 
 // Find the plural rules of the formatter's language.
 // In: R = formatter
-// Out: A = numbers of the cardinal and ordinal rule, then 1 if ranges are
-//      always other and 2 if they take the category of their end
+// Out: A = numbers of the cardinal and ordinal rule and of the row for ranges
 // Clobbers: B, C, D, E, F, H
 // Preserves: G, T, P, K, J, S, R
 Lintl_plural_rule:
@@ -92,18 +95,34 @@ Lintl_plural:
   shlq(A,1)
   cmp A,C
   hi Lthrow_range_number
-  // A range takes the category of its end or is always other.
   ld(A,R,112)
   ld(B,R,0)
   cmp A,B
-  eq 2f
-  ld(B,R,64)
-  ld(B,B,480)
-  cmp B,2
-  ne Lintl_plural_other
-2:
+  ne 2f
   invoke(Lintl_plural_select)
   jump Lintl_result
+2:
+  invoke(Lintl_plural_select)
+  st(A,R,112)
+  ld(A,R,0)
+  invoke(Lintl_plural_select)
+  untag A
+  addr(B,Lintl_plural_names)
+  minus(A,B)
+  shrq(A,3)
+  calendar_mul A,6
+  ld(C,R,112)
+  untag C
+  minus(C,B)
+  shrq(C,3)
+  plus(A,C)
+  ld(B,R,64)
+  ld(B,B,480)
+  plus(A,B)
+  byte(h,A,0)
+  jump Lintl_plural_result
+
+// In: A = number, R = frame of a call. Out: A = name in Lintl_plural_names
 Lintl_plural_select:
   entry
   ld(R,R,64)

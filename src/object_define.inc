@@ -1,133 +1,3 @@
-// A sequential append needs neither a string hash nor a prototype walk.
-// Keep the ordinary descriptors for enumeration and redefinition.
-Lset_ordinary_index:
-  mov H,D
-  array_uint Lset_property_receiver
-  cmp D,INDEX_BYTES/8
-  hs Lset_property_receiver
-  ld(F,H,OBJ_HEAD)
-  ld(G,S,INDEX_OWNER)
-  cmp G,H
-  ne 2f
-  ld(G,S,INDEX_HEAD)
-  cmp G,F
-  ne Lset_property_receiver
-  ld(G,S,INDEX_COUNT)
-  cmp G,0
-  eq Lset_property_receiver
-  cmp D,G
-  hi Lset_property_receiver
-  eq 4f
-  shlq(D,3)
-  ld(G,S,INDEX_BASE)
-  plus(D,G)
-  ld(D,D,0)
-  ld(E,D,PROP_FLAGS)
-  cmp E,WRITABLE+ENUMERABLE+CONFIG
-  ne Lset_property_receiver
-  invalidate_method_write H,D
-  st(A,D,PROP_VALUE)
-  leave
-2:
-#ifdef __aarch64__
-  cbz D,21f
-  cmp D,SMALL_INDEX_COUNT
-  hs Lset_property_receiver
-  index_name B,D,G
-  mov D,H
-  b Lset_member
-21:
-#else
-  cmp D,0
-  ne Lset_property_receiver
-#endif
-  mov G,H
-  minus(G,S)
-  cmp G,STRINGS
-  lo Lset_property_receiver
-  cmp G,SCRIPT_SIZE
-  hs Lset_property_receiver
-  imm(E,8)
-  mov G,F
-3:
-  cmp G,0
-  eq 4f
-  ld(T,G,PROP_KEY)
-  imm(D,Tag)
-  cmp T,D
-  hs Lset_property_receiver
-  byte(d,T,0)
-  minus(D,48)
-  cmp D,9
-  ls Lset_property_receiver
-  ld(G,G,PROP_NEXT)
-  minus(E,1)
-  cmp E,0
-  ne 3b
-  jump Lset_property_receiver
-4:
-  ld(E,H,NONEXT)
-  mask(E,1)
-  ld(G,S,INDEXED_PROTO)
-  bits(E,G)
-  cmp E,0
-  ne Lset_property_receiver
-  ld(E,H,PROTO)
-  root_proto G,T
-  cmp E,G
-  ne Lset_property_receiver
-  // Keep each key right-aligned just before its descriptor. The next
-  // key copies those eight bytes and increments the decimal suffix.
-  record_cell G,48
-  plus(G,8)
-  mov T,G
-  // A collection forgets the owner but leaves the table intact.
-  st(H,S,INDEX_OWNER)
-  shlq(B,1)
-  cmp B,0
-  ne 5f
-  imm(D,0)
-  imm(E,0x30000000000000)
-  st(E,G,-8)
-  mov B,G
-  minus(B,2)
-  jump 8f
-5:
-  ld(B,F,8)
-  minus(B,F)
-  plus(B,G)
-  ld(E,F,-8)
-  st(E,G,-8)
-  minus(G,2)
-6:
-  byte(e,G,0)
-  plus(E,1)
-  cmp E,58
-  lo 7f
-  imm(E,48)
-  put(e,G,0)
-  minus(G,1)
-  cmp G,B
-  hs 6b
-  mov B,G
-  imm(E,49)
-7:
-  put(e,G,0)
-8:
-  mov C,H
-  mov G,D
-  mov D,T
-  invoke(Lproperty_init)
-  st(D,S,INDEX_HEAD)
-  mov F,G
-  plus(F,1)
-  st(F,S,INDEX_COUNT)
-  ld(F,S,INDEX_BASE)
-  shlq(G,3)
-  plus(F,G)
-  st(D,F,0)
-  leave
-
 Lcall_setter:
   entry
   mov B,E
@@ -174,17 +44,47 @@ Lown_literal:
 #ifdef __aarch64__
   ldr D,[C,OBJ_KIND]
   lsr D,D,48
+  fold_attributes D
   sub D,D,SHAPE_KIND
   cmp D,OUTLINE_KIND-SHAPE_KIND
   hi 3f
-  // Private names also come here, and need an extensible object.
-  mov D,StrTag
-  eor D,D,B
-  lsr D,D,48
-  cbnz D,3f
+  ldr D,[C,NONEXT]
+  tbnz D,0,3f
+  // Private names also come here, and need an extensible object. Other values
+  // are not keys yet.
+  lsr D,B,48
+  mov G,StrTag>>48
+  cmp D,G
+  eq 1f
+  if_symbol B,D,1f
+  b 3f
+1:
   mov C,E
   mov R,E
   bl Lput_data
+  mov A,R
+  leave
+3:
+#else
+  mov D,[C+OBJ_KIND]
+  shr D,48
+  fold_attributes D
+  sub D,SHAPE_KIND
+  cmp D,1
+  ja 3f
+  test byte ptr [C+NONEXT],1
+  jnz 3f
+  // Other values are not keys yet.
+  mov D,B
+  shr D,48
+  cmp D,(StrTag>>48)&65535
+  je 1f
+  if_symbol B,D,1f
+  jmp 3f
+1:
+  mov C,E
+  mov R,E
+  call Lput_data
   mov A,R
   leave
 3:
@@ -199,8 +99,9 @@ Lown_literal:
   cmp D,0
   ne 3f
   ld(G,C,0)
+  // An insertion into a watched prototype ends the epoch.
   ld(H,C,NONEXT)
-  mask(H,1)
+  mask(H,1+WATCHED_PROTO)
   bits(G,H)
   cmp G,0
   ne Lliteral_check_proto
@@ -269,6 +170,16 @@ Lliteral_check_proto:
 1:
   keep(E,A)
   mov C,E
+  cmp R,OwnData
+  ne 1f
+  imm(D,ObjTag)
+  cmp C,D
+  lo 1f
+  maybe_index B,1f
+  invoke(Lput_data)
+  take(A,B)
+  leave
+1:
   imm(D,ArrTag)
   cmp C,D
   lo 7f
@@ -277,11 +188,15 @@ Lliteral_check_proto:
   hs 7f
   invoke(Larray_backing)
 7:
+  invoke(Lattr_pair)
+  jnz(D,Lliteral_done)
   invoke(Lfind_own)
   cmp D,0
   ne 7f
   sealed_object F,C
   ne Lthrow_not_definable
+  invoke(Lattr_accessor)
+  jnz(D,Lliteral_done)
   invoke(Ladd_property)
   jump 1f
 7:
@@ -337,6 +252,12 @@ Lliteral_check_proto:
   st(E,D,PROP_FLAGS)
   take(A,B)
   leave
+// A layout has the accessor.
+Lliteral_done:
+  untag_key B
+  invoke(Lkey_name)
+  take(A,B)
+  leave
 
 // A = value, B = normalized key, C = raw object. Link the new property
 // at OBJ_HEAD and return it in D. Preserve A..C.
@@ -345,6 +266,15 @@ Lliteral_check_proto:
 // Clobbers: E, F, T
 // Preserves: A, B, C, G, H, P, K, J, S, R
 Ladd_property:
+  object_slots D,C,1f
+  imm(D,Tag)
+  cmp B,D
+  hs 1f
+  byte(d,B,0)
+  minus(D,48)
+  cmp D,9
+  ls Ladd_indexed
+1:
   ld(D,C,OBJ_KIND)
   cmp D,Arguments
   ne 1f
@@ -368,6 +298,7 @@ Ladd_property:
   st(D,C,OBJ_KIND)
   jump Lproperty_append
 1:
+  fold_attributes D
   compare_shape D
   ne 1f
   entry
@@ -443,6 +374,19 @@ Ladd_property:
   ne Lproperty_append
   entry
   invoke(Literation_inherit)
+  invoke(Lproperty_append)
+  leave
+// A descriptor for an index can have any attributes.
+Ladd_indexed:
+  entry
+  keep(G,H)
+  invoke(Lslots_name)
+  take(G,H)
+  cmp D,0
+  negv 1f
+  invoke(Lslots_expand)
+1:
+  invoke(Lslots_expand_layout)
   invoke(Lproperty_append)
   leave
 Lproperty_append:

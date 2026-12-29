@@ -141,11 +141,9 @@ Lflow_arrive:
   bts C,FS_THIS
   bts C,FS_CALLEE
 1:
-  call Lflow_sync
-  cmp qword ptr [E+LB_HEADER],0
-  je 2f
   cmp qword ptr [E+LB_CODE],0
-  jne 9f
+  jne Lflow_repeat
+  call Lflow_sync
 2:
   mov F,[E+LB_STATE]
   test F,F
@@ -203,6 +201,121 @@ Lflow_arrive:
   lea T,[F+SN_HOMES]
   rep movsq
 9:
+  take(G,H)
+  take(E,F)
+  ret
+
+// The end of an iteration for Lflow_arrive. E = label, C = live slots
+Lflow_repeat:
+  mov G,C
+  // Another type leaves, and the next compilation expects it.
+  mov qword ptr [R+FL_COLD],1
+  mov qword ptr [R+FL_EXIT],0
+  mov F,[R+FL_PIN]
+  mov H,[E+LB_NUMBERS]
+1:
+  test H,H
+  jz 3f
+  bsf D,H
+  lea A,[H-1]
+  and H,A
+  mov A,[R+FL_MAP]
+  movzx eax,word ptr [A+D*2]
+  bt [E+LB_XMMS],D
+  jc 2f
+  flow_value C,A
+  cmp byte ptr [C+V_TYPE],VT_NUMBER
+  je 1b
+  call Lflow_number
+  mov [R+FL_PIN],F
+  jmp 1b
+2:
+  call Lflow_number
+  // Keep this one in its register.
+  add A,16
+  bts F,A
+  mov [R+FL_PIN],F
+  jmp 1b
+3:
+  mov qword ptr [R+FL_COLD],0
+  mov qword ptr [R+FL_EXIT],0
+  mov C,[E+LB_XMMS]
+  not C
+  and C,G
+  call Lflow_sync
+  call Lflow_repeat_moves
+  take(G,H)
+  take(E,F)
+  ret
+
+// Move the numbers in LB_XMMS of label E to the registers that they have at
+// the start of the loop.
+Lflow_repeat_moves:
+  keep(E,F)
+  keep(G,H)
+  sub SP,16
+  // A byte for each has the register that it is in, or 0 when it is done.
+  mov H,[E+LB_XMMS]
+  xor G,G
+1:
+  test H,H
+  jz 2f
+  bsf D,H
+  lea A,[H-1]
+  and H,A
+  mov A,[R+FL_MAP]
+  movzx eax,word ptr [A+D*2]
+  flow_value C,A
+  movzx eax,byte ptr [C+V_XMM]
+  mov [SP+G],al
+  inc G
+  jmp 1b
+2:
+  mov byte ptr [SP+G],0
+  xor E,E                    // one that is left
+  xor H,H
+3:
+  cmp H,G
+  jae 6f
+  movzx df,byte ptr [SP+H]
+  inc H
+  test F,F
+  jz 3b
+  mov C,LOOP_XMM+1
+  sub C,H
+  cmp F,C
+  je 5f
+  mov E,H
+  // Wait while another one is in the target.
+  xor A,A
+4:
+  cmp [SP+A],dl
+  je 3b
+  inc A
+  cmp A,G
+  jb 4b
+  flow_reg FX_MOVAPD,C,F
+5:
+  mov byte ptr [SP+H-1],0
+  jmp 2b
+6:
+  test E,E
+  jz 9f
+  // Only cycles are left. Move one register out of the way.
+  movzx df,byte ptr [SP+E-1]
+  flow_reg FX_MOVAPD,14,F
+  xor A,A
+7:
+  cmp [SP+A],wf
+  jne 8f
+  mov byte ptr [SP+A],14
+8:
+  inc A
+  cmp A,G
+  jb 7b
+  jmp 2b
+9:
+  add SP,16
   take(G,H)
   take(E,F)
   ret
@@ -332,6 +445,11 @@ Lflow_bind:
   add C,[D+FR_LIVE]
   mov C,[C]
   call Lflow_arrive
+  cmp qword ptr [E+LB_GRANT],0
+  je 1f
+  jit_template_begin
+    add qword ptr [SP+FLOW_TRIPS],FLOW_GRANT
+  jit_template_end
 1:
   mov F,[E+LB_STATE]
   test F,F
@@ -394,21 +512,120 @@ Lflow_bind:
   je 9f
   // The loop can change slots and objects.
   call Lflow_forget
+  call Lflow_nospec
+  or [E+LB_MIXED],D
+  call Lflow_entry_numbers
   mov H,[E+LB_WRITES]
 6:
   test H,H
-  jz 9f
+  jz 8f
   bsf G,H
   lea A,[H-1]
   and H,A
   mov F,[R+FL_MAP]
   lea F,[F+G*2]
-  cmp word ptr [F],0
-  je 6b
+  movzx eax,word ptr [F]
+  test A,A
+  jz 6b
+  flow_value C,A
+  push [C+V_TYPE]
   call Lflow_new
   mov [F],ax
   mov [F+FLOW_TO_HOMES],ax
+  pop D
+  // A number is probably one after each iteration.
+  cmp cl,VT_NUMBER
+  jne 6b
+  cmp G,FS_ACC
+  jae 6b
+  cmp qword ptr [E+LB_MIXED],0
+  jne 6b
+  mov byte ptr [C+V_TYPE],VT_NUMBER
+  bts [E+LB_NUMBERS],G
+  call Lflow_loop_register
   jmp 6b
+8:
+  // The next iterations start here.
+  mov [E+LB_CODE],J
+9:
+  take(G,H)
+  take(E,F)
+  ret
+
+// Give value A, C = its record, of slot G a register in loop E. A path that
+// joins another one or calls would only have to store it again.
+Lflow_loop_register:
+  cmp qword ptr [E+LB_JOINS],0
+  jne 9f
+  mov D,[E+LB_COUNT]
+  cmp D,LOOP_XMMS
+  jae 9f
+  keep(E,F)
+  keep(G,H)
+  mov F,C
+  mov H,LOOP_XMM
+  sub H,D
+  inc qword ptr [E+LB_COUNT]
+  bts [E+LB_XMMS],G
+  mov [R+FL_XMMS+H*4],eax
+  mov [F+V_XMM],xh
+  or byte ptr [F+V_FLAGS],VF_NAN
+  mov E,[R+FL_MAP]
+  mov word ptr [E+G*2+FLOW_TO_HOMES],0
+  mov C,[R+FL_DEPTH]
+  shl C,6
+  add C,G
+  call Lflow_place
+  mov D,FX_LOADSD
+  mov A,H
+  call Lflow_mem
+  take(G,H)
+  take(E,F)
+9:
+  ret
+
+// The region can start with a loop. The frame that ran into the compilation
+// has examples of its slots. Check those that are numbers. E = label
+Lflow_entry_numbers:
+  keep(E,F)
+  keep(G,H)
+  mov A,[P+FNDESC_CODE]
+  cmp A,[R+JIT_FIRST]
+  je 9f
+  cmp K,[R+JIT_FIRST]
+  jne 9f
+  cmp qword ptr [E+LB_MIXED],0
+  jne 9f
+  mov H,1<<FS_ACC
+  dec H
+  and H,[E+LB_WRITES]
+  mov A,[R+FL_FRAME]
+  mov C,K
+  sub C,[A+FR_CODE]
+  shl C,2
+  add C,[A+FR_LIVE]
+  and H,[C]
+  mov qword ptr [R+FL_COLD],1
+1:
+  test H,H
+  jz 2f
+  bsf G,H
+  lea A,[H-1]
+  and H,A
+  mov C,G
+  not C
+  mov D,[R+FL_ENTRY]
+  mov T,Tag
+  cmp [D+C*8],T
+  jae 1b
+  mov A,G
+  call Lflow_get
+  call Lflow_number
+  mov qword ptr [R+FL_PIN],0
+  jmp 1b
+2:
+  call Lflow_clear
+  mov qword ptr [R+FL_COLD],0
 9:
   take(G,H)
   take(E,F)
@@ -442,6 +659,14 @@ Lflow_debug_operands:
 Lflow_operands:
   cmp A,OP_Debug
   je Lflow_debug_operands
+  cmp A,OP_RestArgs
+  je Lflow_rest_operands
+  cmp A,OP_RequireObject
+  je 1f
+  lea B,[A-OP_IterOpen]
+  cmp B,OP_BindRest-OP_IterOpen
+  jbe Lflow_record_operands
+1:
   lea B,[rip+Lflow_formats]
   movzx esi,byte ptr [B+A]
   mov T,A
@@ -467,6 +692,8 @@ Lflow_operands:
   bts D,FS_ACC
   // Star, jumps and stores keep the accumulator.
   cmp T,OP_Star
+  je 3f
+  cmp T,OP_StaArg
   je 3f
   cmp T,OP_StaGlobal
   je 9f
@@ -582,8 +809,21 @@ Lflow_handled:
 9:
   ret
 
+// In: K = OP_JmpLoop
+// Out: CF = 1 if the loop has code of the numeric tier
+// Clobbers: D, flags
+Lflow_is_numeric:
+  cmp qword ptr [K+10],1
+  cmc
+  jnc 1f
+  mov ecx,[K+18]
+  dec ecx
+  cmp ecx,LOOP_RETRIES
+1:
+  ret
+
 // Find the labels and the live slots of a function. A block that another
-// function inlines may have no loops and no unknown effects.
+// function inlines may have no unknown effects.
 // In: E = descriptor, F = start, G = end, H = FR_* record
 // Out: A = 1, or 0 if this code cannot be compiled here
 // Clobbers: B, C, D, T, xmm0, flags
@@ -592,7 +832,9 @@ Lflow_handled:
 #define SC_COUNT  8
 #define SC_OPEN   16    // the previous instruction can fall through
 #define SC_NEXT   24
-#define SC_SIZE   32
+#define SC_TRIPS  32    // a loop must count its iterations
+#define SC_MORE   40    // a path continues behind a return
+#define SC_SIZE   48
 Lflow_scan:
   entry
   keep(P,K)
@@ -632,6 +874,8 @@ Lflow_scan:
   mov [SP+SC_LIST],C
   mov qword ptr [SP+SC_COUNT],0
   mov qword ptr [SP+SC_OPEN],1
+  mov qword ptr [SP+SC_TRIPS],0
+  mov qword ptr [SP+SC_MORE],0
 Lflow_scan_op:
   mov A,[SP+SC_COUNT]
   mov C,[SP+SC_LIST]
@@ -648,6 +892,11 @@ Lflow_scan_op:
   mov A,[SP+SC_OPEN]
   add [C+LB_PREDS],A
   mov qword ptr [SP+SC_OPEN],1
+1:
+  cmp qword ptr [H+FR_RETURNS],0
+  je 1f
+  mov A,[SP+SC_OPEN]
+  or [SP+SC_MORE],A
 1:
   movzx eax,word ptr [K]
   cmp A,OP_COUNT
@@ -667,18 +916,40 @@ Lflow_scan_op:
   jz Lflow_scan_no
   cmp A,OP_JmpLoop
   jne 2f
-  mov qword ptr [R+FL_LOOPS],1
   // A numeric loop is faster in its own code.
-  cmp qword ptr [K+10],0
-  je 2f
-  mov ecx,[K+18]
-  dec ecx
-  cmp ecx,LOOP_RETRIES
-  jb Lflow_scan_no
+  call Lflow_is_numeric
+  jc Lflow_scan_no
   jmp 2f
 3:
+  cmp C,FC_LOOP
+  jne 1f
+  // A long function gains little, and its calls would use up the budget.
+  mov D,G
+  sub D,F
+  cmp D,FLOW_LOOPED
+  ja Lflow_scan_no
+  // This only pays for an inlined function if the loop is short.
+  call Lflow_is_numeric
+  jnc 2f
+  mov T,E
+  call Lflow_failed
+  test A,A
+  jnz Lflow_scan_no
+  mov qword ptr [SP+SC_TRIPS],1
+  movzx eax,word ptr [K]
+  jmp 2f
+1:
   cmp C,FC_PLAIN
   jne Lflow_scan_no
+  // An unusual index needs the pairs of a real call.
+  cmp A,OP_ArgAt
+  jne 4f
+  mov T,E
+  call Lflow_failed
+  test A,A
+  jnz Lflow_scan_no
+  movzx eax,word ptr [K]
+4:
   // Only Lflow_op_forward inlines a function that reads its arguments object.
   cmp A,OP_Ldar
   jne 2f
@@ -713,12 +984,21 @@ Lflow_scan_op:
   je 5f
   cmp A,OP_JmpIfNullish
   je 5f
+  cmp A,OP_JmpArrays
+  je 5f
   cmp A,OP_JmpFused
   je 5f
+  cmp A,OP_IterNext
+  jne 31f
+  mov T,E
+  call Lflow_step_ways
+  mov [SP+SC_NEXT],C
+  test B,B
+  jz 9f
+  jmp 5f
+31:
   movsxd B,dword ptr [K+4]
   lea B,[K+B*2+8]
-  cmp A,OP_IterNext
-  je 5f
   cmp A,OP_ForIn
   je 5f
   cmp A,OP_JmpIfNotSmi
@@ -755,6 +1035,16 @@ Lflow_scan_op:
   cmp B,K
   ja 9f
   mov qword ptr [C+LB_HEADER],1
+  mov B,C
+  mov T,E
+  call Lflow_failed
+  or [B+LB_MIXED],D
+  // Only a jump that is always taken can prepare registers.
+  cmp word ptr [K],OP_Jmp
+  je 9f
+  cmp word ptr [K],OP_JmpLoop
+  je 9f
+  mov qword ptr [B+LB_MIXED],1
 9:
   mov K,[SP+SC_NEXT]
   cmp K,G
@@ -776,6 +1066,13 @@ Lflow_scan_back:
   lea C,[rip+Lop_length]
   movzx edx,byte ptr [C+A]
   lea C,[K+C+2]
+  xor B,B
+  cmp A,OP_IterNext
+  jne 1f
+  mov T,E
+  call Lflow_step_ways
+1:
+  mov T,B                    // target of an IterNext
   // D = live after it
   xor D,D
   cmp A,OP_Return
@@ -799,17 +1096,24 @@ Lflow_scan_back:
   je 21f
   cmp A,OP_JmpIfNullish
   je 21f
+  cmp A,OP_JmpArrays
+  je 21f
   cmp A,OP_JmpFused
   je 21f
 23:
+  mov B,T
+  cmp A,OP_IterNext
+  je 24f
   movsxd B,dword ptr [K+4]
   lea B,[K+B*2+8]
-  cmp A,OP_IterNext
-  je 21f
   cmp A,OP_ForIn
   je 21f
   cmp A,OP_JmpIfNotSmi
   jne 3f
+  jmp 21f
+24:
+  test B,B
+  jz 3f
 21:
   cmp B,F
   jb 22f
@@ -884,7 +1188,17 @@ Lflow_scan_done:
   movzx edx,byte ptr [C+A]
   lea K,[K+C+2]
   cmp K,[SP+8]
+  ja 6f
+  mov C,K
+  call Lflow_scan_label
+  jz 3b
+  cmp qword ptr [C+LB_PREDS],1
   jbe 3b
+  mov C,[SP+16]
+  call Lflow_scan_label
+  mov qword ptr [C+LB_JOINS],1
+  jmp 3b
+6:
   pop A
   pop K
   pop C
@@ -896,6 +1210,26 @@ Lflow_scan_done:
   pop B
   jmp 1b
 5:
+  cmp qword ptr [SP+SC_MORE],0
+  je 6f
+  // The code behind the only return needs its frame, so do not end there.
+  cmp qword ptr [H+FR_RETURNS],1
+  jne 6f
+  inc qword ptr [H+FR_RETURNS]
+6:
+  cmp qword ptr [SP+SC_TRIPS],0
+  je 8f
+  // The first loop is an outer one.
+  mov T,[H+FR_LABELS]
+7:
+  mov C,[T]
+  add T,8
+  test C,C
+  jz 7b
+  cmp qword ptr [C+LB_HEADER],0
+  je 7b
+  mov qword ptr [C+LB_GRANT],1
+8:
   mov eax,1
   jmp 9f
 Lflow_scan_no:
@@ -904,3 +1238,12 @@ Lflow_scan_no:
   add SP,SC_SIZE
   take(P,K)
   leave
+// Out: C = label at address C of the function of record H with the code F,
+//      ZF = 1 if there is none
+Lflow_scan_label:
+  sub C,F
+  shl C,2
+  add C,[H+FR_LABELS]
+  mov C,[C]
+  test C,C
+  ret

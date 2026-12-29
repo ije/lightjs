@@ -1,5 +1,68 @@
 #include "intl_date_names.inc"
 
+// The frame of Lintl_call for a date
+#define DATE_YEAR 0  // of the era, or from 1 in a cycle of 60
+#define DATE_MONTH 8  // index in the lists of names
+#define DATE_DAY 16
+#define DATE_HOUR 24
+#define DATE_MINUTE 32
+#define DATE_SECOND 40
+#define DATE_FRACTION 48
+#define DATE_WEEKDAY 56
+#define DATE_ERA 72  // index in the lists of names
+#define DATE_MASK 112  // fields that the type of the value has
+#define DATE_ZONE_WIDTH 160  // of the zone in a style: l or s
+#define DATE_INSTANT 168  // milliseconds since 1970
+// and below it
+#define DATE_RELATED -8  // Gregorian year of a year in a cycle
+#define DATE_ORDINAL -16  // number of the month
+#define DATE_LEAP -24
+#define DATE_NEXT -32  // pattern after the current one
+#define DATE_JOINT -40  // text after the current pattern, before the text after the next one
+#define DATE_NAME -48  // name of the zone or 0, and 1 for a location
+#define DATE_PLACE -56
+#define DATE_SPACE 128  // with the text of a number at its start
+
+// A row of the date tables, in shorts
+#define ROW_DATES 0
+#define ROW_TIMES 2
+#define ROW_INTERVALS 4
+#define ROW_PERIODS 6
+#define ROW_JOINTS 8  // three texts for each style
+#define ROW_INTERVAL_JOINT 10  // text between a date and two times, and between long times
+#define ROW_AFFIXES 12  // text around the number of a leap month, or Hebrew numerals
+#define ROW_WEEKDAYS 14
+#define ROW_ERAS 20
+#define ROW_PERIOD_NAMES 28
+#define PATTERN_PAGE 36  // patterns in a page of a table
+#define PATTERN_BLOCK 12
+#define PATTERN_STYLES 216  // full to short, then those of a year and month, of a month and day and for other hours
+#define PATTERN_ERA 252
+#define PATTERN_LONG_ERA 468  // next to a month or a day, then with a narrow era
+#define TIME_STYLES 80
+#define TIME_PADDED 88  // with two digits for minutes and seconds, then after a weekday
+#define TIME_NAMES 408  // hours and minutes with other names of zones: long, two offsets and two generic ones
+#define TIME_ZONE 8  // bits of the parts of a time
+#define TIME_FRACTION 4
+#define TIME_SECOND 2
+#define TIME_MINUTE 1
+#define TIME_CLOCK 16  // 12 or 24 hours, 12 with a period or only a period
+#define PERIOD_HOURS 26  // the hours, midnight and noon in a rule for periods
+
+// Tokens of patterns. The first ones are numbers with a field and a mode.
+#define TOKEN_FRACTION 19
+#define TOKEN_ZONE 20
+#define TOKEN_WEEKDAY 21  // with the width of the option, as the era
+#define TOKEN_ERA 22
+#define TOKEN_RELATED 23
+#define TOKEN_HEBREW 24
+#define TOKEN_NAMED 26  // weekday, month, day, era, year of a cycle, AM or PM, period of the day
+#define TOKEN_LITERAL 33
+#define TOKEN_LONG_LITERAL 254  // and 255
+#define ARABIC_DECIMAL 0xabd9  // in UTF-8
+#define HEBREW_GERESH 0xb3d7
+#define HEBREW_GERSHAYIM 0xb4d7
+
 Lintl_temporal:
   cmp C,TmDuration
   eq Lintl_duration_local
@@ -117,6 +180,8 @@ Lintl_adjust:
   cmp A,R
   lo 1b
   ld(B,R,64)
+  imm(C,0)
+  st(C,B,INTL_layoutKey)
   imm(C,Tag)
   cmp H,TmZoned
   ne 1f
@@ -127,6 +192,7 @@ Lintl_adjust:
   st(D,B,INTL_timeZone)
   imm(D,0)
   st(D,B,INTL_zoneRules)
+  st(C,B,INTL_zoneTo)
   ld(D,G,TEMPORAL_OFFSET)
   st(D,R,104)
   ld(D,B,488)
@@ -236,8 +302,10 @@ Lintl_time_legacy:
   lo 2b
   jump Lintl_add_time
 1:
-  addr(A,Lintl_time_mask)
-  st(A,R,112)
+  st(C,B,INTL_year)
+  st(C,B,INTL_month)
+  st(C,B,INTL_day)
+  jump Lintl_add_time
 Lintl_adjust_default:
   ld(A,B,488)
   cmp A,0
@@ -283,15 +351,7 @@ Lintl_to_ms:
   system(js_now)
   jump 2f
 1:
-  invoke(Lto_number)
-  invoke(Ldate_integer)
-  calendar_const D,100000000
-  calendar_mul D,86400000
-  mov C,A
-  plus(C,D)
-  plus(D,D)
-  cmp C,D
-  hi Lthrow_time
+  invoke(Lintl_time_value)
 2:
 Lintl_offset:
   ld(B,R,64)
@@ -303,402 +363,35 @@ Lintl_offset:
   st(A,R,104)
   plus(A,B)
 Lintl_split:
+  ld(B,R,104)
+  mov C,A
+  minus(C,B)
+  st(C,R,DATE_INSTANT)
   mov B,R
   invoke(Ldate_split)
-  imm(A,0)
-  st(A,R,72)
-  ld(B,R,64)
-  ld(A,B,INTL_calendar)
-  untag A
-  byte(b,A,0)
-  cmp B,103
-  eq Lintl_gregorian
-  cmp B,105
-  ne 2f
-  byte(b,A,2)
-  cmp B,111
-  eq Lintl_date_region
-2:
-  imm(B,StrTag)
-  bits(A,B)
-  invoke(Ltemporal_calendar)
-  minus(SP,112)
+  minus(SP,DATE_SPACE)
   check_stack
-  st(A,SP,TEMPORAL_CAL)
-  ld(A,R,0)
-  st(A,SP,TEMPORAL_Y)
-  ld(A,R,8)
-  plus(A,1)
-  st(A,SP,TEMPORAL_M)
-  ld(A,R,16)
-  st(A,SP,TEMPORAL_D)
-  mov A,SP
-  keep(A,R)
-  mov R,A
-  invoke(Lcalendar_fields)
-  keep(B,C)
-  keep(F,R)
-  invoke(Lcalendar_year_era)
-  take(F,R)
-  take(B,C)
-  take(D,R)
-  st(A,R,0)
-  st(C,R,16)
-  st(D,R,72)
-  st(E,D,8)
-  imm(E,0)
-  addr(G,Lintl_months)
-  ld(H,D,TEMPORAL_CAL)
-  untag H
-  addr(C,Ltemporal_calendars)
-  minus(H,C)
-  cmp H,512
-  hs 5f
-  cmp H,256
-  lo 4f
-  imm(E,8)
-  addr(G,Lintl_indian_months)
-  eq 4f
-  addr(G,Lintl_coptic_months)
-  cmp H,320
-  eq 4f
-  addr(G,Lintl_ethiopic_months)
-  jump 4f
-5:
-  cmp H,640
-  hi 1f
-  addr(G,Lintl_islamic_months)
-  jump 4f
-1:
-  cmp H,896
-  ne 1f
-  imm(E,8)
-  addr(G,Lintl_persian_months)
-  jump 4f
-1:
-  cmp H,832
-  ne 2f
-  imm(E,4)
-  addr(G,Lintl_hebrew_months)
-  cmp F,0
-  eq 4f
-  addr(G,Lintl_hebrew_leap)
-  jump 4f
-2:
-  cmp H,768
-  hi 4f
-  addr(G,Lintl_chinese_months)
-  imm(E,1)
-  cmp F,0
-  eq 4f
-  cmp B,F
-  lo 4f
-  ne 3f
-  imm(E,3)
-3:
-  minus(B,1)
-4:
-  st(G,D,0)
-  st(E,D,16)
-  minus(B,1)
-  st(B,R,8)
-  mask(E,1)
-  cmp E,0
-  eq Lintl_date_region
-  // The first year of the sexagenary cycle is congruent to 4 mod 60.
-  minus(A,4)
-  mov G,A
-  calendar_floor 10
-  mov F,C
-  mov A,G
-  calendar_floor 12
-  plus(C,10)
-  ld(B,R,64)
-  ld(B,B,40)
-  ld(B,B,LOCALE_LANG)
-  untag B
-  ld(B,B,0)
-  mask(B,65535)
-  imm(A,0x687a)
-  cmp A,B
-  ne 5f
-  st(A,SP,24)
-  calendar_mul C,3
-  calendar_mul F,3
-  addr(A,Lintl_chinese_han)
-  plus(F,A)
-  plus(C,A)
-  ld(B,F,0)
-  st(B,SP,32)
-  ld(B,C,0)
-  st(B,SP,35)
-  imm(A,0)
-  put(a,SP,38)
-  jump Lintl_date_region
-5:
-  imm(A,0)
-  st(A,SP,24)
-  shlq(F,4)
-  shlq(C,4)
-  addr(A,Lintl_chinese_cycle)
-  plus(F,A)
-  plus(C,A)
-  mov B,SP
-  plus(B,32)
-6:
-  byte(a,F,0)
-  plus(F,1)
-  put(a,B,0)
-  plus(B,1)
-  cmp A,0
-  ne 6b
-  imm(A,45)
-  put(a,B,-1)
-  ld(A,C,0)
-  st(A,B,0)
-  jump Lintl_date_region
-
-// Pick the date pattern after applying Temporal's per-call field mask.
-Lintl_gregorian:
-  ld(H,R,64)
-  ld(F,H,INTL_dateData)
-  cmp F,0
-  eq Lintl_date_region
-  ld(C,R,112)
-  addr(B,Lintl_full_mask)
-  cmp C,B
-  eq 1f
-  addr(B,Lintl_date_mask)
-  cmp C,B
-  eq 1f
-  addr(B,Lintl_datetime_mask)
-  cmp C,B
-  ne Lintl_date_region
-1:
-  imm(E,Tag)
-  ld(A,H,INTL_era)
-  cmp A,E
-  ne Lintl_date_region
-  ld(B,H,INTL_dateStyle)
-  cmp B,E
-  eq 2f
-  untag B
-  byte(b,B,0)
-  imm(D,216)
-  cmp B,102
-  eq 6f
-  plus(D,1)
-  cmp B,108
-  eq 6f
-  plus(D,1)
-  cmp B,109
-  eq 6f
-  plus(D,1)
-  jump 6f
-2:
-  // weekday + 4 * year + 12 * day + 36 * month
-  imm(D,0)
-  ld(B,H,INTL_month)
-  cmp B,E
-  eq 3f
-  untag B
-  byte(b,B,1)
-  imm(D,36)
-  cmp B,111
-  eq 3f
-  imm(D,72)
-  cmp B,104
-  eq 3f
-  imm(D,108)
-  cmp B,97
-  eq 3f
-  imm(D,144)
-  cmp B,117
-  eq 3f
-  imm(D,180)
-3:
-  ld(B,H,INTL_weekday)
-  cmp B,E
-  eq 4f
-  untag B
-  byte(b,B,0)
-  plus(D,1)
-  cmp B,108
-  eq 4f
-  plus(D,1)
-  cmp B,115
-  eq 4f
-  plus(D,1)
-4:
-  ld(B,H,INTL_year)
-  cmp B,E
-  eq 5f
-  plus(D,4)
-  untag B
-  byte(b,B,0)
-  cmp B,50
-  ne 5f
-  plus(D,4)
-5:
-  ld(B,H,INTL_day)
-  cmp B,E
-  eq 6f
-  plus(D,12)
-  untag B
-  byte(b,B,0)
-  cmp B,50
-  ne 6f
-  plus(D,12)
-6:
-  cmp D,0
-  eq Lintl_date_region
-  ld(B,F,0)
-  mask(B,65535)
-  intl_table(A,TABLE_DATE_TABLES)
-  plus(A,B)
-  mov C,D
-  mask(C,3)
-  shlq(C,1)
-  shrq(D,2)
-  shlq(D,1)
-  plus(A,D)
-  ld(A,A,0)
-  mask(A,65535)
-  intl_table(B,TABLE_DATE_GROUPS)
-  plus(A,B)
-  plus(A,C)
-  ld(A,A,0)
-  mask(A,65535)
-  cmp C,0
-  ne 1f
-  imm(C,2)
-1:
-  st(C,R,144)
-  intl_table(G,TABLE_DATE_PATTERNS)
-  plus(G,A)
+  invoke(Lintl_date_convert)
   invoke(Lintl_start)
-  jump Lintl_date_field
+  jump Lintl_date_layout
 
+// Read the time value of a date.
+// In: A = value
+// Out: A = milliseconds since 1970
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_time_value:
+  entry
+  invoke(Lto_number)
+  invoke(Ldate_integer)
+  calendar_const D,100000000
+  calendar_mul D,86400000
+  mov C,A
+  plus(C,D)
+  plus(D,D)
+  cmp C,D
+  hi Lthrow_time
+  leave
+
+#include "intl_zone.inc"
 #include "intl_date_fields.inc"
-
-Lintl_zone_name:
-  keep(B,G)
-  ld(A,H,INTL_timeZone)
-  untag A
-  // Keep the rules of the zone in the formatter, or 1 if it has none.
-  ld(B,H,INTL_zoneRules)
-  cmp B,0
-  ne 2f
-  intl_table(B,TABLE_ZONE_CODES)
-  invoke(Llocale_alias)
-  cmp B,0
-  imm(B,1)
-  eq 1f
-  byte(b,A,1)
-  minus(B,1)
-  shlq(B,7)
-  byte(a,A,0)
-  minus(A,1)
-  plus(B,A)
-  calendar_mul B,20
-  intl_table(A,TABLE_ZONE_RULES)
-  plus(B,A)
-1:
-  st(B,H,INTL_zoneRules)
-2:
-  cmp B,1
-  eq Lintl_zone_gmt
-  ld(A,R,104)
-  calendar_div 60000
-  plus(A,1440)
-  ld(C,B,0)
-  mask(C,65535)
-  cmp C,A
-  eq 1f
-  plus(B,10)
-  ld(C,B,0)
-  mask(C,65535)
-  cmp C,A
-  ne Lintl_zone_gmt
-1:
-  ld(A,H,INTL_timeZoneName)
-  untag A
-  cmp A,0
-  ne 4f
-  plus(B,2)
-  ld(C,R,160)
-  cmp C,108
-  ne 3f
-  plus(B,2)
-  jump 3f
-4:
-  byte(c,A,0)
-  plus(B,2)
-  plus(A,4)
-  cmp C,108
-  ne 1f
-  plus(B,2)
-  jump 2f
-1:
-  plus(A,1)
-2:
-  byte(a,A,0)
-  cmp A,79
-  eq Lintl_zone_gmt
-  cmp A,71
-  ne 3f
-  plus(B,4)
-3:
-  ld(A,B,0)
-  mask(A,65535)
-  intl_table(B,TABLE_ZONE_NAMES)
-  plus(A,B)
-  take(B,G)
-  jump Lintl_date_word
-Lintl_zone_gmt:
-  minus(SP,16)
-  mov F,SP
-  date_char 71
-  date_char 77
-  date_char 84
-  ld(A,R,104)
-  cmp A,0
-  eq 5f
-  negv 1f
-  date_char 43
-  jump 2f
-1:
-  date_char 45
-  imm(B,0)
-  minus(B,A)
-  mov A,B
-2:
-  calendar_div 60000
-  calendar_div 60
-  ld(B,R,160)
-  imm(E,2)
-  cmp B,108
-  eq 3f
-  cmp A,10
-  hs 3f
-  imm(E,1)
-3:
-  keep(B,C)
-  invoke(Ldate_digits)
-  take(B,A)
-  cmp B,108
-  eq 4f
-  cmp A,0
-  eq 5f
-4:
-  date_char 58
-  imm(E,2)
-  invoke(Ldate_digits)
-5:
-  mov A,SP
-  mov E,F
-  ld(B,SP,16)
-  invoke(Lintl_fragment)
-  plus(SP,16)
-  take(B,G)
-  jump Lintl_date_field

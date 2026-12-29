@@ -209,8 +209,6 @@
   b.NE 15f
   ldrb w1,[x10,NODE_FLAGS]
   tbz w1,6,15f
-  ldr x1,[CTX,OPT_LOOP]
-  cbnz x1,11f
   ldp w1,w2,[x10,NODE_A]
   cmp w1,w2
   b.HS 11f

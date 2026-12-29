@@ -22,6 +22,8 @@ Lcopy_fields:
   hs Lcopy_generic
   ldr D,[G,OBJ_KIND]
   cbz D,Lcopy_generic
+  ldr E,[G,NONEXT]
+  tbnz E,SLOTS_BIT,Lcopy_generic
   ldr E,[B,COPY_SOURCE]
   cmp D,E
   ne Lcopy_other
@@ -187,6 +189,10 @@ Lcopy_learn:
   sub D,E,D
   cmp D,0x1000000-4096
   hs 4f
+  ldr D,[E,SHAPE_FACT]
+  tbz D,FACT_FIXED_BIT,41f
+  ldr E,[E,FIXED_PLAIN]
+41:
   ldr D,[E,-24]
   ldr C,[D,-16]
   cmp x9,C
@@ -376,6 +382,8 @@ Lmerge_fields:
   ldp x9,x10,[B,PROTO]
   tst x10,7
   ne 8f
+  // The source can have indexes in its layout.
+  tbnz x10,SLOTS_BIT,8f
   cmp F,OwnSpread
   eq 1f
   // Object.assign can find a setter.
@@ -425,7 +433,7 @@ Lmerge_known:
   cmp S,0
   ret
 7:
-  interp_pool T,MERGE_BYTES,x10,x11,8b
+  function_record T,MERGE_BYTES,x10,xzr,8b
   str T,[S,MERGE_TABLE]
   mov x10,MERGE_BYTES
 71:
@@ -484,7 +492,7 @@ Lmerge_learn:
   add G,G,8
   str G,[SP,MERGE_SAVED_AT]
   ldr B,[T,G]
-  if_hidden B,H,wh,7f
+  if_private_key B,H,wh,7f
   // A root has no names to compare.
   cbz F,4f
   mov D,SHAPE_TAG
@@ -500,6 +508,8 @@ Lmerge_learn:
   ldr F,[SP,40]
   cmp F,OwnSpread
   eq 41f
+  if_symbol_key B,H,wh,71f
+40:
   add C,S,OBJECT_PROTO
   bl Lscan_prototype
   cbnz D,7f
@@ -552,6 +562,9 @@ Lmerge_learn:
   ldr H,[B,OBJ_KIND]
   stp H,D,[T,MERGE_TARGET]
   jump Lmerge_known
+71:
+  ldr B,[B,-SYMBOL_TEXT]
+  jump 40b
 7:
   ldp A,B,[SP]
   ldp C,D,[SP,16]

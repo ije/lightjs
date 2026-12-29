@@ -1,5 +1,7 @@
 // Typed Wasm modules: numbers, SIMD, memories, tables, exceptions and GC objects.
-// Then damaged copies, which both engines must accept or reject.
+// Then damaged copies, which both engines must accept or reject, and sometimes a module
+// that fills its heap with objects while JS keeps some of them, or one that keeps
+// changing a graph of old and new objects.
 const I32 = 0x7f, I64 = 0x7e, F32 = 0x7d, F64 = 0x7c, V = 0x7b
 const BOX = 0, BYTES = 1, WORDS = 2 // types of GC objects: a struct and two arrays
 const numbers = [I32, I64, F32, F64], types = [...numbers, V, BOX, BYTES, WORDS]
@@ -56,6 +58,10 @@ const small = (code, bits) => [code, 0x41, 32 - bits, simd(172), simd(bits === 2
 const vector = byte => [simd(12), Array(16).fill(byte)]
 const fields = [I32, I64, F64, F32] // of a BOX
 const items = { [BYTES]: I32, [WORDS]: I64 }
+// Imports of the module that link() makes, and JS values for them. Type 0 is a function type.
+const links = [[1, 0x64, 0x70, 0, 0], [1, 0x64, 0x70, 0, 3], [1, 0x70, 0, 1], [1, 0x64, 0, 0, 1],
+  ...[...numbers, V, 0x70, 0x6f, 0x6c, 0x69, [0x64, 0x70], [0x64, 0x6f], [0x63, 0], [0x64, 0]].map(t => [3, t, 0]), [0, 0], [2, 0, 0], [4, 0, 0]]
+const linked = ['x.f', 'x.t', 'x.g', '() => 1', 'null', 'undefined', '5', '5n', '"x"', '{}', 'new WebAssembly.Table({ element: "anyfunc", initial: 2 })', 'new WebAssembly.Global({ value: "i64" }, 5n)']
 
 export default function (r) {
   const memories = r.pick([1, 1, 2]), FUEL = 0
@@ -63,7 +69,7 @@ export default function (r) {
   const host = [{ params: [I32, F64], results: [F64] }, { params: [I64], results: [I64] }, { params: [I32], results: [] }]
   const functions = [...host, ...r.times(5, i => ({
     params: r.times(r.int(4), () => r.pick(i < 3 ? numbers : types)),
-    results: r.times(r.pick([0, 1, 1, 1, 2, 3]), () => r.pick(i < 3 ? numbers : types))
+    results: r.times(r.pick([0, 1, 1, 1, 2, 3, 3, 12]), () => r.pick(i < 3 ? numbers : types))
   }))]
   const tags = [[I32], [I64, F64]]
   const FIRST = 3 // type of the first function
@@ -190,7 +196,8 @@ export default function (r) {
         () => [a(ref()), 0xd1],
         () => [a(ref()), a(ref()), 0xd3],
         () => [a(ref()), 0xfb, r.pick([20, 21]), r.pick([0x6b, 0x6a, 0x6d])],
-        () => [a(I32), 0xfb, 28, 0xfb, r.pick([29, 30])])
+        () => [a(I32), 0xfb, 28, r.pick([[], [0xfb, 27, 0xfb, 26, 0xfb, 23, 0x6c], [0xd4]]), 0xfb, r.pick([29, 30])],
+        () => { const t = ref(); return [a(t), 0xd4, 0xd1] })
     }
     if (t === V) {
       const operation = () => [a(V), a(V), simd(r.pick(vectorBinary))]
@@ -296,7 +303,8 @@ export default function (r) {
     f = g
     labels = []
     budget = 500
-    const own = [...types, ...r.times(r.int(8), () => r.pick(types)), F32, F64, V]
+    // Operands above many locals are not in registers.
+    const own = [...types, ...r.times(r.pick([r.int(8), r.int(8), 40]), () => r.pick(types)), F32, F64, V]
     locals = [...g.params, ...own]
     const text = `body(${JSON.stringify(own.map(t => [1, ...valtype(t)]))}, [${line([fuel(20), empty, 0x04, 0x40, g.results.map(constant), 0x0f, 0x0b, own.flatMap((t, i) => isRef(t) ? [object(t), 0x21, g.params.length + i] : [])])}
 ${r.times(3 + r.int(6), () => statement(3)).join('\n')}
@@ -308,7 +316,7 @@ ${g.results.map(t => line(expression(t, 3))).join('\n')}
     [0x5f, fields.length, fields.map(t => [t, 1])], [0x5e, 0x78, 1], [0x5e, I64, 1],
     ...functions.map(signature), ...tags.map(params => signature({ params, results: [] })), signature({ params: [], results: tags[1] })
   ].map(t => t.flat(Infinity))
-  const tagType = FIRST + functions.length
+  const tagType = FIRST + functions.length, elements = r.pick([3, 5000])
   const exported = functions.flatMap((g, i) => i >= host.length && ![...g.params, ...g.results].some(t => !numbers.includes(t)) ? [i] : [])
   const js = t => t === I64 ? r.pick(['0n', '1n', '-1n', '2n ** 63n', '123456789012n']) : t === I32 ? r.pick(['0', '1', '-1', '2147483647', '65536', '77']) : r.pick(['0', '-0', '1.5', 'NaN', '-1e10', 'Infinity', '3e9'])
   return `const leb = n => { const out = []; for (; n > 127; n = Math.floor(n / 128)) out.push(n % 128 | 128); return [...out, n] };
@@ -354,10 +362,191 @@ try { instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m}) } 
 if (instance) {
 ${r.times(exported.length && 12, () => { const i = r.pick(exported); return `run(${[`'f${i}'`, ...functions[i].params.map(js)].join(', ')});` }).join('\n')}
 }
+const make = (...sections) => new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, sections].flat(Infinity)));
+const x = new WebAssembly.Instance(make(section(1, [[0x60, 0, 0], [0x5e, 0x7f, 0]]), section(3, [0]), section(4, [[0x40, 0, 0x64, 0x70, 0, 2, 0xd2, 0, 0x0b]]),
+section(6, [[0x64, 0x70, 0, 0xd2, 0, 0x0b], [0x64, 1, 0, Array(${elements}).fill([0x41, 1]), 0xfb, 8, 1, leb(${elements}), 0x0b]]),
+section(7, [[name('f'), 0, 0], [name('t'), 1, 0], [name('g'), 3, 0]]), section(10, [[2, 0, 0x0b]]))).exports;
+const link = (type, v) => { try { new WebAssembly.Instance(make(section(1, [[0x60, 0, 0]]), section(2, [[name('m'), name('v'), type]])), { m: { v } }); show('linked') } catch (e) { show(kind(e)) } };
+${r.times(8, () => `link(${JSON.stringify(r.pick(links))}, ${r.pick(linked)});`).join('\n')}
 // V8 accepts wrong operands of ref.eq, br_on_null and the like in unreachable code,
 // and the old exceptions: 6, 7, 9, 24 and 25.
 const lax = [0, 6, 7, 8, 9, 10, 12, 14, 15, 18, 19, 21, 24, 25, 0xd3, 0xd4, 0xd5, 0xd6];
 const damage = (at, value) => { const b = bytes.slice(); at = Math.floor(at * b.length); if (at >= start && lax.includes(value)) return; b[at] = value; show(at, value, WebAssembly.validate(b)) };
 ${r.times(30, () => `damage(${r.next()}, ${r.pick([0, 1, 0x0b, 0x1a, 0x40, 0x7f, 0x20, r.int(256)])});`).join('\n')}
+${r.chance(0.4) ? heap(r) : ''}${r.chance(0.3) ? graph(r) : ''}${r.chance(0.3) ? texts(r) : ''}`
+}
+
+// A module that allocates structs and arrays of many sizes in loops, from register and
+// stack operands. JS holds objects over collections and passes them back.
+function heap(r) {
+  const EQ = 0x6d, I8 = 0x78, I16 = 0x77, SLOTS = 64
+  const kinds = [I8, I16, ...numbers, V, EQ]
+  const list = r.times(3 + r.int(5), () => r.chance(0.5) ? r.times(r.pick([0, 1, 2, 3, 4, 7, 12, 40]), () => r.pick(kinds)) : r.pick(kinds))
+  const count = list.length, MAKE = 0, HASH = count, CHURN = 2 * count, WALK = CHURN + 1, ECHO = WALK + 1
+  const type = t => [t, 1]
+  const get = i => [0x20, i], int = n => [0x41, signed(n)]
+  // The value of field I from the number in local 0, or the reference in local 1
+  const value = (t, i) => {
+    const x = [get(0), int(i * 7 + 1), 0x6c]
+    return t === EQ ? get(1) : t === I64 ? [x, 0xac] : t === F32 ? [x, 0xb2] : t === F64 ? [x, 0xb7] : t === V ? [x, simd(17)] : x
+  }
+  // The object in local 0 is on the stack. Add its element to the i64 in local HASHED.
+  const add = (t, load, hashed) => [get(hashed), [0x42, 31], 0x7e, load(t === I8 || t === I16 ? r.int(2) + 1 : 0),
+    t === I64 ? [] : t === F32 ? [0xfc, 4] : t === F64 ? [0xfc, 6] : t === V ? [simd(29), r.int(2)] : t === EQ ? [0xd1, 0xad] : 0xad, 0x7c, 0x21, hashed]
+  const create = (t, k) => Array.isArray(t) ?
+    r.chance(0.9) ? [t.map(value), 0xfb, 0, k] : [0xfb, 1, k] :
+    r.any(
+      () => [value(t, 3), r.pick([int(r.int(70)), [get(0), int(r.pick([7, 31, 255])), 0x71]]), 0xfb, 6, k],
+      () => [r.pick([int(r.int(70)), [get(0), int(63), 0x71]]), 0xfb, 7, k],
+      () => { const n = r.pick([0, 1, 2, 3, 5, 9, 33]); return [r.times(n, i => value(t, i)), 0xfb, 8, k, n] })
+  // Locals and operands below the object decide what is in registers.
+  const make = k => {
+    const locals = [[1, 0x63, k], ...r.times(r.pick([0, 0, 5, 11, 30]), () => valtype(r.pick([I32, F64, V])))].map(t => t.length > 1 && t[0] === 1 ? t : [1, ...t])
+    const below = r.pick([0, 0, 1, 4, 13])
+    return [locals, [r.times(below, int), create(list[k], k), 0x21, 2, r.times(below, () => 0x1a), get(2)]]
+  }
+  const hash = k => {
+    const t = list[k]
+    if (Array.isArray(t)) return [[[1, I64]], [t.map((x, i) => add(x, sign => [get(0), 0xfb, x === I8 || x === I16 ? 2 + sign : 2, k, i], 1)), get(1)]]
+    return [[[1, I64], [1, I32]], [0x03, 0x40, get(2), get(0), 0xfb, 15, 0x49, 0x04, 0x40,
+      add(t, sign => [get(0), get(2), 0xfb, 11 + sign, k], 1), get(2), 0x41, 1, 0x6a, 0x21, 2, 0x0c, 1, 0x0b, 0x0b, get(1), get(2), 0xad, 0x7c]]
+  }
+  // Allocate in a loop and keep an object in the table now and then.
+  const keep = r.pick([1, 15, 255, 4095])
+  const churn = [[[1, EQ]], [0x03, 0x40, r.times(1 + r.int(4), () => {
+    const k = r.int(count)
+    return [r.chance(0.7) ? create(list[k], k) : [get(0), get(1), 0x10, MAKE + k], 0x21, 1]
+  }), get(0), int(keep), 0x71, 0x45, 0x04, 0x40, get(0), int(Math.log2(keep + 1)), 0x76, int(SLOTS - 1), 0x71, get(1), 0x26, 0, 0xd0, EQ, 0x21, 1, 0x0b,
+  r.chance(0.8) ? [0xd0, EQ, 0x21, 1] : [get(0), int(63), 0x71, 0x45, 0x04, 0x40, 0xd0, EQ, 0x21, 1, 0x0b],
+  get(0), 0x41, 1, 0x6b, 0x22, 0, 0x0d, 0, 0x0b]]
+  const walk = [[[1, I64], [1, EQ]], [0x03, 0x40, get(0), 0x25, 0, 0x21, 2, r.times(count, k => [
+    get(2), 0xfb, 20, k, 0x04, 0x40, get(1), get(2), 0xfb, 22, k, 0x10, HASH + k, 0x7c, 0x21, 1, 0x0b]),
+  get(0), 0x41, 1, 0x6a, 0x22, 0, int(SLOTS), 0x48, 0x0d, 0, 0x0b, get(1)]]
+  const all = [...r.times(count, make), ...r.times(count, hash), churn, walk, [[], get(0)]]
+  const functionTypes = [...r.times(count, k => [0x60, 2, I32, EQ, 1, 0x63, k]), ...r.times(count, k => [0x60, 1, 0x63, k, 1, I64]), [0x60, 1, I32, 0], [0x60, 1, I32, 1, I64], [0x60, 1, EQ, 1, EQ]]
+  const objects = r.pick([50, 1000, 5000]), every = r.pick([1, 3, 50]), garbage = r.pick([1000, 30000, 100000])
+  return `const heap = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
+section(1, ${JSON.stringify([...list.map(t => Array.isArray(t) ? [0x5f, t.length, t.map(type)] : [0x5e, type(t)]), ...functionTypes].map(t => t.flat(Infinity)))}),
+section(3, ${JSON.stringify(all.map((_, i) => count + i))}),
+section(4, [[${EQ}, 0, ${SLOTS}]]),
+section(7, [${r.times(count, k => `[name('make${k}'), 0, ${MAKE + k}], [name('hash${k}'), 0, ${HASH + k}]`)}, [name('churn'), 0, ${CHURN}], [name('walk'), 0, ${WALK}], [name('echo'), 0, ${ECHO}], [name('table'), 1, 0]]),
+section(10, [
+${all.map(([locals, code]) => `body(${JSON.stringify(locals)}, ${JSON.stringify([code].flat(Infinity))})`).join(',\n')}
+])].flat(Infinity)))).exports;
+const kept = [], sums = [];
+let wrong = 0;
+const same = (o, k, sum) => { if (heap['hash' + k](o) !== sum || heap.echo(o) !== o) wrong++ };
+for (let round = 0; round < 3; round++) {
+for (let i = 1; i <= ${objects}; i++) {
+const k = i % ${count}, o = heap['make' + k](i * 77, i % 3 ? kept[i * 31 % (kept.length + 1)] ?? null : i & 255);
+if (i % ${every} === 0) { kept.push(o); sums.push(heap['hash' + k](o)) }
+if (i % 100 === 0) { heap.table.set(i % ${SLOTS}, o); if (heap.table.get(i % ${SLOTS}) !== o) wrong++ }
+}
+heap.churn(${garbage});
+show('heap', heap.walk(0), wrong, sums.reduce((a, b) => a * 31n + b & 0xffffffffffffn, 0n));
+let at = 0;
+for (let r = 0; r < round + 1; r++) for (let i = 1; i <= ${objects}; i++) if (i % ${every} === 0) { same(kept[at], i % ${count}, sums[at]); at++ }
+show(at, wrong);
+}
+`
+}
+
+// The string builtins copy text through an array, at positions in and out of its range.
+function texts(r) {
+  const ARRAY = [0x63, 0], TEXT = 0x6f, INTO = 0, FROM = 1, get = i => [0x20, i]
+  const code = [get(1), 0xfb, 7, 0, 0x21, 5, get(0), get(5), get(2), 0x10, INTO, 0x1a, get(5), get(3), get(4), 0x10, FROM]
+  const calls = r.times(12, () => {
+    const text = r.pick(['', 'a', 'text', '\u00e9\u4e2d\ud800', 'x'.repeat(70)]), n = text.length + r.pick([0, 0, 1, 3])
+    const near = () => r.pick([0, 0, 1, n - 1, n, n + 1, -1])
+    return `round(${[JSON.stringify(text), n, r.pick([0, 0, 1, -1]), near(), near()]});`
+  })
+  return `
+const texts = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
+section(1, ${JSON.stringify([[0x5e, 0x77, 1], [0x60, 3, TEXT, ARRAY, I32, 1, I32], [0x60, 3, ARRAY, I32, I32, 1, 0x64, TEXT], [0x60, 5, TEXT, I32, I32, I32, I32, 1, TEXT]])}),
+section(2, [[name('wasm:js-string'), name('intoCharCodeArray'), 0, 1], [name('wasm:js-string'), name('fromCharCodeArray'), 0, 2]]),
+section(3, [3]),
+section(7, [[name('round'), 0, 2]]),
+section(10, [body(${JSON.stringify([[1, ...ARRAY]])}, ${JSON.stringify(code.flat(Infinity))})])
+].flat(Infinity)), {builtins: ['js-string']})).exports;
+function round(...a) { try { show('text', texts.round(...a)) } catch (e) { show('text', e instanceof WebAssembly.RuntimeError) } }
+${calls.join('\n')}
+`
+}
+
+// Old objects get references to new ones in all ways, between many collections. The
+// roots are in an array, and JS holds some of the objects and changes them. SMALLS is an
+// array of i31ref, which needs no write barrier. REACH stores beyond the end, too.
+function graph(r) {
+  const EQ = 0x6d, NODE = 0, LIST = 1, NEXT = 0, HASH = 1, STEP = 2, TOTAL = 3, TAKE = 4, POKE = 5, INIT = 6, REACH = 7, SMALLS = 10
+  const size = r.pick([8, 200, 4096])
+  const get = i => [0x20, i], set = i => [0x21, i], int = n => [0x41, signed(n)]
+  const next = [0x10, NEXT], root = [0x23, 1], index = [next, int(size), 0x70], nothing = [0xd0, EQ]
+  const pick = [root, index, 0xfb, 11, LIST]
+  const node = (a, b) => [a, b, next, 0xad, 0xfb, 0, NODE]
+  const list = () => [pick, int(r.pick([0, 1, 5, 40, 300])), 0xfb, 6, LIST]
+  const small = [next, 0xfb, 28]
+  const smalls = () => [small, int(r.pick([1, 5, 40])), 0xfb, 6, SMALLS]
+  const any = () => r.pick([nothing, small, pick, pick, node(nothing, small), node(pick, nothing)])
+  const store = value => [root, index, value, 0xfb, 14, LIST]
+  // Local 1 holds an object. CODE runs if it has the type.
+  const when = (type, code) => [get(1), 0xfb, 20, type, 0x04, 0x40, code, 0x0b]
+  const self = type => [get(1), 0xfb, 22, type], length = [self(LIST), 0xfb, 15]
+  const change = () => r.any(
+    () => when(NODE, [self(NODE), any(), 0xfb, 5, NODE, r.int(2)]),
+    () => when(SMALLS, [self(SMALLS), next, self(SMALLS), 0xfb, 15, 0x70, small, 0xfb, 14, SMALLS]),
+    () => when(LIST, [length, 0x04, 0x40, self(LIST), next, length, 0x70, any(), 0xfb, 14, LIST, 0x0b]),
+    () => when(LIST, [self(LIST), int(0), any(), length, 0xfb, 16, LIST]),
+    () => when(LIST, [length, int(size), 0x4d, 0x04, 0x40, self(LIST), int(0), root, int(0), length, 0xfb, 17, LIST, LIST, 0x0b]),
+    () => when(LIST, [length, int(4), 0x4b, 0x04, 0x40, self(LIST), int(1), int(0), int(3), 0xfb, 19, LIST, 0, 0x0b]))
+  const operations = r.times(2 + r.int(5), () => {
+    const code = r.any(
+      () => store(any()),
+      () => store(node(pick, pick)),
+      () => store(list()),
+      () => store(smalls()),
+      () => [node(nothing, nothing), 0x1a],
+      () => [list(), 0x1a],
+      () => [pick, set(1), change()])
+    return r.chance(0.6) ? code : [get(0), int(r.pick([3, 63, 1023])), 0x71, 0x45, 0x04, 0x40, code, 0x0b]
+  })
+  const step = [[[1, EQ]], [0x03, 0x40, operations, store(nothing), get(0), 0x41, 1, 0x6b, 0x22, 0, 0x0d, 0, 0x0b]]
+  const child = code => [get(2), [0x42, 31], 0x7e, code, get(1), 0x41, 1, 0x6b, 0x10, HASH, 0x7c, set(2)]
+  // The hash of the object in local 0 down to the depth in local 1
+  const hash = [[[1, I64], [1, I32]], [[0x42, 7], set(2), get(1), 0x45, 0x04, 0x40, [0x42, 3], 0x0f, 0x0b,
+    get(0), 0xfb, 20, NODE, 0x04, 0x40, get(0), 0xfb, 22, NODE, 0xfb, 2, NODE, 2, set(2),
+    r.int(2) ? [child([get(0), 0xfb, 22, NODE, 0xfb, 2, NODE, 0]), child([get(0), 0xfb, 22, NODE, 0xfb, 2, NODE, 1])] : child([get(0), 0xfb, 22, NODE, 0xfb, 2, NODE, 1]), 0x0b,
+    get(0), 0xfb, 20, LIST, 0x04, 0x40, 0x03, 0x40, get(3), get(0), 0xfb, 22, LIST, 0xfb, 15, 0x49, get(3), int(6), 0x49, 0x71, 0x04, 0x40,
+    child([get(0), 0xfb, 22, LIST, get(3), 0xfb, 11, LIST]), get(3), 0x41, 1, 0x6a, set(3), 0x0c, 1, 0x0b, 0x0b, 0x0b,
+    get(0), 0xfb, 20, SMALLS, 0x04, 0x40, get(0), 0xfb, 22, SMALLS, int(0), 0xfb, 11, SMALLS, 0xfb, 29, 0xac, set(2), 0x0b,
+    get(0), 0xfb, 20, 0x6c, 0x04, 0x40, get(0), 0xfb, 22, 0x6c, 0xfb, 29, 0xac, set(2), 0x0b, get(2)]]
+  const total = [[[1, I64]], [0x03, 0x40, get(1), [0x42, 31], 0x7e, root, get(0), 0xfb, 11, LIST, int(4), 0x10, HASH, 0x7c, set(1),
+    get(0), 0x41, 1, 0x6a, 0x22, 0, int(size), 0x48, 0x0d, 0, 0x0b, get(1)]]
+  const all = [[[], [0x23, 0, int(1103515245), 0x6c, int(12345), 0x6a, 0x24, 0, 0x23, 0, int(8), 0x76]], hash, step, total,
+    [[], [root, get(0), 0xfb, 11, LIST]], [[[1, EQ]], [get(0), set(1), r.times(1 + r.int(3), change)]], [[], [int(size), 0xfb, 7, LIST, 0x24, 1]],
+    [[], [root, get(0), node(small, nothing), 0xfb, 14, LIST]]]
+  const functionTypes = [[0x60, 0, 1, I32], [0x60, 2, EQ, I32, 1, I64], [0x60, 1, I32, 0], [0x60, 1, I32, 1, I64], [0x60, 1, I32, 1, EQ], [0x60, 1, EQ, 0], [0x60, 0, 0], [0x60, 1, I32, 0]]
+  const exports = { hash: HASH, step: STEP, total: TOTAL, take: TAKE, poke: POKE, init: INIT, reach: REACH }
+  return `
+const graph = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
+section(1, ${JSON.stringify([[0x5f, 3, EQ, 1, EQ, 1, I64, 1], [0x5e, EQ, 1], ...functionTypes, [0x5e, 0x6c, 1]])}),
+section(3, ${JSON.stringify(all.map((_, i) => 2 + i))}),
+section(6, [[${I32}, 1, 0x41, 1, 0x0b], [0x63, ${LIST}, 1, 0xd0, ${LIST}, 0x0b]]),
+section(7, [${Object.entries(exports).map(([n, i]) => `[name('${n}'), 0, ${i}]`)}]),
+section(9, [[5, ${EQ}, 3, [0xd0, ${EQ}, 0x0b], [0x41, 5, 0xfb, 28, 0x0b], [0x41, 9, 0xfb, 28, 0x0b]]]),
+section(10, [
+${all.map(([locals, code]) => `body(${JSON.stringify(locals)}, ${JSON.stringify([code].flat(Infinity))})`).join(',\n')}
+])].flat(Infinity)))).exports;
+graph.init();
+const held = [];
+for (let round = 0; round < ${r.pick([3, 20])}; round++) {
+graph.step(${r.pick([100, 3000, 20000])});
+for (let i = 0; i < ${r.pick([0, 3, 300])}; i++) {
+const o = graph.take(i % ${size});
+if (i % 3) held[i * 7 % 100] = o;
+graph.poke(held[i * 11 % 100] ?? null);
+}
+for (const i of [${size}, ${size - 1}, -1, 0, ${size + 1}]) try { graph.reach(i) } catch (e) { show(i, e instanceof WebAssembly.RuntimeError) }
+show('graph', graph.total(0), held.reduce((a, o) => a * 31n + graph.hash(o, 3) & 0xffffffffffffn, 0n));
+}
 `
 }

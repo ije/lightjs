@@ -123,34 +123,19 @@ Ljit_call_target:
   cbnz x2,12f
   bl Ljit_dynamic_frame
   b Ljit_call_enter_frame
-// Out: w0 = 1 if only a Return follows the call at BCP in a function whose
-// frame can be replaced
-// Clobbers: x1, x2, flags
+// Out: w0 = 1 if the call at BCP can replace the frame of its function
+// Clobbers: x1, x2, x16, x17, flags
 Ljit_tail_site:
   ldurh w0,[BCP,-2]
   cmp w0,OP_Call
   b.NE 9f
-  ldr x0,[CTX,JIT_DESC]
+  ldr x2,[CTX,JIT_DESC]
   add x1,BCP,CALL_OPERANDS
-// In: x0 = descriptor, x1 = instruction after a call
-Ljit_only_return:
-  ldr x0,[x0,FLAGS]
-  tst x0,RETURNS_CALL
-  b.EQ 9f
-1:
-  ldrh w2,[x1]
-  cmp w2,OP_Jmp
-  b.NE 2f
-  ldursw x2,[x1,2]
-  add x1,x1,x2,lsl 1
-  add x1,x1,6
-  b 1b
-2:
-  cmp w2,OP_Return
-  cset w0,EQ
-  ret
+  str x30,[sp,-16]!
+  bl Linterp_only_return
+  ldr x30,[sp],16
 9:
-  mov w0,0
+  cset w0,EQ
   ret
 // After Ljit_new_frame: replace the frame if the stack is deep.
 Ljit_tail_check:
@@ -190,10 +175,10 @@ Ljit_deep_start:
   ldrh w5,[x3]
   cmp w5,OP_Call
   b.NE 2f
-  ldr x0,[CTX,JIT_DESC]
+  ldr x2,[CTX,JIT_DESC]
   add x1,x3,CALL_OPERANDS+2
-  bl Ljit_only_return
-  cbnz w0,3f
+  bl Linterp_only_return
+  b.EQ 3f
 2:
   far_addr x1,Lop_length
   ldrb w5,[x1,x5]
@@ -298,6 +283,18 @@ Ljit_dynamic_frame:
   ldr x10,[sp,16]
   ldrh w11,[BCP,2]
   ldr x13,[x10,FNDESC_NPARAMS]
+  ldr x12,[x10,FNDESC_FRAME]
+  jit_ins sub x0,x11,0
+  orr w0,w0,w12,lsl 10
+  str w0,[J],4
+  // Cover arguments that lie below the frame of the caller.
+  ldrsh x9,[BCP]
+  ldr x1,[CTX,JIT_DESC]
+  ldr x1,[x1,FNDESC_FRAME]
+  sub x9,x13,x9
+  cmp x1,x9,lsl 3
+  b.HS 4f
+  jit_emit mov sp,x0
 4:
   cmp x11,x13
   b.HS 5f
@@ -310,10 +307,6 @@ Ljit_dynamic_frame:
   add x11,x11,1
   b 4b
 5:
-  ldr x12,[x10,FNDESC_FRAME]
-  jit_ins sub x0,x11,0
-  orr w0,w0,w12,lsl 10
-  str w0,[J],4
   ldr w11,[x10,FNDESC_RESUME]
   and w1,w11,3
   cmp w1,2

@@ -1,12 +1,14 @@
 // Localized unit labels in short, narrow and long form. A tilde divides
-// singular and plural forms. @ marks a number following a prefix.
-Lintl_unit_languages: .asciz "de","0","ja","1","ko","2","zh-TW","3","zh-Hant","3","zh-Hant-TW","3","zh","4","fr","5","es","6",""
+// singular and plural forms. @ marks a number following a prefix. The rows from
+// "per" on are for compound units without a row, with { for the label of the first
+// unit and } for the singular one of the second.
+Lintl_unit_languages: .asciz "de","0","ja","1","ko","2","zh-TW","3","zh-Hant","3","zh-Hant-TW","3","zh","4","fr","5","es","6","it","8",""
 Lintl_unit_english: .asciz "7"
 Lintl_unit_rules:
-  .byte Lplural_en,Lplural_other,Lplural_other,Lplural_other,Lplural_other,Lplural_fr,Lplural_es,Lplural_en
+  .byte Lplural_en,Lplural_other,Lplural_other,Lplural_other,Lplural_other,Lplural_fr,Lplural_es,Lplural_en,Lplural_en
 .p2align 1
 Lintl_unit_offsets:
-  .short Lintl_units_de-Lintl_unit_offsets,Lintl_units_ja-Lintl_unit_offsets,Lintl_units_ko-Lintl_unit_offsets,Lintl_units_zhTW-Lintl_unit_offsets,Lintl_units_zh-Lintl_unit_offsets,Lintl_units_fr-Lintl_unit_offsets,Lintl_units_es-Lintl_unit_offsets,Lintl_units_en-Lintl_unit_offsets
+  .short Lintl_units_de-Lintl_unit_offsets,Lintl_units_ja-Lintl_unit_offsets,Lintl_units_ko-Lintl_unit_offsets,Lintl_units_zhTW-Lintl_unit_offsets,Lintl_units_zh-Lintl_unit_offsets,Lintl_units_fr-Lintl_unit_offsets,Lintl_units_es-Lintl_unit_offsets,Lintl_units_en-Lintl_unit_offsets,Lintl_units_it-Lintl_unit_offsets
 Lintl_units_en:
   .asciz "acre"," ac|ac| acre~ acres"
   .asciz "bit"," bit|bit| bit~ bits"
@@ -61,6 +63,18 @@ Lintl_units_en:
   .asciz "kilometer-per-liter"," km/L|km/L| kilometer per liter~ kilometers per liter"
   .asciz "bit-per-second"," bit/s|bit/s| bit per second~ bits per second"
   .asciz "byte-per-second"," byte/s|B/s| byte per second~ bytes per second"
+  .asciz "per","{/}|{/}|{ per }"
+  .asciz "per-day","{/d|{/d|{ per day"
+  .asciz "per-foot","{/ft|{/ft|{ per foot"
+  .asciz "per-gallon","{/gal US|{/gal|{ per gallon"
+  .asciz "per-hour","{/h|{/h|{ per hour"
+  .asciz "per-inch","{/in|{/in|{ per inch"
+  .asciz "per-minute","{/min|{/min|{ per minute"
+  .asciz "per-month","{/m|{/m|{ per month"
+  .asciz "per-pound","{/lb|{/lb|{ per pound"
+  .asciz "per-second","{/s|{/s|{ per second"
+  .asciz "per-week","{/w|{/w|{ per week"
+  .asciz "per-year","{/y|{/y|{ per year"
   .byte 0
 Lintl_units_de:
   .asciz "byte"," Byte~ Byte| B| Byte~ Byte"
@@ -90,6 +104,13 @@ Lintl_units_de:
   .asciz "kilometer-per-liter"," km/l| km/l| Kilometer pro Liter"
   .asciz "bit-per-second"," Bit/s~ Bit/s| b/s| Bit pro Sekunde~ Bit pro Sekunde"
   .asciz "byte-per-second"," Byte/s~ Byte/s| B/s| Byte pro Sekunde~ Byte pro Sekunde"
+  .asciz "per","{/}|{/}|{ pro }"
+  .asciz "per-day","{/T|{/T|{ pro Tag"
+  .asciz "per-hour","{/h|{/h|{ pro Stunde"
+  .asciz "per-minute","{/min|{/min|{ pro Minute"
+  .asciz "per-month","{/M|{/M|{ pro Monat"
+  .asciz "per-second","{/s|{/s|{ pro Sekunde"
+  .asciz "per-week","{/W|{/W|{ pro Woche"
   .byte 0
 Lintl_units_ja:
   .asciz "byte"," byte|B| バイト"
@@ -119,6 +140,18 @@ Lintl_units_ja:
   .asciz "kilometer-per-liter"," km/L|km/L| キロメートル/リットル"
   .asciz "bit-per-second"," bit/秒|b/秒| ビット/秒"
   .asciz "byte-per-second"," byte/秒|B/秒| バイト/秒"
+  .asciz "per","{/}|{/}|{毎}"
+  .asciz "per-day","{/日|{/日|{/日"
+  .asciz "per-hour","{/時間|{/時間|{/時間"
+  .asciz "per-kilogram","{/kg|{/kg|{/キログラム"
+  .asciz "per-kilometer","{/km|{/km|{/キロメートル"
+  .asciz "per-liter","{/L|{/L|{/リットル"
+  .asciz "per-meter","{/m|{/m|{/メートル"
+  .asciz "per-minute","{/分|{/分|{/分"
+  .asciz "per-month","{/月|{/月|{/月"
+  .asciz "per-second","{/秒|{/秒|{/秒"
+  .asciz "per-week","{/週|{/週|{/週"
+  .asciz "per-year","{/年|{/年|{/年"
   .byte 0
 Lintl_units_ko:
   .asciz "byte","byte|byte|바이트"
@@ -148,6 +181,12 @@ Lintl_units_ko:
   .asciz "kilometer-per-liter","km/L|km/L|리터당 @킬로미터"
   .asciz "bit-per-second","bit/s|bit/초|초당 @비트"
   .asciz "byte-per-second","byte/s|byte/초|초당 @바이트"
+  .asciz "per","{/}|{/}|}당 @{"
+  .asciz "per-hour","{/h|{/시간|시간당 @{"
+  .asciz "per-minute","{/min|{/분|분당 @{"
+  .asciz "per-month","{/월|{/월|월당 @{"
+  .asciz "per-second","{/s|{/초|초당 @{"
+  .asciz "per-year","{/년|{/년|연당 @{"
   .byte 0
 Lintl_units_zhTW:
   .asciz "byte"," byte|byte| byte"
@@ -177,6 +216,9 @@ Lintl_units_zhTW:
   .asciz "kilometer-per-liter"," 公里/升|公里/L|每公升 @ 公里"
   .asciz "bit-per-second"," bit/秒|bit/秒|每秒 @ bit"
   .asciz "byte-per-second"," byte/秒|byte/秒|每秒 @ byte"
+  .asciz "per","{/}|{/}|每} @{"
+  .asciz "per-liter","{/升|{/L|每公升 @{"
+  .asciz "per-month","{/月|{/月|每月 @{"
   .byte 0
 Lintl_units_zh:
   .asciz "byte"," B| B|字节"
@@ -206,6 +248,17 @@ Lintl_units_zh:
   .asciz "kilometer-per-liter","公里/升|公里/L|公里/升"
   .asciz "bit-per-second"," b/秒| b/秒|比特/秒"
   .asciz "byte-per-second"," B/秒| B/秒|字节/秒"
+  .asciz "per","{/}|{/}|每}@{"
+  .asciz "per-day","{/天|{/天|{/天"
+  .asciz "per-hour","{/小时|{/小时|{/小时"
+  .asciz "per-kilometer","{/公里|{/km|{/公里"
+  .asciz "per-liter","{/升|{/L|{/升"
+  .asciz "per-meter","{/米|{/m|{/米"
+  .asciz "per-minute","{/分钟|{/分钟|{/分钟"
+  .asciz "per-month","{/月|{/月|{/月"
+  .asciz "per-second","{/秒|{/秒|{/秒"
+  .asciz "per-week","{/周|{/周|{/周"
+  .asciz "per-year","{/年|{/年|{/年"
   .byte 0
 Lintl_units_fr:
   .asciz "byte"," o|o| octet~ octets"
@@ -235,6 +288,7 @@ Lintl_units_fr:
   .asciz "kilometer-per-liter"," km/l|km/l| kilomètre par litre~ kilomètres par litre"
   .asciz "bit-per-second"," bit/s|bit/s| bit par seconde~ bits par seconde"
   .asciz "byte-per-second"," o/s|o/s| octet par seconde~ octets par seconde"
+  .asciz "per","{/}|{/}|{ par }"
   .byte 0
 Lintl_units_es:
   .asciz "byte"," B|B| byte~ bytes"
@@ -264,4 +318,74 @@ Lintl_units_es:
   .asciz "kilometer-per-liter"," km/l|km/l| kilómetro por litro~ kilómetros por litro"
   .asciz "bit-per-second"," b/s|b/s| bit por segundo~ bits por segundo"
   .asciz "byte-per-second"," B/s|B/s| byte por segundo~ bytes por segundo"
+  .asciz "per","{/}|{/}|{ por }"
+  .byte 0
+Lintl_units_it:
+  .asciz "acre"," ac|ac| acro~ acri"
+  .asciz "bit"," bit|bit| bit"
+  .asciz "byte"," byte|B| byte"
+  .asciz "celsius"," °C|°C| grado Celsius~ gradi Celsius"
+  .asciz "centimeter"," cm|cm| centimetro~ centimetri"
+  .asciz "day"," giorno~ giorni|g~gg| giorno~ giorni"
+  .asciz "degree","°|°| grado~ gradi"
+  .asciz "fahrenheit"," °F|°F| grado Fahrenheit~ gradi Fahrenheit"
+  .asciz "fluid-ounce"," fl oz|fl oz| oncia liquida~ once liquide"
+  .asciz "foot"," ft|ft| piede~ piedi"
+  .asciz "gallon"," gal|gal| gallone~ galloni"
+  .asciz "gigabit"," Gb|Gb| gigabit"
+  .asciz "gigabyte"," GB|GB| gigabyte"
+  .asciz "gram"," g|g| grammo~ grammi"
+  .asciz "hectare"," ha|ha| ettaro~ ettari"
+  .asciz "hour"," h|h| ora~ ore"
+  .asciz "inch"," in|″| pollice~ pollici"
+  .asciz "kilobit"," kb|kb| kilobit"
+  .asciz "kilobyte"," kB|kB| kilobyte"
+  .asciz "kilogram"," kg|kg| chilogrammo~ chilogrammi"
+  .asciz "kilometer"," km|km| chilometro~ chilometri"
+  .asciz "liter"," l|l| litro~ litri"
+  .asciz "megabit"," Mb|Mb| megabit"
+  .asciz "megabyte"," MB|MB| megabyte"
+  .asciz "meter"," m|m| metro~ metri"
+  .asciz "microsecond"," μs|μs| microsecondo~ microsecondi"
+  .asciz "mile"," mi|mi| miglio~ miglia"
+  .asciz "mile-scandinavian"," smi|smi| miglio scandinavo~ miglia scandinave"
+  .asciz "milliliter"," ml|ml| millilitro~ millilitri"
+  .asciz "millimeter"," mm|mm| millimetro~ millimetri"
+  .asciz "millisecond"," ms|ms| millisecondo~ millisecondi"
+  .asciz "minute"," min|min| minuto~ minuti"
+  .asciz "month"," mese~ mesi| mese~ mesi| mese~ mesi"
+  .asciz "nanosecond"," ns|ns| nanosecondo~ nanosecondi"
+  .asciz "ounce"," oz|oz| oncia~ once"
+  .asciz "petabyte"," PB|PB| petabyte"
+  .asciz "pound"," lb|lb| libbra~ libbre"
+  .asciz "second"," s|s| secondo~ secondi"
+  .asciz "stone"," st|st| stone"
+  .asciz "terabit"," Tb|Tb| terabit"
+  .asciz "terabyte"," TB|TB| terabyte"
+  .asciz "week"," sett.|sett.| settimana~ settimane"
+  .asciz "yard"," yd|yd| iarda~ iarde"
+  .asciz "year"," anno~ anni|anno~anni| anno~ anni"
+  .asciz "kilometer-per-hour"," km/h|km/h| chilometro orario~ chilometri orari"
+  .asciz "mile-per-hour"," mi/h|mi/h| miglio all’ora~ miglia all’ora"
+  .asciz "meter-per-second"," m/s|m/s| metro al secondo~ metri al secondo"
+  .asciz "liter-per-kilometer"," L/km|L/km| litro per chilometro~ litri per chilometro"
+  .asciz "mile-per-gallon"," mpg|mpg| miglio per gallone~ miglia per gallone"
+  .asciz "kilometer-per-liter"," km/l|km/l| chilometro per litro~ chilometri per litro"
+  .asciz "bit-per-second"," bit/s|bit/s| bit al secondo"
+  .asciz "byte-per-second"," byte/s|B/s| byte al secondo"
+  .asciz "per","{/}|{/}|{ al }"
+  .asciz "per-centimeter","{/cm|{/cm|{ per centimetro"
+  .asciz "per-foot","{/ft|{/ft|{ per piede"
+  .asciz "per-gallon","{/gal|{/gal|{ per gallone"
+  .asciz "per-gram","{/g|{/g|{ per grammo"
+  .asciz "per-hour","{/h|{/h|{ all’ora"
+  .asciz "per-inch","{/in|{/in|{ per pollice"
+  .asciz "per-kilogram","{/kg|{/kg|{ per chilogrammo"
+  .asciz "per-kilometer","{/km|{/km|{ per chilometro"
+  .asciz "per-liter","{/l|{/l|{ per litro"
+  .asciz "per-meter","{/m|{/m|{ per metro"
+  .asciz "per-ounce","{/oz|{/oz|{ per oncia"
+  .asciz "per-pound","{/lb|{/lb|{ per libbra"
+  .asciz "per-week","{/settimana|{/sett.|{ alla settimana"
+  .asciz "per-year","{/anno|{/anno|{ all’anno"
   .byte 0

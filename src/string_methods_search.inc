@@ -1,11 +1,15 @@
-// Move A over E UTF-16 units of WTF-8 text. E stays nonzero when the last
-// step would split a surrogate pair.
+// Move over UTF-16 units of WTF-8 text.
+// In: A = character boundary, E = units
+// Out: A = character boundary, E = 0, or -1 when A is behind a surrogate pair
+//   that the walk splits, or the units that are missing at the end of the text
 // Clobbers: G and five vector registers
+// Preserves: B, C, D, F, H, T, P, K, J, S, R
 Lstring_advance:
+  cmp E,UNIT_BLOCK
+  lo 4f
   unit_masks
 1:
-  // A block never has more units than bytes.
-  cmp E,16
+  cmp E,UNIT_BLOCK
   lo 4f
   mov G,A
   mask(G,4095)
@@ -40,7 +44,7 @@ Lstring_advance:
   eq 2f
   byte(g,A,0)
   cmp G,0
-  eq 3f
+  eq 2f
   plus(A,1)
   minus(E,1)
   cmp G,128
@@ -52,25 +56,58 @@ Lstring_advance:
   cmp G,240
   lo 1b
   plus(A,1)
-  cmp E,0
-  eq 3f
   minus(E,1)
-  jump 1b
-3:
-  imm(E,1)
+  cmp E,0
+  gev 1b
 2:
   ret
-// Move A back over E units in the same way.
+
+// Move back over UTF-16 units of WTF-8 text that has at least so many.
+// In: A = character boundary, E = units
+// Out: A = character boundary, E = 0, or 1 when A is before a surrogate pair
+//   that the walk splits
+// Clobbers: G and five vector registers
+// Preserves: B, C, D, F, H, T, P, K, J, S, R
 Lstring_retreat:
+  cmp E,UNIT_BLOCK
+  lo 4f
+  unit_masks
+1:
+  cmp E,UNIT_BLOCK
+  lo 4f
+  minus(A,16)
+#ifdef __aarch64__
+  ldr q0,[A]
+#else
+  movdqu xmm0,[A]
+#endif
+  count_units G
+  minus(E,G)
+  byte(g,A,0)
+  mask(G,0xc0)
+  cmp G,0x80
+  ne 1b
+  // The block starts inside a character that it does not count.
+6:
+  minus(A,1)
+  byte(g,A,0)
+  cmp G,192
+  lo 6b
+  minus(E,1)
+  cmp G,240
+  lo 1b
+  minus(E,1)
+  jump 1b
+4:
   cmp E,0
   eq 2f
-1:
+5:
   minus(A,1)
   byte(g,A,0)
   cmp G,128
   lo 3f
   cmp G,192
-  lo 1b
+  lo 5b
   cmp G,240
   lo 3f
   cmp E,1
@@ -78,74 +115,119 @@ Lstring_retreat:
   minus(E,1)
 3:
   minus(E,1)
-  jump Lstring_retreat
+  jump 4b
 2:
+  ret
+
+// Load the last position used in a text into T, F and H like Lstring_last. Go
+// to OTHER without one.
+// Clobbers: G
+.macro last_position text,other
+  weak_row T,\text,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
+  ld(G,T,CURSOR_TEXT)
+  cmp G,\text
+  ne \other
+  ld(F,T,CURSOR_EPOCH)
+  ld(G,S,REGEXP_EPOCH)
+  cmp F,G
+  ne \other
+  ld32(h,T,CURSOR_UNITS)
+  ld(F,T,CURSOR_AT)
+.endm
+
+// Find the last position used in a text.
+// In: A = raw flat text
+// Out: T = cursor row, F = character boundary, H = units before it. Without
+//   a position they are the start of the text and 0.
+// Clobbers: G
+// Preserves: A, B, C, D, E, P, K, J, S, R
+Lstring_last:
+  last_position A,1f
+  ret
+1:
+  mov F,A
+  imm(H,0)
   ret
 
 // Move to a UTF-16 position in WTF-8 text, from the start or from the last
 // position used in this string, whichever is closer.
 // In: A = raw flat text, C = units
-// Out: A = character boundary at or after C, or the end, E = raw text,
-//   H = units before A, T = cursor row
-// Clobbers: F, G
+// Out: A = character boundary at or after C, or the end, H = units before A
+// Clobbers: E, F, G, T and five vector registers
 // Preserves: B, C, D, P, K, J, S, R
 Lstring_seek:
-  weak_row T,A,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
-  mov E,A
+  entry
+  cmp C,STRING_CURSOR_MIN
+  hs 5f
+  // A short walk starts at the start and is not worth remembering.
+  mov E,C
+  invoke(Lstring_advance)
+  mov H,C
+  minus(H,E)
+  leave
+5:
+  invoke(Lstring_last)
+  jump 6f
+// Lstring_seek with the last position in T, F and H from Lstring_last.
+Lstring_walk:
+  entry
+6:
+  keep(A,T)
+  mov E,C
+  shlq(E,1)
+  cmp E,H
+  hs 1f
+  mov F,A
   imm(H,0)
-  ld(G,T,0)
-  cmp G,E
-  ne 3f
-  ld(F,T,24)
-  ld(G,S,REGEXP_EPOCH)
-  cmp F,G
-  ne 3f
-  ld(G,T,8)
-  mov F,C
-  shlq(F,1)
-  cmp F,G
-  lo 3f
-  mov H,G
-  ld(A,T,16)
 1:
+  mov A,F
   cmp H,C
-  ls 3f
+  hi 2f
+  mov E,C
+  minus(E,H)
+  invoke(Lstring_advance)
+  mov H,C
+  minus(H,E)
+  jump 3f
 2:
-  minus(A,1)
-  byte(g,A,0)
-  mov F,G
-  mask(F,0xc0)
-  cmp F,0x80
-  eq 2b
-  minus(H,1)
-  cmp G,240
-  lo 1b
-  minus(H,1)
-  jump 1b
+  mov E,H
+  minus(E,C)
+  invoke(Lstring_retreat)
+  mov H,C
+  cmp E,0
+  eq 3f
+  // Pass the pair that the position splits.
+  plus(A,4)
+  plus(H,1)
 3:
-  cmp H,C
-  hs Lstring_cursor
-  byte(g,A,0)
-  cmp G,0
-  eq Lstring_cursor
-  plus(A,1)
-  plus(H,1)
-  cmp G,128
-  lo 3b
-  plus(A,1)
-  cmp G,224
-  lo 3b
-  plus(A,1)
-  cmp G,240
-  lo 3b
-  plus(A,1)
-  plus(H,1)
-  jump 3b
-// Remember the position. Only immutable literals and pooled text keep their
-// address and contents until the next collection.
+  take(E,T)
+  invoke(Lstring_cursor)
+  leave
+
+// Remember a position and add its distance from the last one to the walked
+// units. Only immutable literals and pooled text keep their address and
+// contents until the next collection.
+// In: A = character boundary, E = raw text, H = units before A,
+//   T = cursor row
+// Clobbers: F, G
+// Preserves: A, B, C, D, E, H, T, P, K, J, S, R
 Lstring_cursor:
   cmp H,STRING_CURSOR_MIN
   lo 1f
+  ld(F,S,APPEND_OPEN)
+  untag F
+  cmp E,F
+  eq 1f
+  ld(F,T,CURSOR_TEXT)
+  cmp E,F
+  ne 2f
+  ld(F,T,CURSOR_EPOCH)
+  ld(G,S,REGEXP_EPOCH)
+  cmp F,G
+  ne 2f
+  ld(F,T,CURSOR_UNITS)
+  jump 3f
+2:
   ld(F,S,POOL_FRESH)
   cmp E,F
   hs 1f
@@ -153,17 +235,80 @@ Lstring_cursor:
   plus(F,STRINGS)
   cmp E,F
   lo 1f
-  ld(F,S,APPEND_OPEN)
-  untag F
-  cmp E,F
-  eq 1f
-  st(E,T,0)
-  st(H,T,8)
-  st(A,T,16)
+  st(E,T,CURSOR_TEXT)
   ld(F,S,REGEXP_EPOCH)
-  st(F,T,24)
+  st(F,T,CURSOR_EPOCH)
+  imm(F,0)
+3:
+  st(A,T,CURSOR_AT)
+  mov G,F
+  low32 G
+  shrq(F,32)
+  cmp G,H
+  lo 4f
+  plus(F,G)
+  minus(F,H)
+  jump 5f
+4:
+  minus(F,G)
+  plus(F,H)
+5:
+  st32(h,T,CURSOR_UNITS)
+  st32(f,T,CURSOR_WALKED)
 1:
   ret
+
+// Tell whether a search should use decoded units instead of walking to its
+// position. Repeated long walks cost more than decoding the text once.
+// In: A = raw flat text, C = units, T, F and H from Lstring_last
+// Out: G = 0 to walk
+// Clobbers: E
+// Preserves: A, B, C, D, F, H, T, P, K, J, S, R
+Lstring_far:
+  // Lstring_walk can also start at the start of the text.
+  mov E,H
+  minus(E,C)
+  cmp E,C
+  ls 1f
+  mov E,C
+  cmp H,C
+  hs 1f
+  minus(E,H)
+1:
+  imm(G,0)
+  cmp E,WALK_MIN
+  lo 2f
+  jnz(H,3f)
+2:
+  ret
+3:
+  entry
+  keep(A,B)
+  keep(C,D)
+  keep(F,H)
+  keep(T,T)
+  invoke(Lshared_units)
+  mov G,A
+  take(T,E)
+  take(F,H)
+  take(C,D)
+  take(A,B)
+  jnz(G,4f)
+  ld32(e,T,CURSOR_WALKED)
+  mov G,C
+  shlq(G,WALK_SHIFT)
+  cmp E,G
+  imm(G,0)
+  ls 4f
+  st32(g,T,CURSOR_WALKED)
+  imm(G,1)
+4:
+  leave
+
+// Bytes of false candidates that a search accepts before it hashes
+#define FALSE_BYTES 4096
+// Time to reject a long candidate by its last word, in steps of the search
+#define FALSE_COST 2
 
 // Find NUL-terminated bytes. Test the first two bytes in blocks and switch
 // to a rolling hash when most of the time goes to false candidates.
@@ -171,7 +316,13 @@ Lstring_cursor:
 // Out: A = first match or 0
 // Clobbers: B-H, T. Preserves: P, K, J, S, R
 Lbytes_find:
+  imm(E,FALSE_BYTES)
+// Lbytes_find for a caller that searches again behind the match.
+// In: E = bytes of false candidates to accept besides those that a long
+//   search pays for
+Lbytes_find_again:
   entry
+  mov R,E
   keep(P,K)
   keep(J,J)
   mov P,A
@@ -230,17 +381,61 @@ Lbytes_scan:
   plus(A,16)
   jump Lbytes_scan
 2:
+  // J keeps the other candidates of the block.
 #ifdef __aarch64__
-  rbit F,F
-  clz F,F
-  add A,A,F,lsr 2
+  rbit G,F
+  clz G,G
+  lsr J,F,G
+  lsr J,J,4
+  add A,A,G,lsr 2
 #else
-  bsf F,F
-  add A,F
+  bsf rcx,F
+  mov J,F
+  shr J,cl
+  shr J,1
+  add A,rcx
 #endif
+  jump 32f
 3:
+  imm(J,0)
+32:
   mov F,A
   mov G,B
+  cmp C,8
+  lo 4f
+  mask(F,4095)
+  plus(F,C)
+  cmp F,4096
+  hi 38f
+  // Compare words, the last one first. NUL ends the text.
+  byte(d,A,0)
+  jz(D,Lbytes_missing)
+  mov F,A
+  plus(F,C)
+  plus(G,C)
+  mov K,C
+33:
+  ld(D,F,-8)
+  ld(E,G,-8)
+  cmp D,E
+  ne 34f
+  minus(F,8)
+  minus(G,8)
+  minus(K,8)
+  cmp K,8
+  hs 33b
+  ld(D,A,0)
+  ld(E,B,0)
+  cmp D,E
+  eq Lbytes_found
+34:
+  mov F,C
+  minus(F,K)
+  shrq(F,3)
+  plus(F,FALSE_COST)
+  jump 5f
+38:
+  mov F,A
 4:
   byte(e,G,0)
   jz(E,Lbytes_found)
@@ -251,14 +446,20 @@ Lbytes_scan:
   eq 4b
   jz(D,Lbytes_missing)
   minus(F,A)
+5:
+  // T is the time for false candidates.
   plus(T,F)
   plus(A,1)
   mov F,A
   minus(F,P)
   shlq(F,2)
-  plus(F,4096)
+  plus(F,R)
   cmp T,F
-  ls Lbytes_scan
+  hi 6f
+  jz(J,Lbytes_scan)
+  mov F,J
+  jump 2b
+6:
   // D and E hash the needle and the text, F is the factor of a leaving byte.
   mov G,B
   mov H,A
@@ -316,110 +517,316 @@ Lbytes_found:
   take(P,K)
   leave
 
+// Measure a needle for a search in WTF-8 bytes.
+// In: B = raw flat text
+// Out: D = bytes, or -1 if the needle has a lone surrogate
+// Clobbers: E
+// Preserves: A, B, C, F, G, H, T, P, K, J, S, R
+Lneedle_bytes:
+  mov D,B
+1:
+  byte(e,D,0)
+  plus(D,1)
+  cmp E,0
+  eq 2f
+  cmp E,237
+  ne 1b
+  byte(e,D,0)
+  cmp E,160
+  lo 1b
+  imm(D,-1)
+  ret
+2:
+  minus(D,1)
+  minus(D,B)
+  ret
+
+// Count the units that start in a part of WTF-8 text.
+// In: A = end, B = start, H = units before it
+// Out: H = units before A
+// Clobbers: B, F, G and five vector registers
+// Preserves: A, C, D, E, T, P, K, J, S, R
+Lunits_between:
+  mov F,A
+  minus(F,B)
+  cmp F,16
+  lo 2f
+  unit_masks
+1:
+#ifdef __aarch64__
+  ldr q0,[B],16
+#else
+  movdqu xmm0,[B]
+  add B,16
+#endif
+  count_units G
+  plus(H,G)
+  minus(F,16)
+  cmp F,16
+  hs 1b
+2:
+  cmp F,8
+  lo 3f
+  ld(G,B,0)
+  imm(F,0x8080808080808080)
+  mask(G,F)
+  jnz(G,3f)
+  plus(B,8)
+  plus(H,8)
+3:
+  cmp B,A
+  hs 5f
+  byte(g,B,0)
+  plus(B,1)
+  cmp G,128
+  lo 4f
+  cmp G,192
+  lo 3b
+  cmp G,240
+  lo 4f
+  plus(H,1)
+4:
+  plus(H,1)
+  jump 3b
+5:
+  ret
+
+// In T of Lsearch_place: each unit of the text is a byte
+#define PLACE_ASCII 1
+
+// Move to the position of a search.
+// In: A = raw flat text, C = units, E = the same text as a tagged string
+// Out: A = character boundary at or after C, or the end, or 0 if the decoded
+//   units are the better way, C = units, at least 0, E = C less the units
+//   before A, T = cursor row that has this position, PLACE_ASCII or 0
+// Clobbers: F, G, H and five vector registers
+// Preserves: B, D, P, K, J, S, R
+Lsearch_place:
+  cmp C,0
+  gev 1f
+  imm(C,0)
+1:
+  if_rope E,3f
+  cmp C,STRING_CURSOR_MIN
+  hs 5f
+2:
+  // A short walk is not worth remembering.
+  imm(T,0)
+  mov E,C
+  jump Lstring_advance
+3:
+  rope_node E
+  ld(E,E,16)
+  mov F,E
+  low32 F
+  shlq(E,3)
+  shrq(E,35)
+  cmp E,F
+  ne 4f
+  imm(T,PLACE_ASCII)
+  mov F,E
+  imm(E,0)
+  cmp C,F
+  hi 31f
+  plus(A,C)
+  ret
+31:
+  plus(A,F)
+  mov E,C
+  minus(E,F)
+  ret
+4:
+  cmp C,STRING_CURSOR_MIN
+  lo 2b
+5:
+  last_position A,6f
+  mov E,C
+  minus(E,H)
+  cmp E,UNIT_BLOCK
+  hs 7f
+  ld(G,S,APPEND_OPEN)
+  untag G
+  cmp G,A
+  eq 7f
+  // The next position is often near the last one.
+  entry
+  mov A,F
+  invoke(Lstring_advance)
+  mov H,C
+  minus(H,E)
+  st32(h,T,CURSOR_UNITS)
+  st(A,T,CURSOR_AT)
+  leave
+6:
+  mov F,A
+  imm(H,0)
+7:
+  entry
+  invoke(Lstring_far)
+  jnz(G,8f)
+  invoke(Lstring_walk)
+  mov E,C
+  minus(E,H)
+  imm(T,0)
+  leave
+8:
+  imm(A,0)
+  leave
+
+// Load the operands of Lsearch_place from the frame of a search.
+.macro search_place
+  ld(A,SP,32)
+  untag A
+  ld(C,SP,24)
+  ld(E,SP,8)
+  invoke(Lsearch_place)
+  jz(A,Lstring_decode_units)
+.endm
+
+// Compare the bytes at the position unless a surrogate may be split.
+Lstring_bytes_start:
+  search_place
+  cmp E,0
+  negv Lstring_decode_units
+  ld(B,SP,16)
+  untag B
+1:
+  byte(c,B,0)
+  cmp C,0
+  eq Lstring_true
+  cmp C,237
+  eq Lstring_decode_units
+  byte(d,A,0)
+  plus(A,1)
+  plus(B,1)
+  cmp C,D
+  eq 1b
+Lstring_false:
+  literal Tag+2
+  jump Lstring_return
+Lstring_true:
+  literal Tag+3
+  jump Lstring_return
+
+// Compare the bytes before the position in the same way. The slot at 8 has the
+// receiver as it was before flattening: a node knows its size.
+Lstring_bytes_end:
+  ld(A,SP,8)
+  if_rope A,1f
+  untag A
+  invoke(Lstring_last)
+  jnz(H,3f)
+  system(strlen)
+  // Remember the end of a long text instead of measuring it each time.
+  cmp A,END_MEASURE
+  hs 3f
+  jump 2f
+1:
+  rope_node A
+  ld(A,A,16)
+  // The count includes the bytes that joined surrogates save.
+  cmp A,0
+  negv 3f
+  low32 A
+2:
+  // A text never has more units than bytes.
+  ld(C,SP,24)
+  cmp C,A
+  negv 3f
+  ld(C,SP,32)
+  untag C
+  plus(A,C)
+  jump 4f
+3:
+  search_place
+  cmp E,0
+  negv Lstring_decode_units
+4:
+  ld(B,SP,16)
+  untag B
+  invoke(Lneedle_bytes)
+  cmp D,0
+  negv Lstring_decode_units
+  ld(C,SP,32)
+  untag C
+  mov E,A
+  minus(E,C)
+  cmp E,D
+  lo Lstring_false
+  minus(A,D)
+  mov C,D
+  system(memcmp)
+  low32 A
+  cmp A,0
+  eq Lstring_true
+  jump Lstring_false
+
 // Find a needle without lone surrogates in the WTF-8 bytes. A match then
 // starts at a character. Count the units before it only for the index.
 Lstring_bytes_find:
   ld(B,SP,16)
   untag B
-  byte(c,B,0)
-  cmp C,0
-  eq Lstring_decode_units
-  mov D,B
-1:
-  byte(c,D,0)
-  plus(D,1)
-  cmp C,0
-  eq 2f
-  cmp C,237
-  ne 1b
-  byte(c,D,0)
-  cmp C,160
-  hs Lstring_decode_units
-  jump 1b
-2:
-  keep(D,D)
-  ld(A,SP,48)
-  untag A
-  ld(C,SP,40)
-  mov D,C
-  shrq(D,63)
-  jz(D,3f)
-  imm(C,0)
-3:
-  invoke(Lstring_seek)
-  take(D,F)
+  invoke(Lneedle_bytes)
+  cmp D,1
+  negv Lstring_decode_units
+  search_place
+  mov H,C
+  minus(H,E)
+  keep(T,H)
   cmp R,STRING_METHOD_lastIndexOf
   eq Lstring_bytes_last
-  keep(E,T)
-  keep(A,H)
+  keep(A,A)
   mov C,D
-  minus(C,1)
-  minus(C,B)
   invoke(Lbytes_find)
-  take(C,H)
-  take(E,T)
-  imm(G,-1)
-  cmp A,0
-  eq 8f
-  // Skip eight ASCII bytes at once. Count the units of other blocks by byte.
-5:
-  mov B,A
-  mov D,A
-  minus(D,C)
-  cmp D,8
-  lo 6f
-  mov B,C
-  plus(B,8)
-  ld(D,C,0)
-  imm(F,0x8080808080808080)
-  mask(D,F)
-  jnz(D,6f)
-  mov C,B
-  plus(H,8)
-  jump 5b
-6:
-  cmp C,B
-  hs 9f
-  byte(d,C,0)
-  plus(C,1)
-  mov F,D
-  mask(F,0xc0)
-  cmp F,0x80
-  eq 6b
-  plus(H,1)
-  cmp D,240
-  lo 6b
-  plus(H,1)
-  jump 6b
-9:
-  cmp C,A
-  lo 5b
-7:
-  invoke(Lstring_cursor)
-  mov G,H
-8:
-  mov A,G
+  take(B,G)
+  take(T,H)
   cmp R,STRING_METHOD_includes
-  ne Lstring_number
-  literal Tag+3
-  cmp G,-1
-  ne Lstring_return
-  literal Tag+2
-  jump Lstring_return
+  eq 3f
+  jz(A,Lstring_bytes_missing)
+  cmp T,PLACE_ASCII
+  eq 2f
+  invoke(Lunits_between)
+  jump Lstring_bytes_found
+2:
+  mov G,A
+  minus(G,B)
+  plus(H,G)
+  jump Lstring_bytes_index
+3:
+  jz(A,Lstring_false)
+  jump Lstring_true
+
+// Remember the match at A and return the units before it from H. T is from
+// Lsearch_place.
+Lstring_bytes_found:
+  jz(T,1f)
+  st32(h,T,CURSOR_UNITS)
+  st(A,T,CURSOR_AT)
+  jump Lstring_bytes_index
+1:
+  cmp H,STRING_CURSOR_MIN
+  lo Lstring_bytes_index
+  ld(E,SP,32)
+  untag E
+  weak_row T,E,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
+  invoke(Lstring_cursor)
+Lstring_bytes_index:
+  mov A,H
+  jump Lstring_number
+Lstring_bytes_missing:
+  imm(A,-1)
+  jump Lstring_number
 
 // Search the bytes back from A and count the units on the way.
 Lstring_bytes_last:
-  keep(E,T)
-  keep(A,H)
-  mov F,E
+  keep(A,A)
   cmp H,C
   ls 1f
   minus(A,1) // C is inside a character
 1:
   mov C,D
-  mov D,F
-  minus(C,1)
-  minus(C,B)
+  ld(D,SP,64)
+  untag D
   // The last place for a match leaves room for the needle.
   mov E,A
   mov G,A
@@ -435,43 +842,26 @@ Lstring_bytes_last:
   mov A,E
   minus(A,C)
   invoke(Lsearch_bytes_last)
-  take(C,H)
-  take(E,T)
-  imm(G,-1)
-  jz(A,8b)
-3:
+  take(C,G)
+  take(T,H)
+  jz(A,Lstring_bytes_missing)
+  mov D,A
   mov B,A
-  mov D,C
-  minus(D,A)
-  cmp D,8
-  lo 4f
-  mov B,C
-  minus(B,8)
-  ld(D,B,0)
-  imm(F,0x8080808080808080)
-  mask(D,F)
-  jnz(D,4f)
-  mov C,B
-  minus(H,8)
-  jump 3b
+  mov A,C
+  mov E,H
+  imm(H,0)
+  cmp T,PLACE_ASCII
+  ne 4f
+  minus(A,D)
+  mov H,E
+  minus(H,A)
+  jump Lstring_bytes_index
 4:
-  cmp C,B
-  ls 5f
-  minus(C,1)
-  byte(d,C,0)
-  mov F,D
-  mask(F,0xc0)
-  cmp F,0x80
-  eq 4b
-  minus(H,1)
-  cmp D,240
-  lo 4b
-  minus(H,1)
-  jump 4b
-5:
-  cmp C,A
-  hi 3b
-  jump 7b
+  invoke(Lunits_between)
+  minus(E,H)
+  mov H,E
+  mov A,D
+  jump Lstring_bytes_found
 
 Lstring_search:
   ld(C,SP,24)
@@ -1292,6 +1682,161 @@ Lstring_separator:
 4:
   leave
 
+// Make the string of a part of flat text, which has no half of a surrogate
+// pair that the text joins.
+// In: A = raw text, C = bytes
+// Out: A = string
+// Clobbers: B-H, T
+// Preserves: P, K, J, S, R
+Lpart_text:
+  cmp C,1
+  ls 5f
+  entry
+  mov T,A
+  cmp C,31
+  hi 3f
+  mask(A,4095)
+  cmp A,4096-32
+  hi 3f
+  ld(D,S,HEAP)
+  ld(E,S,POOL_AT)
+  cmp D,E
+  lo 3f
+  // Short text has a cell of 32 bytes.
+  mov E,C
+  imm(B,32)
+  invoke(Lreserve)
+#ifdef __aarch64__
+  ldp q0,q1,[T]
+  stp q0,q1,[C]
+#else
+  movdqu xmm0,[T]
+  movdqu xmm1,[T+16]
+  movdqu [C],xmm0
+  movdqu [C+16],xmm1
+#endif
+  mov A,C
+  plus(C,E)
+  imm(E,0)
+  put(e,C,0)
+  jump Lreturn_string
+3:
+  ld(A,S,HEAP)
+  mov R,A
+  mov D,A
+  plus(D,C)
+  mov E,S
+  plus(E,SCRIPT_SIZE)
+  cmp D,E
+  hs Lthrow_string_length
+  imm(E,0)
+  put(e,D,0)
+  plus(D,1)
+  st(D,S,HEAP)
+  mov B,T
+  system(memcpy)
+  mov A,R
+  jump Lreturn_pooled_result
+5:
+  addr(B,Lempty)
+  jz(C,6f)
+  byte(a,A,0)
+  shlq(A,2)
+  addr(B,Lbyte_strings)
+  plus(B,A)
+6:
+  imm(A,StrTag)
+  bits(A,B)
+  ret
+
+// Split the WTF-8 bytes, unless the separator is empty or has a lone
+// surrogate. A limit then also bounds the search.
+Lstring_split_bytes:
+  ld(A,SP,32)
+  if_rope A,Lstring_decode_units
+  ld(B,SP,16)
+  untag B
+  invoke(Lneedle_bytes)
+  cmp D,1
+  negv Lstring_split_units
+  // P is the start of a part, K the size of the separator and J its text.
+  keep(P,K)
+  keep(J,J)
+  mov P,A
+  untag P
+  mov K,D
+  mov J,B
+  imm(C,91)
+  invoke(Lunary)
+  mov R,A
+1:
+  ld(A,SP,24+32)
+  jz(A,4f)
+  minus(A,1)
+  st(A,SP,24+32)
+  mov A,P
+  mov B,J
+  mov C,K
+  mov E,K
+  shlq(E,3)
+  invoke(Lbytes_find_again)
+  keep(A,A)
+  jnz(A,2f)
+  mov A,P
+  system(strlen)
+  plus(A,P)
+2:
+  mov C,A
+  minus(C,P)
+  mov A,P
+  invoke(Lpart_text)
+  mov B,R
+  imm(C,91)
+  invoke(Lbinary)
+  take(P,A)
+  jz(P,4f)
+  plus(P,K)
+  jump 1b
+4:
+  take(J,B)
+  take(P,K)
+  plus(SP,48)
+  mov A,R
+  leave
+
+// Decode the text for a separator that is empty (D = 0) or has a lone
+// surrogate. With a limit, an empty one needs only the first units.
+Lstring_split_units:
+  jnz(D,Lstring_decode_units)
+  ld(E,SP,24)
+  imm(D,0xffffffff)
+  cmp E,D
+  eq Lstring_decode_units
+  untag A
+  mov B,A
+  invoke(Lstring_advance)
+  byte(e,A,0)
+  jz(E,Lstring_decode_units)
+  mov C,A
+  minus(C,B)
+  // Leave room for the copy of the bytes and for their units.
+  ld(A,S,HEAP)
+  mov D,A
+  plus(D,C)
+  mov E,D
+  plus(E,C)
+  plus(E,C)
+  plus(E,16)
+  mov F,S
+  plus(F,SCRIPT_SIZE)
+  cmp E,F
+  hi Lstring_decode_units
+  imm(E,0)
+  put(e,D,0)
+  plus(D,1)
+  st(D,S,HEAP)
+  system(memcpy)
+  invoke(Lstring_units)
 Lstring_split:
   keep(A,B)
   ld(A,SP,32)
@@ -1311,7 +1856,8 @@ Lstring_split:
   ls 1f
   mov A,D
 1:
-  cmp A,DENSE_LIMIT
+  imm(F,DENSE_MAX)
+  cmp A,F
   hs Lsplit_parts
   keep(P,K)
   keep(J,C)

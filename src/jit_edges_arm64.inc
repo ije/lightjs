@@ -121,6 +121,7 @@ Ljit_loop_entry:
   // A successful retry may already have consumed the new feedback.
   // An installed loop needs no eligibility check.
   ldur w3,[x11,6]
+  tbnz w3,LOOP_REFUSED_BIT,11f
   cbnz w3,13f
   ldur x3,[x11,10]
   cbnz x3,14f
@@ -202,7 +203,8 @@ Ljit_loop_entry:
   ret
 #endif
 // x0 = loop header record. Returns a byte per slot: written in the loop
-// (bit 0), only arithmetic (bit 1), only signed bit operations (bit 2).
+// (bit 0), only arithmetic (bit 1), only signed bit operations (bit 2),
+// only arithmetic or copies of it, also in a standalone loop (bit 4).
 // x17 is a hint for register allocation, one bit per slot modulo 64.
 Ljit_assigned:
   stp x30,x0,[sp,-16]!
@@ -287,11 +289,11 @@ Ljit_assigned_scan:
   b.NE 2f
   ldrsh x0,[x10,2]
   tbnz w16,31,201f
-  mov w3,7
+  mov w3,7|ASSIGNED_NUMBER
   sub w4,w16,OP_BitOr
   cmp w4,OP_Sar-OP_BitOr
   b.LS 3f
-  mov w3,3
+  mov w3,3|ASSIGNED_NUMBER
   sub w4,w16,OP_Add
   cmp w4,OP_Shr-OP_Add
   b.LS 3f
@@ -306,7 +308,7 @@ Ljit_assigned_scan:
   b 3f
 201:
   // Bit 31 distinguishes copied assignment flags from an opcode.
-  and w3,w16,7
+  and w3,w16,31
   b 3f
 2:
   cmp w14,OP_Mov
@@ -316,14 +318,17 @@ Ljit_assigned_scan:
   // still checks its value before entering the loop.
   ldrsh x2,[x10,2]
   mov w3,1
-  // A standalone loop has no incoming register facts.
-  ldr x4,[CTX,JIT_ENTRY]
-  cbnz x4,202f
   mvn x2,x2
   cmp x2,x13
   b.HS 202f
+  // A standalone loop has no incoming register facts.
+  ldr x4,[CTX,JIT_ENTRY]
+  mov w0,ASSIGNED_NUMBER
+  mov w15,6|ASSIGNED_NUMBER
+  cmp x4,0
+  csel w0,w15,w0,EQ
   ldrb w4,[x8,x2]
-  and w4,w4,6
+  and w4,w4,w0
   orr w3,w3,w4
 202:
   cmp w14,OP_Mov
@@ -343,13 +348,20 @@ Ljit_assigned_scan:
   strb w3,[x8,x0]
   b 8f
 4:
-  cmp w14,OP_ForIn
+  cmp w14,OP_LdaConst
   b.NE 41f
-  ldrsh x0,[x10,2]
-  add x0,x0,3
-  mvn x0,x0
-  mov w2,4
-  b 5f
+  // The hole marks a name that another write initializes before its use.
+  ldrh w0,[x10,2]
+  ldr x2,[CTX,JIT_DESC]
+  ldr x2,[x2,FNDESC_CONSTS]
+  ldr x0,[x2,x0,lsl 3]
+  add x2,JS_TAG,ArrayHole
+  mov w3,0x80000001
+  orr w4,w3,ASSIGNED_NUMBER
+  cmp x0,JS_TAG
+  ccmp x0,x2,4,HS
+  csel w16,w4,w3,EQ
+  b 81f
 41:
   cmp w14,OP_Undefs
   b.NE 8f

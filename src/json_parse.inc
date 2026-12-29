@@ -16,6 +16,8 @@ Ljson_invalid:
   imm(C,1)
 1:
   system(js_json_error)
+  imm(B,0)
+  st(B,S,JSON_SOURCE)
   mov C,A
   plus(C,1)
   mov B,SP
@@ -95,6 +97,9 @@ Ljson_parse:
   invoke(Ljson_revive)
   plus(SP,16)
 4:
+  // Do not keep the text.
+  imm(B,0)
+  st(B,S,JSON_SOURCE)
   take(J,R)
   take(P,K)
   leave
@@ -919,7 +924,134 @@ Ljson_digits:
 
 Ljson_escapes: .ascii "\"\\/bfnrt"
 Ljson_decoded: .byte 34,92,47,8,12,10,13,9
+// The value of each hexadecimal digit from 0 on, or 255
+#define JSON_HEX_FIRST 48
+#define JSON_HEX_COUNT 55
+Ljson_hex_values:
+  .byte 0,1,2,3,4,5,6,7,8,9
+  .fill 7,1,255
+  .byte 10,11,12,13,14,15
+  .fill 26,1,255
+  .byte 10,11,12,13,14,15
+// The character of each escape from \" on, or 0
+#define JSON_ESCAPE_FIRST 34
+#define JSON_ESCAPE_COUNT 83
+Ljson_unescape:
+  .set Lescape,JSON_ESCAPE_FIRST
+  .rept JSON_ESCAPE_COUNT
+    .if Lescape == '"' || Lescape == '/' || Lescape == '\\'
+      .byte Lescape
+    .elseif Lescape == 'b'
+      .byte 8
+    .elseif Lescape == 'f'
+      .byte 12
+    .elseif Lescape == 'n'
+      .byte 10
+    .elseif Lescape == 'r'
+      .byte 13
+    .elseif Lescape == 't'
+      .byte 9
+    .else
+      .byte 0
+    .endif
+    .set Lescape,Lescape+1
+  .endr
 .p2align 2
+// Bytes to read one by one behind an escape
+#define JSON_NEAR_ESCAPE 6
+// Bytes that json_block reads
+#define JSON_BLOCK 17
+// First byte of a surrogate in a string, and the least second one
+#define SURROGATE_LEAD 0xed
+#define SURROGATE_NEXT 0xa0
+// Control characters, both escaped characters and the first bytes of NUL
+// and surrogates.
+.p2align 4
+Ljson_special:
+  .fill 16,1,0x1f
+  .fill 16,1,34
+  .fill 16,1,92
+  .fill 16,1,0xc0
+  .fill 16,1,SURROGATE_LEAD
+#ifndef __aarch64__
+  .fill 16,1,SURROGATE_NEXT
+#endif
+.p2align 2
+.macro json_block_load table
+#ifdef __aarch64__
+  ldp q2,q3,[\table]
+  ldp q4,q5,[\table,32]
+  ldr q6,[\table,64]
+#endif
+.endm
+// Copy 16 bytes from SRC to DST. INDEX is the first byte that needs a closer
+// look. Go to PLAIN without one. The page of SRC must have JSON_BLOCK bytes.
+// Clobbers: x17, v0, v1, v7 and v16, or xmm0-xmm3
+.macro json_block src,dst,index,table,plain
+#ifdef __aarch64__
+  ldr q0,[\src]
+  str q0,[\dst]
+  cmhs v1.16b,v2.16b,v0.16b
+  .irp special,v3.16b,v4.16b,v5.16b,v6.16b
+    cmeq v7.16b,v0.16b,\special
+    orr v1.16b,v1.16b,v7.16b
+  .endr
+  shrn v16.8b,v1.8h,4
+  fmov \index,d16
+  cbz \index,\plain
+  rbit \index,\index
+  clz \index,\index
+  lsr \index,\index,2
+  ldrb w17,[\src,\index]
+  cmp x17,SURROGATE_LEAD
+  b.NE 984f
+  // Hangul shares this byte. Drop it from the matches in v7 if the next one
+  // is not of a surrogate.
+  ldur q16,[\src,1]
+  movi v0.16b,SURROGATE_NEXT
+  cmhs v16.16b,v16.16b,v0.16b
+  bic v7.16b,v7.16b,v16.16b
+  bic v1.16b,v1.16b,v7.16b
+  shrn v1.8b,v1.8h,4
+  fmov \index,d1
+  cbz \index,\plain
+  rbit \index,\index
+  clz \index,\index
+  lsr \index,\index,2
+984:
+#else
+  movdqu xmm0,[\src]
+  movdqu [\dst],xmm0
+  movdqa xmm1,[\table]
+  pminub xmm1,xmm0
+  pcmpeqb xmm1,xmm0
+  .irp at,16,32,48,64
+    movdqa xmm2,[\table+\at]
+    pcmpeqb xmm2,xmm0
+    por xmm1,xmm2
+  .endr
+  pmovmskb \index,xmm1
+  test \index,\index
+  jz \plain
+  bsf \index,\index
+  cmp byte ptr [\src+\index],SURROGATE_LEAD
+  jne 984f
+  // Hangul shares this byte. Drop it from the matches in xmm2 if the next one
+  // is not of a surrogate.
+  movdqu xmm0,[\src+1]
+  movdqa xmm3,[\table+80]
+  pmaxub xmm3,xmm0
+  pcmpeqb xmm3,xmm0
+  pandn xmm3,xmm2
+  pandn xmm3,xmm1
+  pmovmskb \index,xmm3
+  test \index,\index
+  jz \plain
+  bsf \index,\index
+984:
+#endif
+.endm
+
 // Preserve the raw pointer used to intern a key. Values can own a header.
 Ljson_string:
   imm(H,0)
@@ -933,6 +1065,31 @@ Ljson_decode:
   mov D,R
   mov C,S
   plus(C,SCRIPT_SIZE)
+  addr(T,Ljson_special)
+  json_block_load T
+  imm(G,0)
+  byte(a,P,0)
+  cmp A,92
+  eq 2f
+  cmp A,34
+  eq 9f
+11:
+  mov F,P
+  mask(F,4095)
+  cmp F,4096-JSON_BLOCK
+  hi 1f
+  mov F,D
+  plus(F,16)
+  cmp F,C
+  hi 1f
+  json_block P,D,F,T,12f
+  plus(P,F)
+  plus(D,F)
+  jump 1f
+12:
+  plus(P,16)
+  plus(D,16)
+  jump 11b
 1:
   cmp D,C
   hs Lthrow_limit
@@ -946,61 +1103,102 @@ Ljson_decode:
   hs 7f
   cmp A,92
   ne 3f
-  byte(a,P,0)
-  plus(P,1)
+  minus(P,1)
+2:
+  cmp D,C
+  hs Lthrow_limit
+  byte(a,P,1)
+  plus(P,2)
   cmp A,117
   eq 4f
-  addr(B,Ljson_escapes)
-  addr(E,Ljson_decoded)
-2:
-  cmp B,E
-  eq Ljson_invalid
-  byte(f,B,0)
-  plus(B,1)
-  cmp A,F
-  ne 2b
-  byte(a,B,7)
+  minus(A,JSON_ESCAPE_FIRST)
+  cmp A,JSON_ESCAPE_COUNT
+  hs Ljson_invalid
+  addr(B,Ljson_unescape)
+  plus(B,A)
+  byte(a,B,0)
+  jz(A,Ljson_invalid)
+  put(a,D,0)
+  plus(D,1)
+  // Escapes often come in groups. Look at the next bytes one by one.
+10:
+  mov G,P
+  plus(G,JSON_NEAR_ESCAPE)
+  byte(a,P,0)
+  cmp A,92
+  eq 2b
+  jump 1b
 3:
   put(a,D,0)
   plus(D,1)
-  jump 1b
+  cmp P,G
+  lo 1b
+  jump 11b
 4:
-  imm(B,4)
+  addr(T,Ljson_hex_values)
   imm(A,0)
+  imm(F,0)
+  mov B,P
+  plus(B,4)
 4:
   byte(e,P,0)
   plus(P,1)
-  minus(E,48)
-  cmp E,9
-  ls 5f
-  plus(E,48)
-  bits(E,32)
-  minus(E,97)
-  cmp E,5
-  hi Ljson_invalid
-  plus(E,10)
-5:
+  minus(E,JSON_HEX_FIRST)
+  cmp E,JSON_HEX_COUNT
+  hs Ljson_invalid
+  plus(E,T)
+  byte(e,E,0)
+  bits(F,E)
   shlq(A,4)
   bits(A,E)
-  minus(B,1)
-  cmp B,0
+  cmp P,B
   ne 4b
+  cmp F,16
+  hs Ljson_invalid
+  addr(T,Ljson_special)
   invoke(Lencode_utf8)
-  jump 1b
+  jump 10b
 7:
   cmp A,192
   eq Ljson_invalid
   cmp A,237
   ne 3b
+  byte(e,P,0)
+  cmp E,160
+  lo 3b
   surrogate_tail P
   invoke(Lencode_utf8)
-  jump 1b
+  jump 10b
+9:
+  plus(P,1)
 6:
   imm(E,0)
   put(e,D,0)
   plus(D,1)
-  st(D,S,HEAP)
   mov A,R
+  // Short text goes straight to a cell of 32 bytes.
+  mov B,D
+  minus(B,R)
+  cmp B,32
+  hi 8f
+  ld(E,S,POOL_AT)
+  cmp R,E
+  lo 8f
+  imm(B,32)
+  invoke(Lreserve)
+#ifdef __aarch64__
+  ldp q0,q1,[A]
+  stp q0,q1,[C]
+#else
+  movdqu xmm0,[A]
+  movdqu xmm1,[A+16]
+  movdqu [C],xmm0
+  movdqu [C+16],xmm1
+#endif
+  mov A,C
+  jump Lreturn_string
+8:
+  st(D,S,HEAP)
   jz(H,Lreturn_pooled_string)
   jump Lreturn_pooled_result
 

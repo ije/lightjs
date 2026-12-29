@@ -27,6 +27,7 @@
 #define EL_CONST    2
 #define EL_HOME     3
 #define EL_RAW      4       // plus type - VT_OBJECT
+#define EL_WORD     (EL_RAW+VT_BIGINT-VT_OBJECT) // plus V_SIGN, with V_XMM in bits 20-27
 
 // The area, the address of the validity word
 #define IN_AREA     0
@@ -163,6 +164,15 @@ Lflow_locate:
   je 5f
   movzx ecx,byte ptr [C+V_TYPE]
   add ecx,EL_RAW-VT_OBJECT
+  cmp ecx,EL_WORD
+  jne 5f
+  flow_value D,B
+  movzx ecx,byte ptr [D+V_XMM]
+  shl ecx,10
+  or eax,ecx
+  flow_value C,B
+  movzx ecx,byte ptr [C+V_SIGN]
+  add ecx,EL_WORD
   jmp 5f
 1:
   movzx eax,byte ptr [C+V_XMM]
@@ -209,6 +219,8 @@ Lflow_start:
   rep stosq
   mov [R+FL_TRIED],C
   mov [R+FL_SP],SP
+  mov A,[SP+JIT_SAVED_K]
+  mov [R+FL_ENTRY],A
   lea J,[R+JIT_CODE]
   pxor xmm0,xmm0
   movdqu [R+JIT_PLAN],xmm0
@@ -451,6 +463,7 @@ Lflow_stack:
   cmp C,OP_Call
   jne 2f
   lea T,[E+FLOW_CALL_SIZE]
+  mov H,P
   call Linterp_only_return
   je 3f
 2:

@@ -236,6 +236,7 @@ Lopt_emit_store_in:
   ldr w3,[STA,NODE_IMM]
   b Lopt_write_value
 Lopt_emit_load_in:
+  bl Lopt_number_exit
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_src

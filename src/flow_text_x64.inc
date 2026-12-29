@@ -118,9 +118,12 @@ Lflow_op_unary:
   je Lflow_seal
   cmp A,Typeof
   je Lflow_typeof
-  push A
   call Lflow_nospec
-  pop C
+  cmp word ptr [K+2],126
+  jne 1f
+  call Lflow_try_bigint_unary
+1:
+  movzx edx,word ptr [K+2]
   test A,A
   jnz Lflow_op_generic
   cmp C,Template

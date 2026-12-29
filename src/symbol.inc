@@ -88,6 +88,7 @@ Lsymbol_make:
   st(A,C,0)
   imm(B,0)
   st(B,C,SYMBOL_BRAND)
+  st(B,C,SYMBOL_KEY)
   mov B,R
   minus(B,SymbolFn)
   st(B,C,8)

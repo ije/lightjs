@@ -7,7 +7,8 @@ Lraise_error:
   invoke(Lmake_error)
 // Unwind to the innermost handler.
 // In: A = thrown value, [S,HANDLER] = handler record
-// Out: does not return; restores P, K, J and R from the record
+// Out: does not return; restores P, K, J and R from the record.
+//      Linterp_caught gets the record in B, and sp below all frames.
 Lraise:
   invoke(Ldebug_throw)
   mov T,0
@@ -15,6 +16,12 @@ Lraise_status:
   ld(B,S,HANDLER)
   cmp B,0
   eq Luncaught
+  // The interpreter still needs the frames below its record. A signal could
+  // overwrite them below sp.
+  ld(C,B,8)
+  addr(D,Linterp_caught)
+  cmp C,D
+  eq Linterp_caught
   mov SP,B
   take(B,C)
   st(B,S,HANDLER)

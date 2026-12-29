@@ -9,7 +9,7 @@
 // Lunfuse undoes this when the class gets another parent.
 //
 // FNDESC_FUSED counts constructions in the original descriptor (-1 after an
-// attempt) and has the original in a fused one.
+// attempt that failed, 0 again after another) and has the original in a fused one.
 
 // The end of the area below HEAP_START is scratch memory. The state of one
 // function comes first.
@@ -46,6 +46,7 @@
 #define FU_PRIVATE_END   472      // size of the private record
 #define FU_RECHECK       480      // the jump behind the body of the parent if it did, or 0
 #define FU_CUT           488      // first source unit after super(...)
+#define FU_PUSHED        496      // the constructor has made its own context
 #define FU_CONSTS        576
 #define FU_CHANGES       568      // code before super(...) could change the parent
 #define FU_MAPS          0x2000
@@ -63,6 +64,13 @@
 #define FUSE_GUARD_TEST  8        // JmpIfFalse in the code of Lfuse_guard
 #define FUSE_GUARD_CALL  (FUSE_GUARD_TEST+2+JMPIF_SIZE)
 #define FUSE_GUARD_BYTES (FUSE_GUARD_CALL+10)
+
+// Classes from the same code can be fused while this much of the area is free.
+#ifdef __aarch64__
+#define FUSE_REPEAT_ROOM (NAME_AREA_BYTES/4*3)
+#else
+#define FUSE_REPEAT_ROOM (FUSE_BYTES/4*3)
+#endif
 
 #define FUSE_OWN         0
 #define FUSE_BODY        1
@@ -296,8 +304,6 @@ Lfuse:
   keep(K,K)
   mov P,A
   ld(D,P,8)
-  imm(A,-1)
-  st(A,D,FNDESC_FUSED)
   ld(E,D,FLAGS)
   imm32 A,FUSE_REFUSE+METHOD
   mask(A,E)
@@ -366,6 +372,7 @@ Lfuse:
   st(A,R,FU_TARGET)
   st(A,R,FU_PRIVATE)
   st(A,R,FU_CUT)
+  st(A,R,FU_PUSHED)
   st(A,R,FU_CHANGES)
   st(A,R,FU_RECHECK)
   st(A,R,FU_REGISTERS)
@@ -424,6 +431,20 @@ Lfuse:
   ne Lfuse_fail
 4:
   invoke(Lfuse_install)
+  // Other classes from the same code can follow, unless there are many.
+  ld(D,P,8)
+  ld(D,D,FNDESC_FUSED)
+  imm(A,-1)
+  fuse_cursor E
+  ld(E,E,0)
+  ld(F,S,HEAP_START)
+  minus(F,E)
+  imm(E,FUSE_REPEAT_ROOM)
+  cmp F,E
+  lo 5f
+  imm(A,0)
+5:
+  st(A,D,FNDESC_FUSED)
   imm(A,1)
   jump Lfuse_done
 // A function that cannot be copied. Nothing refers to the output yet.
@@ -432,7 +453,11 @@ Lfuse_fail:
   minus(R,FUSE_SCRATCH)
   ld(A,R,FU_SP)
   mov SP,A
+  ld(P,R,FU_SELF)
 Lfuse_no:
+  ld(D,P,8)
+  imm(A,-1)
+  st(A,D,FNDESC_FUSED)
   imm(A,0)
 Lfuse_done:
   take(K,T)
@@ -1199,11 +1224,14 @@ Lfuse_function:
   imm(D,0)
   st(D,R,FU_CLOSURE)
   mov P,A
-  // Only the closure's own context is at hand.
+  // Only the closure's own context is at hand, unless the constructor has
+  // already put another one in front of it.
   ld(D,R,FU_SELF)
   ld(D,D,32)
   ld(E,A,32)
   xorq(D,E)
+  ld(E,R,FU_PUSHED)
+  bits(D,E)
   ld(P,A,8)
   jz(D,11f)
   st(A,R,FU_CLOSURE)
@@ -1295,6 +1323,9 @@ Lfuse_next:
   jnz(B,2f)
   invoke(Lfuse_own)
   jz(A,Lfuse_next)
+  cmp A,OP_PushContext
+  ne 3f
+  st(A,R,FU_PUSHED)
   jump 3f
 2:
   mov C,G
@@ -2477,7 +2508,11 @@ Lunfuse:
   ld(A,B,FUSE_LIST)
   st(A,R,INSTANCE_LIST)
   ld(B,B,FUSE_CHILDREN)
-  // Machine code depends on the prototype of the instances.
+  // Machine code depends on the class for its fused body and on the prototype
+  // of the instances.
+  keep(B,B)
+  invalidate_prototype R
+  take(B,F)
   addr(C,Lproto_key)
   ld(D,R,OBJ_HEAD)
 1:

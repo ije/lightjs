@@ -80,21 +80,10 @@ Linterp_call_deep:
   b.NE Linterp_call_fits
   ldr x1,[K,FRAME_RETURN]
   cbz x1,Linterp_call_fits
-  ldr x1,[K,FRAME_CONSTS]
-  ldr x1,[x1,CODE_HDR_DESC]
-  ldr x1,[x1,FLAGS]
-  tst x1,RETURNS_CALL
-  b.EQ Linterp_call_fits
-1:
-  ldrh w1,[x9]
-  cmp w1,OP_Jmp
-  b.NE 2f
-  ldursw x1,[x9,2]
-  add x9,x9,x1,lsl 1
-  add x9,x9,6
-  b 1b
-2:
-  cmp w1,OP_Return
+  mov x1,x9
+  ldr x2,[K,FRAME_CONSTS]
+  ldr x2,[x2,CODE_HDR_DESC]
+  bl Linterp_only_return
   b.NE Linterp_call_fits
   // Code of a direct eval has the callee of its caller.
   ldr x12,[x11,FRAME_CALLEE]
@@ -104,6 +93,49 @@ Linterp_call_deep:
   b.NE Linterp_call_fits
   ldr x10,[x11,FRAME_ARGC]
   b Linterp_tail_call
+// Test if a call can replace the frame of its function. A handler needs the
+// frame, even if only a Return follows the call.
+// In: x1 = instruction after the call, x2 = descriptor of its function
+// Out: EQ if the function has tail calls, only a Return follows and no
+//     handler covers the call
+// Clobbers: x1, x2, x16, x17
+// Preserves: all others
+Linterp_only_return:
+  ldr x16,[x2,FLAGS]
+  eor x16,x16,RETURNS_CALL
+  tst x16,RETURNS_CALL
+  b.NE 5f
+  ldr x2,[x2,FNDESC_CONSTS]
+  ldp x16,x2,[x2,CODE_HDR_CODE]
+  sub x16,x1,x16
+1:
+  ldrh w17,[x1]
+  cmp w17,OP_Jmp
+  b.NE 2f
+  ldursw x17,[x1,2]
+  add x1,x1,x17,lsl 1
+  add x1,x1,6
+  b 1b
+2:
+  cmp w17,OP_Return
+  b.NE 5f
+  // x16 = offset of the call, x2 = its handlers
+  cbz x2,5f
+3:
+  ldp w1,w17,[x2,RANGE_START]
+  cmn w1,1
+  b.EQ 5f
+  cmp w16,w1
+  b.LS 4f
+  cmp w16,w17
+  b.HI 4f
+  cmp sp,0
+  ret
+4:
+  add x2,x2,RANGE_SIZE
+  b 3b
+5:
+  ret
 // Optimized code is too deep in the stack to start.
 // In: PC = offset of its first instruction, x16 = valid word, ACC
 Linterp_deep:
@@ -131,9 +163,12 @@ Linterp_call_adjust:
   ldr x0,[S,ROOT_ENV+RECEIVER]
   str x0,[x11,FRAME_THIS]
 3:
-  // Missing arguments are undefined.
+  // Missing arguments are undefined. They can lie below the caller's frame,
+  // but not below the new one.
   cmp x10,x16
   b.HS 2f
+  sub x0,x11,x17
+  mov sp,x0
   sub x0,x11,x10,lsl 3
 1:
   str JS_TAG,[x0,-8]!
@@ -224,7 +259,7 @@ Linterp_osr:
 1:
   // A later whole-function baseline shares this countdown. Keep a
   // rejected loop out of its tier-up path until feedback changes.
-  mov w10,0x7fffffff
+  mov w10,LOOP_REFUSED
 2:
   str w10,[x12,4]
   interp_next
@@ -333,23 +368,34 @@ Linterp_opt_tier:
 21:
   br x0
 3:
-  mov w10,0x7fffffff
+  mov w10,LOOP_REFUSED
   str w10,[x12]
-  ldr x9,[x15]
-  cbnz x9,4f
-  // A loop reached from a whole-function entry may have no OSR code.
-  // Give the interpreter a baseline entry for the next back edge.
   ldr x0,[K,FRAME_CONSTS]
   ldr x0,[x0,CODE_HDR_DESC]
+  add x9,x0,FNDESC_JIT
+  cmp x15,x9
+  b.EQ 4f
+  // The baseline has counted the back edges of this loop. Replace it by code
+  // that does not, here and for the next call of the function.
   str x15,[sp,-16]!
   mov x1,PC
   mov x2,x15
   bl Ljit_compile
   ldr x15,[sp],16
-  cbz x0,Linterp_dispatch
+  cbz x0,4f
   str x0,[x15]
+  ldr x9,[K,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
+  ldr x10,[x9,FNDESC_JIT]
+  cbz x10,31f
+  str xzr,[x9,FNDESC_JIT]
+  mov w10,1
+  str w10,[x9,FNDESC_COUNTER]
+31:
   br x0
 4:
+  ldr x9,[x15]
+  cbz x9,Linterp_dispatch
   br x9
 Linterp_dispatch:
   interp_next

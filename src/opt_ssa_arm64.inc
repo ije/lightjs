@@ -142,6 +142,10 @@ Lopt_frame_live:
 // failing instruction separate from the place where execution resumes.
 // Reuse OPT_RESTART until the builder clears it (e.g. after a store).
 // A completed call needs a new snapshot at its continuation.
+// In:  BCP, STA, w24 = state of the function being built
+// Out: x0 = OPT_SNAPSHOT = OPT_RESTART
+// Clobbers: x1-x7 and flags, but only when there is no snapshot to share
+// Preserves: all others
 Lopt_checkpoint:
   ldr x0,[CTX,OPT_DEFER]
   cbnz x0,Lopt_checkpoint_deferred
@@ -185,6 +189,8 @@ Lopt_checkpoint:
   ldr x2,[x8,8]
   ldrh w5,[x2]
   cmp w5,OP_GetNamed
+  mov w4,OP_SetNamed
+  ccmp w5,w4,4,NE
   b.NE 27f
   ldr x4,[x8,24]
   add x11,x11,x4
@@ -235,6 +241,12 @@ Lopt_checkpoint:
   ldur x0,[x8,-16]
 1:
   bl Lopt_frame_live
+  // A class can get other code before an exit reads its descriptor.
+  ldr x4,[x0,FLAGS]
+  tst x4,IS_CLASS
+  ldr x4,[x0,FNDESC_CONSTS]
+  csel x4,x4,xzr,NE
+  str x4,[x3,-8]!
   ldr x2,[sp,16]
   ldp x0,x1,[sp],32
   // Bit 0 of the resume position marks a frame entered through f.call.
@@ -247,12 +259,14 @@ Lopt_checkpoint:
   stp w4,w7,[x2,SNAP_ENTRIES]
   add x1,x1,1
   // The object of a New is not an input that is live in the caller, and
-  // f.call has another receiver and callee. So has the read of a getter.
+  // f.call has another receiver and callee. So has an accessor.
   ldr x4,[x8,8]
   opt_forwarded x4,7
   b.EQ 25f
   ldrh w4,[x4]
   cmp w4,OP_GetNamed
+  mov w6,OP_SetNamed
+  ccmp w4,w6,4,NE
   mov w6,OP_SuperForward
   ccmp w4,w6,4,NE
   b.EQ 25f
@@ -401,13 +415,14 @@ Lopt_snapshot_slots:
   add x0,x0,2
   ldr x1,[CTX,OPT_DEPTH]
   cbz x1,0f
-  // Reserve the register maps, a marker, this, callee and PC per frame, and one acc.
+  // Reserve the register maps, one acc and a marker, this, callee, constants
+  // and PC per frame.
   add x0,x0,1
   ldr x2,[CTX,OPT_FRAME]
   ldr x3,[CTX,OPT_NREGS]
 11:
   add x0,x0,x3
-  add x0,x0,4
+  add x0,x0,5
   ldr x3,[x2,24]
   add x2,x2,32
   subs x1,x1,1
@@ -545,10 +560,12 @@ Lopt_build:
 Lopt_rebuild:
   str xzr,[CTX,OPT_LIVE]
   str xzr,[CTX,OPT_DEFER]
+  str xzr,[CTX,OPT_BIGINTS]
   str xzr,[CTX,OPT_GETTER]
   str xzr,[CTX,OPT_ACCESS]
   str xzr,[CTX,OPT_HANDLED]
   str xzr,[CTX,OPT_HAS]
+  str xzr,[CTX,OPT_AT]
   ldr J,[CTX,JIT_OUT]
   str xzr,[CTX,OPT_NESTED]
   str xzr,[CTX,OPT_WRITTEN]
@@ -569,7 +586,7 @@ Lopt_rebuild:
   cbnz x9,6f
   ldr x9,[CTX,JIT_LOOPS]
   cbz x9,6f
-  mov x0,48
+  mov x0,LOOP_BYTES
   bl Ljit_alloc
   // Start with the first of several loops. None may contain another.
   ldr x10,[x9,JIT_MARK_NEXT]
@@ -728,6 +745,16 @@ Lopt_rebuild:
   cbz x1,72f
   b 79f
 78:
+  cmp w0,OP_SetNamed
+  b.NE 781f
+  sub x0,x10,2
+  ldr x1,[CTX,OPT_DESC]
+  bl Lopt_setter_at
+  mov x1,x0
+  mov w0,OP_SetNamed
+  cbz x1,72f
+  b 79f
+781:
   cmp w0,OP_Call
   mov w1,OP_GetNamedMega
   ccmp w0,w1,4,NE
@@ -738,6 +765,8 @@ Lopt_rebuild:
 70:
   mov w1,OP_StaContext
   cmp w0,OP_New
+  ccmp w0,w1,4,NE
+  mov w1,OP_StaCell
   ccmp w0,w1,4,NE
   b.NE 71f
   mov w14,1
@@ -824,7 +853,7 @@ Lopt_rebuild:
 12:
   cbz x10,13f
   str x0,[sp,-16]!
-  mov x0,48
+  mov x0,LOOP_BYTES
   bl Ljit_alloc
   ldr x1,[x10,JIT_MARK_POS]
   ldr x2,[x10,JIT_MARK_END]
@@ -839,6 +868,7 @@ Lopt_rebuild:
   ldr x0,[sp],16
 13:
   bl Ljit_assigned
+  bl Lopt_assigned_step
   ldr x1,[CTX,OPT_COUNT]
 1:
   opt_node x2,x1

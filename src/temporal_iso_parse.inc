@@ -461,7 +461,12 @@ Liso_annotations:
   ne Lthrow_temporal_range
   bits(G,8)
   cmp F,TmZoned
-  eq 4f
+  ne 5f
+  ld(C,R,144)
+  cmp C,2
+  ne 4f
+  // Only the syntax of an unused zone counts.
+5:
   byte(c,D,0)
   cmp C,43
   eq 1f
@@ -600,7 +605,14 @@ Liso_annotations:
   mov A,B
   minus(A,D)
   cmp A,64
-  hi Lthrow_temporal_range
+  ls 1f
+  // The start of a long name tells that an unused calendar is not the ISO one.
+  jz(H,Lthrow_temporal_range)
+  ld(C,R,144)
+  cmp C,1
+  ne Lthrow_temporal_range
+  imm(A,64)
+1:
   keep(B,G)
   keep(F,H)
   keep(D,A)
@@ -627,7 +639,20 @@ Liso_annotations:
   ld(H,SP,8)
   cmp H,0
   eq 3f
+  ld(C,R,144)
+  cmp C,1
+  ne 1f
+  // The same for an unused calendar. Keep whether it is the ISO one.
+  keep(A,A)
+  untag A
+  addr(B,Liso_calendar)
+  system(strcasecmp)
+  cmp A,0
+  take(A,B)
+  ne 2f
+1:
   invoke(Ltemporal_calendar)
+2:
   st(A,R,TEMPORAL_CAL)
   jump 4f
 3:

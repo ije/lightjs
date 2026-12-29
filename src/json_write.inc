@@ -38,6 +38,10 @@
 // Compare each value with all open objects up to this depth, then use a table.
 #define JSON_NEAR 32
 #define JSON_BUCKETS 256
+// Each item takes two bytes at least.
+#define JSON_MAX_ITEMS (SCRIPT_BYTES/2)
+// The heap has room for so many elements outside the dense part of an array.
+#define JSON_MAX_SPARSE (SCRIPT_BYTES/PROP_SIZE)
 #define JSON_GENERIC 0
 #define JSON_ARRAY 1
 #define JSON_KEYED 2   // no toJSON, but the keys need the general order
@@ -202,6 +206,9 @@ Ljson_indent:
   movdqu xmm0,[J+JS_GAP_TEXT]
   movdqu xmm1,[J+JS_GAP_TEXT+16]
 #endif
+  byte(a,J,JS_GAP_TEXT)
+  cmp A,SURROGATE_LEAD
+  eq 4f
 2:
   cmp B,0
   eq 3f
@@ -216,16 +223,35 @@ Ljson_indent:
   jump 2b
 3:
   leave
+4:
+  // The surrogates at the ends of two copies can form a pair.
+  mov H,B
+  mov F,R
+  mov R,P
+5:
+  jz(H,3b)
+  mov T,J
+  plus(T,JS_GAP_TEXT+1)
+  surrogate_tail T
+  mov D,P
+  mov C,K
+  plus(C,JS_SLACK)
+  invoke(Lencode_utf8)
+  mov P,D
+  mov C,F
+  minus(C,3)
+6:
+  jz(C,7f)
+  byte(a,T,0)
+  put(a,P,0)
+  plus(T,1)
+  plus(P,1)
+  minus(C,1)
+  jump 6b
+7:
+  minus(H,1)
+  jump 5b
 
-// Control characters, both escaped characters and the first bytes of NUL
-// and surrogates.
-.p2align 4
-Ljson_special:
-  .fill 16,1,0x1f
-  .fill 16,1,34
-  .fill 16,1,92
-  .fill 16,1,0xc0
-  .fill 16,1,0xed
 Ljson_hex: .ascii "0123456789abcdef"
 Ljson_spaces: .asciz "          "
 .p2align 2
@@ -248,53 +274,16 @@ Ljson_quote:
   jump 1b
 Ljson_quote_blocks:
   addr(H,Ljson_special)
-#ifdef __aarch64__
-  ldp q2,q3,[H]
-  ldp q4,q5,[H,32]
-  ldr q6,[H,64]
-#endif
+  json_block_load H
 1:
   // Copy 16 bytes and step over those that need no escape.
   cmp P,K
   hi 8f
   mov F,R
   mask(F,4095)
-  cmp F,4080
+  cmp F,4096-JSON_BLOCK
   hi 12f
-#ifdef __aarch64__
-  ldr q0,[R]
-  str q0,[P]
-  cmhs v1.16b,v2.16b,v0.16b
-  cmeq v7.16b,v0.16b,v3.16b
-  orr v1.16b,v1.16b,v7.16b
-  cmeq v7.16b,v0.16b,v4.16b
-  orr v1.16b,v1.16b,v7.16b
-  cmeq v7.16b,v0.16b,v5.16b
-  orr v1.16b,v1.16b,v7.16b
-  cmeq v7.16b,v0.16b,v6.16b
-  orr v1.16b,v1.16b,v7.16b
-  shrn v1.8b,v1.8h,4
-  fmov F,d1
-  cbz F,11f
-  rbit F,F
-  clz F,F
-  lsr F,F,2
-#else
-  movdqu xmm0,[R]
-  movdqu [P],xmm0
-  movdqa xmm1,[H]
-  pminub xmm1,xmm0
-  pcmpeqb xmm1,xmm0
-  .irp at,16,32,48,64
-    movdqa xmm2,[H+\at]
-    pcmpeqb xmm2,xmm0
-    por xmm1,xmm2
-  .endr
-  pmovmskb F,xmm1
-  test F,F
-  jz 11f
-  bsf F,F
-#endif
+  json_block R,P,F,H,11f
   plus(R,F)
   plus(P,F)
   jump 12f
@@ -554,6 +543,7 @@ Ljson_convert:
   ld(B,R,0)
   imm(C,At)
   invoke(Lbinary)
+Ljson_got:
   imm(B,ArrTag)
   cmp A,B
   hs Ljson_to
@@ -636,6 +626,10 @@ Ljson_to:
   mov B,A
   untag B
   ld(B,B,8)
+  cmp B,FnPrototype
+  eq Lreturn_undefined
+  cmp B,HostDDA
+  eq Lreturn_undefined
   cmp B,StringProto
   ne 6f
   imm(B,0)
@@ -687,9 +681,13 @@ Ljson_plain:
   plus(G,24)
   jump 5f
 1:
+  object_slots E,C,1f
+  jump Ljson_not_plain
+1:
   ld(B,C,OBJ_KIND)
   mov E,B
   shrq(E,48)
+  fold_attributes E
   compare_shape E
   ne 3f
   mov D,B
@@ -768,14 +766,22 @@ Ljson_not_plain:
 Ljson_learn_shape:
   entry
   mov R,D
-  invoke(Lfield_rows)
+  invoke(Ljson_rows)
   imm(H,0)
   jz(D,Ljson_learn_failed)
 1:
   ld(F,E,0)
   byte(t,F,0)
   cmp T,116
+  lo 2f
+  eq 3f
+  cmp T,ATTR_NAME
   ne 2f
+  ld(F,F,ATTR_BASE)
+  byte(t,F,0)
+  cmp T,116
+  ne 2f
+3:
   byte(t,F,1)
   cmp T,111
   ne 2f
@@ -803,6 +809,48 @@ Ljson_learn_shape:
 Ljson_learn_failed:
   imm(B,JSON_GENERIC)
   leave
+
+// Lfield_rows also for a layout with attributes, without F.
+Ljson_rows:
+  ld(D,C,OBJ_KIND)
+  if_attributes D,E,1f
+  jump Lfield_rows
+1:
+  mov E,D
+  untag E
+  ld(D,E,0)
+#ifdef __aarch64__
+  shape_keys E,D
+#endif
+  plus(E,8)
+  plus(D,E)
+  imm(G,8)
+  ret
+
+// Read a property with a getter, then go on like Ljson_convert.
+// In: A = raw key, B = tagged object with attributes
+Ljson_get:
+  entry
+  imm(C,StrTag)
+  bits(C,A)
+  keep(B,C)
+  mov R,B
+  mov C,B
+  untag C
+  mov B,A
+  invoke(Lattr_any)
+  ld(A,D,0)
+  imm(B,Tag)
+  cmp A,B
+  eq 1f
+  keep(A,R)
+  mov B,SP
+  imm(A,0)
+  invoke(Ldispatch)
+  plus(SP,16)
+1:
+  mov R,SP
+  jump Ljson_got
 
 // Accept an ordinary prototype with no own toJSON.
 Ljson_learn_proto:
@@ -1057,7 +1105,7 @@ Ljson_open:
   jump 7f
 4:
   st(B,R,ITEM_KIND)
-  invoke(Lfield_rows)
+  invoke(Ljson_rows)
   minus(D,E)
   shrq(D,3)
   cmp G,8
@@ -1089,6 +1137,14 @@ Ljson_open:
   json_room_kept C,D
   imm(E,123)
   jz(C,1f)
+  // Fail now instead of after gigabytes of text.
+  imm(E,JSON_MAX_ITEMS)
+  cmp D,E
+  hi Ljson_overflow
+  calendar_const E,(SCRIPT_BYTES+3*JSON_MAX_SPARSE)/5
+  cmp D,E
+  hi Ljson_open_holes
+Ljson_open_array:
   imm(E,91)
 1:
   put(e,P,0)
@@ -1123,7 +1179,14 @@ Ljson_item:
   shlq(A,3)
   plus(E,A)
   ld(E,E,0)
-  if_hidden E,D,wd,Ljson_item
+#ifdef __aarch64__
+  ldrb wd,[E]
+  cmp D,ATTR_NAME
+#else
+  cmp byte ptr [E],ATTR_NAME
+#endif
+  hs Ljson_item_record
+Ljson_item_field:
   st(E,R,ITEM_KEY)
   shrq(B,48)
   jnz(B,2f)
@@ -1136,8 +1199,7 @@ Ljson_item:
   jump 4f
 2:
 #ifdef __aarch64__
-  cmp B,SHAPE_KIND
-  eq 21f
+  tbz B,OUTLINE_KIND_BIT-48,21f
   ldr C,[C,OBJ_HEADER]
   sub C,C,OBJ_HEADER
 21:
@@ -1182,16 +1244,24 @@ Ljson_item_generic:
   minus(A,1)
   ld(E,R,ITEM_KEYS)
   json_runtime Ljson_next_key
-#ifdef __aarch64__
-  and D,A,0xffffffffffff
-#endif
-  if_hidden D,D,wd,Ljson_item
+  untag A
+  byte(d,A,0)
+  cmp D,ATTR_NAME
+  lo 1f
+  ne Ljson_item
+  ld(D,A,ATTR_FLAGS)
+  mask(D,ENUMERABLE)
+  jz(D,Ljson_item)
+  ld(A,A,ATTR_BASE)
+  if_hidden A,D,wd,Ljson_item
+1:
   imm(B,StrTag)
   bits(A,B)
   st(A,R,ITEM_KEY)
   mov B,A
   ld(A,R,ITEM_OBJECT)
   json_runtime Ljson_convert
+Ljson_item_converted:
   ld(C,R,ITEM_LIST)
   jnz(C,1f)
   imm(B,Tag)
@@ -1231,6 +1301,23 @@ Ljson_item_ready:
 3:
   invoke(Ljson_write)
   jump Ljson_item
+// The key E of the layout is hidden or has attributes. The setter of an
+// accessor is not enumerable.
+Ljson_item_record:
+  ne Ljson_item
+  ld(D,E,ATTR_FLAGS)
+  mov F,D
+  mask(F,ENUMERABLE)
+  jz(F,Ljson_item)
+  ld(E,E,ATTR_BASE)
+  if_hidden E,F,wf,Ljson_item
+  mask(D,ACCESSOR)
+  jz(D,Ljson_item_field)
+  st(E,R,ITEM_KEY)
+  mov A,E
+  ld(B,R,ITEM_OBJECT)
+  json_runtime Ljson_get
+  jump Ljson_item_converted
 Ljson_close:
   ld(A,J,JS_DEPTH)
   minus(A,1)
@@ -1249,14 +1336,14 @@ Ljson_close:
 1:
   put(e,P,0)
   plus(P,1)
+  ld(A,R,ITEM_OBJECT)
+  ld(D,R,ITEM_CHAIN)
   mov SP,R
   plus(SP,ITEM_SIZE)
   ld(E,J,JS_SEEN)
   jz(E,2f)
   // Nested items are closed, so this one heads its bucket.
-  ld(A,R,ITEM_OBJECT)
   json_bucket F,A,E,G
-  ld(D,R,ITEM_CHAIN)
   st(D,F,0)
   mov D,SP
   cmp E,D
@@ -1266,6 +1353,33 @@ Ljson_close:
   plus(SP,JSON_BUCKETS*8)
 2:
   leave
+// Fail now if the holes of an array of D items alone overflow. A hole takes
+// the five bytes of "null," unless a replacer or a prototype gives it a value.
+Ljson_open_holes:
+  ld(A,J,JS_REPLACER)
+  jnz(A,Ljson_open_array)
+  ld(A,S,INDEXED_PROTO)
+  jnz(A,Ljson_open_array)
+  ld(C,R,ITEM_OBJECT)
+  imm(E,ErrorTag)
+  cmp C,E
+  hs Ljson_open_array
+  untag C
+  ld(E,C,ARR_BACKING)
+  jz(E,Ljson_open_array)
+  untag E
+  ld(E,E,PROTO)
+  untag E
+  mov F,S
+  plus(F,ARRAY_PROTO)
+  cmp E,F
+  ne Ljson_open_array
+  ld(F,C,ARR_LENGTH)
+  minus(D,F)
+  calendar_const E,(SCRIPT_BYTES+3*JSON_MAX_SPARSE)/5
+  cmp D,E
+  ls Ljson_open_array
+  jump Ljson_overflow
 // Index keys come first and toJSON may exist.
 Ljson_open_keyed:
   mov SP,R

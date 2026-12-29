@@ -23,6 +23,13 @@ Lfind_property:
   entry
   invoke(Lfind_own)
   mov R,C
+  jump Lchain_check
+// The same without a look at the receiver.
+// In: B = raw key, C = raw object without it
+Lfind_inherited:
+  entry
+  mov R,C
+  imm(D,0)
 Lchain_check:
   mov E,C
   cmp D,0
@@ -96,6 +103,13 @@ Lchain_proto:
   take(A,B)
   jump Lchain_done
 7:
+  // Caches know a prototype with attributes only by its descriptors.
+  if_attributes F,G,Lchain_expand
+Lchain_ordinary:
+  // The list and the layout do not have the indexes in slots.
+  object_slots D,C,7f
+  jump 8f
+7:
 #ifdef __aarch64__
   // A shared ordinary prototype can serve many receiver layouts. Cache
   // its own lookup separately and still follow the current parent link.
@@ -148,11 +162,15 @@ Lchain_proto:
 #endif
   invoke(Lscan_own)
   jump Lchain_check
+Lchain_expand:
+  invoke(Lshape_expand)
+  jump Lchain_ordinary
 Lchain_done:
   mov C,R
   leave
 
-// Cache only immutable names from bytecode or the decimal table, and symbols.
+// Cache only immutable names from bytecode and symbols. An index can move to
+// the slots of an object.
 .macro cache_member_key miss
 #ifdef __aarch64__
   asr G,B,47
@@ -171,16 +189,88 @@ Lchain_done:
   // Eval code has its own names. A collection ends every cached key.
   ldr G,[S,SITE_KEY]
   cmp B,G
-  eq 976f
-  adr G,Lindex_names
-  sub G,B,G
-  cmp G,SMALL_INDEX_COUNT*4
-  hs \miss
+  ne \miss
 #else
   jump \miss
 #endif
 976:
+  imm(G,Tag)
+  cmp B,G
+  hs 977f
+  byte(g,B,0)
+  minus(G,48)
+  cmp G,9
+  ls \miss
+977:
 .endm
+
+// Note that a cache holds the address of a property until MEMBER_EPOCH changes.
+// Every cache of a descriptor has to do this, or Lforget_property lets the
+// property change without a new epoch.
+// In: D = property
+// Out: nothing
+// Clobbers: flags
+// Preserves: all registers
+Lnote_property:
+  keep(E,F)
+  keep(G,H)
+  property_note E,F,G,1f
+  st(F,E,0)
+1:
+  take(G,H)
+  take(E,F)
+  ret
+
+// End the epoch before a property is deleted or gets other attributes, if a
+// cache can hold it.
+// In: C = raw object, D = property
+// Out: nothing
+// Clobbers: E, F, G, H and flags
+// Preserves: A, B, C, D, T, P, K, J, S, R
+Lforget_property:
+  ld(E,C,NONEXT)
+  mask(E,WATCHED_PROTO+PROTO_CELL)
+  jnz(E,Lforget_any)
+  // Only plain dictionaries are known to be noted by all caches.
+  ld(E,C,OBJ_KIND)
+  jnz(E,Lforget_any)
+  property_note E,F,G,Lforget_any
+  ld(E,E,0)
+  cmp E,F
+  eq Lforget_any
+  // The engine keeps addresses of properties of its own objects.
+  ld(E,S,REALM_ROOT)
+  imm(H,0)
+1:
+  mov F,C
+  minus(F,E)
+  cmp F,COMPACT_SIZE
+  lo Lforget_any
+  st(H,E,READ_OWNER)
+  ld(E,E,REALM_NEXT)
+  jnz(E,1b)
+  ret
+Lforget_any:
+  forget_descriptors E,F
+  ret
+// The same for all properties of an object.
+// In: C = raw object
+// Clobbers: D, E, F, G, H and flags
+// Preserves: A, B, C, T, P, K, J, S, R
+Lforget_properties:
+  ld(D,C,OBJ_HEAD)
+  jz(D,2f)
+1:
+  property_note E,F,G,Lforget_any
+  ld(E,E,0)
+  cmp E,F
+  eq Lforget_any
+  ld(D,D,PROP_NEXT)
+  jnz(D,1b)
+  ld(D,C,OBJ_HEAD)
+  jump Lforget_property
+2:
+  ret
 
 #ifdef __aarch64__
 // Remember where a lookup found a property.
@@ -228,6 +318,7 @@ Lcache_lookup:
   eq 8f
   ldp G,H,[C,OBJ_KIND]
   lsr T,G,48
+  fold_attributes T
   compare_shape T
   eq 4f
   cmp T,SHAPE_KIND+1
@@ -290,6 +381,9 @@ Lcache_lookup:
   stp H,x9,[T,16]
   stp D,x10,[T,32]
   str x11,[T,48]
+  keep(R,x30)
+  bl Lnote_property
+  take(R,x30)
   cmp S,S
   ret
 8:
@@ -323,6 +417,7 @@ Llookup_receiver:
   minus(F,S)
   cmp F,SCRIPT_SIZE
   hs Llookup_normal
+  if_attributes G,F,Lattr_lookup
   shrq(G,48)
   compare_shape G
   ne Llookup_normal

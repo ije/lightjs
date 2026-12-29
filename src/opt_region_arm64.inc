@@ -48,6 +48,11 @@
   cmp w28,OP_SetNamedOutline
   mov w0,OP_SetNamedOwn
   csel w28,w0,w28,EQ
+  // The cell of a loop variable is part of the operand, see CONTEXT_CELL.
+  sub w0,w28,OP_LdaCell
+  cmp w0,OP_StaCell-OP_LdaCell
+  sub w0,w28,OP_LdaCell-OP_LdaContext
+  csel w28,w0,w28,LS
   // A comparison with true, false, null or undefined is never numeric.
   // Without feedback the bytecode does not say so.
   sub w0,w28,OP_TestEq
@@ -94,8 +99,9 @@ Lopt_plain_op:
   cbz x9,8f
   cmp BCP,x9
   b.NE 71f
+  // An arm that does not return needs a join.
   ldr x9,[CTX,OPT_SHORT]
-  cbz x9,Lopt_fail
+  cbz x9,Lopt_mutate
 71:
   cmp w28,OP_Jmp
   b.EQ Lopt_jump
@@ -132,8 +138,17 @@ Lopt_plain_op:
   cmp w28,OP_Return
   b.NE Lopt_fail
 9:
+  ldr x9,[CTX,OPT_RECORD]
+  ldr x10,[CTX,OPT_BRANCH]
+  orr x9,x9,x10
+  cbnz x9,90f
+  bl Lopt_takes_bigint
+  b.EQ Lopt_bigint_operator
+90:
   cmp w28,OP_GetNamed
   b.EQ Lopt_predict
+  cmp w28,OP_SetNamed
+  b.EQ Lopt_dict_store
   sub w0,w28,OP_JmpIfTrue
   cmp w0,1
   b.LS Lopt_cond
@@ -288,18 +303,28 @@ Lopt_plain_op:
   cbz w4,Lopt_unknown_arm
 806:
   bl Lopt_deferred_access
+  bl Lopt_text_operand
+  b.EQ Lopt_untrained_arm
   cmp w28,OP_GetNamed
   b.NE 807f
   bl Lopt_accessor
   cbz x0,Lopt_untrained_arm
   b 801f
 807:
+  cmp w28,OP_SetNamed
+  b.NE 808f
+  bl Lopt_setter
+  cbnz x0,801f
+808:
   cmp w28,OP_Return
   b.EQ Lopt_arm_return
   cmp w28,OP_SetNamedPoly
   b.EQ 801f
   cmp w28,OP_SetNamedAdd
   b.EQ 801f
+  sub w0,w28,OP_JmpIfPresent
+  cmp w0,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS 801f
   cmp w28,OP_New
   b.EQ 801f
   sub w0,w28,OP_GetNamedArray
@@ -323,6 +348,9 @@ Lopt_plain_op:
   str x0,[CTX,JIT_DPOS]
   b Lopt_call
 804:
+  sub w0,w28,OP_IterOpen
+  cmp w0,OP_IterClose-OP_IterOpen
+  b.LS 801f
   cmp w28,OP_IsNumber
   b.EQ 801f
   cmp w28,OP_IsType
@@ -350,8 +378,15 @@ Lopt_plain_op:
   b.EQ 801f
   cmp w28,OP_SetNamedOwn
   b.EQ 801f
-  sub w0,w28,OP_TestEqAny
-  cmp w0,OP_TestSneAny-OP_TestEqAny
+  // Operators that have seen other values than numbers.
+  sub w0,w28,OP_AddAny
+  cmp w0,OP_TestSneAny-OP_AddAny
+  b.LS 801f
+  sub w0,w28,OP_BitOrAny
+  cmp w0,OP_ShrAny-OP_BitOrAny
+  b.LS 801f
+  sub w0,w28,OP_Concat
+  cmp w0,OP_Append-OP_Concat
   b.LS 801f
   cmp w28,OP_ToNumeric
   b.LS 801f
@@ -364,6 +399,8 @@ Lopt_plain_op:
   cmp w28,OP_TDZ
   b.EQ 801f
   cmp w28,OP_Debug
+  b.EQ 801f
+  cmp w28,OP_EvalVar
   b.EQ 801f
   cmp w28,OP_SuperBase
   mov w0,OP_CheckThis
@@ -386,6 +423,8 @@ Lopt_plain_op:
   cmp w28,OP_LocalClosure
   b.NE Lopt_unknown_arm
 801:
+  bl Lopt_takes_bigint
+  b.EQ Lopt_bigint_operator
   ldr x9,[CTX,OPT_DEPTH]
   cbnz x9,Lopt_test_equality
   ldr x9,[CTX,JIT_CODE]
@@ -403,6 +442,8 @@ Lopt_plain_op:
   cbnz x0,Lopt_test_equality
   b Lopt_mutate
 7:
+  cmp w28,OP_JmpIfNullish
+  b.EQ Lopt_nullish
   // An object comparison may have replaced a numeric test.
   sub w1,w28,OP_TestEqAny
   cmp w1,1
@@ -417,6 +458,8 @@ Lopt_plain_op:
 70:
   cmp w28,OP_GetKeyed
   b.NE 71f
+  bl Lopt_reads_text
+  b.EQ Lopt_text_index
   // Retry an indexed read if its result feeds a string append.
   ldrh w0,[BCP,2+2]
   cmp w0,OP_Binary
@@ -426,10 +469,20 @@ Lopt_plain_op:
   b.NE Lopt_invoke
   b Lopt_text_index
 71:
+  cmp w28,OP_Call
+  b.NE 711f
+  bl Lopt_calls_at
+  b.EQ Lopt_call
+711:
   cmp w28,OP_SetKeyed
   ldr x0,[CTX,OPT_LOOP]
   ccmp x0,0,0,EQ
   b.EQ Lopt_invoke
+  cmp w28,OP_SetKeyed
+  b.NE 72f
+  bl Lopt_writes_object
+  b.EQ Lopt_invoke
+72:
   ssa_keyed_store w28,Lopt_append
   sub w1,w28,OP_GetTyped
   cmp w1,5
@@ -525,14 +578,18 @@ Lopt_test_equality:
   sub w1,w28,OP_Concat
   cmp w1,OP_Append-OP_Concat
   b.LS Lopt_concat
-  cmp w28,OP_JmpIfFalse
-  b.EQ Lopt_cond
-  cmp w28,OP_JmpIfTrue
-  b.EQ Lopt_cond
+  sub w1,w28,OP_JmpIfTrue
+  cmp w1,OP_JmpIfFalse-OP_JmpIfTrue
+  b.LS Lopt_cond
+  sub w1,w28,OP_JmpIfPresent
+  cmp w1,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS Lopt_nullish
   cmp w28,OP_Not
   b.EQ Lopt_not
   cmp w28,OP_Debug
   b.EQ Lopt_debug
+  cmp w28,OP_EvalVar
+  b.EQ Lopt_eval_var
   cmp w28,OP_TDZ
   b.NE Lssa_dispatch
   cbz x24,Lopt_fail

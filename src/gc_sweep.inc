@@ -195,6 +195,133 @@ Lpool_chunk:
   st(J,S,POOL_FREE)
   leave
 
+// Sweep the rest of the pool and keep all free runs. Those from GC_RELEASE go to POOL_COLD.
+// Clobbers: all but S and R
+Lpool_gather:
+  entry
+1:
+  ld(A,S,POOL_SWEEP)
+  jz(A,Lreturn_value)
+  ld(A,S,POOL_FREE)
+  keep(A,A)
+  invoke(Lpool_sweep)
+  take(A,B)
+  imm(G,GC_RELEASE)
+  invoke(Lpool_shelve)
+  jump 1b
+
+// Move the long free runs to POOL_COLD, where cells from GC_CHUNK look for one.
+// In: A = other free runs, G = shortest run to move
+// Out: POOL_FREE = the runs of A and the shorter ones of POOL_FREE
+// Clobbers: A, B, D, K, J
+// Preserves: C, E, F, G, H, T, P, S, R
+Lpool_shelve:
+  ld(K,S,POOL_FREE)
+1:
+  jz(K,4f)
+  ld(J,K,0)
+  ld(D,K,8)
+  minus(D,K)
+  cmp D,G
+  hs 2f
+  st(A,K,0)
+  mov A,K
+  jump 3f
+2:
+  ld(B,S,POOL_COLD)
+  st(B,K,0)
+  // The third word tells that this run can have pages.
+  imm(B,0)
+  st(B,K,16)
+  st(K,S,POOL_COLD)
+3:
+  mov K,J
+  jump 1b
+4:
+  st(A,S,POOL_FREE)
+  ret
+
+// Set free runs aside for the handler of the next RangeError while cells use the
+// end of the pool, which is the reserve of the first one. A script can thus
+// allocate until GC_RECLAIM bytes are left: if it catches the error and drops N
+// bytes, it can allocate N bytes again. Long runs come first. Cells that die one
+// by one between live ones leave short runs, which only fit such cells.
+// In: S = realm after a mark
+// Clobbers: all but S and R
+Lpool_reserve:
+  entry
+  ld(C,S,POOL_FRESH)
+  ld(A,S,POOL_MARK)
+  minus(A,GC_RECLAIM)
+  cmp C,A
+  ls Lreturn_value
+  // The end of the sweep can take the end of the pool back.
+  invoke(Lpool_gather)
+  ld(C,S,POOL_FRESH)
+  ld(A,S,POOL_MARK)
+  minus(A,GC_RECLAIM)
+  cmp C,A
+  ls Lreturn_value
+  // C is what the reserve lacks.
+  minus(C,A)
+  imm(A,POOL_COLD)
+  invoke(Lspare_runs)
+  imm(A,POOL_FREE)
+  invoke(Lspare_runs)
+  leave
+
+// Move free runs to POOL_SPARE.
+// In: A = POOL_FREE or POOL_COLD, C = bytes to move
+// Out: C = bytes still to move
+// Clobbers: A, B, D, E, F
+// Preserves: G, H, T, P, K, J, S, R
+Lspare_runs:
+  // B is the link to run E.
+  mov B,S
+  plus(B,A)
+1:
+  cmp C,32
+  lo 9f
+  ld(E,B,0)
+  jz(E,9f)
+  ld(D,E,8)
+  mov F,D
+  minus(F,E)
+  mov A,C
+  plus(A,GC_RELEASE)
+  cmp F,A
+  hs 3f
+  // Take the whole run.
+  ld(A,E,0)
+  st(A,B,0)
+  ld(A,S,POOL_SPARE)
+  st(A,E,0)
+  st(E,S,POOL_SPARE)
+  cmp F,C
+  hs 2f
+  minus(C,F)
+  jump 1b
+2:
+  imm(C,0)
+  ret
+3:
+  // Take the end of a longer run. The third word of a run without pages is its end.
+  mov A,D
+  minus(A,C)
+  st(A,E,8)
+  ld(C,E,16)
+  cmp C,D
+  ne 4f
+  st(A,E,16)
+4:
+  st(D,A,8)
+  ld(D,S,POOL_SPARE)
+  st(D,A,0)
+  st(A,S,POOL_SPARE)
+  imm(C,0)
+9:
+  ret
+
 #ifdef YOUNG_BYTES
 #include "gc_young_arm64.inc"
 #endif

@@ -10,9 +10,6 @@ Ljit_jump:
   jne Ljit_conditional
 #ifndef LJS_VM_NOOPT
   // Record this loop's fallthrough alongside the branch fixups.
-  lea A,[P+FNDESC_JIT]
-  cmp A,[R+JIT_SLOT]
-  jne Ljit_loop_tick
   mov B,[R+JIT_NEXT]
   cmp B,[R+JIT_END]
   jae Ljit_loop_tick
@@ -54,6 +51,16 @@ Ljit_fused:
     mov A,[K+FRAME_CONSTS]
     mov A,[A+CODE_HDR_DESC]
     cmp qword ptr [A+FNDESC_UNFUSED],0
+  jit_template_end
+  mov word ptr [J],0x840f
+  add J,2
+  jmp Ljit_jump_target
+Ljit_arrays:
+  movsxd B,dword ptr [K+2]
+  lea B,[K+B*2+6]
+  mov [R+JIT_TMP],B
+  jit_template_begin
+    cmp qword ptr [S+ITERATION_CHANGED],0
   jit_template_end
   mov word ptr [J],0x840f
   add J,2

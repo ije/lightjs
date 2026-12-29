@@ -245,7 +245,11 @@ Ljit_operands:
 // An integer remainder of zero keeps the sign of the dividend.
 Ljit_op_Mod:
   stp x30,x0,[sp,-48]!
+  bl Lopt_cold_spent
+  eor w0,w0,1
+  cbz w0,0f
   bl Ljit_operands
+0:
   cbnz w0,1f
   ldr x30,[sp],48
   b Ljit_generic_binary

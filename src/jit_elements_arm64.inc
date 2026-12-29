@@ -342,8 +342,10 @@ Ljit_getkeyed_cold:
   str x0,[sp,16]
   bl Ljit_allocg
   mov w24,w0
-  ldr x0,[sp,8]
-  ldr x1,[sp,16]
+  ldp x0,x1,[sp,8]
+  bl Ljit_read_enumerated
+  str x0,[sp,24]
+  ldp x0,x1,[sp,8]
   bl Ljit_element
   str J,[sp,32]
   jit_emit b.HS .
@@ -374,9 +376,40 @@ Ljit_getkeyed_cold:
   jit_rrr mov x0,x0
   ldr x0,[sp,40]
   bl Ljit_patch
+  ldr x0,[sp,24]
+  cbz x0,1f
+  bl Ljit_patch
+1:
   bl Ljit_here
   str x0,[sp,24]
   bl Ljit_cold_begin
+  ldp x0,x1,[sp,8]
+  sub w1,w1,64
+  cmp w1,32
+  b.HS 2f
+  // The key can be a name.
+  mov w3,w1
+  mov w1,17
+  mov w2,0
+  jit_rrr mov x0,x0
+  ldr w3,[sp,8]
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  mov w1,30
+  adr x2,Lread_name
+  bl Ljit_imm
+  jit_emit blr x30
+  jit_emit b.NE .+12
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  jit_rrr mov x0,x0
+  bl Ljit_here
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  jit_emit b .
+2:
   bl Ljit_save
   ldrsh x0,[BCP]
   jit_idx x0

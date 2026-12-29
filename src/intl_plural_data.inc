@@ -37,9 +37,36 @@
 .macro plural_languages cardinal,ordinal,range,languages:vararg
   .irp language,\languages
     .asciz "\language"
-    .byte Lplural_\cardinal,Lplural_\ordinal,\range,0
+    .byte Lplural_\cardinal,Lplural_\ordinal,Lplural_range_\range,0
   .endr
 .endm
+// The categories of ranges. A group of digits holds those for one start and all
+// ends in the order of PLURAL_*, with zeros for pairs that a language lacks. The
+// rows up to PLURAL_RANGE_LAST mostly take the category of the end.
+.macro plural_range name,rows:vararg
+  .set Lplural_range_\name,(.-Lintl_plural_ranges)/PLURAL_RANGE_BYTES+1
+  .irp ends,\rows
+    .byte \ends>>20&7,\ends>>16&7,\ends>>12&7,\ends>>8&7,\ends>>4&7,\ends&7
+  .endr
+.endm
+.set PLURAL_RANGE_BYTES,36
+#define PLURAL_RANGE_LAST 9
+Lintl_plural_ranges:
+plural_range cy,0x002345,0x002345,0x002345,0x000045,0x000005,0
+plural_range ar,0x000045,0x001145,0x002045,0x000045,0x000045,0x000045
+plural_range fr,0,0,0x002000,0,0,0
+plural_range ga,0x002345,0,0x000345,0x000045,0x000045,0x000005
+plural_range or,0x002000,0,0,0,0,0
+plural_range be,0x002045,0,0x002045,0,0x002045,0x002045
+plural_range sl,0x004340,0,0x004340,0x004340,0x004340,0
+plural_range cs,0x002045,0,0x000045,0,0x000045,0x002045
+plural_range ro,0x000040,0,0x000040,0,0x004040,0
+.if (.-Lintl_plural_ranges)/PLURAL_RANGE_BYTES-PLURAL_RANGE_LAST
+  .error "PLURAL_RANGE_LAST"
+.endif
+plural_range other,0,0,0,0,0,0
+plural_range ka,0,0,0x200000,0,0,0
+plural_range fa,0x002000,0,0,0,0,0
 .p2align 3
 Lintl_plural_mods: .long 0x7fffffff,10,20,100,1000,100000,1000000
 .p2align 3
@@ -703,78 +730,80 @@ plural_rule kw,3
     plural_is(n,3,81,81)
   .byte PLURAL_END
 Lintl_plural_languages:
-  plural_languages other,other,2,"adp","bam","bm","bo","bod","bur","chi","cmn","dz","dzo","ibo","id","ig","ii"
-  plural_languages other,other,2,"iii","in","ind","ja","jav","jaw","jpn","jv","jw","kde","kea","khm","km","ko"
-  plural_languages other,other,2,"kor","my","mya","nqo","sag","sah","ses","sg","su","sun","th","tha","tib","to"
-  plural_languages other,other,2,"ton","wo","wol","yo","yor","yue","zh","zho"
-  plural_languages af,ordinal_sq,2,"alb","als","sq","sqi"
-  plural_languages ar,other,2,"ar","ara","arb"
-  plural_languages ff,af,2,"arm","hy","hye"
-  plural_languages ar,other,1,"ars"
-  plural_languages am,ordinal_bn,2,"as","asm","ben","bn"
-  plural_languages af,ordinal_az,2,"az","aze","azj"
-  plural_languages be,ordinal_be,2,"be","bel"
-  plural_languages ksh,ordinal_blo,1,"blo"
-  plural_languages sr,other,2,"bos","bs","cnr","hbs","hr","hrv","scc","scr","sh","sr","srp"
-  plural_languages br,other,1,"br","bre"
-  plural_languages ca,ordinal_ca,1,"ca","cat"
-  plural_languages cs,other,2,"ces","cs","cze","sk","slk","slo"
-  plural_languages ksh,other,1,"chv","cv","ksh"
-  plural_languages kw,ordinal_kw,1,"cor","kw"
-  plural_languages cy,ordinal_cy,2,"cy","cym","wel"
-  plural_languages dsb,other,1,"dsb","hsb"
-  plural_languages en,ordinal_en,1,"en","eng"
-  plural_languages es,other,1,"es","spa"
-  plural_languages fil,af,2,"fil","tgl","tl"
-  plural_languages fr,af,2,"fr","fra","fre"
-  plural_languages ga,af,2,"ga","gle"
-  plural_languages gd,ordinal_gd,1,"gd","gla"
-  plural_languages af,ordinal_ka,1,"geo","ka","kat"
-  plural_languages gv,other,1,"glv","gv"
-  plural_languages am,ordinal_mr,1,"gom","kok"
-  plural_languages am,ordinal_gu,2,"gu","guj","hi","hin","prp"
-  plural_languages he,other,1,"he","heb","iw"
-  plural_languages af,ordinal_hu,2,"hu","hun"
-  plural_languages ca,ordinal_it,2,"it","ita"
-  plural_languages ca,ordinal_it,1,"vec"
-  plural_languages af,ordinal_kk,2,"kaz","kk"
-  plural_languages other,af,2,"lao","lo","may","ms","msa","vi","vie","zsm"
-  plural_languages lv,other,2,"lav","lv","lvs","prg"
-  plural_languages en,ordinal_lij,2,"lij"
-  plural_languages lt,other,2,"lit","lt"
-  plural_languages mk,ordinal_mk,1,"mac","mk","mkd"
-  plural_languages af,ordinal_mr,1,"mar","mr"
-  plural_languages mt,other,1,"mlt","mt"
-  plural_languages ro,af,2,"mo","mol","ro","ron","rum"
-  plural_languages se,other,1,"naq","sat","se","sme","smn"
-  plural_languages af,ordinal_ne,2,"ne","nep","npi"
-  plural_languages af,ordinal_or,2,"or","ori","ory"
-  plural_languages pl,other,2,"pl","pol"
-  plural_languages fr,other,2,"por","pt"
-  plural_languages ca,other,1,"pt-PT"
-  plural_languages ru,other,2,"ru","rus"
-  plural_languages en,ordinal_it,2,"sc","src","srd"
-  plural_languages ca,ordinal_lij,2,"scn"
-  plural_languages shi,other,1,"shi"
-  plural_languages sl,other,2,"sl","slv"
-  plural_languages en,ordinal_sv,1,"sv","swe"
-  plural_languages af,ordinal_tk,2,"tk","tuk"
-  plural_languages ru,ordinal_uk,2,"uk","ukr"
-  plural_languages af,other,1,"af","bg","brx","ce","chr","ckb","ee","eo","eu","fo","fur","ha","haw","kl","ku"
-  plural_languages af,other,1,"lb","lg","nb","nn","no","nd","om","os","ps","rm","sn","so","st","syr"
-  plural_languages af,other,1,"tn","vun","wae","xh"
-  plural_languages am,other,2,"am","kn","zu"
-  plural_languages ak,other,1,"ak"
-  plural_languages ak,other,2,"pa"
-  plural_languages ak,other,1,"bho","ln","mg","ti","nso","csw"
-  plural_languages fil,other,1,"ceb"
-  plural_languages da,other,2,"da"
-  plural_languages en,other,2,"de","gl","nl","sw"
-  plural_languages af,other,2,"el","gsw","ky","ml","mn","sd","ta","te","tr","ug","uz"
-  plural_languages am,other,1,"fa","pcm","doi"
-  plural_languages ff,other,1,"ff","kab"
-  plural_languages is,other,2,"is"
-  plural_languages si,other,2,"si"
+  plural_languages other,other,cy,"adp","bam","bm","bo","bod","bur","chi","cmn","dz","dzo","ibo","id","ig","ii"
+  plural_languages other,other,cy,"iii","in","ind","ja","jav","jaw","jpn","jv","jw","kde","kea","khm","km","ko"
+  plural_languages other,other,cy,"kor","my","mya","nqo","sag","sah","ses","sg","su","sun","th","tha","tib","to"
+  plural_languages other,other,cy,"ton","wo","wol","yo","yor","yue","zh","zho"
+  plural_languages af,ordinal_sq,or,"alb","als","sq","sqi"
+  plural_languages ar,other,ar,"ar","ara","arb"
+  plural_languages ff,af,ar,"arm","hy","hye"
+  plural_languages ar,other,other,"ars"
+  plural_languages am,ordinal_bn,fr,"as","asm","ben","bn"
+  plural_languages af,ordinal_az,or,"az","aze","azj"
+  plural_languages be,ordinal_be,be,"be","bel"
+  plural_languages ksh,ordinal_blo,other,"blo"
+  plural_languages sr,other,be,"bos","bs","cnr","hbs","hr","hrv","scc","scr","sh","sr","srp"
+  plural_languages br,other,other,"br","bre"
+  plural_languages ca,ordinal_ca,other,"ca","cat"
+  plural_languages cs,other,cs,"ces","cs","cze","sk","slk","slo"
+  plural_languages ksh,other,other,"chv","cv","ksh"
+  plural_languages kw,ordinal_kw,other,"cor","kw"
+  plural_languages cy,ordinal_cy,cy,"cy","cym","wel"
+  plural_languages dsb,other,other,"dsb","hsb"
+  plural_languages en,ordinal_en,other,"en","eng"
+  plural_languages es,other,other,"es","spa"
+  plural_languages fil,af,cy,"fil","tgl","tl"
+  plural_languages fr,af,fr,"fr","fra","fre"
+  plural_languages ga,af,ga,"ga","gle"
+  plural_languages gd,ordinal_gd,other,"gd","gla"
+  plural_languages af,ordinal_ka,ka,"geo","ka","kat"
+  plural_languages gv,other,other,"glv","gv"
+  plural_languages am,ordinal_mr,other,"gom","kok"
+  plural_languages am,ordinal_gu,fr,"gu","guj","hi","hin","prp"
+  plural_languages he,other,other,"he","heb","iw"
+  plural_languages af,ordinal_hu,ga,"hu","hun"
+  plural_languages ca,ordinal_it,or,"it","ita"
+  plural_languages ca,ordinal_it,other,"vec"
+  plural_languages af,ordinal_kk,or,"kaz","kk"
+  plural_languages other,af,ar,"lao","lo","may","ms","msa","vi","vie","zsm"
+  plural_languages lv,other,cy,"lav","lv","lvs"
+  plural_languages lv,other,ro,"prg"
+  plural_languages en,ordinal_lij,or,"lij"
+  plural_languages lt,other,be,"lit","lt"
+  plural_languages mk,ordinal_mk,other,"mac","mk","mkd"
+  plural_languages af,ordinal_mr,other,"mar","mr"
+  plural_languages mt,other,other,"mlt","mt"
+  plural_languages ro,af,ro,"mo","mol","ro","ron","rum"
+  plural_languages se,other,other,"naq","sat","se","sme","smn"
+  plural_languages af,ordinal_ne,ga,"ne","nep","npi"
+  plural_languages af,ordinal_or,or,"or","ori","ory"
+  plural_languages pl,other,cs,"pl","pol"
+  plural_languages fr,other,fr,"por","pt"
+  plural_languages ca,other,other,"pt-PT"
+  plural_languages ru,other,be,"ru","rus"
+  plural_languages en,ordinal_it,or,"sc","src","srd"
+  plural_languages ca,ordinal_lij,or,"scn"
+  plural_languages shi,other,other,"shi"
+  plural_languages sl,other,sl,"sl","slv"
+  plural_languages en,ordinal_sv,other,"sv","swe"
+  plural_languages af,ordinal_tk,or,"tk","tuk"
+  plural_languages ru,ordinal_uk,be,"uk","ukr"
+  plural_languages af,other,other,"af","bg","brx","ce","chr","ckb","ee","eo","eu","fo","fur","ha","haw","kl","ku"
+  plural_languages af,other,other,"lb","lg","nb","nn","no","nd","om","os","ps","rm","sn","so","st","syr"
+  plural_languages af,other,other,"tn","vun","wae","xh"
+  plural_languages am,other,ar,"am","kn","zu"
+  plural_languages ak,other,fa,"ak"
+  plural_languages ak,other,cy,"pa"
+  plural_languages ak,other,other,"bho","ln","mg","ti","nso","csw"
+  plural_languages fil,other,other,"ceb"
+  plural_languages da,other,cy,"da"
+  plural_languages en,other,cy,"de","gl","nl","sw"
+  plural_languages af,other,cy,"el","gsw","ky","ml","mn","sd","ta","te","tr","ug","uz"
+  plural_languages am,other,fa,"fa"
+  plural_languages am,other,other,"pcm","doi"
+  plural_languages ff,other,other,"ff","kab"
+  plural_languages is,other,cy,"is"
+  plural_languages si,other,ar,"si"
   .byte 0
 .p2align 5
 Lintl_category_names:
@@ -807,7 +836,7 @@ Lintl_category_names:
   .asciz "one,two,many,other"
   .p2align 5
 Lintl_categories: .asciz "pluralCategories"
-Lintl_plural_default: .byte Lplural_en,Lplural_other,1
+Lintl_plural_default: .byte Lplural_en,Lplural_other,Lplural_range_other
 .p2align 3
 Lintl_plural_names: .ascii "other\0\0\0zero\0\0\0\0one\0\0\0\0\0two\0\0\0\0\0few\0\0\0\0\0many\0\0\0\0"
 .p2align 2

@@ -18,7 +18,29 @@ Literation_done_key: .asciz "done"
 Literation_return_key: .asciz "return"
 .p2align 2
 
-// Record layout: cursor, cached next method, source or iterator, kind.
+// Read and write the cursor of a record of kind 0 or 4. Clobbers d0 or xmm0.
+.macro cursor_index index,record
+#ifdef __aarch64__
+  ldr d0,[\record]
+  fcvtzu \index,d0
+#else
+  cvttsd2si \index,qword ptr [\record]
+#endif
+.endm
+
+.macro cursor_move record,index
+#ifdef __aarch64__
+  ucvtf d0,\index
+  str d0,[\record]
+#else
+  cvtsi2sd xmm0,\index
+  movsd qword ptr [\record],xmm0
+#endif
+.endm
+
+// Record layout: cursor, cached next method, source or iterator, kind. The
+// cursor of kinds 0 and 4 is the index of the next element as a JS number, so
+// that the optimizer has a value for it. That of a string is an address.
 // The normal array and string paths do not allocate an iterator object.
 // In: B = record (cursor, next method, source, kind)
 // Out: the record is ready for Literation_next. Kind 0 steps an array, 1 a
@@ -127,9 +149,13 @@ Literation_lookup:
   cmp C,D
   lo Lthrow_iteration
   literal Tag+IteratorSymbol
+  invoke(Literation_recall)
+  jnz(B,1f)
+  literal Tag+IteratorSymbol
   mov B,A
   ld(A,R,16)
   invoke(Llookup_receiver)
+1:
   ld(C,R,24)
   cmp C,5
   ne 4f
@@ -189,12 +215,9 @@ Literation_method:
 Literation_custom:
   invoke(Literation_begin)
   st(A,R,16)
-  mov B,A
+  mov C,A
   addr(A,Literation_next_key)
-  imm(C,StrTag)
-  bits(A,C)
-  imm(C,At)
-  invoke(Lbinary)
+  invoke(Literation_member)
   st(A,R,8)
   imm(A,2)
   st(A,R,24)
@@ -381,7 +404,7 @@ Literation_begin:
   entry
   invoke(Lcallable)
   ne Lthrow_iteration_method
-  invoke(Literation_invoke)
+  invoke(Literation_dispatch)
   invoke(Lis_object)
   lo Lthrow_iterator_type
   leave
@@ -389,11 +412,67 @@ Literation_invoke:
   entry
   invoke(Lcallable)
   ne Lthrow_callback
+  jump 1f
+// The same if the method is callable.
+Literation_dispatch:
+  entry
+1:
   keep(A,B)
   mov B,SP
   imm(A,0)
   invoke(Ldispatch)
   plus(SP,16)
+  leave
+
+// Read a method of an iterator.
+// In: A = raw name, C = iterator
+// Out: A = value; can call a getter
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Literation_member:
+  entry
+  imm(B,StrTag)
+  bits(A,B)
+  mov R,A
+  invoke(Literation_recall)
+  jnz(B,1f)
+  mov A,R
+  mov B,C
+  imm(C,At)
+  invoke(Lbinary)
+1:
+  leave
+
+.macro result_cache reg
+  mov \reg,S
+  plus(\reg,CACHE_PAGE)
+  plus(\reg,RESULT_CACHE-CACHE_PAGE)
+.endm
+
+// Step the record of a for-of loop. Its code calls a next method that is a
+// function, see Lgen_iterator_step.
+// In: B = record from Literation_open
+// Out: B = 1 and the value in A, or B = 0 and in A the function to call, or
+//   false at the end
+// Clobbers: C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Literation_step:
+  entry
+  ld(A,B,24)
+  cmp A,2
+  ne 1f
+  ld(A,B,8)
+  imm(C,FnTag)
+  cmp A,C
+  hs 2f
+1:
+  invoke(Literation_next)
+  jnz(B,3f)
+  tagged A,2
+3:
+  leave
+2:
+  imm(B,0)
   leave
 
 // In: B = record from Literation_open
@@ -416,13 +495,13 @@ Literation_next:
   byte(d,C,TYPED_BAD)
   cmp D,0
   ne Lthrow_detached
-  ld(D,R,0)
+  cursor_index D,R
   ld(E,C,TYPED_COUNT)
   cmp D,E
   hs Literation_done
   mov E,D
   plus(E,1)
-  st(E,R,0)
+  cursor_move R,E
   invoke(Ltyped_load)
   mov A,E
   jump Literation_yield
@@ -431,7 +510,7 @@ Literation_next:
   mov C,B
   untag C
   ld(D,C,0)
-  ld(A,R,0)
+  cursor_index A,R
   cmp A,D
   lo 2f
   array_length D,C,E
@@ -439,12 +518,12 @@ Literation_next:
   hs Literation_done
   mov E,A
   plus(E,1)
-  st(E,R,0)
+  cursor_move R,E
   jump 1f
 2:
   mov E,A
   plus(E,1)
-  st(E,R,0)
+  cursor_move R,E
   ld(C,C,16)
   mov D,A
   shlq(D,3)
@@ -502,14 +581,25 @@ Literation_string:
 Literation_object:
   ld(A,R,8)
   ld(B,R,16)
+  imm(C,FnTag)
+  cmp A,C
+  lo 6f
+  jump Literation_closure
+// Literation_next for a next method that is not a function.
+// In: A = next method, B = record of kind 2
+// Out, Clobbers, Preserves: like Literation_next
+Literation_native:
+  entry
+  mov R,B
+  ld(B,R,16)
+6:
   // Native steps return the value and the done flag in registers.
+  imm(D,ObjTag)
   mov C,B
-  shrq(C,48)
-  imm(D,0xfffd)
-  cmp C,D
-  ne 1f
-  mov C,B
-  untag C
+  xorq(C,D)
+  mov D,C
+  shrq(D,48)
+  jnz(D,1f)
   ld(D,C,8)
   tagged E,CollectionNext
   cmp A,E
@@ -518,6 +608,20 @@ Literation_object:
   cmp D,E
   ne 1f
   invoke(Lcollection_step)
+  jump 5f
+2:
+  tagged E,NativeNext
+  cmp A,E
+  ne 2f
+  addr(E,Lgenerator_name)
+  cmp D,E
+  ne 1f
+  mov A,B
+  imm(C,NativeNext)
+  imm(F,0)
+  invoke(Lgenerator_direct)
+  cmp B,0
+  eq Literation_check
   jump 5f
 2:
   tagged E,NativeRef+ArrayNext
@@ -531,35 +635,91 @@ Literation_object:
 3:
   tagged E,NativeRef+IterNext
   cmp A,E
-  ne 4f
+  ne 1f
   cmp D,IterNext
   ne 1f
   mov A,B
   imm(C,IterNext)
   invoke(Literator_resume)
   jump 5f
-4:
-  tagged E,NativeNext
-  cmp A,E
-  ne 1f
-  addr(E,Lgenerator_name)
-  cmp D,E
-  ne 1f
-  mov A,B
-  imm(C,NativeNext)
-  imm(F,0)
-  invoke(Lgenerator_direct)
-  cmp B,0
-  eq Literation_check
 5:
   tagged C,3
   cmp B,C
-  eq Literation_done
-  jump Literation_yield
+  ne Literation_yield
+  jump Literation_done
 1:
   invoke(Literation_call)
+  jump Literation_check
+Literation_closure:
+  keep(A,B)
+  mov B,SP
+  imm(A,0)
+  invoke(Ldispatch)
+  plus(SP,16)
+  invoke(Lis_object)
+  lo Lthrow_iterator_result
+// Read `done` and `value` of the result object A. Most iterators return one
+// layout, so remember where it has them.
 Literation_check:
   mov R,A
+  imm(B,ObjTag)
+  cmp A,B
+  lo Literation_check_any
+  mov C,A
+  untag C
+  ld(D,C,OBJ_KIND)
+  jz(D,Literation_check_any)
+  result_cache F
+  ld(E,F,RESULT_KIND)
+  cmp D,E
+  ne Literation_learn
+  ld(E,F,RESULT_EPOCH)
+  ld(G,S,MEMBER_EPOCH)
+  cmp E,G
+  ne Literation_learn
+  ld(A,F,RESULT_DONE)
+  plus(A,C)
+  ld(A,A,0)
+  tagged E,2
+  cmp A,E
+  eq 1f
+  invoke(Lis_truthy)
+  jnz(A,Literation_finished)
+1:
+  ld(A,F,RESULT_VALUE)
+  plus(A,C)
+  ld(A,A,0)
+  jump Literation_yield
+// The result C of this realm has layout D. Remember the places of its fields.
+// The collector can free a layout. It changes the epoch.
+Literation_learn:
+  shrq(D,48)
+  cmp D,SHAPE_KIND
+  ne Literation_check_any
+  mov D,C
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  hs Literation_check_any
+  addr(B,Literation_done_key)
+  invoke(Lshape_slot)
+  jz(D,Literation_check_any)
+  minus(D,C)
+  keep(D,D)
+  addr(B,Ldata_key)
+  invoke(Lshape_slot)
+  take(E,F)
+  jz(D,Literation_check_any)
+  minus(D,C)
+  result_cache F
+  st(E,F,RESULT_DONE)
+  st(D,F,RESULT_VALUE)
+  ld(D,C,OBJ_KIND)
+  st(D,F,RESULT_KIND)
+  ld(E,S,MEMBER_EPOCH)
+  st(E,F,RESULT_EPOCH)
+  mov A,R
+  jump Literation_check
+Literation_check_any:
   mov B,R
   addr(A,Literation_done_key)
   imm(C,StrTag)
@@ -568,6 +728,7 @@ Literation_check:
   invoke(Lbinary)
   invoke(Lis_truthy)
   jz(A,1f)
+Literation_finished:
   mov A,R
   imm(B,0)
   imm(C,1)
@@ -694,6 +855,7 @@ Literation_return:
   ld(E,R,24)
   cmp E,1
   eq 6f
+  cursor_index D,R
   plus(C,8)
 6:
   st(D,C,32)
@@ -702,12 +864,9 @@ Literation_return:
 2:
   ld(R,B,16)
 7:
-  mov B,R
+  mov C,R
   addr(A,Literation_return_key)
-  imm(C,StrTag)
-  bits(A,C)
-  imm(C,At)
-  invoke(Lbinary)
+  invoke(Literation_member)
   imm(B,Tag)
   mov C,A
   minus(C,B)

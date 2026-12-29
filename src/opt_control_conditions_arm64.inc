@@ -123,6 +123,86 @@ Lopt_not:
   opt_skip_not BCP,w0,x1,Lopt_fail
   b Lopt_bytecode
 
+// Test the accumulator for null or undefined and keep it on both paths. An
+// optional chain rarely ends early. Leave when it does, until a guard has
+// failed. A default value needs both paths.
+Lopt_nullish:
+  cbz x24,Lopt_fail
+  opt_node x1,x24
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_CONST
+  b.NE 1f
+  ldr x0,[x1,NODE_IMM]
+  sub x0,x0,JS_TAG
+  cmp x0,1
+  cset w0,LS
+  b 2f
+1:
+  bl Lopt_is_truth
+  mov w0,0
+  b.EQ 2f
+  ldrb w2,[x1,NODE_OP]
+  .irp op,OP_New,OP_NewObject,OP_CloneArray,OP_ClosureIn,OP_LocalClosure,OP_AddAny
+    cmp w2,\op
+    b.EQ 2f
+  .endr
+  cmp w2,SSAOP_SLOT
+  b.EQ 3f
+  bl Lopt_guess_number
+  b.HS 3f
+  mov w0,0
+2:
+  // Known: w0 = 1 if nullish.
+  sub w1,w28,OP_JmpIfPresent
+  cmp w0,w1
+  b.EQ Lopt_jump
+  b Lopt_next
+3:
+  cmp w28,OP_JmpIfNullish
+  b.NE 4f
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,4f
+  bl Lopt_marked
+  cbnz w0,4f
+  bl Lopt_checkpoint
+  mov x1,x24
+  mov w0,OP_TDZ
+  mov x4,TDZ_NULLISH
+  bl Lopt_unary
+  b Lopt_next
+4:
+  ldr x0,[CTX,OPT_ARMS]
+  ldr x1,[CTX,OPT_BRANCH]
+  orr x0,x0,x1
+  cbnz x0,Lopt_fail
+  ldrsw x10,[BCP,2]
+  cmp x10,0
+  b.LE Lopt_fail
+  add x10,BCP,x10,lsl 1
+  add x10,x10,6
+  // Both paths have to stay inside the loop.
+  ldr x0,[CTX,OPT_DEPTH]
+  ldr x11,[CTX,OPT_CHILD]
+  cbz x11,5f
+  ldr x12,[x11,LOOP_LEVEL]
+  cmp x12,x0
+  b.NE 5f
+  ldp x12,x13,[x11,LOOP_HEADER]
+  cbz x12,5f
+  ldr x12,[x11,LOOP_LATCH]
+  cmp x10,x12
+  b.HS Lopt_fail
+5:
+  cbnz x0,Lopt_split
+  ldr x0,[CTX,OPT_LOOP]
+  ldr x11,[CTX,JIT_OPT]
+  ldr x12,[CTX,JIT_END]
+  cmp x0,0
+  csel x11,x11,x12,NE
+  cmp x10,x11
+  b.HS Lopt_fail
+  b Lopt_split
+
 Lopt_cond:
   cbz x24,Lopt_fail
   // A short-circuit filter needs its second edge even for an
@@ -207,6 +287,39 @@ Lopt_cond:
   mov x24,0
   b Lopt_next
 6:
+  // An arm that leaves anyway doesn't keep the values of the loop from its
+  // registers, if the exit is here.
+  ldr x0,[CTX,OPT_DIAMOND]
+  ldr x1,[CTX,OPT_ARMS]
+  orr x0,x0,x1
+  cbnz x0,60f
+  add x12,BCP,6
+  bl Lopt_arm_leaves
+  cbz w0,60f
+  ldr x0,[CTX,JIT_NREGS]
+  ldr x11,[CTX,JIT_CODE]
+  sub x2,x10,x11
+  bl Ljit_live_at
+  cbnz w0,Lopt_split
+  ldr x0,[CTX,JIT_NREGS]
+  sub x2,x12,x11
+  bl Ljit_live_at
+  cbnz w0,Lopt_split
+  sub x0,x12,x11
+  bl Lopt_side
+  bl Lopt_snapshot
+  mov w0,SSAOP_COND
+  mov x1,x24
+  mov w4,OP_JmpIfTrue+OP_JmpIfFalse
+  sub w4,w4,w28
+  bl Lopt_unary
+  mov w0,EXIT_LEAVING
+  str w0,[x5,NODE_BASE]
+  str xzr,[CTX,OPT_RESTART]
+  mov x24,0
+  mov BCP,x10
+  b Lopt_bytecode
+60:
   ldr x0,[CTX,OPT_MUTABLE]
   cbz x0,Lopt_split
   ldurh w0,[x10,-6]
@@ -230,6 +343,42 @@ Lopt_cond:
   str xzr,[CTX,OPT_RESTART]
   mov x24,0
   b Lopt_next
+
+// Find out if an arm always reaches an instruction that has no form here.
+// In:  x12 = first instruction of the arm, x10 = its end
+// Out: w0 = 1 if it does and the exits of this branch have not run out
+// Clobbers: x1-x4, x7 and flags
+Lopt_arm_leaves:
+  str x30,[sp,-16]!
+  ldr x1,[CTX,JIT_DESC]
+  ldr x2,[CTX,JIT_POS]
+  mov w3,1
+  bl Ljit_marked_at
+  cbnz w0,8f
+  ldr x1,[CTX,JIT_OPLEN]
+  mov x0,x12
+1:
+  cmp x0,x10
+  b.HS 8f
+  bl Lopt_supported
+  cbz w4,7f
+  .irp op,OP_Jmp,OP_JmpIfTrue,OP_JmpIfFalse,OP_JmpLoop,OP_JmpIfPresent,OP_JmpIfNullish,OP_JmpArrays,OP_JmpFused,OP_Return
+    cmp w3,\op
+    b.EQ 8f
+  .endr
+  ldrb w4,[x1,x3]
+  add x0,x0,x4
+  add x0,x0,2
+  b 1b
+7:
+  mov w0,1
+  b 9f
+8:
+  mov w0,0
+9:
+  ldr x30,[sp],16
+  ret
+
 Lopt_save_arms:
   str x30,[sp,-16]!
   bl Lopt_map_size
@@ -593,6 +742,7 @@ Lopt_return_join:
   str x0,[CTX,OPT_DEPTH]
   // An inlined constructor returns its object.
   ldr x1,[CTX,OPT_NREGS]
+  ldr w5,[STA,x1,lsl 2]
   add x1,x1,1
   ldr w2,[STA,x1,lsl 2]
   mov x3,STA
@@ -602,6 +752,8 @@ Lopt_return_join:
   mov w1,OP_SuperForward
   ccmp w0,w1,4,NE
   csel w24,w2,w24,EQ
+  cmp w0,OP_SetNamed
+  csel w24,w5,w24,EQ
   cmp w0,OP_New
   b.NE 33f
   bl Lopt_finish_new

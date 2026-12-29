@@ -347,7 +347,8 @@ Larray_species:
 8:
   ld(B,R,ARRAY_METHOD_I)
 9:
-  cmp A,DENSE_LIMIT
+  imm(D,DENSE_MAX)
+  cmp A,D
   hs 5f
   ld(C,R,ARRAY_METHOD_OBJ)
   untag C

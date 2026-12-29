@@ -44,7 +44,7 @@ Lref_runtime:
   ld(C,R,0)
   cmp C,0
   eq Ltrap
-  ld(B,C,8)
+  ld32(b,C,GcLength)
   cmp H,B
   hs Ltrap
   shlq(H,4)
@@ -136,6 +136,17 @@ Lobject_alloc:
 2:
   plus(B,GcOverhead+15)
   mask(B,-16)
+  mov E,K
+  mask(E,TypeIndexMask)
+  shlq(E,5)
+  plus(E,VmTypes)
+  plus(E,J)
+  ld32(e,E,TypeTraced)
+  imm(C,0)
+  cmp E,0
+  ne 1f
+  imm(C,GcLeaf)
+1:
   invoke(Lgc_allocate)
   take(F,B)
   take(C,D)
@@ -146,7 +157,8 @@ Lobject_alloc:
   shlq(E,OwnerShift)
   bits(B,E)
   st(B,A,0)
-  st(C,A,8)
+  st32(c,A,GcLength)
+  st32(c,A,GcOpen)
   cmp P,RtStructNewDefault
   eq Lgc_default
   cmp P,RtArrayNewDefault
@@ -218,12 +230,22 @@ Larray_range:
 3:
   ld32(c,R,32)
 1:
-  ld(E,B,8)
+  ld32(e,B,GcLength)
   cmp H,E
   hi Ltrap
   minus(E,H)
   cmp C,E
   hi Ltrap
+  // The array can get references to newer objects.
+  mov A,G
+  minus(A,0x77)
+  cmp A,127-0x77
+  ls 1f
+  keep(B,C)
+  mov C,B
+  invoke(Lgc_remember)
+  take(B,C)
+1:
   invoke(Lelement_shift)
   shlq(H,ShiftCount)
   plus(B,H)
@@ -290,7 +312,7 @@ Larray_source:
   cmp B,0
   eq Ltrap
   ld32(h,R,24)
-  ld(E,B,8)
+  ld32(e,B,GcLength)
   plus(B,16)
   jump Lcopy_elements
 1:

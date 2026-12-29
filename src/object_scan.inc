@@ -13,17 +13,34 @@ Lscan_own:
   invoke(Lscan_named)
   leave
 1:
+  object_slots E,C,1f
+  imm(E,Tag)
+  cmp B,E
+  hs 1f
+  byte(e,B,0)
+  minus(E,48)
+  cmp E,9
+  ls Lscan_slots
+1:
   cmp D,0
   eq Lscan_plain
   mov E,D
   shrq(E,48)
+  fold_attributes E
   compare_shape E
   ne 2f
   // A miss can walk the prototype without materializing descriptors.
   entry
   invoke(Lshape_find)
-  cmp D,0
-  eq Lreturn_value
+  jnz(D,12f)
+  ld(D,C,OBJ_KIND)
+  if_attributes D,E,11f
+  imm(D,0)
+  leave
+11:
+  invoke(Lattr_find)
+  jz(D,Lreturn_value)
+12:
   invoke(Lshape_expand)
   invoke(Lscan_ready)
   leave
@@ -73,6 +90,34 @@ Lscan_own:
   hs \target
 #endif
 .endm
+// The caller of a hit wants a descriptor. The key starts with a digit.
+Lscan_slots:
+  entry
+  invoke(Lslots_name)
+  cmp D,0
+  negv 2f
+  invoke(Lslots_find)
+  jz(D,Lreturn_value)
+  invoke(Lslots_expand)
+  invoke(Lscan_plain)
+  leave
+2:
+  ld(D,C,OBJ_KIND)
+  jz(D,3f)
+  // The slots have no such key, so look at the layout without them.
+  shrq(D,48)
+  minus(D,SHAPE_KIND)
+  cmp D,OUTLINE_KIND-SHAPE_KIND
+  hi 3f
+  cmp D,1
+  eq 3f
+  ld(D,C,OBJ_KIND)
+  invoke(Lshape_find)
+  jz(D,Lreturn_value)
+  invoke(Lshape_expand)
+3:
+  invoke(Lscan_plain)
+  leave
 // Functions, collections and other exotic kinds share the property index.
 Lscan_named:
   scan_permanent Lscan_permanent
@@ -125,13 +170,10 @@ Lscan_found:
 // Search the properties added since the last lookup, then the index. This
 // never allocates, so x9-x17 and the FP registers survive on ARM64.
 Lscan_unsynced:
-  ld(D,C,NONEXT)
-  cmp D,8
-  negv Lscan_linear
+  property_index D,C,Lscan_linear
   entry
   keep(A,T)
   mov T,D
-  mask(T,-8)
   mov D,C
 1:
   ld(D,D,PROP_NEXT)
@@ -254,18 +296,16 @@ Lscan_prototype:
 Lscan_remember:
 #ifdef __aarch64__
   // Only remember keys retained by the descriptor or compiled script,
-  // symbols and the static names of small indexes.
+  // and symbols.
   cbz D,2f
+  // The caller can also keep the property in a cache of its own.
+  bl Lnote_property
   ldr E,[D,PROP_KEY]
   cmp E,B
   eq 3f
 2:
   cmp B,JS_TAG
   hs 3f
-  adr E,Lindex_names
-  sub E,B,E
-  cmp E,SMALL_INDEX_COUNT*4
-  lo 3f
   sub E,B,S
   cmp E,COMPACT_SIZE
   lo Lreturn_value
@@ -283,6 +323,8 @@ Lscan_remember:
   // Only remember keys retained by the descriptor or compiled script.
   cmp D,0
   eq 2f
+  // The caller can also keep the property in a cache of its own.
+  call Lnote_property
   cmp B,[D+8]
   eq 3f
 2:
@@ -400,15 +442,17 @@ Lscan_indexed:
   ld(E,D,PROP_KEY)
   cmp E,B
   eq Lscan_found
+  property_index T,C,Lscan_count
+  entry
+  keep(A,B)
+  mov R,C
+  jump Lindex_sync
 21:
 Lscan_index:
   entry
   keep(A,B)
   mov R,C
-  ld(T,R,NONEXT)
-  cmp T,8
-  negv Lindex_build
-  mask(T,-8)
+  property_index T,R,Lindex_build
   jump Lindex_sync
 Lindex_build:
   ld(F,S,HEAP)
@@ -472,6 +516,10 @@ Lindex_build:
   imm(B,0)
   system(memset)
   take(T,C)
+  object_slots E,R,1f
+  st(T,E,SLOTS_ASIDE)
+  jump Lindex_sync
+1:
   ld(E,R,NONEXT)
   mask(E,1+WATCHED_PROTO+PROTO_CELL)
   bits(E,T)
@@ -776,6 +824,14 @@ Lindex_slot:
 // Clobbers: C, D, E, F, G, H, x9, x12-x17
 // Preserves: B, T, P, K, J, S, R. A on a miss.
 Lsymbol_get:
+  eor C,B,OBJECT_TAG
+  sub D,C,S
+  cmp D,SCRIPT_SIZE
+  hs 2f
+  ldr D,[C,OBJ_KIND]
+  lsr E,D,48
+  compare_shape E
+  eq 4f
   first_symbol A,B
   ne 2f
   ldp E,F,[D,PROP_VALUE]
@@ -798,6 +854,21 @@ Lsymbol_get:
   mov A,x9
 3:
   cmp S,0
+  ret
+4:
+  // A = key, B = object C with a layout of kind D. A BigInt is not a symbol.
+  and E,A,7
+  cmp E,SymbolCell
+  ne 2b
+  keep(R,x30)
+  mov R,B
+  mov B,A
+  bl Lsymbol_slot
+  mov B,R
+  take(R,x30)
+  cbz D,2b
+  ldr A,[D]
+  cmp A,A
   ret
 
 // Read a text key from plain objects and layouts without any allocation.
@@ -830,13 +901,24 @@ Ltext_get:
   cmp E,x11
   hs 7f
   ldp D,E,[C]
+  ldr F,[C,NONEXT]
+  tbz F,SLOTS_BIT,35f
+  tbnz F,63,35f
+  // The key can be an index in slots.
+  cmp B,JS_TAG
+  hs 35f
+  ldrb wf,[B]
+  sub F,F,48
+  cmp F,9
+  ls 7f
+35:
   cbnz E,5f
   cbz D,4f
   mov x12,DICTIONARY_LIST+1
-  ldr T,[C,NONEXT]
-  cmp T,8
-  and T,T,-8
-  gev 34f
+  property_index T,C,30f
+  b 34f
+30:
+  mov T,0
 3:
   scan_key 31f,6f
   b 6f
@@ -872,15 +954,20 @@ Ltext_get:
 5:
   // Only a layout, or an object without own properties.
   lsr E,E,48
+  fold_attributes E
   sub E,E,SHAPE_KIND
   cmp E,OUTLINE_KIND-SHAPE_KIND
   hi 7f
   cmp E,1
   eq 51f
   bl Lshape_slot
-  cbz D,4b
+  cbz D,52f
   ldr A,[D]
   b 62f
+52:
+  ldr E,[C,OBJ_KIND]
+  tbnz E,ATTR_KIND_BIT,7f
+  b 4b
 51:
   cbz D,4b
   b 7f

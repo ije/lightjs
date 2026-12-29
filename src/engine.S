@@ -12,6 +12,7 @@
 
 .text
 .p2align 4
+wasm_entry js_engine_start
 #include "js_macros.inc"
 #include "runtime_callable.inc"
 #include "scope.inc"
@@ -48,6 +49,7 @@
 #include "exception.inc"
 #include "module.inc"
 #include "iteration.inc"
+#include "iteration_methods.inc"
 #include "destructuring.inc"
 #include "object.inc"
 #include "object_facts.inc"
@@ -72,11 +74,7 @@
 #include "promise.inc"
 #include "shadow.inc"
 #include "temporal.inc"
-#ifndef LJS_NO_INTL
 #include "intl.inc"
-#else
-#include "intl_none.inc"
-#endif
 #include "async.inc"
 #include "interp_generator.inc"
 #include "disposable.inc"
@@ -110,7 +108,6 @@
 #include "opt.inc"
 #endif
 #include "embed.inc"
-#ifndef LJS_NO_INTL
 .p2align 3
 .globl ext(js_intl_english)
 ext(js_intl_english):
@@ -118,6 +115,8 @@ Lintl_file:
 #include "intl_directory.inc"
 #include "intl_english.inc"
 Lintl_file_end:
+#ifdef __aarch64__
+image_end engine
 #endif
 
 #ifdef __ELF__

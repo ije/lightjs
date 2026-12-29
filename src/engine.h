@@ -21,7 +21,12 @@
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
-// bytes at the end of the pool. The sweep takes it back once it is free.
+// bytes at the end of the pool. The sweep takes it back once it is free. Until
+// then each mark sets other free runs aside (POOL_SPARE).
+// So the handler of the error has GC_RECLAIM bytes, unless the handlers since
+// the last complete reserve kept more than the script dropped. Once N bytes are
+// dead, N bytes can be allocated again in cells that are not longer than the
+// dead ones. Cells do not move, so a long cell can fail while short runs are free.
 #define GC_MUTATOR_SHIFT 6
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
@@ -93,11 +98,8 @@
 #define MODULE_SOURCE_PROTO (PRINT_CONTEXT + 8)
 #define GLOBAL_END 0x13c0
 #define UNHANDLED (GLOBAL_END + 8)
-#define INDEX_OWNER (UNHANDLED + 8)
-#define INDEX_HEAD (INDEX_OWNER + 8)
-#define INDEX_BASE (INDEX_HEAD + 8)
-#define INDEX_COUNT (INDEX_BASE + 8)
-#define READ_OWNER (INDEX_COUNT + 8)
+#define SLOTS_BARE (UNHANDLED + 8)  // list or layout of a prototype without indexes
+#define READ_OWNER (SLOTS_BARE + 8)
 #define READ_KEY (READ_OWNER + 8)
 #define READ_SLOT (READ_KEY + 8)
 #define INITIAL_PROTO_HEAD (READ_SLOT + 8)
@@ -119,12 +121,14 @@
 #define NEW_TARGET 0x14b0
 // The shape of {value, done} built with the script.
 #define RESULT_SHAPE (NEW_TARGET + 8)
-// The root realm keeps two list heads that for-in found without enumerable
-// properties. Runs, marks and redefinitions clear them.
-#define FORIN_CLEAN (RESULT_SHAPE + 8)
+// The root realm keeps the heads of lists that for-in found without enumerable
+// properties in rows of two, see clean_row. Runs, marks and redefinitions clear them.
+#define FORIN_CLEAN 0x1340
+#define FORIN_CLEAN_BYTES 64
+#define FORIN_KEY (FORIN_CLEAN + FORIN_CLEAN_BYTES)  // x64: address of the last key that a loop took from a layout
 #define FORIN_PROXIES 4096 // proxies on one chain before a RangeError
 // The root realm links the frames of all running array joins.
-#define JOIN_ACTIVE (FORIN_CLEAN + 16)
+#define JOIN_ACTIVE (RESULT_SHAPE + 24)
 #define PROMISE_PROTO 0x14d8
 // The string whose UTF-16 units LENGTH_DATA holds, and their count.
 #define VIEW_SOURCE 0x1510
@@ -290,6 +294,13 @@
 #define STRING_CURSOR_BITS 10
 #define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x8000)
 #define STRING_CURSOR_MIN 256
+// Epochs in which a cache last remembered a property, by its address. See Lnote_property.
+#define NOTE_BITS 11
+#define NOTE_OFFSET (STRING_CURSOR_OFFSET + 0x8000)
+// 64 rows of methods of iterators, see METHOD_KEY.
+#define METHOD_BITS 6
+#define METHOD_SHIFT 6
+#define METHODS_OFFSET (NOTE_OFFSET - (8 << NOTE_BITS))
 #define POOL_RANGES 0x10000  // 4096 marked allocation ranges
 // Threads that share the mark of a large pool, and whether they can mark a copy of it.
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
@@ -302,7 +313,7 @@
 #else
 #define POOL_COPY 0
 #endif
-#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - STRING_CURSOR_OFFSET
+#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - NOTE_OFFSET
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28
@@ -320,7 +331,6 @@
 #define MAX_SHAPE_FIELDS 64
 #define VECTOR_FIELDS 512
 #define EMPTY_KIND 0x05a1000000000000
-#define INDEX_BYTES 0x40000
 #define PROMISE_STATE 32
 #define PROMISE_VALUE 40
 #define PROMISE_HEAD 48
@@ -400,6 +410,8 @@
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
+#define POOL_SPARE 0x2e70  // free runs set aside for the handler of a full pool
+#define KEYS_LAYOUT 0x2e78  // kind of an object whose layout has only keys for a loop, during one MEMBER_EPOCH
 // Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
 #define INTL_VERSION "1"
 #define TABLE_SUPPORTED 0
@@ -411,40 +423,50 @@
 #define TABLE_SCRIPTS 6
 #define TABLE_REGIONS 7
 #define TABLE_DATE_LOCALES 8
-#define TABLE_DATE_ROWS 9
-#define TABLE_DATE_TABLES 10
-#define TABLE_DATE_GROUPS 11
-#define TABLE_DATE_LITERALS 12
-#define TABLE_DATE_PATTERNS 13
-#define TABLE_DATE_NAMES 14
-#define TABLE_ZONE_CODES 15
-#define TABLE_ZONE_RULES 16
-#define TABLE_ZONE_NAMES 17
-#define TABLE_DISPLAY_LANGUAGES 18
-#define TABLE_DISPLAY_TABLES 19
-#define TABLE_RELATIVE_CODES 20
-#define TABLE_RELATIVE_PLURALS 21
-#define TABLE_RELATIVE_RULES 22
-#define TABLE_RELATIVE_TEXT 23
-#define TABLE_UNIT_LANGUAGES 24
-#define TABLE_UNIT_ENGLISH 25
-#define TABLE_UNIT_RULES 26
-#define TABLE_UNIT_OFFSETS 27
-#define TABLE_UNITS_EN 28
-#define TABLE_CURRENCY_BLOCKS 29
-#define TABLE_CURRENCY_PLACES 30
-#define TABLE_CURRENCY_SCRIPTS 31
-#define TABLE_CURRENCY_LANGUAGES 32
-#define TABLE_CURRENCY_DATA 33
-#define TABLE_WORDS_CJ 34
-#define TABLE_WORDS_CJ_DATA 35
-#define TABLE_WORDS_THAI 36
-#define TABLE_WORDS_THIRD 37
-#define TABLE_WORDS_TAILS 38
-#define TABLE_WORDS_KANA 39
-#define TABLE_WORDS_VOICED 40
-#define TABLE_WORDS_KANA_COST 41
-#define INTL_TABLE_COUNT 42
+#define TABLE_DATE_INDEX 9
+#define TABLE_DATE_ROWS 10
+#define TABLE_DATE_TABLES 11
+#define TABLE_DATE_BLOCKS 12
+#define TABLE_DATE_GROUPS 13
+#define TABLE_DATE_LITERALS 14
+#define TABLE_DATE_PATTERNS 15
+#define TABLE_DATE_PERIODS 16
+#define TABLE_DATE_NAMES 17
+#define TABLE_ZONE_LOCALES 18
+#define TABLE_ZONE_FORMATS 19
+#define TABLE_ZONE_TEXT 20
+#define TABLE_DISPLAY_LANGUAGES 21
+#define TABLE_DISPLAY_TABLES 22
+#define TABLE_RELATIVE_CODES 23
+#define TABLE_RELATIVE_PLURALS 24
+#define TABLE_RELATIVE_RULES 25
+#define TABLE_RELATIVE_TEXT 26
+#define TABLE_UNIT_LANGUAGES 27
+#define TABLE_UNIT_ENGLISH 28
+#define TABLE_UNIT_RULES 29
+#define TABLE_UNIT_OFFSETS 30
+#define TABLE_UNITS_EN 31
+#define TABLE_CURRENCY_BLOCKS 32
+#define TABLE_CURRENCY_PLACES 33
+#define TABLE_CURRENCY_SCRIPTS 34
+#define TABLE_CURRENCY_LANGUAGES 35
+#define TABLE_CURRENCY_DATA 36
+#define TABLE_NOTATION_LOCALES 37
+#define TABLE_NOTATION_ROWS 38
+#define TABLE_NOTATION_TEXT 39
+#define TABLE_WORDS_CJ 40
+#define TABLE_WORDS_CJ_DATA 41
+#define TABLE_WORDS_THAI 42
+#define TABLE_WORDS_THIRD 43
+#define TABLE_WORDS_TAILS 44
+#define TABLE_WORDS_KANA 45
+#define TABLE_WORDS_VOICED 46
+#define TABLE_WORDS_KANA_COST 47
+#define TABLE_PINYIN 48
+#define TABLE_STROKE 49
+#define TABLE_KANJI 50
+#define TABLE_DATE_PAGES 51
+#define INTL_TABLE_COUNT 52
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric
@@ -468,6 +490,12 @@
 #define COLLECTION_SEEDED 72
 #define COLLECTION_BYTES 80
 #define COLLECTION_LONG 16
+// An iterator has the last entry it gave, or 0 at the end, and its kind.
+#define TABLE_ITERATOR_ENTRY 32
+#define TABLE_ITERATOR_KIND  40
+#define TABLE_ENTRIES 7
+#define TABLE_KEYS    9
+#define TABLE_SET     16      // added to the kind for a set
 #define COLLECTION_NEXT 0
 #define COLLECTION_CHAIN 8
 #define COLLECTION_KEY 16
@@ -561,7 +589,15 @@
 #define SPECIES_HEAD     32      // OBJ_HEAD of that
 #define SPECIES_CTOR     40      // descriptor of `constructor`
 #define SPECIES_GETTER   48      // descriptor of %TypedArray%[@@species]
-#define RUN_CACHES_END   (TYPED_SPECIES + 56)
+#define RESULT_CACHE     (TYPED_SPECIES + 56)  // layout of the last iterator result, see Literation_learn
+#define RESULT_KIND      0       // OBJ_KIND, or zero
+#define RESULT_EPOCH     8       // MEMBER_EPOCH when it was found
+#define RESULT_DONE      16      // offsets of the two values in the object
+#define RESULT_VALUE     24
+#define DESCRIBED_CACHE  (RESULT_CACHE + 32)   // ARM64: layouts of property descriptors, see Ldescribe_learn
+#define DESCRIBED_KIND   0       // OBJ_KIND for data, zero or 1 if there is none
+#define DESCRIBED_PAIR   8       // the same for an accessor
+#define RUN_CACHES_END   (DESCRIBED_CACHE + 16)
 #define CACHE_SITES      (CACHE_PAGE + 0xf60)  // x64: struct cache_sites, or zero
 #define GC_SWEEP_AT      (CACHE_PAGE + 0xf68)  // POOL_USED at which to sweep the next part ahead
 #define GC_SWEEP_STEP    (CACHE_PAGE + 0xf70)  // bytes between two parts, or zero
@@ -569,15 +605,16 @@
 #define GC_COPY_OPENED   (CACHE_PAGE + 0xf80)  // bytes that the script opened during the last one
 #define HEAP_COPY        (CACHE_PAGE + 0xf88)  // struct heap_copy while threads mark a copy of the pool, or zero
 #define FULL_LIVE        (CACHE_PAGE + 0xf90)  // POOL_LIVE after the last mark that stopped the script
+#define REALM_GROUP      (CACHE_PAGE + 0xf50)  // root realm: struct realm_group while ljs_gc marks all realms, or zero
 #define GROUP_LIVE       (CACHE_PAGE + 0xf58)  // POOL_LIVE after the last collection that marked other realms too
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
-#define REALM_STATE      (CACHE_PAGE + 0xfa8)  // zero, or one of these for a shadow realm
+#define REALM_STATE      (CACHE_PAGE + 0xfa8)  // zero, or one of these for a realm that a script made
 #define REALM_LIVE       1
 #define REALM_WAITING    2        // the current mark has not reached it
 #define REALM_LINK       (CACHE_PAGE + 0xfb0)  // next realm that the mark reached
 #define REALM_TRACER     (CACHE_PAGE + 0xfb8)  // root realm: struct realm_trace, kept between marks
-// A new shadow realm counts as this many bytes opened in its creator's pool.
+// Such a realm counts as this many bytes opened in its creator's pool.
 #define REALM_CHARGE     0x100000
 #define ARENA_CACHE      (CACHE_PAGE + 0xfc0)  // root realm: one idle eval workspace
 #define ARENA_SIZE       0x40000000
@@ -616,7 +653,7 @@
 #if KEY_CACHE < THREAD_GROUP + 8 && KEY_CACHE + KEY_SLOTS * 8 > CACHE_PAGE
 #error Key cache overlaps script state
 #endif
-#if RUN_CACHES_END > GROUP_LIVE
+#if RUN_CACHES_END > REALM_GROUP
 #error Run caches overlap script state
 #endif
 #if GLOBALS + MAX_GLOBALS * 8 > SYMBOLS || SYMBOLS_END > NAME_HEADS || \
@@ -716,6 +753,17 @@
 // with this byte.
 #define PRIVATE_TEXT 32
 #define HIDDEN_NAME 0xff
+// The key that a symbol has in a layout starts with this byte. See symbol_key.inc.
+#define SYMBOL_NAME 0xfe
+#define SYMBOL_ENTRY 16  // symbol and text
+#define SYMBOL_ENTRY_SHIFT 4
+#define SYMBOL_TEXT 8
+#define MAX_SYMBOL_KEYS 1023
+#define SYMBOL_TABLE_BYTES ((MAX_SYMBOL_KEYS + 1) * SYMBOL_ENTRY)
+// The first entry of the table has the number of symbols and how often a delete
+// made layouts.
+#define SHAPE_DELETES 8
+#define MAX_SHAPE_DELETES 1024
 #define PRIVATE_FIRST 16
 #define PRIVATE_VALUE 8
 #define PRIVATE_ENTRY 16
@@ -760,7 +808,35 @@
 #define SHAPE_KIND 0x5a0
 #define SHAPE_TAG 0x05a0000000000000
 #define OUTLINE_KIND 0x5a2
+#define OUTLINE_KIND_BIT 49 // tells it from SHAPE_KIND
 #define OUTLINE_TAG 0x05a2000000000000
+// A layout that also has accessors or data with other attributes. All keys but
+// theirs are ordinary fields. See object_attributes.inc.
+#define ATTR_KIND 0x5a4
+#define ATTR_TAG 0x05a4000000000000
+#define ATTR_KIND_BIT 50 // set in the kinds of such objects, inline or not
+#define ATTR_NAME 0xfd   // first byte of the key of such a property
+#define ATTR_BASE -16    // its raw name or the key of its symbol
+#define ATTR_FLAGS -8
+#define ATTR_RECORD 24
+#define ATTR_SETTER 16   // flag of the field with the setter, behind the getter
+// ARM64: the word before the layout of a literal is the root of its tree, or less
+// than this, the bytes that its first object needs.
+#define LITERAL_ROOM 4096
+// An ordinary object can have slots for array indexes beside its layout or list.
+// The NONEXT word is then this tag, the address of the slots and the flag bits.
+// The slots start like an array, so that both grow in the same way. See
+// object_slots.inc.
+#define SLOTS_MARK 0x600
+#define SLOTS_TAG 0x0600000000000000
+#define SLOTS_BIT 58     // set for no other NONEXT word of an ordinary object
+#define SLOTS_USED 24    // slots without a hole
+#define SLOTS_BASE 32    // index of the first slot
+#define SLOTS_ASIDE 40   // property index of the object, or 0
+#define SLOTS_HEADER 48
+#define SLOTS_FIRST 6    // slots of a new table
+#define SLOTS_ROOM 256   // a table spans this many indexes and eight per index
+#define SLOTS_START 264  // one index alone can have a table below this
 #define SHAPE_PARENT -40 // layouts below a root, see object_facts.inc
 #define SHAPE_FACT -32
 #define SHAPE_GIVEN -48 // a bit per field whose fact is known to be FACT_ANY
@@ -772,6 +848,19 @@
 #define FACT_UNSTABLE_BIT 61
 #define FACT_WATCHED 0x4000000000000000   // code depends on this layout
 #define FACT_WATCHED_BIT 62
+#define FACT_FIXED 0x8000000000000000     // the layout records an integrity level
+#define FACT_FIXED_BIT 63
+// Object.freeze, seal and preventExtensions keep the layout of an object. It
+// moves to a child with the same fields and a level in place of a further key.
+// Such an object has bit 0 of NONEXT.
+#define FIXED_PREVENT 1
+#define FIXED_SEAL    2
+#define FIXED_FREEZE  3
+#ifdef __aarch64__
+#define FIXED_PLAIN SHAPE_PARENT  // the layout without the level
+#else
+#define FIXED_PLAIN -24
+#endif
 #define ACCESSOR    1
 #define WRITABLE    2
 #define ENUMERABLE  4
@@ -813,12 +902,13 @@
 // position in the main code and in the cold code, the offset of the
 // instruction and the frame. A frame has the descriptor of a function, its
 // parent frame and the offset of the call there. Frame 0 is the function.
+// There is room for the instructions of the longest function that is compiled.
 #ifdef __aarch64__
 #define JIT_LOG 0x3c10000
 #define JIT_LOG_END 0x4010000
 #else
-#define JIT_LOG 0x780000
-#define JIT_LOG_END 0x800000
+#define JIT_LOG 0xc00000
+#define JIT_LOG_END 0x1000000
 #endif
 #define JIT_LOG_FRAMES 128
 #define LOG_COUNT  0
@@ -827,6 +917,23 @@
 #define LOG_ITEMS  (LOG_FRAME+JIT_LOG_FRAMES*16)
 #define ERROR_TRAP 40
 #define ERROR_SIZE 48
+
+// DATE_ZONE points to the cache of dates. It starts with an entry for the local
+// getters, the UTC getters and getTimezoneOffset. Each has the last time value,
+// or Tag, and the results for it. Machine code reads them, see Ldate_refresh.
+#define DATE_LOCAL      0
+#define DATE_UTC        80
+#define DATE_OFFSET     160
+#define DATE_FIELDS     8    // in an entry: the fields from Ldate_split or the number of minutes
+#define DATE_ENTRY_DAY  72   // in an entry: the day of the fields
+// The span of time around the last instant whose offset was searched
+#define DATE_SPAN_START 176
+#define DATE_SPAN_END   184
+#define DATE_SPAN_SHIFT 192  // the offset within the span
+#define DATE_FILE       200  // the table of the host time zone, or 0 to ask the host
+#define DATE_REFRESH    208  // Ldate_refresh
+#define DATE_CACHE_SIZE 216
+#define DATE_INVALID 0x8000000000000000 // instead of an integer
 
 // Dense array header. Capacity and element flags share a word.
 #define ARR_LENGTH   0
@@ -1014,7 +1121,7 @@
 #define WASM_ANCHOR 80
 #define WASM_OPAQUE 88 // nonzero if JS cannot call the function: v128 or exnref
 #define WASM_STUBS 96  // converters of its type, or zero
-// ARM64: a function whose parameters and only result are i32, f32 or f64
+// ARM64: a function whose parameters are i32, f32 or f64, with one result at most
 #define WASM_PLAIN 104   // StubIn of its type, or zero for other functions
 #define WASM_ENTRY 112
 #define WASM_RESULT 120  // type of the result, or zero
@@ -1180,8 +1287,19 @@ _\name:
 #define GcFound 96         // marked objects and mappings to trace
 #define MapFound 104
 #define GcMarks 120
-#define GcLive 128         // bytes of guest objects marked by the JS collector
+#define GcLive 128         // bytes of marked guest objects
 #define GcPinned 136
+#define GcNext 144         // next object of the window for new objects, see wasm_gc.inc
+#define GcStop 152         // its end
+#define GcMap 160          // GcMarks - (GcBase >> GcShift)
+#define GcSweep 216        // next byte of the map to sweep, or zero
+#define GcOld 224          // old objects with new references
+#define GcOldPins 232      // GcPinned at the last collection
+#define GcSkip 240         // full collections until the next partial one
+#define GcSkips 248        // last value that GcSkip started from
+#define GcGiven 288        // bytes cut from free memory since the last collection
+#define GcYoung 296        // set if that one was partial
+#define GcFull 304         // GcLive after the last full collection
 #define GcCapacity 0x80000000
 #define GcMinLimit 0x4000000
 #define GcLists 0x1000
@@ -1290,10 +1408,12 @@ _\name:
 #define IC_POLY_TRIED     168     // count at the last tier 2 attempt, plus TRIED_AGAIN per later exit
 #define TRIED_AGAIN       256
 #define TRIED_LIMIT       (3*TRIED_AGAIN)
-#define IC_POLY_SIZE      176     // count, 4 copies of the operands, then IC_POLY_TRIED
+#define IC_POLY_DICTS     176     // plain dictionaries with short runs of reads, then the last one (32 bits each)
+#define IC_POLY_SIZE      184     // count, 4 copies of the operands, then the words above
 #define JIT_COLD_EXITS    256     // exits from cold arms between two checks of their rate
 #define JIT_COLD_SHIFT    20      // they may take 2^-20 s for each byte of bytecode
 #define JIT_COLD_BYTES    512     // and for the exit itself
+#define JIT_COLD_LEAVING  3       // log2 of how much more often a branch may leave to an arm without a form
 #define JIT_COLD_LEARNT   3       // log2 of how much less often an arm with feedback has to run
 #define JIT_ENTRIES       7       // places in the baseline where whole optimized functions can leave
 #define JIT_DEOPTS        4       // exits that taught something before the machine code is replaced
@@ -1302,11 +1422,16 @@ _\name:
 #define JIT_BACKOFF       6        // the exits before new code double this many times at most
 #define ACCESSOR_HOME     2       // like ACCESSOR_ONE for a read of super
 #define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
-#define IC_CHAIN_GUARDS   6       // objects below the owner that a chain record can guard
-#define IC_CHAIN_VERSION  (16+24*IC_CHAIN_GUARDS)  // counts the times the record got other contents: machine code holds a copy
+#define IC_CHAIN_GUARDS   48      // objects below the owner that a chain record can guard
+#define IC_CHAIN_SHORT    6       // guards that most records have room for
+#define IC_CHAIN_MEDIUM   16      // and most of the others
+#define IC_CHAIN_HEADER   24      // the words before the slot
+#define IC_CHAIN_ROOM     -24     // number of guards that fit
+#define IC_CHAIN_VERSION  -16     // counts the times the record got other contents: machine code holds a copy
 #define IC_CHAIN_TRACKED  (IC_CHAIN_VERSION+4)  // the epoch guards all intermediate dictionaries
+#define CHAIN_SETTER      2       // the same, and the slot is the setter of its descriptor
 #define IC_CHAIN_OWNER    (IC_CHAIN_VERSION+8)  // raw prototype holding the descriptor, or 0
-#define IC_CHAIN_SIZE     (IC_CHAIN_VERSION+16)  // slot, count, guards {object, head, kind}, version, flags and owner
+#define IC_CHAIN_SLOTS    16      // bytes of the slot and the count, then guards {object, head, kind}
 #define GC_COUNT          0x1818  // collections: they move MEMBER_EPOCH but no shape
 // Reference record of an unbound name: 0, 0, name, 0, flags. On x64 the
 // interpreter adds the property of the global object and the epoch.
@@ -1323,6 +1448,7 @@ _\name:
 #define COMPILE_HEAP_LIMIT 0x1850  // end of the compile heap
 #define GEN_NWIDE         0x1858  // constants of the current function from index WIDE_START
 #define RT_THIS           0x1860
+#define JIT_BIGINTS       RT_THIS // x64: three more routines, see jit_x64.inc
 #define RT_INSTANCE       0x1868
 #define RT_BLAME          0x1878  // x15 = instruction whose guess failed; the exit itself is elsewhere
 #define RT_LEAVE          0x1870  // machine code ends where its loop ends: no failed guess
@@ -1335,9 +1461,16 @@ _\name:
 #define RT_RETIRE         0x18b0  // retire an optimized entry on deopt
 #define RT_ALLOC          0x18b8  // refill an allocation in optimized code
 #define RT_ARRAY          0x18c0  // array methods on a guarded receiver
-#define INDIRECT_SOURCE   0x18c8 // cached indirect eval source and bytecode
-#define INDIRECT_CODE     0x18d0
-#define INDIRECT_NAMES    0x18d8 // global bindings when compiled
+#define EVAL_CACHE        0x18c8 // rows for recently evaluated texts, or 0
+#define EVAL_ROW_BITS     4
+#define EVAL_ROWS         (1 << EVAL_ROW_BITS)
+#define EVAL_ROW_SITE     0      // record of the direct eval, or the mode of Lcompile_global_eval
+#define EVAL_ROW_PART     8      // parameter boundary for Function, or 0
+#define EVAL_ROW_TEXT     16
+#define EVAL_ROW_NAMES    24     // global bindings when compiled
+#define EVAL_ROW_CODE     32
+#define EVAL_ROW_SIZE     40
+#define EVAL_LARGE        0x10000 // longer texts share the first row
 #define OPT_CALL_THRESHOLD 512
 #define OPT_CALL_WORK 0x40000   // bytes of bytecode to call before optimizing
 #define OPT_CALL_MINIMUM 4
@@ -1349,6 +1482,8 @@ _\name:
 #define JIT_LOOP_WORK 4         // ARM64: like OPT_LOOP_WORK for the baseline
 #ifdef __aarch64__
 #define JMPLOOP_SIZE  16      // offset, counter, machine code entry
+#define LOOP_REFUSED  0x7fffffff // counter of a loop that the optimizer or the baseline refused
+#define LOOP_REFUSED_BIT 30   // the code of such a loop does not count
 #define JMPIF_SIZE    4
 #else
 // x64 also counts how often an optimized loop may start again after an exit
@@ -1361,6 +1496,7 @@ _\name:
 #define LOOP_REVIEW   0x100000   // iterations until a new profile
 #define LOOP_RETRY    32      // baseline iterations after an exit
 #endif
+#define GEN_EFFECT        0x18d0 // expression evaluated only for its effect
 #define EVAL_PENDING      0x18e0 // literal eval sites waiting for bytecode
 #define GEN_WITH          0x18e8  // active with environments during code generation
 #define PARSE_WITH        GEN_WITH // before that: with statements around the parser
@@ -1393,7 +1529,8 @@ _\name:
 #define NAME_SLOTS        65536    // the table grows when it is half full
 #define ARENA_SCRATCH     0x4000000  // decoded strings past the arena end
 #define ARENA_WIDE        0x1000000  // then constants that LdaWide loads
-#define ARENA_RANGES      0x4000000  // then try ranges, and finally targets from the end
+#define ARENA_RANGES      0x4000000  // then try ranges, and targets from their end
+#define ARENA_PLACES      0x4000000  // finally the source places of a function
 // A function has 65535 constants with a 16-bit index. The last ones are
 // kept for the operands that have no wide form.
 #define SHORT_CONSTS      0xe000
@@ -1591,7 +1728,11 @@ _\name:
 #define SCOPE_ITER      96   // iteration slots used by the scopes inside
 #define SCOPE_CALLEE    104   // last bare callee in this scope. During code generation, its record for the debugger
 #define SCOPE_NAMES     112  // during code generation, its names for direct eval, or 1 without any. Set early in the caller's scopes of eval code
-#define SCOPE_SIZE      120
+#define SCOPE_CLEAN     120  // 32 bits, slot that is true while only this frame can reach the cells of the scope, or 0
+#define SCOPE_CELLS     124  // 32 bits, number of these cells
+#define SCOPE_SIZE      128
+// The first slots of an iteration context have one owner each. Only scopes with these have a SCOPE_CLEAN.
+#define ITER_OWNED      16
 
 // The names of a scope that direct evals see. All evals in the scope share
 // them. The entries are followed by a hash index of 32-bit entry numbers.
@@ -1646,7 +1787,8 @@ _\name:
 #define JOIN_NEW    0
 #define JOIN_APPEND 1    // append the result to the first value
 #define JOIN_OPEN   2    // write behind the first value
-#define VAR_SIZE       48
+#define VAR_LOOP       48   // scope with SCOPE_CLEAN whose cells include this one, or 0
+#define VAR_SIZE       56
 #define WHERE_REGISTER   0
 #define WHERE_CONTEXT    1
 #define WHERE_GLOBAL     2
@@ -1767,7 +1909,9 @@ _\name:
 #define FNDESC_UNFUSED   200  // the class left this fused code
 #define FNDESC_SIZE      208
 #else
-#define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code
+#define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code. Without
+                          // FNDESC_JIT the same of an outer loop, with the offset of its slot
+                          // from FNDESC_CODE in the high half, see Ljit_continue_loop
 #define FNDESC_BASE_JIT  184
 #define FNDESC_NOSPEC    192  // failed guesses, two bits per bytecode unit, or 0
 #define FNDESC_HOME      200  // register slot that only holds the home object's prototype, or 0
@@ -1832,7 +1976,7 @@ _\name:
 #define IC_FIELDS_KIND    32     // direct prototype's shape, zero for dictionaries
 #define IC_FIELDS_ZERO    40     // one bit per field with a falsy-to-zero default
 #define IC_FIELDS_APPLY   112   // inherited Function.prototype.apply slot
-#define PLAN_CHAIN        8      // prototypes below Object.prototype that a plan can watch
+#define PLAN_CHAIN        48     // prototypes below Object.prototype that a plan or an added field can watch
 #define IC_FIELDS_SIZE    120    // then a source instruction per initialized field
 #define INTERP_SLOT_SHIFT 7
 #define FRAME_HEADER    9    // registers a call site reserves in front of the arguments
@@ -1905,6 +2049,14 @@ _\name:
 #define OP_SetNamedOwn 61
 #define OP_SetNamedAdd 62
 #define OP_ForIn         63  // r record, j exit: acc = next key of the for-in record
+// Offsets in the record. The source is the raw layout of the object while that lends its
+// key list, then the object itself for a list of its own keys, or null for a list with
+// the keys of its prototypes too.
+#define FORIN_CURSOR 0
+#define FORIN_END    8
+#define FORIN_OBJECT 16
+#define FORIN_SOURCE 24
+#define FORIN_LISTED 1   // bit of a kind word in FORIN_SOURCE, see Lfor_in_listed
 #define OP_JmpIfNotSmi   64  // i, j: jump unless acc is the number i
 #define OP_JitResume     65  // continue in the machine code after this word
 // Generic forms of sites that saw a value that is not a number.
@@ -1981,7 +2133,14 @@ _\name:
 #define OP_SpreadTail 137     // like SpreadCall in strict tail position
 #define OP_With 138           // require the with object in acc
 #define OP_IterOpen 139       // r iterator record, iterable in acc
-#define OP_IterNext 140       // r record, j exhausted, next value in acc
+#define OP_IterNext 140       // r record, j: next value in acc, or jump with false at the end or with
+                              // a next method that the code has to call itself
+// Offsets from an IterNext to the operands of the jump to the body and of the
+// jump at its end, and to the cache of the call, see Lgen_iterator_step.
+#define STEP_JUMP        10
+#define STEP_END         16
+#define STEP_CODE        (STEP_END+JMPIF_SIZE)
+#define STEP_CALL        (STEP_CODE+18)
 #define OP_IterClose 141      // r record, finally token in acc
 #define OP_RequireObject 142  // reject a nullish pattern source
 #define OP_BindNext 143       // r iterator record, undefined once exhausted
@@ -2081,16 +2240,25 @@ _\name:
 #define OP_DefinePrivate (OP_UNOPTIMIZED+2) // k name, i offset, i size of the record: give this a private field
                               // in fused code
 #define OP_SpreadGuard (OP_UNOPTIMIZED+3)   // acc = array spread runs a script; then the callee is no longer fused
-#define OP_Require (OP_UNOPTIMIZED+4)       // i: throw a TypeError unless acc is an object (0) or callable (1)
+#define OP_Require (OP_UNOPTIMIZED+4)       // i REQUIRE_*: throw a TypeError unless acc is one
+#define REQUIRE_OBJECT   0
+#define REQUIRE_CALLABLE 1
+#define REQUIRE_RESULT   2    // object from an iterator
 #define OP_Suppress (OP_UNOPTIMIZED+5)      // r value, r completion token: error in acc, wrapped if the token is a throw
 #define OP_Concat (OP_UNOPTIMIZED+6)        // r first, i count: acc = joined text of primitives
 #define OP_Append (OP_UNOPTIMIZED+7)        // the same, but only this instruction can still read the first one
 #ifdef __aarch64__
 #define OP_CopyFields (OP_UNOPTIMIZED+8)    // k names, i flags, cache: object spread or rest of acc
-#define OP_COUNT (OP_UNOPTIMIZED+9)
+#define OP_ForInOpen (OP_UNOPTIMIZED+9)
 #else
-#define OP_COUNT (OP_UNOPTIMIZED+8)
+// A parameter of a sloppy function that starts with SaveArgs and reads
+// arguments[i]. It is in its register and in the saved arguments, or in the
+// environment of an arguments object.
+#define OP_LdaArg (OP_UNOPTIMIZED+8)        // r parameter
+#define OP_StaArg (OP_UNOPTIMIZED+9)
+#define OP_ForInOpen (OP_UNOPTIMIZED+10)
 #endif
+#define OP_COUNT (OP_ForInOpen+1)           // OP_ForInOpen: r record, enumerate the keys of acc
 
 // Results of typeof, in the order of Ltype_names.
 #define TYPE_UNDEFINED 0
@@ -2159,6 +2327,7 @@ _\name:
 #define NewTarget 212
 
 #define One 0x3ff0000000000000
+#define MinusOne 0xbff0000000000000
 #define Inf 0x7ff0000000000000
 #define GlobalThis 215
 #define StringBox 216  // string wrapper whose own properties are not created yet
@@ -2593,6 +2762,7 @@ _\name:
 // table of all methods of its class under the brand.
 #define SYMBOL_BRAND 16
 #define SYMBOL_METHOD 24  // offset of the entry in the table
+#define SYMBOL_KEY 24     // key of another symbol in layouts, or 0
 // A table has its used and its full size, then an entry per name with the
 // value, flags and setter of a property.
 #define METHODS_USED 0

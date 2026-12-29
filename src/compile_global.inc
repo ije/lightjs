@@ -10,23 +10,8 @@ Lcompile_global_eval:
   keep(B,C)
   cmp B,-3
   eq 1f
-  ld(D,S,INDIRECT_SOURCE)
-  jz(D,1f)
-  ld(E,D,0)
-  cmp E,B
-  ne 1f
-  ld(E,D,8)
-  cmp E,C
-  ne 1f
-  ld(B,D,16)
-  ld(C,S,INDIRECT_NAMES)
-  ld(D,S,NEXT_NAME)
-  cmp C,D
-  ne 1f
-  system(strcmp)
-  jnz(A,1f)
-  ld(A,S,INDIRECT_CODE)
-  jump 2f
+  invoke(Leval_find)
+  jnz(A,2f)
 1:
   // A temporary empty scope. Host scripts stage new global declarations.
   ld(A,SP,24)
@@ -59,10 +44,12 @@ Lcompile_global_eval:
   eq 5f
   // Tagged templates must get fresh site objects on every evaluation.
   jz(C,2f)
-  st(A,S,INDIRECT_CODE)
-  st(C,S,INDIRECT_SOURCE)
-  ld(C,S,NEXT_NAME)
-  st(C,S,INDIRECT_NAMES)
+  mov E,C
+  mov B,D
+  ld(C,E,8)
+  mov D,A
+  ld(A,E,16)
+  invoke(Leval_keep)
 2:
   mov K,S
   plus(K,ROOT_ENV)

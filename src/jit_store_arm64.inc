@@ -270,8 +270,8 @@ Ljit_transition:
   mov w1,17
   ldr x2,[BCP,16]
   bl Ljit_imm
-  jit_ins str x17,[x16,8]
-  bl Ljit_heap_store
+  // A layout is never young.
+  jit_emit str x17,[x16,8]
   ldr w3,[BCP,4]
   mov w1,w24
   mov w2,16
@@ -294,9 +294,8 @@ Ljit_fact_site:
 // The same for kind x2 and offset w3 of the store.
 Ljit_fact_kind:
   sub w4,w3,OBJ_HEADER
-  mov w5,OUTLINE_KIND
-  cmp x5,x2,lsr 48
-  csel w3,w3,w4,EQ
+  tst x2,1<<OUTLINE_KIND_BIT
+  csel w3,w3,w4,NE
   mov w1,w24
   b Ljit_fact
 // Leave, or take the cold path of a checked store, on NE.
@@ -414,8 +413,7 @@ Ljit_poly_store:
   ldp x10,x12,[sp,8]
   str xzr,[sp,8]
 3:
-  cmp x12,OUTLINE_KIND
-  b.NE 4f
+  tbz x12,OUTLINE_KIND_BIT-48,4f
   jit_emit ldr x16,[x16,32]
 4:
   add x11,BCP,IC_SET_OFFSETS
@@ -443,6 +441,11 @@ Ljit_poly_store:
   ldr x9,[BCP,IC_SET_ADD]
   cbnz x9,42f
   str x10,[sp,16]
+  // The shared cache does not tell which layouts are frozen.
+  jit_emit ldr x30,[x16,NONEXT]
+  jit_emit tst x30,1
+  jit_ins b.NE .
+  bl Ljit_bcold
   bl Ljit_mega_slot
   jit_ins str x0,[x16,x23]
   orr w0,w0,w24

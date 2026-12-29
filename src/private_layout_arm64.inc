@@ -75,6 +75,7 @@ Lprivate_slot:
   ne 9f
   ldr D,[C,OBJ_KIND]
   lsr E,D,48
+  fold_attributes E
   compare_shape E
   ne 9f
   and D,D,0xffffffffffff
@@ -97,9 +98,7 @@ Lprivate_slot:
   sub D,D,8
   add E,C,OBJ_HEADER
   ldr F,[C,OBJ_KIND]
-  lsr F,F,48
-  cmp F,OUTLINE_KIND
-  ne 3f
+  tbz F,OUTLINE_KIND_BIT,3f
   ldr E,[E]
 3:
   add D,E,D

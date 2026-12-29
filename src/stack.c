@@ -64,7 +64,7 @@ static int calls_super(const struct pair *pair) {
 }
 
 static int in_interpreter(uintptr_t address) {
-  return address - (uintptr_t)js_interp_start < (uintptr_t)js_interp_end - (uintptr_t)js_interp_start;
+  return address - (uintptr_t)PLACED(js_interp_start) < (uintptr_t)js_interp_end - (uintptr_t)js_interp_start;
 }
 
 // Find the pcs of a frame. Machine code does not write its pc. Its return
@@ -81,7 +81,7 @@ size_t js_frame_pairs(const struct walk *w, struct pair *pairs, size_t limit, in
   // The record of an entry is right above its frame. Another frame is a function
   // that the object tier runs in place.
   uintptr_t h = w->handler;
-  while (h >= w->low && h <= w->high - 64 && !(h & 7) && (h < w->frame || WORD(h, 8) != (uintptr_t)js_op_caught)) {
+  while (h >= w->low && h <= w->high - 64 && !(h & 7) && (h < w->frame || WORD(h, 8) != (uintptr_t)PLACED(js_op_caught))) {
     if (WORD(h, 0) <= h) break;
     h = WORD(h, 0);
   }
@@ -172,51 +172,104 @@ static int constructs(const struct pair *caller) {
   return op == OP_New || op == OP_SpreadNew || calls_super(caller);
 }
 
-static void index_lines(struct source *source, const char *text) {
+// Count the UTF-16 units of WTF-8: one for each character, two for those of four bytes.
+static uint32_t count_units(const char *p, const char *end) {
+  const uint64_t ones = 0x0101010101010101;
+  uint32_t count = 0;
+  for (; end - p >= 8; p += 8) {
+    uint64_t w;
+    memcpy(&w, p, 8);
+    uint64_t rest = w >> 7 & ~(w >> 6) & ones, pairs = w >> 7 & w >> 6 & w >> 5 & w >> 4 & ones;
+    count += (uint32_t)(((ones ^ rest) + pairs) * ones >> 56);
+  }
+  for (; p < end; p++) count += (*p & 0xc0) != 0x80 ? 1 + ((*p & 0xf8) == 0xf0) : 0;
+  return count;
+}
+
+static int is_ascii(const char *p, const char *end) {
+  uint64_t all = 0, w;
+  for (; end - p >= 8; p += 8) memcpy(&w, p, 8), all |= w;
+  for (; p < end; p++) all |= (uint64_t)*p << 56;
+  return !(all & 0x8080808080808080);
+}
+
+// The start of the next line, or NULL. RETURNS says that the text has a carriage return.
+static const char *next_line(const char *p, const char *end, int returns) {
+  if (!returns) return (p = memchr(p, '\n', end - p)) ? p + 1 : NULL;
+  for (; p < end; p++) if (*p == '\n' || (*p == '\r' && p[1] != '\n')) return p + 1;
+  return NULL;
+}
+
+#define UNIT_STEP 4096
+
+static const char *text_of(const struct source *source) {
+  return source->info.text ? source->info.text : (const char *)(source->base ? source->base : WORD(source->info.realm, SOURCE_COPY));
+}
+
+// The offsets where the LINE_COUNT lines of a source start, or NULL without memory.
+const uint32_t *js_source_lines(struct source *source) {
+  if (source->lines) return source->lines;
+  const char *text = text_of(source), *end = text + source->info.length;
+  int returns = memchr(text, '\r', end - text) != NULL;
   uint32_t count = 1, i = 0;
-  const char *end = text + source->info.length;
-  for (const char *p = text; p < end; p++) count += *p == '\n' || (*p == '\r' && p[1] != '\n');
-  source->lines = malloc(count * sizeof *source->lines);
-  if (!source->lines) return;
-  source->line_count = count;
-  source->lines[i++] = 0;
-  for (const char *p = text; p < end; p++)
-    if (*p == '\n' || (*p == '\r' && p[1] != '\n')) source->lines[i++] = p + 1 - text;
+  for (const char *p = text; (p = next_line(p, end, returns)); ) count++;
+  size_t blocks = is_ascii(text, end) ? 0 : source->info.length / UNIT_STEP + 1;
+  uint32_t *lines = malloc((count + blocks) * sizeof *lines);
+  if (!lines) return NULL;
+  lines[i++] = 0;
+  for (const char *p = text; (p = next_line(p, end, returns)); ) lines[i++] = p - text;
+  if (blocks) source->units = lines + count;
+  for (size_t block = 0, units = 0; block < blocks; block++) {
+    const char *p = text + block * UNIT_STEP;
+    source->units[block] = units;
+    if (block + 1 < blocks) units += count_units(p, p + UNIT_STEP);
+  }
   // The last line "//# sourceURL=..." names the source.
   while (i--) {
-    const char *line = text + source->lines[i];
+    const char *line = text + lines[i];
     if (strncmp(line, "//# sourceURL=", 14)) continue;
     source->url = strndup(line + 14, strcspn(line + 14, "\r\n"));
     break;
   }
+  source->line_count = count;
+  return source->lines = lines;
 }
 
-// Count UTF-16 units from 1.
-static uint32_t columns(const char *p, const char *end) {
-  uint32_t column = 1;
-  for (; p < end; p++) column += (*p & 0xc0) != 0x80 ? 1 + ((*p & 0xf8) == 0xf0) : 0;
-  return column;
+// Find a place in a source. Lines and columns start at 1, and columns count bytes.
+// Return 0 without memory.
+uint32_t js_source_line(struct source *source, size_t offset, uint32_t *column) {
+  const uint32_t *lines = js_source_lines(source);
+  *column = 0;
+  if (!lines) return 0;
+  uint32_t low = 0, high = source->line_count;
+  while (high - low > 1) {
+    uint32_t middle = (low + high) / 2;
+    if (lines[middle] <= offset) low = middle;
+    else high = middle;
+  }
+  *column = offset - lines[low] + 1;
+  return low + 1;
+}
+
+// The UTF-16 units before OFFSET in a source with lines.
+static uint32_t units_before(const struct source *source, size_t offset) {
+  if (!source->units) return offset;
+  const char *block = text_of(source) + offset / UNIT_STEP * UNIT_STEP;
+  return source->units[offset / UNIT_STEP] + count_units(block, block + offset % UNIT_STEP);
 }
 
 static void find(ljs_script *s, const char *text, struct place *place) {
   struct debug *d = debug_of(s);
   struct source *source = d ? js_source_find(d, s, (uintptr_t)text) : NULL;
   if (!source) return;
-  const char *base = (const char *)(source->base ? source->base : WORD(s, SOURCE_COPY));
-  size_t offset = text - base;
-  if (!source->lines) index_lines(source, base);
+  size_t offset = (uintptr_t)text - (source->base ? source->base : WORD(s, SOURCE_COPY));
+  uint32_t column, line = js_source_line(source, offset, &column);
   if (source->url && *source->url) place->file = source->url;
   else if (*source->info.name) place->file = source->info.name;
   else if (source->base) place->flags |= EVAL;
-  if (!source->lines) return;
-  uint32_t low = 0, high = source->line_count;
-  while (high - low > 1) {
-    uint32_t middle = (low + high) / 2;
-    if (source->lines[middle] <= offset) low = middle;
-    else high = middle;
-  }
-  place->line = low + 1;
-  place->column = columns(base + source->lines[low], text);
+  if (!line) return;
+  place->line = line;
+  place->column = units_before(source, offset) - units_before(source, offset + 1 - column) + 1;
 }
 
 // The realm that owns a descriptor
@@ -231,14 +284,14 @@ ENTRY long js_stack_place(ljs_script *s, const struct stack *stack, size_t index
   if (index >= stack->count) return 0;
   const struct pair *pair = stack->pairs + index;
   if (pair->function & 1) {
-    *place = (struct place){"", (char *)pair->function - 1, pair->pc >> 32, (uint32_t)pair->pc, TOP | SYNTAX};
+    *place = (struct place){ENGINE_TEXT(empty), (char *)pair->function - 1, pair->pc >> 32, (uint32_t)pair->pc, TOP | SYNTAX};
     return 1;
   }
   uintptr_t f = pair->function, flags = WORD(f, FLAGS), start = WORD(f, FN_START), at;
   *place = (struct place){(const char *)WORD(f, FN_NAME), "<anonymous>", 0, 0, 0};
   uintptr_t caller = pair[1].function;
   if (flags >> FIELD_SHIFT & 1)
-    place->name = caller && WORD(caller, FLAGS) & IS_CLASS ? "<instance_members_initializer>" : "<static_initializer>";
+    place->name = caller && WORD(caller, FLAGS) & IS_CLASS ? ENGINE_TEXT(field_initializer) : ENGINE_TEXT(static_initializer);
   else if (flags & IS_CLASS || (caller && constructs(pair + 1))) place->flags |= CONSTRUCTOR;
   if (flags & ASYNC_BODY) place->flags |= ASYNC;
   ljs_script *realm = owner(s, f);
@@ -246,7 +299,7 @@ ENTRY long js_stack_place(ljs_script *s, const struct stack *stack, size_t index
   if (flags >> SCRIPT_SHIFT & 1) place->flags |= TOP;
   int64_t offset = position(pair, &at);
   find(realm, (start >= StrTag ? POINTER(start) : (char *)WORD(realm, SOURCE_COPY) + start) + offset, place);
-  if ((place->flags & (TOP | EVAL)) == (TOP | EVAL)) place->name = "eval";
+  if ((place->flags & (TOP | EVAL)) == (TOP | EVAL)) place->name = ENGINE_TEXT(eval);
   return 1;
 }
 
@@ -263,7 +316,7 @@ ENTRY long js_stack_syntax(ljs_script *s, struct place *place) {
     place->line = 1;
     for (const char *p = text; p < at; p++)
       if (*p == '\n' || (*p == '\r' && p[1] != '\n')) place->line++, text = p + 1;
-    place->column = columns(text, at);
+    place->column = count_units(text, at) + 1;
   }
   place->column |= place->line << 32;
   return place->line != 0;
@@ -288,12 +341,15 @@ const char *ljs_compile_error(void) {
   return compile_error;
 }
 
-// Write the lines of all frames to OUT, or return their length for OUT = NULL.
+// Return the length of the lines of all frames for OUT = NULL. The next call then writes
+// them to OUT.
 ENTRY size_t js_stack_text(ljs_script *s, const struct stack *stack, char *out, size_t size) {
-  struct place place;
+  static _Thread_local struct place places[STACK_LIMIT];
   size_t length = 0;
   if (out) *out = 0;
-  for (size_t i = 0; js_stack_place(s, stack, i, &place); i++) {
+  for (size_t i = 0; i < stack->count; i++) {
+    if (!out) js_stack_place(s, stack, i, places + i);
+    struct place place = places[i];
     int named = *place.name != 0, construct = place.flags & CONSTRUCTOR;
     length += snprintf(out ? out + length : NULL, out ? size - length : 0, "\n    at %s%s%s%s", construct ? "new " : "",
       named ? place.name : construct ? "<anonymous>" : "", named || construct ? " (" : "", place.file);

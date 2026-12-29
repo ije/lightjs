@@ -39,7 +39,11 @@ Ldate_parse:
   cmp F,45
   ne 3f
   cmp A,0
-  eq Ldate_parse_bad
+  ne 4f
+  // The legacy parser goes on behind the year -000000 as V8 does.
+  st(G,R,56)
+  jump Ldate_parse_bad
+4:
   imm(C,0)
   minus(C,A)
   mov A,C
@@ -185,6 +189,13 @@ Ldate_legacy:
   st(A,R,0)
 Ldate_token:
   byte(b,G,0)
+  cmp B,128
+  lo 1f
+  invoke(Ldate_space)
+  cmp B,2
+  eq 2f
+  byte(b,G,0)
+1:
   cmp B,0
   eq Ldate_legacy_end
   mov A,B
@@ -203,6 +214,15 @@ Ldate_token:
   cmp B,45
   eq Ldate_sign
   jump Ldate_token
+2:
+  mov G,A
+  jump Ldate_token
+
+// In: G = a byte above 127. Out: B = 2 and A = the byte behind it if white space
+// starts there. V8 takes a line separator (1) for a letter. Clobbers: C
+Ldate_space:
+  mov A,G
+  jump Lspace_utf8
 
 Ldate_comment:
   imm(E,1)
@@ -269,6 +289,8 @@ Ldate_parse_number:
   eq Ldate_token
   cmp B,45
   eq Ldate_token
+  cmp B,128
+  hs Ldate_clock_space
   bits(B,32)
   cmp B,122
   ne Ldate_bad
@@ -288,12 +310,24 @@ Ldate_dash:
   plus(G,1)
   jump Ldate_token
 
+// A clock can end at Unicode white space, but not at a letter.
+Ldate_clock_space:
+  invoke(Ldate_space)
+  cmp B,2
+  eq Ldate_token
+  jump Ldate_bad
+
 Ldate_parse_word:
   imm(A,0)
   imm(E,0)
 1:
   cmp E,3
   hs 2f
+  cmp B,128
+  lo 4f
+  // No key has this letter.
+  imm(B,31)
+4:
   mask(B,31)
   shlq(A,5)
   plus(A,B)
@@ -302,6 +336,16 @@ Ldate_parse_word:
   byte(b,G,0)
   cmp B,65
   lo 3f
+  cmp B,128
+  lo 4f
+  keep(A,E)
+  invoke(Ldate_space)
+  mov C,B
+  take(A,E)
+  cmp C,2
+  eq 3f
+  byte(b,G,0)
+4:
   plus(G,1)
   jump 1b
 3:

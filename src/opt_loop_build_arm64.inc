@@ -123,6 +123,7 @@ Lopt_child_start:
   ldr x0,[x1,x0,lsl 3]
   cbz x0,Lopt_fail
   bl Ljit_assigned
+  bl Lopt_assigned_step
   mov x14,x0
   ldp x1,x2,[CTX,JIT_LWORDS]
   b 4f
@@ -163,6 +164,8 @@ Lopt_child_start:
 2:
   ldr w13,[STA,x11,lsl 2]
   cbz w13,Lopt_fail
+  bl Lopt_keeps_record
+  b.EQ 1b
   cbz x14,6f
   ldrb w0,[x14,x11]
   cbz w0,1b
@@ -267,8 +270,11 @@ Lopt_child_back:
   mov STA,x13
   mov x24,0
   str xzr,[CTX,OPT_RESTART]
+  ldr x13,[x9,LOOP_NEXT]
   bl Lopt_next_child
   add BCP,BCP,JMPLOOP_SIZE+2
+  cmp x13,0
+  csel BCP,x13,BCP,NE
   b Lopt_bytecode
 
 // Follow the next loop after the one in OPT_CHILD, if it is in the region.
@@ -309,7 +315,7 @@ Lopt_find_child:
   cbz x3,4f
   mov x10,x3
   mov x11,x30
-  mov x0,48
+  mov x0,LOOP_BYTES
   bl Ljit_alloc
   mov x30,x11
   ldr x1,[x10,JIT_MARK_POS]

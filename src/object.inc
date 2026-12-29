@@ -4,7 +4,11 @@
 // A..H and T are scratch unless a helper preserves them. entry saves R.
 
 #include "object_prototype.inc"
+#include "symbol_key.inc"
 #include "object_layout.inc"
+#include "object_shrink.inc"
+#include "object_attributes.inc"
+#include "object_slots.inc"
 #include "object_scan.inc"
 #include "object_lookup.inc"
 #include "object_store.inc"

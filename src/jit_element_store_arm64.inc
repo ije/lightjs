@@ -159,8 +159,8 @@ Ljit_setkeyed_cold:
   mov x1,x0
   ldr x0,[sp,8]
   bl Ljit_element
-  jit_ins b.HS .
-  bl Ljit_bcold
+  str J,[sp,16]
+  jit_emit b.HS .
   jit_emit ldr x30,[x16]
   jit_emit cmp x17,x30
   // A store at length can append into spare capacity. A gap, a custom
@@ -199,6 +199,24 @@ Ljit_setkeyed_cold:
   jit_ins b.EQ .
   bl Ljit_bcold
   bl Ljit_store_element
+  str J,[sp,40]
+  jit_emit b .
+  ldr x0,[sp,16]
+  bl Ljit_patch
+  // Another object can have slots.
+  mov w1,23
+  mov w2,0
+  mov w3,w24
+  jit_rrr mov x0,x0
+  jit_emit eor x16,x16,x26
+  mov w1,30
+  far_addr x2,Linterp_slot_store
+  bl Ljit_imm
+  jit_emit blr x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  ldr x0,[sp,40]
+  bl Ljit_patch
   bl Ljit_here
   str x0,[sp,24]
   bl Ljit_cold_begin

@@ -14,13 +14,6 @@ Lflow_passed:
   mov A,[C+FR_ARGC]
 1:
   ret
-// Out: A = number of slots that they fill in descriptor H
-// Clobbers: C
-Lflow_arity:
-  test qword ptr [H+FLAGS],DEFAULT_CTOR
-  jnz Lflow_passed
-  mov A,[H+FNDESC_NPARAMS]
-  ret
 
 // Find a constructor to run in place of the one at K.
 // In: C = its descriptor
@@ -158,6 +151,7 @@ Lflow_count_passed:
   jne 9f
   test qword ptr [H+FLAGS],DEFAULT_CTOR
   jnz Lflow_op_generic
+  call Lflow_reads_args
   mov C,[H+FNDESC_NPARAMS]
   mov A,[R+FL_FRAME]
   mov [A+FR_ARGC],C
@@ -232,6 +226,9 @@ Lflow_known_object:
 2:
   ret
 
+Lflow_op_require:
+  cmp word ptr [K+2],REQUIRE_CALLABLE
+  je Lflow_op_generic
 Lflow_op_check_this:
   call Lflow_nospec
   test A,A

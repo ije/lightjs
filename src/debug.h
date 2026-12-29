@@ -23,7 +23,8 @@
 struct source {
   ljs_source info;  // info.text only in debug code
   uintptr_t base;
-  uint32_t *lines;  // offsets where lines start, from the first error
+  uint32_t *lines;  // offsets where lines start, from the first search for a place
+  uint32_t *units;  // UTF-16 units before each block of UNIT_STEP bytes, or NULL for ASCII
   uint32_t line_count;
   char *url;  // of a sourceURL comment, found with the lines
 };
@@ -83,7 +84,8 @@ int js_walk_valid(struct walk *w);
 void js_walk_next(struct walk *w);
 struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text);
 size_t js_frame_pairs(const struct walk *w, struct pair *out, size_t limit, int *machine);
-void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column);
+const uint32_t *js_source_lines(struct source *source);
+uint32_t js_source_line(struct source *source, size_t offset, uint32_t *column);
 void js_profile_free(ljs_script *s);
 
 // host.c

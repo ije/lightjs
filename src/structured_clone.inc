@@ -342,6 +342,7 @@ Lclone_value:
   jump Lclone_object
 1:
   shrq(C,48)
+  fold_attributes C
   minus(C,SHAPE_KIND)
   cmp C,OUTLINE_KIND-SHAPE_KIND
   hi Lthrow_clone_error
@@ -420,6 +421,13 @@ Lclone_properties:
   keep(B,D)
   keep(A,A)
   mov B,R
+  imm(C,0)
+  invoke(Lattr_read)
+  cmp D,0
+  negv 5f
+  ne 2f
+  ld(A,SP,0)
+  mov B,R
   imm(C,HasOwn)
   invoke(Lbinary)
   tagged B,3
@@ -429,6 +437,7 @@ Lclone_properties:
   mov B,R
   imm(C,At)
   invoke(Lbinary)
+2:
   invoke(Lclone_value)
   ld(B,SP,0)
   ld(C,SP,32)
@@ -449,6 +458,10 @@ Lclone_properties:
 3:
   ld(B,SP,0)
   invoke(Larray_backing)
+  invoke(Lput_property)
+  imm(E,WRITABLE+ENUMERABLE+CONFIG)
+  st(E,D,PROP_FLAGS)
+  jump 5f
 4:
   invoke(Lput_data)
 5:

@@ -4,16 +4,14 @@ NODE ?= node
 ARCH ?= $(shell uname -m)
 OS := $(if $(filter Windows_NT,$(OS)),Windows,$(shell uname -s))
 CPU := $(if $(filter x64 x86_64,$(ARCH)),x64,arm64)
-# NO_INTL=1 leaves out Intl and the calendars of Temporal.
-OUT := build/$(CPU)$(if $(NO_INTL),-no-intl)
+OUT := build/$(CPU)
 
-export NO_INTL
-CPPFLAGS += -Iinclude $(if $(NO_INTL),-DLJS_NO_INTL)
+CPPFLAGS += -Iinclude
 CFLAGS ?= -O3 -Wall -Wextra
 LDLIBS += -lm -pthread
 
 LIB := $(OUT)/liblightjs.a
-INTL := $(if $(NO_INTL),,$(OUT)/lightjs-intl.bin)
+INTL := $(OUT)/lightjs-intl.bin
 HOST := $(addprefix $(OUT)/,host.o embed.o debug.o inspect.o json_error.o stack.o threads.o wasm_engine.o)
 
 ifeq ($(OS),Darwin)
@@ -28,9 +26,12 @@ else ifeq ($(OS),Windows)
   EXE := .exe
 else ifeq ($(CPU),arm64)
   $(OUT)/wasm_engine.o: TARGET := -march=armv8.2-a+dotprod
-  # Values hold 47-bit addresses. Linux loads position-independent code above them.
+  # Values hold 47-bit addresses. Linux loads position-independent code above them,
+  # and there the engine runs from a copy of 1 MB.
   LDFLAGS += -no-pie
 endif
+# Hosts can link the library into a shared library.
+$(HOST): CFLAGS += $(if $(filter Linux,$(OS)),-fPIC)
 
 BUILD = $(CC) $(TARGET) $(CPPFLAGS)
 COMPILE = $(BUILD) -MMD -MP -c $< -o $@
@@ -52,7 +53,6 @@ $(OUT)/%.o: src/%.c | $(OUT)
 $(OUT)/engine_test262.o: src/engine.S | $(OUT)
 	$(COMPILE) -DLJS_TEST262
 
-ifndef NO_INTL
 $(OUT)/intl_file.o: src/intl_words_data.bin src/intl_currency_data.bin
 
 $(OUT)/intl_file$(EXE): src/intl_file.c $(OUT)/intl_file.o
@@ -61,7 +61,6 @@ $(OUT)/intl_file$(EXE): src/intl_file.c $(OUT)/intl_file.o
 # Hosts pass this file to ljs_set_intl_data.
 $(INTL): $(OUT)/intl_file$(EXE)
 	$< $@
-endif
 
 # Resolve private Wasm symbols before indexing the static archive.
 ifeq ($(OS),Windows)

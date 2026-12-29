@@ -22,7 +22,6 @@
 #define FL_DEAD     0x138   // no path reaches this instruction
 #define FL_AREA     0x148   // stack bytes for inlined frames
 #define FL_CLEAR    0x140   // after the jump that clears the area, or 0
-#define FL_LOOPS    0x150   // the first frame has a loop
 #define FL_AREA_AT  0x158   // immediate in the prologue
 #define FL_FRAME    0x160   // current FR_* record
 #define FL_MAP      0x168   // its slots
@@ -43,6 +42,7 @@
 #define FL_ARGV     0x280   // values of the parameters of the next frame
 #define FL_FRAMES   0x300
 #define FL_KEEP     0x708   // more slots that the next frame leaves alone
+#define FL_ENTRY    0x710   // frame that ran into this compilation
 #define FL_CHAIN    0x720   // index of each frame in JIT_LOG
 #define FL_WAYS     0x700   // WY_* record of the call that comes next, or 0
 #define FL_SLOTS    0x800   // values of the slots, by frame
@@ -62,19 +62,23 @@
 #define FLOW_TO_HOMES (FL_HOMES-FL_SLOTS)
 #define FLOW_BYTES  40000   // bytecode of one region
 #define FLOW_INLINE 1400    // bytecode of an inlined function
+#define FLOW_LOOPED 512     // the same if it has loops
 #define FLOW_BUDGET 9000
-#define FLOW_AREA   32      // accumulator home, frame pointer and FLOW_PC below the inlined frames
+#define FLOW_AREA   32      // accumulator home, frame pointer, FLOW_PC and FLOW_TRIPS below the inlined frames
+#define FLOW_TRIPS  24      // iterations left for inlined loops
+#define FLOW_GRANT  7       // of them for each call, whose cost they may use up
 #define FLOW_STACK  4096
+#define FLOW_LINK   FRAME_LINK // bytes from the end of a frame to the K of its callee
 #define FLOW_EXITS  24      // exits before a new compilation
 #define FLOW_TRIES  8
 #define FLOW_AGAIN  128     // calls or iterations before it
 #define FLOW_CALL_SIZE 14   // bytes of OP_Call and OP_New
-#define FLOW_NO_INLINE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+DERIVED+REST_PARAM+GENERATOR+IS_CLASS)
+#define FLOW_NO_INLINE (ESCAPES+LEXICAL+NEED_ARGS+BOUND+NEED_TARGET+DERIVED+GENERATOR+IS_CLASS)
 
 // Classes of opcodes in flow_list
 #define FC_NONE     0       // keeps a region in the baseline
 #define FC_PLAIN    1
-#define FC_LOOP     2       // not in an inlined function
+#define FC_LOOP     2
 #define FC_UNKNOWN  3       // can use and change any slot
 
 // Slot -1-n of a frame has index n. The frame's own fields follow.
@@ -123,6 +127,7 @@
 #define VT_FUNCTION 5
 #define VT_NIL      6       // undefined or null
 #define VT_STRING   7
+#define VT_BIGINT   8
 #define VF_CONST    1
 #define VF_KIND     2       // V_KIND is the shape or the descriptor
 #define VF_PLAIN    4       // no property list and extensible
@@ -139,7 +144,15 @@
 #define LB_PC       40
 #define LB_NEXT     48
 #define LB_WRITES   56      // slots that a loop assigns
-#define LB_SIZE     64
+#define LB_GRANT    64      // 1: entering this loop adds FLOW_GRANT
+#define LB_MIXED    72      // 1: a path back brought another type
+#define LB_JOINS    80      // 1: paths meet in this loop
+#define LB_NUMBERS  88      // slots with numbers at the start of each iteration
+#define LB_XMMS     96      // those of them that are in XMM registers, from LOOP_XMM down
+#define LB_COUNT    104     // of LB_XMMS
+#define LB_SIZE     112
+#define LOOP_XMM    13
+#define LOOP_XMMS   6
 
 // Encodings for Lflow_mem and Lflow_reg: opcode, 0F escape, REX.W, prefix.
 #define FX_0F       0x100
@@ -181,6 +194,16 @@
   shl \dst,4
   lea \dst,[R+\dst+FL_VALUES]
 .endm
+// Go to NO if the value of a record is no word, see flow_bigint. Clobbers: flags
+.macro big_is_word record,no
+  cmp byte ptr [\record+V_TYPE],VT_BIGINT
+  jne \no
+  cmp byte ptr [\record+V_REG],0
+  je \no
+  cmp byte ptr [\record+V_RAW],0
+  je \no
+.endm
+
 // Operands from E-H, memory or immediates only. Clobbers A-D, T, flags.
 .macro flow_mem op,reg,base,disp=0
   mov D,\op
@@ -206,7 +229,9 @@
 #define CC_NE 5
 #define CC_BE 6
 #define CC_A  7
+#define CC_S  8
 #define CC_P  10
+#define CC_L  12
 #define CC_ALWAYS 16
 #define CC_EQ 17        // equal and ordered
 #define CC_DIFFER 18    // not equal or unordered
@@ -474,6 +499,8 @@ Lflow_tagged:
   flow_reg FX_LOAD,F,H
   jmp 9f
 2:
+  cmp byte ptr [E+V_TYPE],VT_BIGINT
+  je Lflow_box
   cmp H,F
   je 1f
   flow_reg FX_LOAD,F,H
@@ -506,6 +533,7 @@ Lflow_tagged:
   mov D,FX_LOAD
   mov A,F
   call Lflow_mem
+Lflow_tagged_done:
 9:
   take(G,H)
   take(E,F)
@@ -686,10 +714,15 @@ Lflow_gpr:
   flow_value E,A
   test byte ptr [E+V_FLAGS],VF_CONST
   jnz 6f
+  // The XMM register of a BigInt has only half of it.
+  cmp byte ptr [E+V_TYPE],VT_BIGINT
+  je 51f
   cmp byte ptr [E+V_XMM],0
   jne 6f
+51:
   call Lflow_spill
 6:
+  call Lflow_unword
   mov byte ptr [E+V_REG],0
   mov A,G
   call Lflow_drop
@@ -766,10 +799,14 @@ Lflow_xmm:
   flow_value E,A
   test byte ptr [E+V_FLAGS],VF_CONST
   jnz 6f
+  cmp byte ptr [E+V_TYPE],VT_BIGINT
+  je 51f
   cmp byte ptr [E+V_REG],0
   jne 6f
+51:
   call Lflow_spill
 6:
+  call Lflow_unword
   mov byte ptr [E+V_XMM],0
   mov A,G
 7:
@@ -791,6 +828,8 @@ Lflow_number:
   flow_value E,A
   mov eax,[R+FL_STAMP]
   mov [E+V_STAMP],eax
+  cmp byte ptr [E+V_TYPE],VT_BIGINT
+  je Lflow_bail
   movzx eax,byte ptr [E+V_XMM]
   test A,A
   jz 1f

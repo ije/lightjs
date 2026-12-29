@@ -437,30 +437,69 @@ Lintl_alloc:
   lo 1b
   leave
 
-// Look up the locale of a formatter in a list for Llocale_alias, first with its
-// region and then its language.
+#define LOCALE_KEY 48  // more than the longest key of a list and a rest
+
+// Look up the locale of a formatter in a list for Llocale_alias. Leave out its
+// last subtags until the list has the rest.
 // In: A = formatter, B = list
 // Out: A = value, B = 0 if absent
 // Clobbers: C, D, E, F
 // Preserves: G, H, T, P, K, J, S, R
 Lintl_local_entry:
   entry
+  minus(SP,LOCALE_KEY)
   keep(B,G)
-  keep(H,A)
   ld(A,A,40)
   ld(A,A,LOCALE_BASE)
   untag A
-  invoke(Llocale_alias)
-  jnz(B,1f)
-  ld(A,SP,8)
-  ld(B,SP,16)
-  ld(A,A,40)
-  ld(A,A,LOCALE_LANG)
-  untag A
-  invoke(Llocale_alias)
+  mov G,SP
+  plus(G,16)
+  mov D,G
+  plus(D,LOCALE_KEY-1)
+  mov C,G
 1:
-  take(H,C)
+  byte(e,A,0)
+  put(e,C,0)
+  jz(E,2f)
+  plus(A,1)
+  plus(C,1)
+  cmp C,D
+  lo 1b
+  imm(E,0)
+  put(e,C,0)
+2:
+  mov F,C
+3:
+  mov A,G
+  ld(B,SP,0)
+  invoke(Llocale_alias)
+  jnz(B,5f)
+4:
+  minus(F,1)
+  cmp F,G
+  ls 6f
+  byte(c,F,0)
+  cmp C,45
+  ne 4b
+  imm(C,0)
+  put(c,F,0)
+  jump 3b
+6:
+  // The lists have no under its other name nb.
+  byte(c,G,0)
+  cmp C,110
+  ne 5f
+  byte(c,G,1)
+  cmp C,111
+  ne 5f
+  byte(c,G,2)
+  jnz(C,5f)
+  imm(C,98)
+  put(c,G,1)
+  jump 3b
+5:
   take(C,G)
+  plus(SP,LOCALE_KEY)
   leave
 
 // Look up a string in a large list with an index like that of Llocale_find.

@@ -152,7 +152,7 @@ Lopt_condition:
 74:
   ldr w0,[STA,NODE_BASE]
   cbz w0,5f
-  mov w1,1
+  mov w1,w0
   ldr w0,[STA,NODE_SNAP]
   bl Lopt_exit
   ldr w0,[STA,NODE_IMM]

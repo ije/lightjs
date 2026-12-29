@@ -29,6 +29,7 @@
 #define REP_RAW      3
 #define REP_NONE     4
 #define REP_WIDE     5   // exact integer sum, at most 53 bits
+#define REP_BIG      7   // BigInt of at most 64 bits, see opt_bigint_forms
 #define NODE_PRE      1
 #define NODE_PHI      2
 #define NODE_NUM      4
@@ -86,7 +87,8 @@
 #define SSAOP_FSELECT 251   // compare A and B, select B or C
 #define SSAOP_SCOPE   252   // context at a depth from closure A or the frame
 #define SSAOP_PINNED  253   // leave if the prototype or property in the record NODE_IMM can have changed
-#define SSAOP_LOOKUP  254   // Array.isArray(B) or a lookup of B in the map or set A
+#define SSAOP_LOOKUP  254   // Array.isArray(B), a getter of the date B, a conversion or an operator of BigInts, or a lookup of B in the map or set A
+#define SSAOP_SIZE    255   // number of entries of the map or set A
 #if OP_UNOPTIMIZED > SSAOP_SLOT
 #error "VM bytecodes overlap optimizer operations"
 #endif

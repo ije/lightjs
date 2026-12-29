@@ -81,6 +81,14 @@ Ljit_merge_cancel_entry:
   bic x11,x11,JIT_MARK_ENTRY_MASK
   str x11,[x9,JIT_MARK_FLAGS]
 Ljit_merge_copy:
+  tbz x11,JIT_MARK_FIRST_BIT,3f
+  // The path that arrived first has more values in registers.
+2:
+  ldr x0,[x10,JA_NEXT]
+  cbz x0,3f
+  mov x10,x0
+  b 2b
+3:
   ldr x0,[x10,JA_STATE]
   bl Ljit_state_copy
   str x0,[sp,16]
@@ -271,6 +279,15 @@ Ljit_merge_slot:
   ldr x1,[sp,8]
   ldr x1,[x1,JIT_MARK_FLAGS]
   tbz x1,JIT_MARK_HEADER_BIT,82f
+  // A number on entry tells little about a variable that takes other results
+  // than those of arithmetic in the loop.
+  ldr x1,[sp,32]
+  ldr x3,[sp,24]
+  ldrb w1,[x1,x3]
+  and w1,w1,ASSIGNED_NUMBER
+  cmp w0,0
+  ccmp w1,0,0,NE
+  csel w16,wzr,w16,EQ
   cmp w17,0
   csel w6,w6,wzr,NE
   // Ljit_conform guards the initial value before moving it to an integer register.
@@ -286,6 +303,12 @@ Ljit_merge_slot:
   str w1,[x11,SLOT_KEPOCH]
 83:
   cbz w13,Ljit_merge_next_slot
+  // The jumps back to a loop header can bring other values than the entry.
+  ldr x1,[sp,32]
+  cbz x1,831f
+  bic w15,w15,SLOT_FLAG_NUM|SLOT_FLAG_BOOL
+  str w15,[x11,SLOT_FLAGS]
+831:
   // All incoming edges of a forward join are known. Preserve a boolean
   // through short-circuit expressions when both arms produce one.
   mov w0,JIT_VAL_FLAG_PHI
@@ -642,6 +665,8 @@ Ljit_clear_homes:
   ldr x9,[CTX,JIT_ARGS]
   orr x10,x10,x9
   mov x11,0
+  // The end of the last store of a single home
+  mov x12,0
 3:
   ldr x9,[CTX,JIT_NREGS]
   cmp x11,x9
@@ -668,9 +693,27 @@ Ljit_clear_homes:
 5:
   mov x0,x11
   bl Ljit_homeoff
+  cmp x12,J
+  b.NE 6f
+  cmp x3,504
+  b.HI 6f
+  // The slot before this one has the next home.
+  jit_ins str xzr,[x21]
+  lsr x1,x3,3
+  add x1,x1,1
+  ldur w2,[J,-4]
+  orr w1,w0,w1,lsl 10
+  cmp w1,w2
+  b.NE 6f
+  jit_ins stp xzr,xzr,[x21]
+  orr w0,w0,w3,lsl 12
+  stur w0,[J,-4]
+  b 7f
+6:
   mov w1,31
   mov w2,21
   jit_mem str x0,[x0]
+  mov x12,J
 7:
   add x11,x11,1
   b 3b

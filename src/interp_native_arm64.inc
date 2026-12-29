@@ -125,12 +125,18 @@ Linterp_call_generic:
   b.EQ Linterp_array_method
   cmp C,ArrayMethods+11 // indexOf
   b.EQ Linterp_array_method
+  cmp C,ARRAY_METHOD_at
+  b.EQ Linterp_array_at
   sub x13,C,CollectionMethods
   cmp x13,CollectionNext-CollectionMethods
   b.LO Linterp_collection
   ldur A,[x11,-8]
+  cmp C,NativeRef+Keys
+  b.EQ Linterp_keys
   cmp C,NativeOwn
   b.EQ Linterp_has_own
+  cmp C,NativeNext
+  b.EQ Linterp_generator_next
   cmp C,NativeRef+RegExpExec
   b.EQ Linterp_regexp_exec
   cmp C,NativeRef+ParseInt
@@ -161,6 +167,14 @@ Linterp_call_generic:
 1:
   bl Lmath_number
   b Linterp_native_result
+// In: A = object, x10 = argc, x11 = callee frame
+Linterp_keys:
+  interp_save
+  stp x10,x11,[sp,-16]!
+  bl Lkey_list
+  ldp x10,x11,[sp],16
+  b.EQ Linterp_native_result
+  b Linterp_call_slow
 // In: A = key, x11 = callee frame
 Linterp_has_own:
   mov B,A
@@ -215,11 +229,12 @@ Linterp_string_method:
   cmp x10,1
   b.HI 3f
   b.LO 1f
-  cmp x13,1
+  cmp x13,3 // charAt, charCodeAt, codePointAt, at
   b.LS Linterp_string_char
   cmp x13,10 // startsWith
+  ccmp x13,11,4,NE // endsWith
   b.NE Linterp_call_slow
-  // Compare the first bytes of flat text with a short ASCII prefix.
+  // Compare one end of flat text with a short ASCII text.
   ldur T,[x11,-8]
   ldr A,[x11,FRAME_THIS]
   mov x16,StrTag
@@ -232,12 +247,16 @@ Linterp_string_method:
   ascii_text T,F,E,Linterp_call_slow
   cmp F,16
   b.HS Linterp_call_slow
+  cmp x13,11
+  b.EQ Linterp_string_end
   and B,A,0xffffffffffff
   tbz A,47,2f
   and B,A,0x7fffffffffff
   ldr B,[B,24]
   cbz B,Linterp_call_slow
 2:
+// In: B = bytes of the text, E = ASCII bytes to compare, F = their count
+Linterp_string_compare:
   and x16,B,4095
   cmp x16,4080
   b.HI Linterp_call_slow
@@ -251,9 +270,30 @@ Linterp_string_method:
   clz E,E
   cmp F,E,lsr 2
   cset A,LS
+21:
   add A,A,2
   add A,A,JS_TAG
   b Linterp_native_result
+// In: A = tagged text, E and F as above. The bytes of ASCII text are never a
+// part of another character.
+Linterp_string_end:
+  and x12,A,0xffffffffffff
+  tbz A,47,22f
+  and x12,A,0x7fffffffffff
+  ldp x14,x15,[x12,16]
+  // A joined surrogate pair changes the length of a rope.
+  tbnz x14,63,Linterp_call_slow
+  cbz x15,Linterp_call_slow
+  mov w14,w14
+  b 23f
+22:
+  ascii_text x12,x14,x15,Linterp_call_slow
+23:
+  subs x14,x14,F
+  add B,x15,x14
+  b.HS Linterp_string_compare
+  mov A,0
+  b 21b
 3:
   cmp x10,2
   b.NE Linterp_call_slow
@@ -345,6 +385,49 @@ Linterp_string_method:
   bics xzr,G,H
   b.NE Linterp_call_slow
   b Linterp_native_result
+// it.next() without a native call around the generator
+// In: x10 = argc, x11 = callee frame, C = NativeNext
+Linterp_generator_next:
+  ldr A,[x11,FRAME_THIS]
+  eor x13,A,OBJECT_TAG
+  sub x14,x13,S
+  cmp x14,x24
+  b.HS Linterp_call_slow
+  ldr x13,[x13,OBJ_KIND]
+  adr x14,Lgenerator_name
+  cmp x13,x14
+  b.NE Linterp_call_slow
+  interp_save
+  // The first argument is at D-16.
+  add D,x11,8
+  mov F,x10
+  bl Lgenerator_direct
+  cbz B,Linterp_native_result
+  bl Lgenerator_object
+  b Linterp_native_result
+// Natives with any number of arguments but one or two
+Linterp_other_native:
+  cmp C,NativeNext
+  b.EQ Linterp_generator_next
+  cmp C,NativeRef+RefApply
+  ccmp x10,3,0,EQ
+  b.NE Linterp_call_slow
+// For a function and an object, Reflect.apply(f, receiver, list) does the
+// same as f.apply(receiver, list).
+  ldp x1,x0,[x11,-16]
+  ldur x2,[x11,-24]
+  eor x3,x0,FUNCTION_TAG
+  sub x3,x3,S
+  cmp x3,x24
+  b.HS Linterp_call_slow
+  cmp x2,ARRAY_TAG
+  b.LO Linterp_call_slow
+  stp x2,x1,[x11,-16]
+  add x12,JS_TAG,NativeApply
+  stp x0,x12,[x11,FRAME_THIS]
+  mov x10,2
+  mov C,NativeApply
+  b Linterp_forward_native
 // has, and the get of a map, search the entries without a native call.
 Linterp_collection:
   and C,x13,15
@@ -379,7 +462,7 @@ Linterp_binary_math:
   b.EQ Linterp_from_chars
 #endif
   cmp x10,2
-  b.NE Linterp_call_slow
+  b.NE Linterp_other_native
   cmp C,NativeRef+ParseInt
   b.EQ Linterp_parse_radix
   cmp C,NativeRef+HasOwn
@@ -518,6 +601,34 @@ Linterp_parse_radix:
 998:
   scvtf d31,\index
 .endm
+// In: x10 = 1, x11 = callee frame
+Linterp_array_at:
+  ldr B,[x11,FRAME_THIS]
+  eor B,B,ARRAY_TAG
+  sub x9,B,S
+  cmp x9,x24
+  b.HS Linterp_call_slow
+  ldur x12,[x11,-8]
+  cmp x12,JS_TAG
+  b.HS Linterp_call_slow
+  ldr x12,[B,ARR_BACKING]
+  cbnz x12,Linterp_call_slow
+  ldur d0,[x11,-8]
+  fcvtzs x13,d0
+  ldr x14,[B,ARR_LENGTH]
+  cmp x13,0
+  add x15,x13,x14
+  csel x13,x15,x13,LT
+  mov A,JS_TAG
+  cmp x13,x14
+  b.HS Linterp_native_result
+  ldr x15,[B,ARR_ELEMENTS]
+  ldr A,[x15,x13,lsl 3]
+  add x12,JS_TAG,ArrayHole
+  cmp A,x12
+  b.EQ Linterp_call_slow
+  array_value A
+  b Linterp_native_result
 Linterp_array_method:
   ldr A,[x11,FRAME_THIS]
   eor B,A,ARRAY_TAG
@@ -590,7 +701,8 @@ Linterp_splice:
   subs x9,x9,x16
   b.LO Linterp_jit_call
   add x13,x13,x9
-  cmp x13,DENSE_LIMIT
+  mov A,DENSE_MAX
+  cmp x13,A
   b.HS Linterp_jit_call
   stp x9,x30,[sp,-16]!
   bl Larray_default_species

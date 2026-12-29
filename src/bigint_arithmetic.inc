@@ -1,12 +1,4 @@
-Lbigint_unary:
-  cmp R,ToNumber
-  ne 1f
-  invoke(Lbigint_text)
-  invoke(Lread_decimal)
-  leave
-1:
-  cmp R,43
-  eq Lthrow_bigint_number
+Lbigint_unary_long:
   big_words C,A
   plus(C,2)
   keep(A,A)
@@ -69,8 +61,35 @@ Lbigint_unary:
   invoke(Lbigint_pack_sized)
   leave
 
+// Combine the words from A to K with those at B, two at a time, and store them
+// at C. Their count is even.
+.macro logic_words insn,insn_x64
+991:
+#ifdef __aarch64__
+  ldr q0,[A],16
+  ldr q1,[B],16
+  \insn v0.16b,v0.16b,v1.16b
+  str q0,[C],16
+#else
+  movdqu xmm0,[A]
+  movdqu xmm1,[B]
+  \insn_x64 xmm0,xmm1
+  movdqu [C],xmm0
+  add A,16
+  add B,16
+  add C,16
+#endif
+  cmp A,K
+  lo 991b
+  jump Lbigint_finish
+.endm
+
 // B is the left operand and A the right. Size the scratch for the result.
-Lbigint_binary:
+Lbigint_long:
+  cmp R,43
+  eq Lbigint_sum
+  cmp R,45
+  eq Lbigint_sum
   keep(P,K)
   keep(J,R)
   big_words C,A
@@ -99,7 +118,9 @@ Lbigint_sized:
   hs 1f
   mov C,E
 1:
-  plus(C,2)
+  // Two words of sign, or three for an even count
+  plus(C,3)
+  mask(C,-2)
   keep(A,B)
   invoke(Lbigint_size)
   mov P,A
@@ -126,61 +147,200 @@ Lbigint_sized:
   eq Lbigint_shift
   cmp R,RightShift
   eq Lbigint_shift
-  cmp R,45
-  ne 1f
-  mov A,K
-  invoke(Lbigint_negate)
-  jump 2f
-1:
-  cmp R,43
-  eq 2f
-  cmp R,38
-  eq 2f
-  cmp R,94
-  eq 2f
-  cmp R,124
-  ne Lthrow_bigint_shift
-2:
   mov A,P
   mov B,K
   mov C,J
-  imm(D,0)
-3:
-  ld(E,A,0)
-  ld(F,B,0)
   cmp R,38
-  ne 4f
-  mask(E,F)
-  jump 7f
-4:
+  eq Lbigint_and
   cmp R,94
-  ne 5f
-  xorq(E,F)
-  jump 7f
-5:
+  eq Lbigint_xor
   cmp R,124
-  ne 6f
-  bits(E,F)
-  jump 7f
-6:
-  plus(E,F)
-  plus(E,D)
-  mov D,E
-  shrq(D,32)
-  low32 E
-7:
-  st(E,C,0)
-  plus(A,8)
-  plus(B,8)
-  plus(C,8)
-  cmp A,K
-  lo 3b
+  ne Lthrow_bigint_shift
+  logic_words orr,por
+Lbigint_and:
+  logic_words and,pand
+Lbigint_xor:
+  logic_words eor,pxor
 Lbigint_finish:
   mov A,J
   invoke(Lbigint_pack_sized)
   take(J,R)
   take(P,K)
   leave
+
+// Load two words at PTR as a limb and move on. Words from END on repeat
+// SIGN. Clobbers TMP.
+.macro sum_limb dst,ptr,end,sign,tmp
+  mov \dst,\sign
+  cmp \ptr,\end
+  hs 992f
+  mov \tmp,\end
+  minus(\tmp,\ptr)
+  shlq(\dst,32)
+  cmp \tmp,8
+  eq 991f
+  ld(\dst,\ptr,8)
+  shlq(\dst,32)
+991:
+  ld(\tmp,\ptr,0)
+  bits(\dst,\tmp)
+  plus(\ptr,16)
+992:
+.endm
+// Load two words at PTR as a limb and move on. Clobbers TMP.
+.macro full_limb dst,ptr,tmp
+#ifdef __aarch64__
+  ldp \tmp,\dst,[\ptr],16
+  orr \dst,\tmp,\dst,lsl 32
+#else
+  mov \dst,[\ptr+8]
+  shl \dst,32
+  or \dst,[\ptr]
+  add \ptr,16
+#endif
+.endm
+// Add the limbs A and B, and store two words at J. G is the carry.
+// Clobbers: A, B
+.macro sum_store
+#ifdef __aarch64__
+  cmp G,1
+  adcs A,A,B
+  cset G,HS
+  mov w1,w0
+  lsr A,A,32
+  stp B,A,[J],16
+#else
+  shr G,1
+  adc A,B
+  adc G,0
+  mov esi,eax
+  shr A,32
+  mov [J],B
+  mov [J+8],A
+  add J,16
+#endif
+.endm
+
+// Add or subtract directly from the words of the operands. A difference
+// adds the complement and one.
+// In: A = right operand, B = left operand, R = 43 or 45, entry frame open
+Lbigint_sum:
+  keep(P,K)
+  keep(J,J)
+  mov P,B
+  cell_ptr P
+  mov K,A
+  cell_ptr K
+  ld(C,P,0)
+  ld(D,K,0)
+  cmp C,D
+  hs 1f
+  mov C,D
+1:
+  // Leave room for a carry and the sign, in whole limbs.
+  shrq(C,3)
+  plus(C,3)
+  mask(C,-2)
+  invoke(Lbigint_size)
+  mov J,A
+  // The operands are P to C and K to D with the signs E and F.
+  ld(C,P,0)
+  ld(D,K,0)
+  ld(E,P,8)
+  ld(F,K,8)
+  shlq(E,32)
+  sarq(E,32)
+  shlq(F,32)
+  sarq(F,32)
+  plus(P,16)
+  plus(K,16)
+  plus(C,P)
+  plus(D,K)
+  imm(G,0)
+  imm(H,0)
+  cmp R,45
+  ne 1f
+  imm(G,1)
+  imm(H,-1)
+1:
+  // Both operands have the next limb.
+  mov R,C
+  minus(R,P)
+  mov T,D
+  minus(T,K)
+  cmp R,T
+  ls 11f
+  mov R,T
+11:
+  shrq(R,4)
+  jz(R,3f)
+2:
+  full_limb A,P,T
+  full_limb B,K,T
+  xorq(B,H)
+  sum_store
+  minus(R,1)
+  jnz(R,2b)
+3:
+  // One limb can end within an operand.
+  invoke(Lsum_step)
+  mov R,C
+  minus(R,P)
+  cmp P,C
+  lo 4f
+  mov R,D
+  minus(R,K)
+  cmp K,D
+  hs 6f
+  shrq(R,4)
+  jz(R,6f)
+  // Only the right operand goes on.
+31:
+  full_limb B,K,T
+  mov A,E
+  xorq(B,H)
+  sum_store
+  minus(R,1)
+  jnz(R,31b)
+  jump 6f
+4:
+  shrq(R,4)
+  jz(R,6f)
+  // Only the left operand goes on.
+5:
+  full_limb A,P,T
+  mov B,F
+  xorq(B,H)
+  sum_store
+  minus(R,1)
+  jnz(R,5b)
+6:
+  ld(R,S,HEAP)
+  plus(R,7)
+  mask(R,-8)
+  ld(A,S,BIG_N)
+  plus(R,A)
+7:
+  cmp J,R
+  hs 8f
+  invoke(Lsum_step)
+  jump 7b
+8:
+  ld(A,S,BIG_N)
+  minus(R,A)
+  mov A,R
+  invoke(Lbigint_pack_sized)
+  take(J,T)
+  take(P,K)
+  leave
+
+// Add the next limbs, which can lie behind the ends of the operands.
+Lsum_step:
+  sum_limb A,P,C,E,T
+  sum_limb B,K,D,F,T
+  xorq(B,H)
+  sum_store
+  ret
 
 // Bound the result by the bit length of the base times the exponent.
 // A base of 0, 1 or -1 allows any exponent.

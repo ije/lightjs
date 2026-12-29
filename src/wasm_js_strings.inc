@@ -340,7 +340,7 @@ Lwasm_string_array:
   low32 B
   cmp E,B
   hi Lwasm_string_trap
-  ld(C,A,8)
+  ld32(c,A,GcLength)
   cmp B,C
   hi Lwasm_string_trap
   minus(B,E)
@@ -357,7 +357,7 @@ Lwasm_string_into:
   eq Lwasm_string_trap
   ld(E,D,16)
   low32 E
-  ld(F,C,8)
+  ld32(f,C,GcLength)
   mov G,E
   plus(G,B)
   cmp G,F

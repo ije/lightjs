@@ -192,16 +192,12 @@ Lopt_holder:
 // Out: x3 = offset in an object of kind x2, or in its vector
 // Clobbers: x0, x4, x5 and flags
 Lopt_shapes_offset:
-  lsr x0,x2,48
-  cmp x0,SHAPE_KIND
-  b.NE 2f
+  tbnz x2,OUTLINE_KIND_BIT,2f
   ldr x4,[x1,NODE_IMM]
   ldr x5,[x4],16
 1:
   ldr x0,[x4],40
-  lsr x0,x0,48
-  cmp x0,OUTLINE_KIND
-  b.EQ 3f
+  tbnz x0,OUTLINE_KIND_BIT,3f
   subs x5,x5,1
   b.NE 1b
 2:
@@ -310,9 +306,8 @@ Lopt_fact_joined:
   mov x4,-1
   cbz x2,1f
   sub x4,x3,OBJ_HEADER
-  lsr x0,x2,48
-  cmp x0,OUTLINE_KIND
-  csel x3,x3,x4,EQ
+  tst x2,1<<OUTLINE_KIND_BIT
+  csel x3,x3,x4,NE
   bl Lfact_find
   ands x1,x4,FACT_LAYOUT
   b.EQ 9f

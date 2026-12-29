@@ -103,7 +103,6 @@ Larray_run:
   ldr C,[R,ARRAY_METHOD_ID]
   mov G,3
   sub x17,sp,ARRAY_RUN_RECORD+80
-  mov x12,x17
   cmp C,ARRAY_METHOD_reduce
   b.EQ 1f
   cmp C,ARRAY_METHOD_reduceRight
@@ -114,32 +113,40 @@ Larray_run:
   add C,JS_TAG,ArrayHole
   cmp H,C
   b.EQ Larray_visit
-  str H,[x12,-8]!
   mov G,4
 2:
+  // Cover the new frame before anything is in it.
+  ldr x15,[R,ARRAY_RUN_BYTES]
+  sub x15,x17,x15
+  mov sp,x15
+  mov x12,x17
+  tbz G,2,3f
+  str H,[x12,-8]!
+3:
   str E,[R,ARRAY_METHOD_ITEM]
   fmov x10,d0
   stp x10,E,[x12,-16]
   str F,[x12,-24]
   bl Larray_enter
   b Larray_called
-// In: x9 = descriptor, x17 = frame with its arguments, G = their count
+// In: x9 = descriptor, x17 = frame with its arguments and room for the record
+//     above it, x15 = sp = end of the frame, G = argument count
 // Out: A = result
 // Clobbers: every register not preserved
 // Preserves: P, K, J, S, R
 Larray_enter:
   ldr x10,[S,INTERP_TOP]
   ldr x11,[S,INTERP_PC]
-  stp R,x30,[sp,-16]!
-  stp K,J,[sp,-16]!
-  stp x10,x11,[sp,-16]!
-  stp P,J,[sp,-16]!
-  stp K,R,[sp,-16]!
+  add x12,x17,80
+  stp R,x30,[x12,80]
+  stp K,J,[x12,64]
+  stp x10,x11,[x12,48]
+  stp P,J,[x12,32]
+  stp K,R,[x12,16]
   ldr x10,[S,HANDLER]
   adr x11,Linterp_caught
-  stp x10,x11,[sp,-16]!
-  mov x10,sp
-  str x10,[S,HANDLER]
+  stp x10,x11,[x12]
+  str x12,[S,HANDLER]
   ldp x12,x13,[R,ARRAY_RUN_ENV]
   ldr x10,[x9,FLAGS]
   tbz x10,1,3f
@@ -161,10 +168,7 @@ Larray_enter:
   str JS_TAG,[x10]
   b 4b
 5:
-  ldr x15,[R,ARRAY_RUN_BYTES]
-  sub x10,x17,x15
-  str x10,[x17,FRAME_SP]
-  mov sp,x10
+  str x15,[x17,FRAME_SP]
   mov K,x17
   str K,[S,INTERP_TOP]
   mov x14,x9

@@ -393,6 +393,9 @@ Lrequire_ctor:
   invoke(Lis_ctor)
   ne Lthrow_value_constructor
   leave
+// Slot of a proxy: 1 if its target is a constructor. It outlives a revocation.
+#define PROXY_CTOR 32
+
 // In: A = value
 // Out: EQ if it is a constructor
 // Clobbers: D, H, T
@@ -417,8 +420,9 @@ Lis_ctor:
   cmp T,D
   ne 5f
   untag H
-  ld(H,H,48)
-  jump 3b
+  ld(D,H,PROXY_CTOR)
+  cmp D,1
+  ret
 5:
   mov D,T
   ld(H,D,FLAGS)
@@ -544,6 +548,44 @@ Lreflect_derived_proto:
   eq Lthrow_revoked_target
   leave
 
+// These constructors read the prototype of new.target first. The methods that
+// fill a collection come from it. Construct like super() of a derived class.
+// In: A = argument count, B = last argument, C = constructor, E = new.target,
+//     R = constructor pair
+Lreflect_prototype:
+  cmp C,E
+  eq 2f
+  keep(A,B)
+  tagged D,NativeRef+PromiseCtor
+  cmp C,D
+  ne 1f
+  // Promise checks its executor before.
+  cmp A,0
+  eq 3f
+  ld(A,R,-16)
+  invoke(Lcallable)
+  ne 3f
+1:
+  ld(B,R,8)
+  invoke(Lreflect_derived_proto)
+  invoke(Lis_object)
+  lo 3f
+  keep(A,A)
+  invoke(Lnew_object)
+  take(D,E)
+  st(D,C,PROTO)
+  ld(E,R,8)
+  st(E,C,8)
+  st(A,R,8)
+  take(A,B)
+  invoke(Linvoke_ctor)
+  jump Lreflect_finish
+3:
+  take(A,B)
+2:
+  invoke(Lconstruct)
+  jump Lreflect_finish
+
 Lreflect_construct:
   invoke(Lrequire_ctor)
   cmp F,3
@@ -629,16 +671,20 @@ Lreflect_args:
   imm(D,FnTag)
   cmp C,D
   lo 3f
+  cmp C,E
+  ne 31f
+  // The same as new C(...list)
+  imm(D,Tag)
+  st(D,R,8)
+  invoke(Lconstruct)
+  jump Lreflect_finish
+31:
   mov G,C
   untag G
   ld(G,G,8)
   addr(H,Lrealm_descriptor)
   cmp G,H
   ne Lreflect_local
-  cmp C,E
-  ne 3f
-  invoke(Lconstruct)
-  jump Lreflect_finish
 3:
   cmp E,D
   lo Lreflect_local
@@ -671,18 +717,18 @@ Lreflect_local:
   cmp D,DomException
   eq 9f
   cmp D,Error
-  eq 9f
+  eq Lreflect_prototype
   cmp D,TypeErr
   lo 1f
   cmp D,UriErr
-  ls 9f
+  ls Lreflect_prototype
 1:
   tagged D,DisposableCtor
   cmp C,D
   lo 1f
   plus(D,SuppressedCtor-DisposableCtor)
   cmp C,D
-  ls 9f
+  ls Lreflect_prototype
 1:
   tagged D,NativeRef+DateCtor
   cmp C,D
@@ -745,6 +791,9 @@ Lreflect_local:
   plus(D,AggregateCtor-SetCtor)
   cmp C,D
   hi 1f
+  minus(D,AggregateCtor-WeakRefCtor)
+  cmp C,D
+  ne Lreflect_prototype
   invoke(Lconstruct)
   jump 8f
 1:

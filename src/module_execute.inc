@@ -142,6 +142,8 @@ Lmodule_errored:
   st(A,R,MODREC_ERROR)
   imm(A,MODREC_FAILED)
   st(A,R,MODREC_SEEN)
+  imm(A,0)
+  st(A,R,MODREC_ORDER)
 Lmodule_rethrow:
   ld(A,R,MODREC_ERROR)
   jump Lraise
@@ -291,35 +293,68 @@ Lmodule_rejected:
   invoke(Lmodule_reject)
   leave
 
-// A = error, R = module. Its importers fail with the same error.
+// Fail a module and, depth first, its importers. The list of a failed module
+// moves in front of the importers that remain.
+// In: A = error, R = module
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Lmodule_reject:
-  ld(B,R,MODREC_SEEN)
-  cmp B,MODREC_FAILED
-  eq 1f
   entry
-  keep(A,A)
+  imm(B,0)
+  keep(A,B)
+1:
+  invoke(Lmodule_settled)
+  eq 3f
+  ld(A,SP,0)
   st(A,R,MODREC_ERROR)
   imm(B,MODREC_FAILED)
   st(B,R,MODREC_SEEN)
-  imm(B,2)
   ld(C,R,MODREC_WAIT)
   jz(C,2f)
+  imm(B,2)
   invoke(Lpromise_settle)
 2:
   ld(B,R,MODREC_WAITERS)
+  jz(B,3f)
+  ld(C,R,MODREC_WAITERS_LAST)
+  ld(D,SP,8)
+  st(D,C,0)
+  st(B,SP,8)
+  imm(B,0)
+  st(B,R,MODREC_WAITERS)
 3:
+  ld(B,SP,8)
   jz(B,4f)
   ld(R,B,8)
   ld(B,B,0)
-  ld(A,SP,0)
-  keep(B,B)
-  invoke(Lmodule_reject)
-  take(B,C)
-  jump 3b
+  st(B,SP,8)
+  jump 1b
 4:
-  take(A,B)
+  plus(SP,16)
   leave
+
+// Members of a cycle that failed during its evaluation got the error of the
+// root. A later end of their own changes nothing.
+// In: R = module
+// Out: equal if the module or its cycle has already failed that way
+// Clobbers: B, C
+// Preserves: all others
+Lmodule_settled:
+  ld(B,R,MODREC_SEEN)
+  cmp B,MODREC_FAILED
+  eq 2f
+  mov B,R
 1:
+  mov C,B
+  ld(B,C,MODREC_CYCLE)
+  jnz(B,1b)
+  ld(B,C,MODREC_SEEN)
+  cmp B,MODREC_FAILED
+  ne 2f
+  // Only an asynchronous evaluation has an order.
+  ld(B,C,MODREC_ORDER)
+  cmp B,0
+2:
   ret
 
 // Import coercion is synchronous. Loading, linking and evaluation run as

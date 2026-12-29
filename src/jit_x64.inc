@@ -28,7 +28,7 @@ Ljit_tier:
   \constant ARRAY,ArrTag
   \constant OBJECT,ObjTag
   \constant FUNCTION,FnTag
-  .irp name,step,operate,equal,truthy,type_index,text_length,get_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,enumerate,call,spread,super,super_base,bind_this,super_value
+  .irp name,step,operate,equal,truthy,type_index,text_length,get_element,set_element,arg_length,arg_at,load_late,get_field,get_other,set_field,get_private,set_private,has_private,instance,iterate,pattern,enumerate,call,spread,super,super_base,bind_this,super_value
     \routine Ljit_\name
   .endr
   .irp name,Linterp_dispatch,Linterp_return,Lnew_shape,Lnew_object,Linterrupted
@@ -59,6 +59,11 @@ Ljit_tier:
   .error "JIT table overlaps the string views"
 .endif
 
+// The table is full. The BigInts of the object tier are apart.
+.set JIT_AT_Lflow_run_bigint,JIT_BIGINTS
+.set JIT_AT_Lflow_box_signed,JIT_BIGINTS+8
+.set JIT_AT_Lflow_box_unsigned,JIT_BIGINTS+16
+
 // Clobbers: A
 Ljit_table_init:
 .macro jit_constant_store name,value
@@ -70,6 +75,11 @@ Ljit_table_init:
   mov [S+JIT_AT_\name],A
 .endm
   jit_table jit_constant_store,jit_routine_store
+#ifndef LJS_VM_NOOPT
+  .irp name,run_bigint,box_signed,box_unsigned
+    jit_routine_store Lflow_\name
+  .endr
+#endif
   mov A,ObjTag
   mov [S+JIT_TAGS],A
   mov A,ArrTag
@@ -109,13 +119,15 @@ Ljit_resume:
 #define JIT_RESUME_SIZE 8
 
 // A loop can outlive the native function it started in. Look up the
-// continuation in the current function's table of relative offsets.
+// continuation in the current function's table of relative offsets. Without
+// code for the function, take the table of the last outer loop with inner
+// loops. It is valid while the slot of that loop still has the same code.
 Ljit_continue:
   mov E,[K+FRAME_CONSTS]
   mov E,[E+CODE_HDR_DESC]
   mov A,[E+FNDESC_JIT]
   test A,A
-  jz Linterp_dispatch
+  jz Ljit_continue_loop
   mov C,[E+FNDESC_DIRECT]
   cmp C,1
   ja 1f
@@ -144,6 +156,18 @@ Ljit_resume_found:
   mov edx,[C+JIT_RESUME_CODE]
   add A,C
   jmp A
+Ljit_continue_loop:
+  mov edx,[E+FNDESC_BASE+4]
+  test C,C
+  jz Linterp_dispatch
+  mov A,[E+FNDESC_BASE_JIT]
+  test A,A
+  jz Linterp_dispatch
+  add C,[E+FNDESC_CODE]
+  cmp A,[C]
+  jne Linterp_dispatch
+  mov edx,[E+FNDESC_BASE]
+  jmp 1b
 #endif
 
 #ifndef LJS_VM_NOOPT
@@ -191,6 +215,7 @@ Ljit_resume_found:
 #define JIT_MARK 88
 #define JIT_LOCAL 96
 #define JIT_FLOW 104  // the object tier compiles this region
+#define JIT_SAVED_K 40 // stack offset of the frame during a compilation
 #define JIT_MAP 0x2400
 #define JIT_EDGES 0x200000
 #define JIT_CODE 0x800000
@@ -376,9 +401,14 @@ Ljit_compile:
   mov qword ptr [R+JIT_FLOW],0
   mov A,[R+JIT_SLOT]
   cmp qword ptr [A],0
-  jne Lopt_build
+  je 1f
+  // The numeric tier would leave at every BigInt.
+  call Ljit_had_bigint
+  jne Ljit_fail
+  jmp Lopt_build
+1:
   xor eax,eax
-  test qword ptr [P+FLAGS],ESCAPES+NEED_ARGS+BOUND+NEED_TARGET+REST_PARAM
+  test qword ptr [P+FLAGS],ESCAPES+BOUND+NEED_TARGET
   setz al
   mov [R+JIT_LOCAL],A
   // Record nested loop entries before the map holds machine addresses.
@@ -403,6 +433,16 @@ Ljit_scan_loop:
   je 3f
   cmp A,OP_NewTarget
   jb 4f
+  je 3f
+  // Patterns and rest parameters only use the slots.
+  cmp A,OP_IterOpen
+  jb 3f
+  cmp A,OP_RestArgs
+  jbe 4f
+  // Ljit_local_saved stores the arguments that these read.
+  lea C,[A-OP_SaveArgs]
+  cmp C,OP_ArgAt-OP_SaveArgs
+  jbe 4f
   cmp A,OP_GetPrivate
   jae 4f
 3:
@@ -475,7 +515,9 @@ Ljit_link_resume:
   shl C,1
   or [R+JIT_LOCAL],C
 Ljit_write_resume:
-  mov edx,[A+JIT_EDGE_TARGET]
+  mov C,[A+JIT_EDGE_TARGET]
+  add C,[R+JIT_FIRST]
+  sub C,[P+FNDESC_CODE]
   mov [J+JIT_RESUME_PC],edx
   mov [J+JIT_RESUME_CODE],esi
   add J,JIT_RESUME_SIZE
@@ -530,7 +572,7 @@ Ljit_publish:
   mov [P+FNDESC_DIRECT],C
 3:
   cmp qword ptr [B],0
-  je 3f
+  je Ljit_first_code
   cmp B,D
   je 1f
   mov dword ptr [B+8],LOOP_RETRIES
@@ -538,9 +580,21 @@ Ljit_publish:
   je 1f
   mov dword ptr [B+8],LOOP_FLOW
   jmp 1f
-3:
+Ljit_first_code:
   cmp B,D
   je 2f
+  // Keep the continuations of an outer loop, see Ljit_continue_loop.
+  mov C,[R+JIT_LOCAL]
+  cmp C,1
+  jbe 3f
+  cmp qword ptr [P+FNDESC_JIT],0
+  jne 3f
+  mov [P+FNDESC_BASE_JIT],A
+  mov [P+FNDESC_BASE],edx
+  mov C,B
+  sub C,[P+FNDESC_CODE]
+  mov [P+FNDESC_BASE+4],edx
+3:
   push A
   call Ljit_start_profile
   pop A
@@ -593,11 +647,15 @@ Ljit_restore:
 #include "flow_ops_x64.inc"
 #include "flow_fields_x64.inc"
 #include "flow_native_x64.inc"
+#include "flow_bigint_x64.inc"
 #include "flow_each_x64.inc"
 #include "flow_text_x64.inc"
+#include "flow_pattern_x64.inc"
+#include "flow_arguments_x64.inc"
 #include "flow_ways_x64.inc"
 #include "flow_calls_x64.inc"
 #include "flow_super_x64.inc"
 #include "flow_build_x64.inc"
 #include "flow_exit_x64.inc"
+#include "flow_date_x64.inc"
 #endif

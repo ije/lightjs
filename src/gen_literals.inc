@@ -150,7 +150,6 @@ Lgen_class:
   invoke(Lgen_store_var)
 1:
   ld(A,R,AST_A)
-  ld(A,A,FUNC_DESC)
   invoke(Lgen_closure)
   ld(B,SP,0)
   imm(A,OP_Star)
@@ -682,6 +681,58 @@ Lgen_count_computed:
   ret
 #endif
 
+#ifdef __aarch64__
+// The room for the fields of a literal with accessors.
+// In: A = first property
+// Out: D = capacity in bytes, or 0 for many or without an accessor before the
+//      first computed key
+// Clobbers: A, B, C, E, x9 and flags
+Lgen_accessor_bytes:
+  mov D,0
+  mov E,0
+  mov C,0
+1:
+  cbz A,3f
+  ldr wb,[A,AST_KIND]
+  cmp wb,AST_COMPUTED
+  eq 3f
+  ldr B,[A,AST_C]
+  cmp B,OwnSpread
+  eq 3f
+  mov x9,OwnGet
+  cmp B,OwnSet
+  ccmp C,x9,0,EQ
+  mov C,B
+  // The setter has a place behind the getter.
+  eq 2f
+  add D,D,8
+  sub B,B,OwnGet
+  cmp B,OwnSet-OwnGet
+  hi 2f
+  add D,D,8
+  mov E,D
+2:
+  ldr A,[A,AST_NEXT]
+  b 1b
+3:
+  mov B,D
+  mov D,0
+  cbz E,5f
+  // A tree doubles its capacity, so it is a power of two.
+  mov C,SHAPE_FIELDS*4
+4:
+  cmp C,MAX_SHAPE_FIELDS*8
+  hi 5f
+  mov D,C
+  lsl C,C,1
+  cmp D,B
+  lo 4b
+  ret
+5:
+  mov D,0
+  ret
+#endif
+
 Lgen_object:
   ld(A,R,AST_C)
   jnz(A,Lreject_proto_twice)
@@ -812,6 +863,15 @@ Lgen_object:
   b.PL 69b
   mov A,D
 68:
+  // The first object already gets the room that later ones learn to have.
+  ldr C,[A]
+  cbnz C,62f
+  stp A,B,[sp,-16]!
+  ldr A,[R,AST_A]
+  bl Lgen_accessor_bytes
+  ldp A,B,[sp],16
+  str D,[A]
+62:
 #endif
   plus(A,8)
   imm(D,SHAPE_TAG)

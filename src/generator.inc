@@ -118,6 +118,7 @@ Lgenerator_method:
   cmp B,E
   ne Lthrow_generator_receiver_raw
 1:
+Lgenerator_checked:
   mov B,A
   imm(A,Tag)
   cmp F,0
@@ -176,12 +177,14 @@ Lgenerator_result:
   eq Ldispatch_done
   invoke(Lgenerator_object)
   jump Ldispatch_done
+// In: A = tagged object that is known to be a generator
 Lgenerator_direct:
   entry
   imm(G,0)
   keep(K,G)
   mov R,SP
-  jump Lgenerator_method
+  untag A
+  jump Lgenerator_checked
 // Iterator results share one literal shape with the script's own names.
 Lresult_shape:
   entry

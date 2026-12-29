@@ -133,27 +133,6 @@
 981:
 .endm
 
-#ifdef __aarch64__
-// Immutable decimal names let small numeric keys share the member cache.
-#define SMALL_INDEX_COUNT 100
-.macro index_name key,index,tmp
-  adr \key,Lindex_names
-  add \key,\key,\index,lsl 2
-  mov \tmp,StrTag
-  orr \key,\key,\tmp
-.endm
-Lindex_names:
-  .set Lkey_num,0
-  .rept SMALL_INDEX_COUNT
-    .if Lkey_num < 10
-      .long 48+Lkey_num
-    .else
-      .byte 48+Lkey_num/10,48+Lkey_num%10,0,0
-    .endif
-    .set Lkey_num,Lkey_num+1
-  .endr
-#endif
-
 // The property read of Lbinary.
 // In: A = key, B = receiver
 // Out: A = value
@@ -179,6 +158,14 @@ Lget_keyed:
   sub D,E,S
   cmp D,SCRIPT_SIZE
   hs 7f
+  ldr D,[E,NONEXT]
+  tbz D,SLOTS_BIT,70f
+  // The key can be an index in slots.
+  ldrb wd,[C]
+  sub D,D,48
+  cmp D,9
+  ls 7f
+70:
   ldr D,[E,OBJ_KIND]
   lsr E,D,48
   compare_shape E
@@ -280,34 +267,16 @@ Lindex_flat:
   mov E,D
   minus(E,S)
   cmp E,SCRIPT_SIZE
-  hs 1f
+  hs Lindex_slow
   ld(E,D,OBJ_KIND)
   cmp E,Arguments
   eq Lindex_arguments
-#ifdef __aarch64__
-  // Plain dictionaries only. Keep the sequential index table first.
-  cbnz E,6f
-  cmp A,JS_TAG
-  hs Lindex_slow
-  ldr F,[S,INDEX_OWNER]
-  cmp F,D
-  eq Lindex_slow
-  fmov d0,A
-#ifdef __ARM_FEATURE_JCVT
-  fjcvtzs wc,d0
-  ne Lindex_slow
-#else
-  fcvtzu wc,d0
-  ucvtf d1,wc
-  fcmp d0,d1
-  ne Lindex_slow
-#endif
-  cmp C,SMALL_INDEX_COUNT
-  hs Lindex_slow
-  index_name A,C,F
-  b Lget_keyed
-6:
-#endif
+  object_slots F,D,1f
+  maybe_index A,2f
+  jump Lindex_slots
+2:
+  ld(E,D,OBJ_KIND)
+1:
   cmp E,TypedMarker
   ne 2f
   imm(F,Tag)
@@ -315,6 +284,9 @@ Lindex_flat:
   lo Ltyped_number
   jump 1f
 2:
+  imm(F,Tag)
+  cmp A,F
+  lo Lindex_listed
   shape_access A,read
   minus(E,INLINE_BASE)
   cmp E,INLINE_BYTES
@@ -356,6 +328,106 @@ Lindex_slow:
   take(A,B)
   invoke(Llookup_receiver)
   leave
+// Read an index of an object from its slots.
+// A = key that can be an index, B = receiver, D = raw object with slots
+Lindex_slots:
+  keep(A,B)
+  mov B,A
+  mov C,D
+  invoke(Larray_index)
+  cmp D,0
+  negv 2f
+Lindex_slot_at:
+  invoke(Lslots_find)
+  jz(D,Lindex_absent)
+  ld(A,D,0)
+  plus(SP,16)
+  leave
+2:
+  take(A,B)
+  jump Lindex_slow
+// The object C does not have the index. Its key and tag are on the stack.
+Lindex_absent:
+  invoke(Lslots_bare)
+  ne 1f
+  plus(SP,16)
+  jump Lreturn_undefined
+1:
+  // A prototype can have it.
+  ld(C,C,PROTO)
+  take(B,A)
+  invoke(Llookup_receiver)
+  leave
+
+// A number as the key of an object without slots. D = raw object, B = receiver
+Lindex_listed:
+  keep(A,B)
+  mov B,A
+  mov C,D
+  invoke(Larray_index)
+  cmp D,0
+  negv 9f
+  invoke(Lslots_plain)
+  ne 9f
+  mov R,D
+  ld(E,C,OBJ_KIND)
+  jz(E,2f)
+  ld(F,S,SLOTS_BARE)
+  cmp E,F
+  eq Lindex_absent
+  mov G,E
+  shrq(G,48)
+  cmp G,SHAPE_KIND+1
+  eq 4f
+  jz(G,1f)
+  keep(E,E)
+  mov E,C
+  invoke(Lslots_free)
+  take(E,F)
+  ne 1f
+  st(E,S,SLOTS_BARE)
+  jump Lindex_absent
+1:
+  // The layout of a literal has indexes.
+  invoke(Lslots_expand_layout)
+  jump 3f
+2:
+  // Move the indexes of a list to slots before the first lookup makes a
+  // property index for it. A short list needs neither.
+  property_index E,C,21f
+  jump 4f
+21:
+  mov E,C
+#ifdef __aarch64__
+  mov F,DICTIONARY_LIST
+#else
+  imm(F,31)
+#endif
+22:
+  ld(E,E,PROP_NEXT)
+  jz(E,4f)
+  minus(F,1)
+  jnz(F,22b)
+3:
+  imm(D,-1)
+  invoke(Lslots_gather)
+  mov D,R
+  object_slots E,C,4f
+  jump Lindex_slot_at
+4:
+  mov D,R
+  invoke(Lslots_listed)
+  jz(D,Lindex_absent)
+  ld(E,D,PROP_FLAGS)
+  mask(E,-(WRITABLE+ENUMERABLE+CONFIG)-1)
+  jnz(E,9f)
+  ld(A,D,PROP_VALUE)
+  plus(SP,16)
+  leave
+9:
+  take(A,B)
+  jump Lindex_slow
+
 #ifdef __aarch64__
 // A name made at run time. No cache holds it. Index a long list once, then
 // use the general path for anything that Ltext_get cannot read.

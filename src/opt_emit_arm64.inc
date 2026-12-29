@@ -426,6 +426,13 @@ Lopt_lower:
   b.HS Lopt_fail
   cmp w28,OP_IterOpen
   b.EQ Lopt_emit_open
+  cmp w28,OP_IterNext
+  b.EQ Lopt_emit_table_step
+  cmp w28,OP_BindNext
+  b.EQ Lopt_emit_table_load
+  // Something needs the array of a key and a value.
+  cmp w28,OP_BindRest
+  b.EQ Lopt_fail
   cmp w28,OP_JmpArrays
   b.NE 154f
   ldr w0,[STA,NODE_SNAP]
@@ -472,9 +479,22 @@ Lopt_lower:
   mov w2,w0
   mov w1,0
   mov w3,0
+  ldr x9,[STA,NODE_IMM]
+  cbz x9,152f
+  cmp x9,TDZ_DECLARED
+  b.EQ 153f
+  opt_rrr sub x16,x0,x25
+  opt_emit cmp x16,1
+  opt_guard LS
+  b Lopt_advance
+152:
   opt_emit add x16,x25,ArrayHole
   opt_rrr cmp x0,x16
   opt_guard EQ
+  b Lopt_advance
+153:
+  opt_rrr cmp x0,x25
+  opt_guard NE
   b Lopt_advance
 15:
   cmp w28,SSAOP_ARG
@@ -680,6 +700,8 @@ Lopt_lower:
   b.EQ Lopt_at
   cmp w28,OP_GetTypedField
   b.EQ Lopt_at
+  cmp w28,SSAOP_SIZE
+  b.EQ Lopt_emit_size
   ssa_element w28,Lopt_element
   cmp w28,OP_LdaGlobal
   b.EQ Lopt_load_memory
@@ -742,7 +764,11 @@ Lopt_advance:
 #include "opt_emit_objects_arm64.inc"
 #include "opt_emit_fields_arm64.inc"
 #include "opt_emit_elements_arm64.inc"
+#include "opt_emit_size_arm64.inc"
 #include "opt_emit_view_arm64.inc"
+#include "opt_emit_bigint_arm64.inc"
+#include "opt_emit_table_arm64.inc"
 #include "opt_emit_numeric_arm64.inc"
 #include "opt_emit_math_arm64.inc"
 #include "opt_emit_return_arm64.inc"
+#include "opt_emit_text_arm64.inc"

@@ -86,6 +86,8 @@ Lflow_next:
 Lflow_nospec:
   mov D,[R+FL_FRAME]
   mov T,[D+FR_DESC]
+// The same for the function with descriptor T.
+Lflow_failed:
   mov C,[T+FNDESC_NOSPEC]
   xor eax,eax
   xor ecx,ecx
@@ -141,6 +143,9 @@ Lflow_op_const:
   shr D,48
   mov esi,VT_STRING
   cmp D,(StrTag>>48)&65535
+  je 1f
+  mov esi,VT_BIGINT
+  big_test E,D
   je 1f
   mov esi,VT_ANY
 1:
@@ -274,6 +279,7 @@ Lflow_op_math:
   flow_acc
   mov F,A
   call Lflow_nospec
+  call Lflow_try_bigint
   cmp word ptr [K],OP_Add
   jne 2f
   test D,D
@@ -318,6 +324,7 @@ Lflow_math_last:
   jmp Lflow_define
 Lflow_op_step:
   call Lflow_nospec
+  call Lflow_try_bigint_unary
   test A,A
   jnz Lflow_op_generic
   flow_acc
@@ -343,6 +350,7 @@ Lflow_op_step:
   jmp Lflow_math_last
 Lflow_op_negate:
   call Lflow_nospec
+  call Lflow_try_bigint_unary
   test A,A
   jnz Lflow_op_generic
   flow_acc
@@ -364,6 +372,7 @@ Lflow_op_negate:
   jmp Lflow_define
 Lflow_op_numeric:
   call Lflow_nospec
+  call Lflow_try_bigint_unary
   test A,A
   jnz Lflow_op_generic
   flow_acc
@@ -422,6 +431,7 @@ Lflow_const32:
   ret
 Lflow_op_bits:
   call Lflow_nospec
+  call Lflow_try_bigint
   test A,A
   jnz Lflow_op_generic
   flow_slot 2
@@ -475,6 +485,7 @@ Lflow_bit_ops:
 // The remainder of small integers. rax and rdx take part in the division.
 Lflow_op_mod:
   call Lflow_nospec
+  call Lflow_try_bigint
   test A,A
   jnz Lflow_op_generic
   flow_slot 2
@@ -536,6 +547,7 @@ Lflow_op_mod:
 // nothing else needs the boolean.
 Lflow_op_test:
   call Lflow_nospec
+  call Lflow_try_bigint
   test A,A
   jnz Lflow_op_generic
   flow_slot 2
@@ -839,6 +851,15 @@ Lflow_truth:
   mov A,CC_NE
   ret
 1:
+  big_is_word F,2f
+  mov A,E
+  call Lflow_big_truth
+  flow_emit
+    test D,D
+  flow_done
+  mov A,CC_NE
+  ret
+2:
   mov A,E
   mov B,RG_A
   call Lflow_tagged
@@ -868,6 +889,7 @@ Lflow_op_is_type:
   mov A,CC_E
   mov qword ptr [R+FT_A],0
   jmp Lflow_decide
+#define BRANCH_WORD 256     // instead of a VT_*
 Lflow_op_branch:
   // Finish the state before the flags are set.
   movsxd A,dword ptr [K+2]
@@ -881,11 +903,18 @@ Lflow_op_branch:
   flow_value F,A
   movzx eax,byte ptr [F+V_TYPE]
   mov [R+FT_D],A
+  big_is_word F,1f
+  mov qword ptr [R+FT_D],BRANCH_WORD
+  mov A,E
+  call Lflow_big_truth
+  jmp 11f
+1:
   mov A,E
   mov B,RG_A
   call Lflow_tagged
   // Stores in the join use rax.
   flow_reg FX_LOAD,RG_D,RG_A
+11:
   mov A,G
   mov C,H
   call Lflow_arrive
@@ -893,6 +922,13 @@ Lflow_op_branch:
   jne 2f
   flow_emit
     test cl,1
+  flow_done
+  jmp 3f
+2:
+  cmp qword ptr [R+FT_D],BRANCH_WORD
+  jne 2f
+  flow_emit
+    test D,D
   flow_done
   jmp 3f
 2:
@@ -989,12 +1025,20 @@ Lflow_op_fused:
     test A,A
   flow_done
   flow_guard CC_NE
-  jmp 1f
+  jmp Lflow_jump_forward
 Lflow_op_jump:
   cmp word ptr [K],OP_JmpLoop
-  jne 1f
+  jne Lflow_jump_forward
   jit_poll
-1:
+  cmp qword ptr [R+FL_DEPTH],0
+  je Lflow_jump_forward
+  call Lflow_is_numeric
+  jnc Lflow_jump_forward
+  flow_emit
+    dec qword ptr [SP+FLOW_TRIPS]
+  flow_done
+  flow_guard CC_S
+Lflow_jump_forward:
   movsxd A,dword ptr [K+2]
   lea A,[K+A*2+6]
   call Lflow_target
@@ -1097,6 +1141,13 @@ Lflow_op_element:
   flow_mem FX_LOAD,RG_D,E,ARR_ELEMENTS
   flow_emit
     mov D,[D+A*8]
+  flow_done
+  call Lflow_element_value
+  jmp Lflow_define
+// Turn the element in rcx into a value. A hole leaves.
+// Out: A = value
+Lflow_element_value:
+  flow_emit
     cmp D,[S+JIT_AT_HOLE]
   flow_done
   flow_guard CC_E
@@ -1113,11 +1164,10 @@ Lflow_op_element:
 1:
   flow_done
   call Lflow_result
-  mov E,A
-  mov F,B
-  flow_reg FX_LOAD,F,RG_D
-  mov A,E
-  jmp Lflow_define
+  push A
+  flow_reg FX_LOAD,B,RG_D
+  pop A
+  ret
 Lflow_op_set_element:
   call Lflow_nospec
   test D,D
@@ -1423,19 +1473,22 @@ Lflow_op_set_typed:
   \row OP_CloneArray,Lflow_op_generic,FC_PLAIN,3
   \row OP_SpreadAppend,Lflow_op_unknown,FC_UNKNOWN
   \row OP_SpreadCall,Lflow_op_generic,FC_PLAIN,2
-  \row OP_IterOpen,Lflow_op_unknown,FC_UNKNOWN
-  \row OP_IterNext,Lflow_op_unknown,FC_UNKNOWN
-  \row OP_IterClose,Lflow_op_unknown,FC_UNKNOWN
-  \row OP_RequireObject,Lflow_op_generic
-  \row OP_BindNext,Lflow_op_unknown,FC_UNKNOWN,3
+  \row OP_IterOpen,Lflow_op_iter_open
+  \row OP_IterNext,Lflow_op_iter_next
+  \row OP_IterClose,Lflow_op_iter_close
+  \row OP_RequireObject,Lflow_op_require_object
+  \row OP_BindNext,Lflow_op_bind_next,FC_PLAIN,2
+  \row OP_BindRest,Lflow_record_runtime
   \row OP_TDZ,Lflow_op_tdz
+  \row OP_RestArgs,Lflow_op_rest
   \row OP_JmpIfPresent,Lflow_op_nullish,FC_PLAIN,2
   \row OP_ResetIteration,Lflow_op_unknown,FC_UNKNOWN
   \row OP_LdaCell,Lflow_op_generic,FC_PLAIN,2
-  \row OP_SaveArgs,Lflow_op_unknown,FC_UNKNOWN
-  \row OP_ArgLength,Lflow_op_unknown,FC_UNKNOWN
-  \row OP_ArgAt,Lflow_op_unknown,FC_UNKNOWN
+  \row OP_SaveArgs,Lflow_op_save_args
+  \row OP_ArgLength,Lflow_op_arg_length
+  \row OP_ArgAt,Lflow_op_arg_at
   \row OP_IsNumber,Lflow_op_is_number
+  \row OP_JmpArrays,Lflow_op_arrays
   \row OP_GetPrivate,Lflow_op_generic,FC_PLAIN,3
   \row OP_Debug,Lflow_op_debug
   \row OP_SuperBase,Lflow_op_super_base
@@ -1448,7 +1501,11 @@ Lflow_op_set_typed:
   \row OP_JmpFused,Lflow_op_fused
   \row OP_SuperSetter,Lflow_op_super_setter
   \row OP_SuperSpread,Lflow_op_generic
+  \row OP_Require,Lflow_op_require
   \row OP_Concat,Lflow_op_generic,FC_PLAIN,2
+  \row OP_LdaArg,Lflow_op_parameter
+  \row OP_StaArg,Lflow_op_set_parameter
+  \row OP_ForInOpen,Lflow_op_unknown,FC_UNKNOWN
 .endm
 .macro flow_handler_row op,name,class=FC_PLAIN,count=1
   .rept \op-Lflow_seq

@@ -105,7 +105,8 @@ Larray_shift_tail:
   // Coercion and species lookup can change the receiver. Recheck its
   // length before moving a plain tail and writing all insertions at once.
   ld(A,R,ARRAY_METHOD_POS)
-  cmp A,DENSE_LIMIT
+  imm(B,DENSE_MAX)
+  cmp A,B
   hs 9f
   ld(C,R,ARRAY_METHOD_OBJ)
   imm(B,ArrTag)
@@ -116,6 +117,15 @@ Larray_shift_tail:
   hs 9f
   ld(F,C,0)
   array_flags D,C
+  // Elements of any kind can move. Only insertions need tagged slots.
+  ld(G,R,ARRAY_METHOD_EXTRA)
+  jnz(G,1f)
+#ifdef __aarch64__
+  and D,D,~ELEMENT_KIND
+#else
+  and D,~INT_ELEMENTS
+#endif
+1:
   imm(H,SEALED_FLAG)
   cmp D,H
   hs 9f
@@ -404,7 +414,7 @@ Larray_spread:
   st(B,R,ARRAY_METHOD_POS)
   ld(D,C,0)
   plus(B,D)
-  imm(E,DENSE_LIMIT)
+  imm(E,DENSE_MAX)
   cmp B,E
   hs 6f
   cmp D,0

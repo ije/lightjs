@@ -857,6 +857,16 @@ Lopt_field_scan:
   b.NE Lopt_field_check
   mov x9,x3
   and x2,x3,0xffffffffffff
+  cmp w28,OP_GetNamedOwn
+  b.EQ 491f
+  // Only a load can use a layout that records an integrity level.
+  ldr x6,[S,SHAPE_BASE]
+  sub x6,x2,x6
+  cmp x6,0x1000000-4096
+  b.HS 491f
+  ldr x6,[x2,SHAPE_FACT]
+  tbnz x6,FACT_FIXED_BIT,Lopt_field_check
+491:
   ldr x2,[x2]
   cbz x2,Lopt_field_check
   stp x1,x4,[sp,-16]!
@@ -1125,6 +1135,11 @@ Lopt_context:
   mov w1,0
   ldr x9,[CTX,OPT_DEPTH]
   cbz x9,Lopt_closure_scope
+  ldrh w0,[BCP]
+  cmp w0,OP_LdaCell
+  mov w5,OP_StaCell
+  ccmp w0,w5,4,NE
+  b.EQ Lopt_fail
   ldr x9,[CTX,OPT_NREGS]
   add x9,x9,FRAME_CALLEE/8
   ldr w1,[STA,x9,lsl 2]
@@ -1138,6 +1153,13 @@ Lopt_context:
   b Lopt_closure_store
 Lopt_closure_scope:
   ldur w4,[BCP,2]
+  ldrh w0,[BCP]
+  cmp w0,OP_LdaCell
+  mov w5,OP_StaCell
+  ccmp w0,w5,4,NE
+  b.NE 5f
+  orr w4,w4,1<<CONTEXT_CELL
+5:
   ldr x8,[CTX,OPT_ENV]
   ldr x9,[CTX,OPT_DEPTH]
   cbz x9,1f

@@ -450,32 +450,81 @@ Lparse_use_this:
 
 // Captured loop variables get their own cells. Ordinary context slots
 // remain shared with closures from previous iterations. A scope takes
-// the slots after those of the scopes inside it. Scopes side by side
-// share slots, since each starts with a new context.
+// slots of its own as long as there are some. One more tells whether a
+// closure can hold its cells. Later scopes take the slots after those of
+// the scopes inside them, and share them if they lie side by side, since
+// each starts with a new context.
 // In: B = closed scope
 // Clobbers: A, C, D, E
 // Preserves: B, F, G, H, T, P, K, J, S, R
 Lparse_loop_scope:
+  entry
+  keep(F,G)
+  imm(F,0)
   ld(C,B,SCOPE_VARS)
-  ld(D,B,SCOPE_FN)
-  ld(A,B,SCOPE_ITER)
 1:
-  jz(C,3f)
+  jz(C,2f)
   ld32(e,C,VAR_WHERE)
   cmp E,WHERE_CONTEXT
-  ne 2f
+  ne 11f
+  plus(F,1)
+11:
+  ld(C,C,VAR_NEXT)
+  jump 1b
+2:
+  ld(A,B,SCOPE_ITER)
+  jz(F,7f)
+  ld(D,B,SCOPE_FN)
+  ld32(e,D,FUNC_NITER)
+  // The debugger can make closures anywhere.
+  ld(C,S,DEBUG_STATE)
+  jnz(C,3f)
+  mov G,E
+  plus(G,F)
+  cmp G,ITER_OWNED
+  hs 3f
+  mov A,E
+  st32(g,B,SCOPE_CLEAN)
+  st32(f,B,SCOPE_CELLS)
+  imm(G,1)
+  jump 5f
+3:
+  imm(G,0)
+  imm(C,ITER_OWNED)
+  cmp C,E
+  ls 4f
+  mov C,E
+4:
+  cmp A,C
+  hs 5f
+  mov A,C
+5:
+  ld(C,B,SCOPE_VARS)
+51:
+  jz(C,6f)
+  ld32(e,C,VAR_WHERE)
+  cmp E,WHERE_CONTEXT
+  ne 53f
   imm(E,WHERE_ITER)
   st32(e,C,VAR_WHERE)
   st(A,C,VAR_SLOT)
+  jz(G,52f)
+  st(B,C,VAR_LOOP)
+52:
   plus(A,1)
-2:
+53:
   ld(C,C,VAR_NEXT)
-  jump 1b
-3:
+  jump 51b
+6:
+  plus(A,G)
   ld32(e,D,FUNC_NITER)
   cmp A,E
-  ls Lparse_scope_height
+  ls 7f
   st32(a,D,FUNC_NITER)
+7:
+  take(F,G)
+  invoke(Lparse_scope_height)
+  leave
 // Tell the parent of scope B that A slots are in use inside it.
 Lparse_scope_height:
   ld(C,B,SCOPE_PARENT)

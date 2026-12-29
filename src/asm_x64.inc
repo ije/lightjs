@@ -11,7 +11,7 @@
 .irp name,acos,acosh,asin,asinh,atan,atan2,atanh,calloc,cbrt,cos,cosh,exp,expm1,fma,fmod,free,getentropy,hypot,log,log10,log1p,log2,memcmp
 \name: jmp sysv_\name
 .endr
-.irp name,memcpy,memmove,memset,pow,sin,sinh,snprintf,strcasecmp,strchr,strcmp,strlen,strnlen,tan,tanh,trunc
+.irp name,memcpy,memmove,memset,pow,sin,sinh,strcasecmp,strchr,strcmp,strlen,strnlen,tan,tanh,trunc
 \name: jmp sysv_\name
 .endr
 #endif

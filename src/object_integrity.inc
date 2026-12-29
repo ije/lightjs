@@ -208,12 +208,32 @@ Lintegrity_nonarray:
   invoke(Lbox_expand)
   jump 1f
 2:
+  // Slots have no attributes. Only a sealed or frozen object needs any.
+  object_slots E,C,4f
+  cmp R,Seal
+  eq 3f
+  cmp R,Freeze
+  eq 3f
+  cmp R,IsSealed
+  lo 4f
+  cmp R,IsFrozen
+  hi 4f
+  sealed_object E,C
+  eq 4f
+3:
+  invoke(Lslots_expand)
+  jump 1f
+4:
+  if_attributes D,E,Lattr_integrity
   shrq(D,48)
   compare_shape D
   ne 1f
   cmp R,Keys
   hs Lshape_names
+  jump Lintegrity_layout
+Lintegrity_expand:
   invoke(Lshape_expand)
+  jump 1f
 1:
   cmp R,Keys
   hs Lobject_keys
@@ -267,7 +287,7 @@ Lintegrity:
   seal_object C,D
   cmp R,Prevent
   eq 4f
-  forget_descriptors D,E
+  invoke(Lforget_properties)
   imm(D,-1)
   xorq(B,D)
 1:
@@ -315,6 +335,49 @@ Lintegrity:
   cmp D,0
   ne Lreturn_false
   jump 6b
+
+// The same for an object with a layout, which keeps one.
+// In: A = tagged object, C = raw object, R = operation
+Lintegrity_layout:
+  ld(D,C,NONEXT)
+  mask(D,1)
+  cmp R,IsExtensible
+  ne 1f
+  jz(D,Lreturn_true)
+  jump Lreturn_false
+1:
+  cmp R,IsSealed
+  hs 2f
+  cmp R,Prevent
+  lo Lintegrity_expand
+  invalidate_prototype C
+  invoke(Lfix_layout)
+  jz(D,Lintegrity_expand)
+  seal_object C,D
+  leave
+2:
+  jz(D,Lreturn_false)
+  ld(D,C,OBJ_KIND)
+  untag D
+  fixed_level E,D
+  plus(E,IsSealed-FIXED_SEAL)
+  cmp E,R
+  hs Lreturn_true
+  // Only private fields are left out.
+  ld(E,D,0)
+#ifdef __aarch64__
+  shape_keys D,E
+#endif
+3:
+  mov F,D
+  plus(F,E)
+  ld(F,F,0)
+  if_private_key F,G,wg,4f
+  jump Lreturn_false
+4:
+  minus(E,8)
+  jnz(E,3b)
+  jump Lreturn_true
 
 Lhas_property:
   if_private B,D,Lprivate_has

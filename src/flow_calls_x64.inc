@@ -1,7 +1,6 @@
 // Calls of the object tier. An inlined function has no frame at run time,
 // but its homes are where a real call would put them. An exit only adds the
 // frame header, the handler record and the return address.
-#define FLOW_LINK   192     // bytes from the end of a frame to the K of its callee
 
 // Check a call at K for inlining.
 // In: C = expected descriptor, D = flags of functions that cannot be inlined
@@ -108,7 +107,7 @@ Lflow_op_call:
   mov C,[C+V_CONST]
   jnz Lflow_native
   mov C,[K+6]
-  test C,C
+  and C,~CALL_SHORT
   jz Lflow_op_generic
   mov D,FLOW_NO_INLINE-LEXICAL
   call Lflow_can_inline
@@ -164,9 +163,9 @@ Lflow_op_inline:
   mov qword ptr [G+FR_KIND],FRAME_CALL
   mov qword ptr [G+FR_OBJECT],0
 Lflow_enter:
-  call Lflow_params
   call Lflow_passed
   mov [G+FR_ARGC],A
+  call Lflow_params
   call Lflow_push
   jmp Lflow_next
 
@@ -194,12 +193,13 @@ Lflow_lexical_this:
 1:
   ret
 
-// Put the operands of the call at K for the parameters of descriptor H into
-// FL_ARGV. Clobbers E, F too.
+// Put the operands of the call at K and undefined for the other parameters of
+// descriptor H into FL_ARGV. In: G = record with FR_ARGC. Clobbers E, F too.
 Lflow_params:
   keep(G,H)
-  call Lflow_passed
-  mov G,A
+  call Lflow_filled
+  mov H,A
+  mov G,[G+FR_ARGC]
   xor F,F
   cmp word ptr [K],OP_SuperForward
   je 1f
@@ -209,12 +209,12 @@ Lflow_params:
 // The same for the read of a getter, which passes no arguments.
 Lflow_no_params:
   keep(G,H)
+  mov H,[H+FNDESC_NPARAMS]
   xor G,G
 1:
   xor E,E
 2:
-  call Lflow_arity
-  cmp E,A
+  cmp E,H
   jae 5f
   cmp E,G
   jae 3f
@@ -235,14 +235,28 @@ Lflow_no_params:
   take(G,H)
   ret
 
-// Set the place of the frame G for descriptor H below the current frame.
+// Set the place of the frame G for descriptor H below the current frame. Its
+// size is that of a real frame, see Linterp_run.
 Lflow_room:
   mov A,[G+FR_AREA-(1<<FR_SHIFT)]
+  flow_saves_args H
+  jne 1f
+  mov C,[G+FR_ARGC]
+  shl C,4
+  sub A,C
+1:
   sub A,FLOW_LINK
   mov [G+FR_HOME],A
-  sub A,[H+FNDESC_FRAME]
+  mov C,[G+FR_ARGC]
+  lea C,[C*8+15]
+  and C,-16
+  cmp C,[H+FNDESC_FRAME]
+  cmovb C,[H+FNDESC_FRAME]
+  sub A,C
   mov [G+FR_AREA],A
   neg A
+  cmp A,FLOW_STACK
+  ja Lflow_fail
   cmp A,[R+FL_AREA]
   jbe 1f
   mov [R+FL_AREA],A
@@ -264,6 +278,7 @@ Lflow_push:
   add F,FS_ACC
   call Lflow_vacate
   call Lflow_room
+  call Lflow_store_pairs
   jmp 7f
 // Out: A = slots that the current frame needs after the call at K
 // Clobbers: B, C, D, T, flags
@@ -311,11 +326,7 @@ Lflow_after:
   mov [E+FS_THIS*2],ax
   mov A,[R+FT_B]
   mov [E+FS_CALLEE*2],ax
-  push K
-  mov C,[R+FL_FRAME]
-  mov K,[C+FR_CALL]
-  call Lflow_arity
-  pop K
+  call Lflow_filled
   mov D,A
   lea B,[R+FL_ARGV]
   mov T,E
@@ -568,6 +579,8 @@ Lflow_op_forward:
   jz Lflow_op_generic
   mov [R+FT_C],A
   mov [R+FT_D],C
+  call Lflow_passed
+  mov [G+FR_ARGC],A
   call Lflow_room
   inc qword ptr [R+FL_DEPTH]
   mov edx,[K+10]
@@ -684,6 +697,12 @@ Lflow_op_generic:
   je 4f
   cmp A,OP_LdaLate
   je 5f
+  cmp A,OP_GetKeyed
+  je 15f
+  cmp A,OP_SetKeyed
+  je 16f
+  cmp A,OP_SetKeyedStrict
+  je 16f
   cmp A,OP_InstanceOf
   je 8f
   cmp A,OP_GetPrivate
@@ -715,6 +734,12 @@ Lflow_op_generic:
   jmp Lflow_resume
 6:
   flow_call Ljit_step
+  jmp Lflow_resume
+15:
+  flow_call Ljit_get_element
+  jmp Lflow_resume
+16:
+  flow_call Ljit_set_element
   jmp Lflow_resume
 9:
   flow_call Ljit_get_private
@@ -873,22 +898,21 @@ Lflow_back:
 // An operation that can change slots of the first frame
 Lflow_op_unknown:
   call Lflow_flush
-  movzx eax,word ptr [K]
-  cmp A,OP_IterNext
+  cmp word ptr [K],OP_ForIn
   je 1f
-  cmp A,OP_ForIn
+  cmp word ptr [K],OP_ForInOpen
   je 2f
   flow_call Ljit_step
+  jmp 3f
+2:
+  flow_call Ljit_pattern
+3:
   call Lflow_back
   call Lflow_unmap
   mov A,E
   jmp Lflow_define
 1:
-  flow_call Ljit_iterate
-  jmp 3f
-2:
   flow_call Ljit_enumerate
-3:
   call Lflow_back
   call Lflow_unmap
   mov A,E

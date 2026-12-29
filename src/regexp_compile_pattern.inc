@@ -38,6 +38,8 @@ Lregexp_parse_next:
   imm(A,REGEXP_OR)
   st(A,R,8)
   st(B,R,16)
+  imm(A,0)
+  st(A,R,ALTERNATIVE_COUNT)
   ld(B,SP,8)
   st(R,SP,8)
   jnz(B,2f)
@@ -130,8 +132,7 @@ Lregexp_parse_end:
   take(E,F)
   jz(D,1f)
   st(E,K,96)
-  st(A,D,48)
-  mov A,C
+  invoke(Lregexp_alternatives)
 1:
   leave
 
@@ -433,6 +434,7 @@ Lregexp_quantifier:
   ld(B,R,8)
   cmp B,REGEXP_NOTSET
   eq Lregexp_bad_negated
+  invoke(Lregexp_class_arms)
 9:
   rx_unit(a,P)
   imm(B,0)

@@ -13,6 +13,117 @@
 #define POWER_MIN 16
 #define RADIX_SPLIT 32*8
 
+// The sum of a limb below 2^12, its odd bit and this carries if it rounds up.
+#define ROUND_EVEN 0x7ff
+#define DOUBLE_BIAS 1023
+
+// Leave with the double nearest to a BigInt, with ties to even.
+// In: A = BigInt, entry frame open
+// Out: A = double
+// Clobbers: B-H, T
+Lbigint_number:
+  cell_ptr A
+  ld(E,A,0)
+  ld(H,A,8)
+  plus(A,16)
+  // C:B are the top bits, with the power of two G. T is not 0 if there are
+  // more bits below them.
+  imm(T,0)
+  imm(G,0)
+  mov C,H
+  shlq(C,32)
+  cmp E,24
+  lo 3f
+  minus(E,24)
+  mov G,E
+  shlq(G,2)
+  plus(E,A)
+1:
+  cmp A,E
+  hs 2f
+  ld(T,A,0)
+  plus(A,8)
+  jz(T,1b)
+2:
+  mov A,E
+  ld(E,A,16)
+  bits(C,E)
+  imm(E,16)
+  jump 31f
+3:
+  bits(C,H)
+31:
+  mov B,H
+  shlq(B,32)
+  cmp E,8
+  lo 33f
+  eq 32f
+  ld(B,A,8)
+  shlq(B,32)
+32:
+  ld(A,A,0)
+  bits(B,A)
+  jump 34f
+33:
+  bits(B,H)
+34:
+  jz(H,5f)
+  imm(E,-1)
+  xorq(B,E)
+  xorq(C,E)
+  jnz(T,5f)
+  plus(B,1)
+  jnz(B,5f)
+  plus(C,1)
+5:
+  jnz(C,6f)
+  mov C,B
+  imm(B,0)
+  minus(G,64)
+  mov A,C
+  jz(A,9f)
+6:
+  // Drop the leading bit of C and shift the rest in.
+#ifdef __aarch64__
+  clz D,C
+#else
+  bsr D,C
+  xor D,63
+#endif
+  minus(G,D)
+  mov E,B
+  shl_d E
+  bits(T,E)
+  shl_d C
+  shrq(B,1)
+  xorq(D,63)
+  shr_d B
+  bits(C,B)
+  shlq(C,1)
+  jz(T,7f)
+  bits(C,1)
+7:
+  imm(A,Inf)
+  plus(G,127+DOUBLE_BIAS)
+  cmp G,2*DOUBLE_BIAS
+  hi 8f
+  mov B,C
+  mask(B,0xfff)
+  shrq(C,12)
+  shlq(G,52)
+  plus(G,C)
+  mask(C,1)
+  plus(B,C)
+  plus(B,ROUND_EVEN)
+  shrq(B,12)
+  mov A,G
+  plus(A,B)
+8:
+  shlq(H,63)
+  bits(A,H)
+9:
+  leave
+
 Lbigint_text:
   imm(F,10)
 // Return the text of the BigInt in A in radix F.
@@ -23,7 +134,7 @@ Lbigint_radix:
   big_words C,A
   plus(C,2)
   shlq(C,1)
-  invoke(Lbigint_size)
+  invoke(Lbigint_scratch)
   mov R,A
   mov B,A
   take(A,C)
@@ -437,6 +548,27 @@ Lradix_limbs:
   jnz(A,6b)
   leave
 
+// Scratch words for the largest double and its sign
+#define BIG_DOUBLE_SIZE 288
+
+// Turn the integer LOW with SIGN into a double, or go to OTHER if it is not
+// between -2^53 and 2^53. Clobbers: SIGN, T
+.macro safe_double low,sign,other
+  imm(T,1<<53)
+  plus(T,\low)
+  shrq(T,54)
+  jnz(T,\other)
+  xorq(\sign,\low)
+  shrq(\sign,63)
+  jnz(\sign,\other)
+#ifdef __aarch64__
+  scvtf d0,\low
+  fmov \low,d0
+#else
+  to_double \low
+#endif
+.endm
+
 // Return the truncated BigInt and the sign of any discarded fraction in D.
 // Undefined marks a failed conversion, including a non-finite Number.
 Lbigint_convert:
@@ -465,23 +597,6 @@ Lbigint_magnitude:
   eq Lbigint_infinity
   mov D,A
   shrq(D,52)
-  imm(C,288)
-  cmp D,1075
-  hs 2f
-  imm(C,32)
-2:
-  st(C,S,BIG_N)
-  mov B,S
-  plus(B,BIG_TMP)
-  plus(C,B)
-  imm(E,0)
-2:
-  st(E,B,0)
-  plus(B,8)
-  cmp B,C
-  lo 2b
-  mov B,S
-  plus(B,BIG_TMP)
   cmp D,1075
   hs 4f
 #ifdef __aarch64__
@@ -502,13 +617,31 @@ Lbigint_magnitude:
   eq 3f
   imm(H,-1)
 3:
-  mov C,A
-  low32 C
-  st(C,B,0)
-  shrq(A,32)
-  st(A,B,8)
-  jump Lbigint_tmp_converted
+  // A is below 2^53. Apply the sign.
+  imm(E,0)
+  jz(A,31f)
+  minus(E,R)
+31:
+  xorq(A,E)
+  minus(A,E)
+  mov C,E
+  invoke(Lbigint_cell)
+  mov D,H
+  leave
 4:
+  imm(C,BIG_DOUBLE_SIZE)
+  st(C,S,BIG_N)
+  mov B,S
+  plus(B,BIG_TMP)
+  plus(C,B)
+  imm(E,0)
+5:
+  st(E,B,0)
+  plus(B,8)
+  cmp B,C
+  lo 5b
+  mov B,S
+  plus(B,BIG_TMP)
   // Place the 53-bit mantissa at its exact binary exponent.
   minus(D,1075)
   mov C,D
@@ -664,6 +797,36 @@ Lbigint_infinity:
 1:
   imm(A,Tag)
   leave
+
+// A BigInt and a number. A BigInt that is a safe integer compares as a double.
+// In: A = right operand, B = left operand, R = operator, entry frame open
+// Out: leaves with A = result
+// Clobbers: B-H, T, x16, x17
+Lbigint_number_pair:
+  cmp R,60
+  eq 1f
+  cmp R,62
+  eq 1f
+  cmp R,Equal
+  lo Lthrow_mixed_bigint
+  cmp R,StrictEq
+  eq Lcompare_unequal
+  cmp R,StrictNe
+  eq Lcompare_unequal
+  cmp R,MoreEq
+  hi Lthrow_mixed_bigint
+1:
+  big_test A,D
+  eq 2f
+  big_short C,D,B,Lbigint_mixed
+  safe_double C,D,Lbigint_mixed
+  mov B,C
+  jump Lbinary_compare
+2:
+  big_short C,D,A,Lbigint_mixed
+  safe_double C,D,Lbigint_mixed
+  mov A,C
+  jump Lbinary_compare
 
 // Normalize mixed comparisons so B is always the BigInt.
 Lbigint_mixed:

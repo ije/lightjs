@@ -98,6 +98,7 @@ Lopt_bound_now:
   cmp w1,OP_LdaContext
   b.NE 8f
   ldr x4,[x5,NODE_IMM]
+  tbnz x4,CONTEXT_CELL,8f
   ldr w0,[x5,NODE_A]
   stp x30,x4,[sp,-32]!
   ldr x8,[CTX,OPT_COUNT]

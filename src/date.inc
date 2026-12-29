@@ -1,5 +1,3 @@
-#define DATE_INVALID 0x8000000000000000
-
 Ldate_init:
   entry
   tag_object A,C
@@ -67,39 +65,266 @@ Lload_zone:
 2:
   leave
 
-// Cache the host time zone once per script run.
-Ldate_timezone:
-  ld(C,S,DATE_ZONE)
-  cmp C,0
-  eq 3f
-  cmp C,-1
-  eq 4f
-  cmp B,0
-  mov B,C
-  eq Ltemporal_zone_search
-  imm(H,0)
-  jump Ltemporal_wall_offset
-3:
+// Open the cache of dates once per script run. This reads the host time zone.
+// Out: C = the cache, or -1 if the heap is full.
+// Clobbers: D..H, T
+// Preserves: A, B
+Ldate_open:
   entry
   keep(A,B)
+  ld(R,S,HEAP)
+  plus(R,7)
+  mask(R,-8)
+  mov D,R
+  plus(D,DATE_CACHE_SIZE)
+  mov E,S
+  plus(E,SCRIPT_SIZE)
+  imm(C,-1)
+  cmp D,E
+  hi 1f
+  st(D,S,HEAP)
+  imm(B,Tag)
+  .irp field,DATE_LOCAL,DATE_UTC,DATE_OFFSET,DATE_LOCAL+DATE_ENTRY_DAY,DATE_UTC+DATE_ENTRY_DAY
+    st(B,R,\field)
+  .endr
+#if defined(__aarch64__) || (!defined(LJS_VM_NOJIT) && !defined(LJS_VM_NOOPT))
+  addr(B,Ldate_refresh)
+  st(B,R,DATE_REFRESH)
+#endif
+  imm(B,DATE_INVALID)
+  st(B,R,DATE_SPAN_START)
+  st(B,R,DATE_SPAN_END)
   imm(B,0)
   imm(C,0)
   invoke(Lload_zone)
-  mov C,A
-  cmp C,0
-  ne 6f
-  imm(C,-1)
-6:
+  st(A,R,DATE_FILE)
+  mov C,R
+1:
   st(C,S,DATE_ZONE)
   take(A,B)
+  leave
+
+// The offset of the host time zone.
+// In: A = instant or wall time in milliseconds, B = 0 or 1 for wall time
+// Out: A = offset in milliseconds
+// Clobbers: B..H, T
+Ldate_timezone:
+  ld(C,S,DATE_ZONE)
+  cmp C,0
+  ne 1f
+  entry
+  invoke(Ldate_open)
   invoke(Ldate_timezone)
   leave
+1:
+  cmp C,-1
+  eq Ldate_host_offset
+  cmp B,0
+  ne Ldate_wall_offset
+Ldate_instant_offset:
+  ld(D,C,DATE_SPAN_START)
+  cmp A,D
+  negv 1f
+  ld(D,C,DATE_SPAN_END)
+  cmp A,D
+  negv Ldate_span_offset
+1:
+  ld(D,C,DATE_FILE)
+  jz(D,Ldate_host_offset)
+  entry
+  mov R,C
+  keep(A,A)
+  mov B,D
+  invoke(Ltemporal_zone_search)
+  take(D,E)
+  st(A,R,DATE_SPAN_SHIFT)
+  // C counts the changes up to the instant. Only the table of the file knows
+  // what applies before its first change, and what follows the last one.
+  ld(F,R,DATE_FILE)
+  mov G,C
+  shlq(G,4)
+  plus(G,B)
+  imm(E,DATE_INVALID)
+  cmp C,0
+  ne 2f
+  cmp B,F
+  eq 3f
+  mov E,D
+  jump 3f
+2:
+  ld(E,G,64)
+3:
+  st(E,R,DATE_SPAN_START)
+  ld(E,B,0)
+  cmp C,E
+  hs 4f
+  ld(E,G,80)
+  jump 6f
 4:
+  ld(E,B,72)
+  cmp B,F
+  eq 6f
+  mov E,D
+  plus(E,1)
+6:
+  st(E,R,DATE_SPAN_END)
+  leave
+Ldate_span_offset:
+  ld(A,C,DATE_SPAN_SHIFT)
+  ret
+
+// A wall time a day or more away from both ends of the span has its offset.
+Ldate_wall_offset:
+  entry
+  mov R,A
+  keep(C,C)
+  invoke(Ldate_instant_offset)
+  take(C,D)
+  ld(B,C,DATE_FILE)
+  jz(B,2f)
+  calendar_const D,86400000
+  mov E,R
+  minus(E,D)
+  ld(F,C,DATE_SPAN_START)
+  cmp E,F
+  negv 1f
+  mov E,R
+  plus(E,D)
+  ld(F,C,DATE_SPAN_END)
+  cmp E,F
+  negv 3f
+1:
+  mov A,R
+  imm(H,0)
+  invoke(Ltemporal_wall_offset)
+3:
+  leave
+2:
+  mov A,R
+  imm(B,1)
+  system(js_timezone)
+  leave
+
+Ldate_host_offset:
   entry
   system(js_timezone)
   leave
 
+// In: A = receiver
+// Out: A = its time value, C = the cache of dates or -1
+// Clobbers: B, D..H, T
+// Preserves: P, K, J, S, R
+Ldate_time:
+  mov B,A
+  shrq(B,48)
+  imm(D,ObjTag>>48&65535)
+  cmp B,D
+  ne Lthrow_not_date
+  untag A
+  ld(B,A,8)
+  cmp B,DateCtor
+  ne Lthrow_not_date
+  ld(A,A,32)
+  ld(C,S,DATE_ZONE)
+  jz(C,1f)
+  ret
+1:
+  entry
+  invoke(Ldate_open)
+  leave
+
+// In: A = receiver, E = 2 * field, plus 1 for UTC. The frame of Ldispatch is open.
+Ldate_getter:
+  keep(E,E)
+  invoke(Ldate_time)
+  take(E,F)
+  cmp C,-1
+  ne 2f
+  minus(SP,DATE_UTC)
+  mov G,SP
+  imm(B,Tag)
+  st(B,G,DATE_ENTRY_DAY)
+  jump 4f
+2:
+  mov G,C
+  mov F,E
+  mask(F,1)
+  jz(F,3f)
+  plus(G,DATE_UTC)
+3:
+  ld(B,G,0)
+  cmp A,B
+  eq 5f
+4:
+  keep(E,G)
+  keep(A,A)
+  invoke(Ldate_integer)
+  imm(B,DATE_INVALID)
+  cmp A,B
+  eq 6f
+  mask(E,1)
+  jnz(E,7f)
+  keep(A,A)
+  imm(B,0)
+  invoke(Ldate_timezone)
+  take(B,C)
+  plus(A,B)
+7:
+  ld(B,SP,24)
+  plus(B,DATE_FIELDS)
+  invoke(Ldate_split_near)
+  take(A,B)
+  take(E,G)
+  st(A,G,0)
+5:
+  shrq(E,1)
+  shlq(E,3)
+  plus(G,E)
+  ld(A,G,DATE_FIELDS)
+  invoke(Ldate_number)
+  jump Ldispatch_done
+6:
+  imm(A,NaNValue)
+  jump Ldispatch_done
+
+// In: A = receiver. The frame of Ldispatch is open.
+Ldate_offset_getter:
+  invoke(Ldate_time)
+  invoke(Ldate_integer)
+  imm(B,DATE_INVALID)
+  cmp A,B
+  eq 6b
+  imm(B,0)
+  invoke(Ldate_timezone)
+  invoke(Ldate_offset_minutes)
+  jump Ldispatch_done
+
+// In: A = offset in milliseconds
+// Out: A = result of getTimezoneOffset
+// Clobbers: B, v0, v1
+Ldate_offset_minutes:
+  mov B,A
+  imm(A,0)
+  minus(A,B)
+  imm(B,60000)
+#ifdef __aarch64__
+  scvtf d0,A
+  scvtf d1,B
+  fdiv d0,d0,d1
+#else
+  cvtsi2sd xmm0,A
+  cvtsi2sd xmm1,B
+  divsd xmm0,xmm1
+#endif
+  fpout(A)
+  ret
+
 Ldate_native:
+  mov E,C
+  minus(E,DateGet)
+  cmp E,DateOffset-DateGet
+  lo Ldate_getter
+  eq Ldate_offset_getter
   cmp C,DateCtor
   eq 1f
   cmp C,DateNow
@@ -295,24 +520,15 @@ Ldate_single:
   cmp C,DateDayString
   lo 1f
   cmp C,DateLocale
-#ifndef LJS_NO_INTL
   hs 2f
-#else
-  // The locale methods give the text of toString, toDateString and toTimeString.
-  ls 2f
-  minus(C,DateLocale-DateDayString+1)
-2:
-#endif
   mov B,C
   invoke(Ldate_local_text)
   jump Ldate_return
-#ifndef LJS_NO_INTL
 2:
   ld(D,R,80)
   ld(F,R,88)
   invoke(Lintl_date_local)
   jump Ldate_return
-#endif
 1:
   invoke(Ldate_integer)
   st(A,R,120)
@@ -342,43 +558,16 @@ Ldate_single:
 2:
   cmp G,DateISO
   hs 4f
-  cmp G,DateOffset
-  hs 1f
-  mov E,G
-  minus(E,DateGet)
-  jump 3f
-1:
   cmp G,DateGetYear
   hs 2f
-  cmp G,DateOffset
-  eq 2f
   mov E,G
   minus(E,DateSet)
-3:
   mask(E,1)
   cmp E,0
   ne 4f
 2:
   imm(B,0)
   invoke(Ldate_timezone)
-  ld(G,R,72)
-  cmp G,DateOffset
-  ne 3f
-  imm(B,0)
-  minus(B,A)
-  mov A,B
-  invoke(Ldate_number)
-  imm(B,60000)
-#ifdef __aarch64__
-  scvtf d1,B
-  fdiv d0,d0,d1
-#else
-  cvtsi2sd xmm1,B
-  divsd xmm0,xmm1
-#endif
-  fpout(A)
-  jump Ldate_return
-3:
   ld(B,R,120)
   plus(A,B)
 4:
@@ -394,15 +583,6 @@ Ldate_single:
   jump Ldate_output
 
 Ldate_select:
-  cmp G,DateSet
-  hs 1f
-  minus(G,DateGet)
-  shrq(G,1)
-  shlq(G,3)
-  plus(G,R)
-  ld(A,G,0)
-  jump Ldate_output
-1:
   cmp G,DateSetYear
   ne 2f
   imm(E,1)
@@ -568,10 +748,35 @@ Ldate_number:
   fpout(A)
   ret
 
+// Split a time into the fields of Ldate_fields, in this order.
+// In: A = milliseconds, B = fields
+// Clobbers: A..H, T
 Ldate_split:
   entry
   mov R,B
   calendar_floor 86400000
+  invoke(Ldate_split_time)
+  invoke(Ldate_split_day)
+  leave
+
+// The same for an entry of the cache, which knows the day of its fields.
+Ldate_split_near:
+  entry
+  mov R,B
+  calendar_floor 86400000
+  invoke(Ldate_split_time)
+  ld(C,R,DATE_ENTRY_DAY-DATE_FIELDS)
+  cmp A,C
+  eq 1f
+  st(A,R,DATE_ENTRY_DAY-DATE_FIELDS)
+  invoke(Ldate_split_day)
+1:
+  leave
+
+// In: C = millisecond of the day, R = fields
+// Clobbers: B, C, D, T
+// Preserves: A
+Ldate_split_time:
   mov B,A
   mov A,C
   calendar_div 1000
@@ -582,6 +787,13 @@ Ldate_split:
   st(C,R,32)
   st(A,R,24)
   mov A,B
+  ret
+
+// In: A = days since 1970-01-01, R = fields
+// Clobbers: A..H, T
+Ldate_split_day:
+  entry
+  mov B,A
   plus(A,4)
   calendar_floor 7
   st(C,R,56)

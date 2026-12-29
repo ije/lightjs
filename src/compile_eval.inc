@@ -1,7 +1,9 @@
-// Compile eval code at run time. A = the source text, B = the
-// record of the call site (see Lgen_snapshot). Returns the descriptor of
-// the code in A.
-Lcompile_eval:
+// The code of a direct eval, from the cache if the site ran the same text.
+// In: A = the source text, B = the record of the call site
+// Out: A = descriptor
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Leval_code:
   // The site starts with a strict bit or the descriptor of a precompiled
   // literal. Each run gets a fresh frame.
   ld(C,B,0)
@@ -10,6 +12,152 @@ Lcompile_eval:
   mov A,C
   ret
 1:
+  entry
+  keep(A,B)
+  imm(C,0)
+  invoke(Leval_find)
+  take(C,B)
+  jnz(A,3f)
+  keep(B,B)
+  mov A,C
+  // A tagged template clears this, because it is new in every evaluation.
+  imm(C,1)
+  st(C,B,-8)
+  invoke(Lcompile_eval)
+  mov D,A
+  mov A,B
+  take(B,C)
+  ld(C,B,-8)
+  jz(C,2f)
+  imm(C,0)
+  invoke(Leval_keep)
+  jump 3f
+2:
+  mov A,D
+3:
+  leave
+
+// The row for a text in the cache.
+// In: A = text, B = site (EVAL_ROW_SITE), EVAL_CACHE = rows
+// Out: A = row
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Leval_row:
+  entry
+  keep(A,B)
+  system(strlen)
+  take(C,D)
+  shrq(D,3)
+  cmp A,EVAL_LARGE
+  hi 3f
+  // The last characters differ most often.
+  plus(C,A)
+  imm(E,8)
+  cmp A,E
+  hs 1f
+  mov E,A
+1:
+  jz(E,2f)
+  minus(C,1)
+  byte(f,C,0)
+  mov G,D
+  shlq(D,5)
+  minus(D,G)
+  plus(D,F)
+  minus(E,1)
+  jump 1b
+2:
+  calendar_const G,0x9e3779b1
+  product D,G
+  shlq(D,32)
+  shrq(D,64-EVAL_ROW_BITS)
+  jump 4f
+3:
+  imm(D,0)
+4:
+  // The size of a row is 5 << 3.
+  mov A,D
+  shlq(A,2)
+  plus(A,D)
+  shlq(A,3)
+  ld(B,S,EVAL_CACHE)
+  plus(A,B)
+  leave
+
+// In: A = text, B = site (EVAL_ROW_SITE), C = parameter boundary
+// Out: A = descriptor, or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Leval_find:
+  ld(D,S,EVAL_CACHE)
+  jnz(D,1f)
+  imm(A,0)
+  ret
+1:
+  entry
+  keep(A,B)
+  keep(C,C)
+  invoke(Leval_row)
+  mov R,A
+  take(C,D)
+  take(A,B)
+  ld(D,R,EVAL_ROW_SITE)
+  cmp D,B
+  ne 2f
+  ld(D,R,EVAL_ROW_PART)
+  cmp D,C
+  ne 2f
+  ld(D,R,EVAL_ROW_NAMES)
+  ld(E,S,NEXT_NAME)
+  cmp D,E
+  ne 2f
+  ld(B,R,EVAL_ROW_TEXT)
+  system(strcmp)
+  jnz(A,2f)
+  ld(A,R,EVAL_ROW_CODE)
+  leave
+2:
+  imm(A,0)
+  leave
+
+// In: A = text that lives as long as the code, B = site (EVAL_ROW_SITE),
+//   C = parameter boundary, D = descriptor
+// Out: A = descriptor
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Leval_keep:
+  entry
+  keep(A,B)
+  keep(C,D)
+  ld(D,S,EVAL_CACHE)
+  jnz(D,2f)
+  imm(C,EVAL_ROWS*EVAL_ROW_SIZE)
+  invoke(Lallocate_cell)
+  st(C,S,EVAL_CACHE)
+  imm(D,0)
+  imm(E,EVAL_ROWS*EVAL_ROW_SIZE/8)
+1:
+  st(D,C,0)
+  plus(C,8)
+  minus(E,1)
+  jnz(E,1b)
+2:
+  invoke(Leval_row)
+  mov R,A
+  take(C,A)
+  take(D,B)
+  st(B,R,EVAL_ROW_SITE)
+  st(C,R,EVAL_ROW_PART)
+  st(D,R,EVAL_ROW_TEXT)
+  st(A,R,EVAL_ROW_CODE)
+  ld(C,S,NEXT_NAME)
+  st(C,R,EVAL_ROW_NAMES)
+  leave
+
+// Compile eval code at run time. A = the source text, B = the
+// record of the call site (see Lgen_snapshot). Returns the descriptor of
+// the code in A and the copy of its text in B.
+Lcompile_eval:
   entry
   keep(P,K)
   ld(C,S,SOURCE_COPY)

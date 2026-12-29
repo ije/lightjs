@@ -51,9 +51,31 @@ Lunary:
   eq Ltypeof
   cmp R,StringProto
   eq Lbuiltin_proto
+  // Bit 47 marks string nodes and primitive cells.
 #ifdef __aarch64__
   tbz A,47,21f
+#else
+  bt A,47
+  jnc 21f
 #endif
+  big_test A,D
+  ne 20f
+  cmp R,ToNumeric
+  eq Lunary_done
+  cmp R,ToNumber
+  eq Lbigint_unary
+  cmp R,Inc
+  eq Lbigint_unary
+  cmp R,Dec
+  eq Lbigint_unary
+  cmp R,45
+  eq Lbigint_unary
+  cmp R,126
+  eq Lbigint_unary
+  cmp R,Big
+  eq Lunary_done
+  jump 21f
+20:
   invoke(Lflatten)
 21:
   cmp R,FromChar
@@ -222,6 +244,10 @@ Lunary:
 Lunary_done:
   leave
 1:
+  cmp R,Inc
+  eq Lunary_step
+  cmp R,Dec
+  eq Lunary_step
   cmp R,126
   ne 2f
   invoke(Lto_int32)
@@ -231,6 +257,24 @@ Lunary_done:
 #else
   not eax
   cvtsi2sd xmm0,eax
+#endif
+  fpout(A)
+  leave
+// A = number, R = Inc or Dec
+Lunary_step:
+  imm(B,One)
+  cmp R,Inc
+  eq 3f
+  imm(B,MinusOne)
+3:
+#ifdef __aarch64__
+  fmov d0,A
+  fmov d1,B
+  fadd d0,d0,d1
+#else
+  movq xmm0,A
+  movq xmm1,B
+  addsd xmm0,xmm1
 #endif
   fpout(A)
   leave

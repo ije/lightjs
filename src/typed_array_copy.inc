@@ -315,6 +315,10 @@ Ltyped_value:
 
 // Copy identical element representations without canonicalizing NaN bits.
 // Slice copies forward even if its species constructor aliases the source.
+// In: A = count, B, C = first element in the target and the source,
+//   D, E = raw target and source, F = 1 to copy forward or 0
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Ltyped_move:
   entry
   ld(G,E,TYPED_KIND)
@@ -337,6 +341,11 @@ Ltyped_move:
   plus(E,C)
   cmp F,0
   eq 3f
+  // Only a target that starts inside the source needs the byte order.
+  mov G,D
+  minus(G,E)
+  cmp G,A
+  hs 3f
 1:
   cmp A,0
   eq Lreturn_value
@@ -382,22 +391,13 @@ Ltyped_big_raw:
   leave
 // In: A = BigInt
 // Out: A = its low 64 bits
-// Clobbers: B, C, D
+// Clobbers: B
 Lbig_low:
   cell_ptr A
-  ld(B,A,0)
-  ld(C,A,8)
-  mov D,C
-  cmp B,0
-  eq 3f
-  ld(D,A,16)
-  cmp B,8
-  eq 3f
-  ld(C,A,24)
-3:
-  mov A,C
+  ld(B,A,16)
+  ld(A,A,24)
   shlq(A,32)
-  bits(A,D)
+  bits(A,B)
   ret
 
 Ltyped_big_load:
@@ -451,19 +451,13 @@ Lbig_value:
   minus(F,8)
 2:
   entry
-  mov C,F
-  plus(C,16)
+  imm(C,BIG_CELL_MIN)
   invoke(Lvalue_cell)
   mov T,C
   st(F,T,0)
   st(G,T,8)
-  cmp F,0
-  eq 3f
   st(E,T,16)
-  cmp F,8
-  eq 3f
   st(H,T,24)
-3:
   literal Tag+CellBase
   mov E,A
   plus(E,T)

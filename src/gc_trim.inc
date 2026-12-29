@@ -152,10 +152,10 @@ Lcollect_idle:
   entry
   imm(A,POOL_IDLE)
   st(A,S,POOL_KEEP)
-  // These are caches of the last string read and of eval code.
-  imm(A,0)
-  .irp cache,LENGTH_SOURCE,LENGTH_DATA,UNITS_SOURCE,UNITS_DATA,ASCII_BASE,INDIRECT_SOURCE,INDIRECT_CODE,LAZY_CACHE,HOSTED_METHODS
-    st(A,S,\cache)
+  forget_texts
+  // Operands of the last operations.
+  .irp operand,NEW_TARGET,DELETE_KEY,DELETE_OBJECT
+    st(A,S,\operand)
   .endr
   invoke(Lcollect)
   ld(B,S,HEAP)

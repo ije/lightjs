@@ -23,6 +23,14 @@ Lopt_materialize:
   orr w0,w0,w13,lsl 13
   str w0,[J],4
   opt_emit str x16,[x17,FRAME_BCP]
+  ldr w0,[x10,SNAP_ENTRIES+4]
+  add x0,x0,8
+  ldr x2,[CTX,x0]
+  cbz x2,14f
+  mov w1,16
+  bl Ljit_imm
+  opt_emit str x16,[x17,FRAME_CONSTS]
+14:
   add x14,x14,1
   b 3f
 11:
@@ -133,7 +141,9 @@ Lopt_materialize:
   b 13b
 
 // Direct call exit. x11 = return address, x12 = frame, x21 = frame base.
-// Install the frame before restoring the snapshot. Clobbers x11-x15.
+// Install the frame before restoring the snapshot. Only OP_Call enters
+// directly, so the callee is no class and still has the same descriptor.
+// Clobbers x11-x15.
 Lopt_leaf_frame:
   mov sp,x21
   add x11,x11,1
@@ -157,7 +167,8 @@ Lopt_leaf_frame:
 // 4 for a loop input changing from a typed view to an array, 5 to refresh
 // an epoch in the interpreter, 8 to retry a loop with dictionary reads,
 // EXIT_COUNTED for a cold arm waiting for feedback, one more if none can help,
-// EXIT_EXPIRED if the interpreter must renew a record.
+// EXIT_EXPIRED if the interpreter must renew a record, EXIT_LEAVING at a
+// branch to an arm that always leaves.
 // Writes JIT_STUB and cold code. Restores the main J and keeps STA, BCP,
 // CTX and x24-x28. Treat x0-x17, d0 and flags as scratch.
 Lopt_exit:
@@ -498,6 +509,11 @@ Lopt_exit:
   mov w1,15
   bl Ljit_imm
   far_addr x2,Linterp_cold_exit
+  ldr x0,[sp,8]
+  cmp x0,EXIT_LEAVING
+  b.NE 911f
+  far_addr x2,Linterp_leaving_exit
+911:
   far_addr x3,Linterp_expired_exit
 92:
   ldr x0,[sp,8]

@@ -9,6 +9,17 @@ Lopt_operator:
   b.NE Lopt_invoke
   bl Lopt_marked
   cbnz w0,Lopt_invoke
+  bl Lopt_operand
+  opt_node x1,x0
+  ldrb w2,[x1,NODE_OP]
+  ldr x1,[x1,NODE_IMM]
+  cmp w2,SSAOP_CONST
+  b.NE 3f
+  lsr x0,x1,48
+  mov x2,StrTag>>48&65535
+  cmp x0,x2
+  b.EQ Lopt_has_name
+3:
   // Guess from the current value of a variable that this is an array.
   opt_node x1,x24
   ldrb w2,[x1,NODE_OP]
@@ -20,9 +31,9 @@ Lopt_operator:
   ldr x4,[CTX,JIT_NREGS]
   cmp x2,x4
   b.HS 2f
-  lsr x3,x3,48
-  mov x2,ArrTag>>48&65535
-  cmp x3,x2
+  lsr x2,x3,48
+  mov x3,ArrTag>>48&65535
+  cmp x2,x3
   b.NE Lopt_invoke
 2:
   bl Lopt_operand
@@ -44,18 +55,92 @@ Lopt_operator:
 // Out: w0 = 1 if a guard of this instruction failed before
 // Clobbers: x1-x3
 Lopt_marked:
+  mov w3,0
+  b 1f
+// The same for the counted exits of its last form.
+Lopt_spent:
+  mov w3,1
+1:
   ldr x1,[CTX,OPT_DESC]
   ldr x2,[x1,FNDESC_CODE]
   sub x2,BCP,x2
-  mov w3,0
   b Ljit_marked_at
+
+// Counted exits have to resume at BCP itself, where they leave their mark.
+// Out: OPT_SNAPSHOT. Clobbers: as Lopt_checkpoint
+Lopt_own_checkpoint:
+  ldr x0,[CTX,OPT_DEFER]
+  cbnz x0,Lopt_undefer
+  ldr x0,[CTX,OPT_DEPTH]
+  cbnz x0,1f
+  ldr x0,[CTX,JIT_CODE]
+  sub x0,BCP,x0
+  stp x0,x0,[CTX,JIT_POS]
+1:
+  str xzr,[CTX,OPT_RESTART]
+  b Lopt_checkpoint
+
+// In: x1 = node. Out: LS if nothing tells that it is a number
+// Clobbers: x2, x3
+Lopt_may_be_text:
+  ldrb w2,[x1,NODE_OP]
+  cmp w2,SSAOP_CONST
+  b.EQ 1f
+  str x30,[sp,-16]!
+  bl Lopt_guess_number
+  ldr x30,[sp],16
+  cset w2,LO
+  cmp w2,0
+  ret
+1:
+  cmp x1,xzr
+  ret
 
 // An operator that saw other values than numbers. Guess numbers until a
 // guard fails, then leave the operation to the runtime.
 Lopt_loose:
   cbz x24,Lopt_fail
+  sub w0,w28,OP_TestLtAny
+  cmp w0,OP_TestGeAny-OP_TestLtAny
+  b.HI 2f
+  bl Lopt_operand
+  opt_node x1,x0
+  bl Lopt_is_text
+  b.EQ Lopt_order
+  opt_node x1,x24
+  bl Lopt_is_text
+  b.EQ Lopt_order
+  // Try strings first if neither operand looks like a number, as the guards
+  // of numbers can fail far from here.
+  bl Lopt_may_be_text
+  b.HI 4f
+  bl Lopt_operand
+  opt_node x1,x0
+  bl Lopt_may_be_text
+  b.HI 4f
+  bl Lopt_spent
+  cbz w0,Lopt_order
+4:
+  bl Lopt_marked
+  cbz w0,3f
+// Compare strings until too many exits show other values.
+Lopt_order:
+  bl Lopt_spent
+  cbnz w0,Lopt_invoke
+  bl Lopt_own_checkpoint
+  bl Lopt_operand
+  mov x1,x0
+  mov x2,x24
+  sub w4,w28,OP_TestLtAny
+  lsl w4,w4,ORDER_OP_SHIFT
+  orr w4,w4,EQUAL_ORDER
+  mov w0,SSAOP_EQUAL
+  bl Lopt_binary
+  b Lopt_result
+2:
   bl Lopt_marked
   cbnz w0,Lopt_invoke
+3:
   bl Lopt_checkpoint
   sub w0,w28,OP_SubAny
   adr x1,Lopt_strict_ops
@@ -73,7 +158,190 @@ Lopt_strict_ops:
   .byte OP_BitOr,OP_BitAnd,OP_BitXor,OP_Shl,OP_Sar,OP_Shr
   .balign 4
 
+// In: w4 = native id of at of an array or a typed array
+Lopt_at_native:
+  bl Lopt_spent
+  cbnz w0,Lopt_invoke
+  cmp w4,ArrayMethods+ARRAY_AT
+  b.EQ Lopt_native_here
+  // The method of typed arrays throws for any other receiver.
+  str x4,[sp,-16]!
+  bl Lopt_at_kind
+  ldr x4,[sp],16
+  cbz w0,Lopt_invoke
+// Resume at the call itself after an exit, so that it is marked.
+Lopt_native_here:
+  str x4,[sp,-16]!
+  bl Lopt_own_checkpoint
+  ldr x4,[sp],16
+  b Lopt_native_target
+
+// In:  BCP = call
+// Out: EQ if it has called a method at of an array, a typed array or a string.
+//      Their other forms can take an index that failed before.
+// Clobbers: x0, x1
+Lopt_calls_at:
+  ldur x0,[BCP,6]
+  mov x1,Tag
+  sub x0,x0,x1
+  cmp x0,ArrayMethods+ARRAY_AT
+  .irp id,StringMethods+3,NativeRef+TypedMethods+ARRAY_AT
+    mov x1,\id
+    ccmp x0,x1,4,NE
+  .endr
+  ret
+
+// Out: w0 = kind of the elements of the receiver of this call now, or 0
+// Clobbers: x1-x9, x11, x13-x17 and flags
+Lopt_at_kind:
+  ldrsh x9,[BCP,2]
+  neg x9,x9
+  add x9,STA,x9,lsl 2
+  ldur w0,[x9,-8]
+  cbz w0,Lopt_fail
+  b Lopt_typed_now
+
+// array.at(index) reads the element. Another receiver, a hole or an index out
+// of range leaves before the call.
+// In: x9 = arguments in STA, OPT_SNAPSHOT = before the call
+Lopt_at_element:
+  ldur w0,[x9,-8]
+  ldr w24,[x9]
+  cbz w0,Lopt_fail
+  cbz w24,Lopt_fail
+  str x0,[CTX,OPT_HAS]
+  bl Lopt_at_kind
+  mov w28,OP_GetKeyed
+  add w1,w0,OP_GetTyped-1
+  cmp w0,0
+  csel w28,w28,w1,EQ
+  mov x4,x0
+  bl Lopt_marked
+  cbnz w0,Lopt_at_relative
+  mov w1,AT_ELEMENT
+  mov w0,w24
+  bl Lopt_is_negative
+  b.NE 1f
+  cbnz w4,Lopt_at_relative
+  orr x1,x1,x24,lsl AT_LENGTH_SHIFT
+  mov w28,OP_GetArrayLength
+1:
+  str x1,[CTX,OPT_AT]
+  b Lopt_array
+
+// Check the receiver, and add its length to a negative index, at each read.
+// In: w4 = kind of the elements or 0 for an array, x24 = index
+Lopt_at_relative:
+  orr x4,x4,1<<AT_RELATIVE
+  ldr x1,[CTX,OPT_HAS]
+  str xzr,[CTX,OPT_HAS]
+  mov x2,x24
+  opt_mark x2,NODE_NUM|NODE_INDEX
+  mov w0,SSAOP_AT
+  bl Lopt_binary
+  b Lopt_result
+
+// In:  w0 = id
+// Out: EQ if it is a negative constant
+// Clobbers: x2, x5
+Lopt_is_negative:
+  opt_node x5,x0
+  ldrb w2,[x5,NODE_OP]
+  cmp w2,SSAOP_CONST
+  b.NE 1f
+  ldr x2,[x5,NODE_IMM]
+  cmp x2,JS_TAG
+  b.HS 2f
+  lsr x2,x2,63
+  cmp x2,1
+1:
+  ret
+2:
+  cmp x2,0
+  ret
+
+// In: w4 = native id of codePointAt or at of a string
+Lopt_text_native:
+  bl Lopt_spent
+  cbz w0,Lopt_native_here
+  b Lopt_invoke
+
+// text.at(index) is charAt for an index in the text. A constant shows that it
+// counts from the end, as does an exit of the simple form.
+// In: x1 = index, x2 = text
+Lopt_text_at:
+  stp x1,x2,[sp,-32]!
+  opt_mark x1,NODE_NUM|NODE_INDEX
+  mov w0,w1
+  bl Lopt_is_negative
+  cset w0,EQ
+  b.EQ 1f
+  bl Lopt_marked
+  mov x4,0
+  cbz w0,3f
+  mov w0,0
+1:
+  str x0,[sp,16]
+  ldr x1,[sp,8]
+  bl Lopt_text_units
+  opt_mark x0,NODE_NUM
+  mov x2,x0
+  ldr x0,[sp,16]
+  cbnz x0,2f
+  // index + (length & (index >> 31))
+  str x2,[sp,24]
+  mov x4,31
+  ucvtf d0,x4
+  fmov x4,d0
+  bl Lopt_new_constant
+  mov x2,x0
+  ldr x1,[sp]
+  mov x4,0
+  mov w0,OP_Sar
+  bl Lopt_binary
+  mov x2,x0
+  ldr x1,[sp,24]
+  mov x4,0
+  mov w0,OP_BitAnd
+  bl Lopt_binary
+  mov x2,x0
+2:
+  ldr x1,[sp]
+  mov x4,0
+  mov w0,OP_Add
+  bl Lopt_binary
+  opt_mark x0,NODE_NUM|NODE_INDEX
+  str x0,[sp]
+  mov x4,TEXT_ELEMENT
+3:
+  ldp x1,x2,[sp],32
+  add x4,x4,StringMethods
+  mov w0,SSAOP_INTRINSIC
+  bl Lopt_binary
+  b Lopt_result
+
+// In: x0 = node of the element or the length
+Lopt_at_result:
+  lsr x2,x9,AT_LENGTH_SHIFT
+  cbz x2,1f
+  mov w9,AT_ELEMENT
+  str x9,[CTX,OPT_AT]
+  mov x1,x0
+  mov x4,0
+  mov w0,OP_Add
+  bl Lopt_binary
+  mov x24,x0
+  mov w28,OP_GetKeyed
+  b Lopt_array
+1:
+  str xzr,[CTX,OPT_AT]
+  str xzr,[CTX,OPT_HAS]
+  b Lopt_result
+
 Lopt_has_element:
+  ldr x9,[CTX,OPT_AT]
+  tbnz x9,1,Lopt_step_result
+  cbnz x9,Lopt_at_result
   str xzr,[CTX,OPT_HAS]
   add x4,JS_TAG,3
   bl Lopt_new_constant
@@ -268,16 +536,106 @@ Lopt_append:
   str xzr,[CTX,OPT_RESTART]
   b Lopt_next
 
-// A failed array read before an append can use guarded charAt.
+// Find the current value of a constant or a variable.
+// In:  x1 = node
+// Out: EQ and x3 = value, HI for another node, LO for an argument out of range
+// Clobbers: x2, x4
+Lopt_guess_value:
+  ldrb w2,[x1,NODE_OP]
+  ldr x3,[x1,NODE_IMM]
+  cmp w2,SSAOP_CONST
+  b.EQ 3f
+  cmp w2,OP_LdaGlobal
+  b.EQ 1f
+  cmp w2,SSAOP_SLOT
+  b.EQ 2f
+  cmp x30,0
+  ret
+1:
+  ldr x3,[S,x3,lsl 3]
+  ret
+2:
+  ldr x4,[CTX,JIT_NREGS]
+  cmp x3,x4
+  b.LO 4f
+  cmp xzr,x30
+  ret
+4:
+  mvn x3,x3
+  ldr x4,[CTX,JIT_SP]
+  ldr x4,[x4,8]
+  ldr x3,[x4,x3,lsl 3]
+  cmp x4,x4
+3:
+  ret
+
+// Guess whether an indexed read has a string as its receiver: from the current
+// value of a variable, or if the guard of an array has failed here.
+// In:  BCP = GetKeyed, x24 = key
+// Out: EQ if so
+// Clobbers: x0-x7
+Lopt_reads_text:
+  str x30,[sp,-16]!
+  ldr x0,[CTX,OPT_HAS]
+  cbnz x0,3f
+  cbz x24,3f
+  bl Lopt_spent
+  cbnz w0,3f
+  bl Lopt_operand
+  opt_node x1,x0
+  bl Lopt_guess_value
+  b.HI 4f
+  b.NE 3f
+  lsr x3,x3,48
+  mov x2,StrTag>>48&65535
+  cmp x3,x2
+  b 5f
+4:
+  bl Lopt_marked
+  cbz w0,3f
+  opt_node x1,x24
+  bl Lopt_guess_number
+  cset w0,HS
+  cmp w0,0
+  b 5f
+3:
+  cmp x30,0
+5:
+  ldr x30,[sp],16
+  ret
+
+// Guess whether an indexed write has an object as its receiver, which can have
+// slots: from its current value, or if the guard of an array failed too often.
+// In:  BCP = SetKeyed
+// Out: EQ if so
+// Clobbers: x0-x7
+Lopt_writes_object:
+  str x30,[sp,-16]!
+  bl Lopt_spent
+  cmp w0,1
+  b.EQ 3f
+  bl Lopt_operand
+  opt_node x1,x0
+  bl Lopt_guess_value
+  b.NE 3f
+  lsr x3,x3,48
+  mov x2,ObjTag>>48&65535
+  cmp x3,x2
+3:
+  ldr x30,[sp],16
+  ret
+
+// A read of one character of a string can use guarded charAt.
 // On a miss, resume at the property read, including inherited indices.
 Lopt_text_index:
   bl Lopt_element_key
-  bl Lopt_checkpoint
+  bl Lopt_own_checkpoint
   bl Lopt_operand
   mov x2,x0
   mov x1,x24
   opt_mark x1,NODE_NUM|NODE_INDEX
   mov x4,StringMethods
+  orr x4,x4,TEXT_ELEMENT
   mov w0,SSAOP_INTRINSIC
   bl Lopt_binary
   b Lopt_result
@@ -287,27 +645,41 @@ Lopt_text_length:
   bl Lopt_checkpoint
   bl Lopt_operand
   mov x1,x0
+  bl Lopt_text_units
+  b Lopt_result
+
+// The unit count of a string stays constant for an invariant input.
+// In:  x1 = text
+// Out: x0 = id
+Lopt_text_units:
+  str x30,[sp,-16]!
   mov x4,1
   mov w0,OP_GetArrayLength
   bl Lopt_unary
-  // A string's unit count stays constant for an invariant input.
   ldr x1,[CTX,OPT_LOOP]
-  cbz x1,Lopt_result
+  cbz x1,1f
   ldr w1,[x5,NODE_A]
   opt_node x1,x1
   ldrb w2,[x1,NODE_OP]
   cmp w2,SSAOP_SLOT
-  b.NE Lopt_result
+  b.NE 1f
   ldrb w1,[x1,NODE_FLAGS]
   and w1,w1,NODE_PRE|NODE_PHI
   cmp w1,NODE_PRE
-  b.NE Lopt_result
+  b.NE 1f
   strb w1,[x5,NODE_FLAGS]
-  b Lopt_result
+1:
+  ldr x30,[sp],16
+  ret
 Lssa_typed:
 Lssa_element:
 Lopt_array:
   bl Lopt_element_key
+  cmp w28,OP_GetKeyed
+  b.NE 1f
+  bl Lopt_reads_text
+  b.EQ Lopt_text_index
+1:
   bl Lopt_element_receiver
   mov x1,x0
   opt_node x5,x1
@@ -323,6 +695,8 @@ Lopt_array_any:
   cbnz x0,7f
   ldr x10,[CTX,OPT_DIAMOND]
   cbz x10,7f
+  ldr x0,[CTX,OPT_AT]
+  cbnz x0,7f
   // An untrained site can use a typed view already guarded at entry.
   ldr x0,[CTX,OPT_BINDINGS]
   cbz x0,7f
@@ -443,11 +817,11 @@ Lopt_at_read:
   b.NE 3f
   ldp w6,w7,[x5,NODE_A]
   ldr w8,[x5,NODE_C]
-  ldr w9,[x5,NODE_IMM]
-  orr w8,w8,w9
+  ldr x9,[x5,NODE_IMM]
+  orr x8,x8,x9
   cmp w6,w1
   ccmp w7,w2,0,EQ
-  ccmp w8,0,0,EQ
+  ccmp x8,0,0,EQ
   b.EQ Lopt_result
 3:
   mov w0,SSAOP_AT

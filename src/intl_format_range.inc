@@ -14,7 +14,6 @@ Lintl_range_signs:
   .asciz "be","≈","bs","≈","de","≈","dsb","≈","eo","≈","et","≈","fr-CA","≈","fr","≃"
   .asciz "hsb","≈","ja","約","ka","≈","lt","∼","mk","≈","nb","ca.","nn","≈","no","ca."
   .asciz "rm","≈","ru","≈","sq","≈","yo","dáàṣì",""
-Lintl_date_dash: .asciz " – "
 Lintl_approx: .asciz "~"
 Lintl_approx_type: .asciz "approximatelySign"
 .p2align 2
@@ -45,8 +44,8 @@ Lintl_range:
   take(A,C)
   cmp B,C
   ne Lthrow_range_kind
-  cmp B,TmTime
-  ne Lintl_range_dates
+  st(B,R,56)
+  jump Lintl_range_dates
 1:
   ld(B,R,64)
   st(B,R,136)
@@ -62,8 +61,8 @@ Lintl_range:
   byte(c,A,2)
   mov B,R
   take(A,R)
-  cmp C,2
-  eq 2f
+  cmp C,PLURAL_RANGE_LAST
+  ls 2f
   minus(SP,INTL_SIZE)
   mov C,SP
   st(C,R,64)
@@ -151,6 +150,7 @@ Lintl_range_compare:
 
 // Compare the dates of both endpoints, because hidden fields can differ.
 // R+40 collects the difference: 1 for the day, 2 for the month, 4 for the year.
+// R+56 is the type of the endpoints.
 Lintl_range_dates:
   st(A,R,128)
   ld(B,R,64)
@@ -160,19 +160,24 @@ Lintl_range_dates:
   mov A,SP
   st(A,R,64)
   invoke(Lintl_range_copy)
-  ld(B,R,64)
-  imm(C,Tag)
-  mov A,B
-  plus(A,INTL_weekday)
+  ld(C,R,56)
+  imm(A,0)
+  st(A,R,40)
+  cmp C,TmTime
+  eq Lintl_range_times
+  jnz(C,1f)
+  // Times of the same day have equal dates.
+  imm(B,1)
+  invoke(Lintl_range_near)
+  jnz(A,Lintl_range_times)
 1:
-  st(C,A,0)
-  plus(A,8)
-  mov D,A
-  minus(D,B)
-  cmp D,INTL_formatMatcher
-  lo 1b
+  ld(B,R,64)
+  imm(A,INTL_weekday)
+  imm(D,INTL_formatMatcher)
+  invoke(Lintl_range_clear)
   st(C,B,INTL_dateStyle)
   st(C,B,INTL_timeStyle)
+  st(C,B,INTL_hour12)
   addr(A,Lintl_numeric)
   imm(E,StrTag)
   bits(A,E)
@@ -184,7 +189,6 @@ Lintl_range_dates:
   st(A,B,INTL_era)
   imm(A,0)
   st(A,B,488)
-  st(A,R,40)
   ld(A,R,128)
   invoke(Lintl_range_both)
   ld(A,R,16)
@@ -310,20 +314,36 @@ Lintl_range_dates:
 8:
   st(D,R,40)
 9:
+  ld(A,R,40)
+  jz(A,Lintl_range_times)
+  ld(B,R,64)
+  invoke(Lintl_range_style)
+  // The patterns of ICU for intervals do not tell the digits of minutes.
+  imm(A,1)
+  st(A,B,INTL_ranged)
+  imm(A,0)
+  st(A,B,INTL_timeDigits)
+  st(A,B,INTL_layoutKey)
   ld(A,R,128)
   invoke(Lintl_range_both)
-  ld(A,R,40)
-  cmp A,0
-  eq Lintl_range_compare
   invoke(Lintl_start)
+  jump Lintl_range_distinct
+Lintl_range_times:
+  ld(A,R,128)
+  invoke(Lintl_range_both)
+  jump Lintl_range_compare
 
 Lintl_range_distinct:
-  imm(A,0)
-  st(A,R,48)
-  st(A,R,56)
   ld(B,R,104)
   cmp B,IntlDateTime
-  eq Lintl_date_interval
+  ne 1f
+  ld(A,R,40)
+  jnz(A,Lintl_date_interval)
+  ld(B,R,136)
+  ld(A,B,488)
+  jnz(A,Lintl_date_interval)
+  jump Lintl_time_interval
+1:
   minus(SP,2*RANGE_PARTS)
   keep(P,K)
   mov P,SP
@@ -638,9 +658,12 @@ Lintl_range_dash:
   leave
 
 Lintl_date_interval:
-  addr(A,Lintl_date_dash)
+  imm(C,1)
+  invoke(Lintl_interval_text)
   st(A,R,40)
   imm(A,0)
+  st(A,R,48)
+  st(A,R,56)
 4:
   ld(B,R,16)
   cmp A,B
@@ -760,6 +783,486 @@ Lintl_interval_write:
   st(A,R,120)
   invoke(Lintl_range_write)
   jump Lintl_finish
+
+// Write two times of a day after their date.
+// In: R as in Lintl_range with a private formatter, R+56 = type of the endpoints, then in R+40
+// R+32 becomes the number of the interval pattern or -1, R+48 and R+56 the parts of the date.
+Lintl_time_interval:
+  ld(H,R,56)
+  st(H,R,40)
+  imm(A,0)
+  st(A,R,56)
+  cmp H,TmTime
+  eq 3f
+  ld(B,R,64)
+  imm(C,Tag)
+  ld(A,B,INTL_dateStyle)
+  cmp A,C
+  ne 2f
+  mov A,B
+  plus(A,INTL_weekday)
+  mov E,B
+  plus(E,INTL_dayPeriod)
+1:
+  ld(D,A,0)
+  cmp D,C
+  ne 2f
+  plus(A,8)
+  cmp A,E
+  lo 1b
+  jump 3f
+2:
+  imm(A,INTL_dayPeriod)
+  imm(D,INTL_formatMatcher)
+  invoke(Lintl_range_clear)
+  st(C,B,INTL_timeStyle)
+  ld(A,R,128)
+  invoke(Lintl_range_parts)
+  st(A,R,48)
+  st(B,R,56)
+  ld(B,R,136)
+  invoke(Lintl_range_copy)
+3:
+  ld(B,R,64)
+  imm(A,INTL_weekday)
+  imm(D,INTL_dayPeriod)
+  invoke(Lintl_range_clear)
+  st(C,B,INTL_dateStyle)
+  imm(A,0)
+  st(A,B,INTL_timeDigits)
+  // Only hours and minutes have patterns for intervals.
+  imm(G,-1)
+  imm(H,6)
+  ld(B,R,64)
+  imm(C,Tag)
+  ld(A,B,INTL_timeStyle)
+  cmp A,C
+  eq 4f
+  untag A
+  byte(a,A,1)
+  cmp A,104
+  eq 5f
+  jump 7f
+4:
+  ld(A,B,INTL_dayPeriod)
+  cmp A,C
+  ne 7f
+  ld(A,B,INTL_hour)
+  cmp A,C
+  eq 7f
+  ld(A,B,INTL_second)
+  cmp A,C
+  ne 7f
+  ld(A,B,INTL_fractionalSecondDigits)
+  cmp A,C
+  ne 7f
+  ld(A,B,INTL_timeZoneName)
+  cmp A,C
+  ne 7f
+  ld(A,B,INTL_minute)
+  cmp A,C
+  ne 5f
+  imm(H,0)
+5:
+  ld(A,B,INTL_hour12)
+  mask(A,1)
+  jnz(A,6f)
+  plus(H,4)
+  jump 8f
+6:
+  // Tell if the halves of the day differ.
+  keep(H,H)
+  ld(A,R,40)
+  jnz(A,61f)
+  imm(B,0)
+  invoke(Lintl_range_near)
+  jump 62f
+61:
+  ld(A,R,128)
+  invoke(Lintl_range_both)
+  ld(A,R,0)
+  ld(B,R,16)
+  addr(C,Lintl_fields+16*5)
+  invoke(Lintl_range_find)
+  ld(B,R,0)
+  invoke(Lintl_range_at)
+  keep(A,A)
+  ld(A,R,8)
+  ld(B,R,24)
+  addr(C,Lintl_fields+16*5)
+  invoke(Lintl_range_find)
+  ld(B,R,8)
+  invoke(Lintl_range_at)
+  mov B,A
+  take(A,C)
+  invoke(Lintl_range_equal)
+62:
+  take(H,B)
+  jnz(A,8f)
+  plus(H,2)
+8:
+  ld(B,R,64)
+  mov A,H
+  plus(A,1)
+  st(A,B,INTL_interval)
+  keep(H,H)
+  ld(A,R,128)
+  invoke(Lintl_range_parts)
+  st(A,R,0)
+  st(B,R,16)
+  take(H,B)
+  ld(B,R,64)
+  mov A,H
+  plus(A,2)
+  st(A,B,INTL_interval)
+  keep(H,H)
+  ld(A,R,112)
+  invoke(Lintl_range_parts)
+  st(A,R,8)
+  st(B,R,24)
+  take(G,B)
+  jump 71f
+7:
+  ld(A,R,128)
+  invoke(Lintl_range_both)
+  imm(G,-1)
+71:
+  st(G,R,32)
+  addr(A,Lintl_shared)
+  st(A,R,120)
+  invoke(Lintl_start)
+  ld(A,R,56)
+  jnz(A,1f)
+  invoke(Lintl_interval_times)
+  jump 3f
+1:
+  imm(C,0)
+  invoke(Lintl_interval_text)
+  byte(b,A,0)
+  cmp B,1
+  eq 2f
+  keep(A,A)
+  invoke(Lintl_interval_date)
+  take(A,B)
+  invoke(Lintl_date_append)
+  invoke(Lintl_interval_times)
+  jump 3f
+2:
+  // The times come first.
+  plus(A,1)
+  keep(A,A)
+  invoke(Lintl_interval_times)
+  addr(A,Lintl_shared)
+  imm(H,0)
+  invoke(Lintl_range_join)
+  take(A,B)
+  invoke(Lintl_date_append)
+  invoke(Lintl_interval_date)
+3:
+  invoke(Lintl_date_flush)
+  jump Lintl_finish
+
+// In: C = 0 for the text between a date and two times, 1 for that between long times
+// Out: A = raw text
+// Clobbers: B, C
+Lintl_interval_text:
+  ld(A,R,64)
+  ld(A,A,INTL_dateData)
+  ld16(a,A,ROW_INTERVAL_JOINT)
+  jump Lintl_date_text
+
+// Write the parts of the date of an interval.
+Lintl_interval_date:
+  ld(G,R,48)
+  ld(H,R,56)
+  addr(A,Lintl_shared)
+  jump Lintl_range_join
+
+// Write the times of an interval. The endpoints own their numbers, and periods if
+// both have one. The dash is the last part of the first one, or comes from the locale.
+// In: R as in Lintl_time_interval
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_interval_times:
+  entry
+  ld(A,R,32)
+  cmp A,0
+  negv 5f
+  keep(P,K)
+  addr(C,Lintl_fields+16*5)
+  ld(A,R,0)
+  ld(B,R,16)
+  invoke(Lintl_range_find)
+  mov P,A
+  addr(C,Lintl_fields+16*5)
+  ld(A,R,8)
+  ld(B,R,24)
+  invoke(Lintl_range_find)
+  mov K,A
+  cmp P,0
+  negv 1f
+  cmp K,0
+  negv 1f
+  jump 2f
+1:
+  // The endpoints share a period.
+  ld(P,R,16)
+  imm(K,-1)
+2:
+  addr(C,Lintl_fields+16*6)
+  ld(A,R,0)
+  ld(B,R,16)
+  invoke(Lintl_range_find)
+  cmp P,A
+  lo 1f
+  mov P,A
+1:
+  addr(C,Lintl_fields+16*7)
+  ld(A,R,8)
+  ld(B,R,24)
+  invoke(Lintl_range_find)
+  cmp A,0
+  negv 1f
+  jump 2f
+1:
+  addr(C,Lintl_fields+16*6)
+  ld(A,R,8)
+  ld(B,R,24)
+  invoke(Lintl_range_find)
+2:
+  cmp K,0
+  negv 1f
+  cmp K,A
+  hi 3f
+1:
+  mov K,A
+3:
+  plus(K,1)
+  addr(A,Lintl_shared)
+  ld(G,R,0)
+  mov H,P
+  invoke(Lintl_range_join)
+  addr(A,Lintl_range_begin)
+  ld(H,R,16)
+  minus(H,P)
+  minus(H,1)
+  invoke(Lintl_range_join)
+  addr(A,Lintl_shared)
+  imm(H,1)
+  invoke(Lintl_range_join)
+  addr(A,Lintl_range_end)
+  ld(G,R,8)
+  mov H,K
+  invoke(Lintl_range_join)
+  addr(A,Lintl_shared)
+  ld(H,R,24)
+  minus(H,K)
+  invoke(Lintl_range_join)
+  take(P,K)
+  leave
+5:
+  addr(A,Lintl_range_begin)
+  ld(G,R,0)
+  ld(H,R,16)
+  invoke(Lintl_range_join)
+  addr(A,Lintl_shared)
+  imm(H,0)
+  invoke(Lintl_range_join)
+  imm(C,1)
+  invoke(Lintl_interval_text)
+  invoke(Lintl_date_append)
+  addr(A,Lintl_range_end)
+  ld(G,R,8)
+  ld(H,R,24)
+  invoke(Lintl_range_join)
+  leave
+
+// Write parts from one source. Literals join those before them.
+// In: A = source, G = parts, H = count, R as in Lintl_range
+// Out: G = part after the last one
+// Clobbers: A, B, C, D, E, F, H, T
+// Preserves: P, K, J, S, R
+Lintl_range_join:
+  entry
+  ld(B,R,120)
+  cmp A,B
+  eq 1f
+  keep(A,A)
+  invoke(Lintl_date_flush)
+  take(A,B)
+  st(A,R,120)
+1:
+  jz(H,3f)
+  ld(A,G,0)
+  untag A
+  ld(C,A,0)
+  ld(A,C,16)
+  untag A
+  ld(B,C,0)
+  ld(B,B,16)
+  untag B
+  addr(C,Lintl_literal)
+  cmp B,C
+  ne 2f
+  invoke(Lintl_date_append)
+  jump 4f
+2:
+  keep(A,B)
+  invoke(Lintl_date_flush)
+  take(A,B)
+  invoke(Lintl_emit)
+4:
+  plus(G,8)
+  minus(H,1)
+  jump 1b
+3:
+  leave
+
+// Find a part.
+// In: A = parts, B = count, C = raw type
+// Out: A = index or -1
+// Clobbers: D, E, F
+Lintl_range_find:
+  mov D,A
+  imm(A,0)
+1:
+  cmp A,B
+  hs 2f
+  ld(E,D,0)
+  untag E
+  ld(E,E,0)
+  ld(E,E,0)
+  ld(E,E,16)
+  untag E
+  cmp E,C
+  eq 3f
+  plus(D,8)
+  plus(A,1)
+  jump 1b
+2:
+  imm(A,-1)
+3:
+  ret
+
+// In: A = index or -1 for the first part, B = parts
+// Out: A = address of the part
+Lintl_range_at:
+  cmp A,0
+  negv 1f
+  shlq(A,3)
+  plus(A,B)
+  ret
+1:
+  mov A,B
+  ret
+
+// Replace the style of times by its fields for 12 hours in a locale with 24 hours. The
+// patterns of ICU for intervals have no zero before such hours.
+// In: B = formatter, R as in Lintl_range
+// Clobbers: A, C, D, E, F
+// Preserves: B, G, H, T, P, K, J, S, R
+Lintl_range_style:
+  // Other types can lack the time.
+  ld(A,R,56)
+  jz(A,1f)
+  cmp A,TmDateTime
+  eq 1f
+  cmp A,TmInstantCtor
+  ne 4f
+1:
+  ld(A,B,INTL_timeStyle)
+  imm(E,Tag)
+  cmp A,E
+  eq 4f
+  ld(C,B,INTL_unusualHours)
+  jz(C,4f)
+  ld(C,B,INTL_hour12)
+  mask(C,1)
+  jz(C,4f)
+  untag A
+  byte(a,A,0)
+  st(E,B,INTL_timeStyle)
+  addr(C,Lintl_numeric)
+  imm(D,StrTag)
+  bits(C,D)
+  st(C,B,INTL_hour)
+  addr(C,Lintl_pair)
+  bits(C,D)
+  st(C,B,INTL_minute)
+  cmp A,115
+  eq 4f
+  st(C,B,INTL_second)
+  // Full and long times have a zone.
+  addr(C,Lintl_long)
+  cmp A,102
+  eq 2f
+  addr(C,Lintl_short)
+  cmp A,108
+  ne 4f
+2:
+  bits(C,D)
+  st(C,B,INTL_timeZoneName)
+4:
+  ret
+
+// Tell if two dates that are numbers are in the same day or half of a day.
+// In: B = 1 for days or 0 for halves, R as in Lintl_range with a formatter
+// Out: A = 1 or 0
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lintl_range_near:
+  entry
+  keep(P,K)
+  mov P,B
+  ld(A,R,128)
+  invoke(Lintl_range_local)
+  mov K,A
+  ld(A,R,112)
+  invoke(Lintl_range_local)
+  cmp A,K
+  imm(A,0)
+  ne 1f
+  imm(A,1)
+1:
+  take(P,K)
+  leave
+
+// In: A = date, P = 1 for days or 0 for halves, R as above
+// Out: A = number of the unit in local time
+Lintl_range_local:
+  entry
+  invoke(Lintl_time_value)
+  ld(R,R,64)
+  plus(R,INTL_SIZE-48-TEMPORAL_ZONE)
+  keep(A,A)
+  invoke(Ltemporal_zone_offset)
+  take(C,D)
+  plus(A,C)
+  calendar_floor 43200000
+  jz(P,1f)
+  // Halves count from the epoch. Move them above zero to drop the last bit.
+  calendar_const B,0x100000000
+  plus(A,B)
+  shrq(A,1)
+1:
+  leave
+
+// Remove options from a formatter.
+// In: B = formatter, A = first option, D = end
+// Out: C = Tag
+// Clobbers: A, D
+Lintl_range_clear:
+  imm(C,0)
+  st(C,B,INTL_layoutKey)
+  imm(C,Tag)
+  plus(A,B)
+  plus(D,B)
+1:
+  st(C,A,0)
+  plus(A,8)
+  cmp A,D
+  lo 1b
+  ret
 
 // Return the part type at a matching position, counting from either end.
 Lintl_range_common:

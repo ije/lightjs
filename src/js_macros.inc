@@ -275,6 +275,16 @@
 .endm
 
 #ifdef __aarch64__
+// Clear BYTES, a multiple of 32, of the script state at OFFSET. Clobbers: x16, v0
+.macro clear_rows offset,bytes
+  mov x16,\offset
+  add x16,S,x16
+  movi v0.16b,0
+  .rept (\bytes)/32
+    stp q0,q0,[x16],32
+  .endr
+.endm
+
 .macro clear_instance_runs
   mov x16,INSTANCE_RUNS
   add x16,S,x16
@@ -509,6 +519,26 @@
   bits(\reg,\tmp)
 .endm
 
+// Go to \other unless a key is a number or flat text that starts with a digit.
+// Clobbers: E
+.macro maybe_index key,other
+  imm(E,Tag)
+  cmp \key,E
+  lo 981f
+  mov E,\key
+  shrq(E,47)
+  minus(E,0x1f000)
+  cmp E,0xff4
+  ne \other
+  mov E,\key
+  untag E
+  byte(e,E,0)
+  minus(E,48)
+  cmp E,9
+  hi \other
+981:
+.endm
+
 // B is a multiple of eight in [32, 1008]. Larger blocks need a size word.
 .macro reserve_cell slow,tmp=x16
   // A disabled pool has no open run.
@@ -654,6 +684,7 @@
   plus(\tmp,1)
   st(\tmp,\script,MEMBER_EPOCH)
 #ifdef __aarch64__
+  str xzr,[\script,KEYS_LAYOUT]
   str xzr,[\script,ARRAY_SPECIES_CACHE]
   str xzr,[\script,ARRAY_SPECIES_CACHE+8]
   str xzr,[\script,OBJECT_KEYS_HEAD]
@@ -661,6 +692,7 @@
   forget_memory \script,\tmp
 .endif
 #else
+  mov qword ptr [\script+KEYS_LAYOUT],0
   mov qword ptr [\script+ARRAY_SPECIES_CACHE],0
   mov qword ptr [\script+ARRAY_SPECIES_CACHE+8],0
 #endif
@@ -673,10 +705,26 @@
 986:
   forget_members \realm,\tmp,\indexes
   imm(\tmp,0)
-  st(\tmp,\realm,INDEX_OWNER)
   st(\tmp,\realm,READ_OWNER)
   ld(\realm,\realm,REALM_NEXT)
   jnz(\realm,986b)
+.endm
+
+// Find the row of FORIN_CLEAN for the head of a property list.
+// In: \head = head, \root = root realm
+// Out: \row = address less FORIN_CLEAN
+.macro clean_row row,head,root
+  mov \row,\head
+  shrq(\row,3)
+  xorq(\row,\head)
+  shrq(\row,1)
+  mask(\row,FORIN_CLEAN_BYTES-16)
+  plus(\row,\root)
+.endm
+.macro forget_clean root,zero
+  .irp offset,0,8,16,24,32,40,48,56
+    st(\zero,\root,FORIN_CLEAN+\offset)
+  .endr
 .endm
 
 // Set a flag that holds for the prototypes of all realms.
@@ -704,13 +752,61 @@
   jnz(\realm,984b)
 .endm
 
-// Branch if a raw string is the key of a private name in a layout.
+// Branch if a key of a layout stands for a symbol or a private name.
 .macro if_hidden key,tmp,byte,where
+#ifdef __aarch64__
+  ldrb \byte,[\key]
+  cmp \tmp,SYMBOL_NAME
+#else
+  cmp byte ptr [\key],SYMBOL_NAME
+#endif
+  hs \where
+.endm
+// The same for private names only.
+.macro if_private_key key,tmp,byte,where
 #ifdef __aarch64__
   ldrb \byte,[\key]
   cmp \tmp,HIDDEN_NAME
   eq \where
 #endif
+.endm
+// The same for symbols only.
+.macro if_symbol_key key,tmp,byte,where
+#ifdef __aarch64__
+  ldrb \byte,[\key]
+  cmp \tmp,SYMBOL_NAME
+#else
+  cmp byte ptr [\key],SYMBOL_NAME
+#endif
+  eq \where
+.endm
+
+// Start the table of symbols at \at and go to its end. Clobbers: \tmp, flags
+.macro symbol_begin at,tmp
+  imm(\tmp,1)
+  st(\tmp,\at,0)
+  imm(\tmp,0)
+  st(\tmp,\at,SHAPE_DELETES)
+  tagged \tmp,IteratorSymbol
+  st(\tmp,\at,SYMBOL_ENTRY)
+  imm(\tmp,1<<8)
+  bits(\tmp,0x8000)
+  bits(\tmp,0x800000)
+  bits(\tmp,SYMBOL_NAME)
+  st(\tmp,\at,SYMBOL_ENTRY+SYMBOL_TEXT)
+  plus(\at,SYMBOL_TABLE_BYTES)
+.endm
+
+// The text of entry \index in the table of symbols. The number is in units of
+// seven bits, so that no byte is zero. Clobbers: flags
+.macro symbol_text dst,index
+  mov \dst,\index
+  mask(\dst,-128)
+  plus(\dst,\index)
+  shlq(\dst,8)
+  bits(\dst,0x8000)
+  bits(\dst,0x800000)
+  bits(\dst,SYMBOL_NAME)
 .endm
 
 // A key that no lookup can name. Enumeration skips it as a private name.
@@ -787,6 +883,20 @@
   st(C,S,APPEND_RETRY)
 .endm
 
+// Forget the last texts that were appended to, measured, decoded or evaluated, and
+// what was made from them. They survive collections, because a loop over a long
+// text would decode it after each one. Drop them while the script is idle and
+// before a full pool gives up.
+.macro forget_texts
+  imm(A,0)
+  .irp cache,APPEND_OPEN,APPEND_TOP,APPEND_END,LENGTH_SOURCE,LENGTH_DATA,UNITS_SOURCE,UNITS_DATA
+    st(A,S,\cache)
+  .endr
+  .irp cache,ASCII_BASE,EVAL_CACHE,LAZY_CACHE,HOSTED_METHODS
+    st(A,S,\cache)
+  .endr
+.endm
+
 // Reset the linear heap to REG unless REG points into the pool.
 .macro release_units reg,tmp
   ld(\tmp,S,POOL_MARK)
@@ -818,10 +928,13 @@
 
 // Set the non-extensible flag. Keep a private record but forget an index.
 .macro seal_object object,tmp
+  // Keep a private record and slots, but not a property index.
   ld(\tmp,\object,NONEXT)
   cmp \tmp,0
   negv 987f
-  imm(\tmp,0)
+  shrq(\tmp,SLOTS_BIT)
+  jz(\tmp,987f)
+  ld(\tmp,\object,NONEXT)
 987:
   bits(\tmp,1)
   st(\tmp,\object,NONEXT)
@@ -918,6 +1031,15 @@
 
 .macro if_private key,tmp,where
   cell_test \key,\tmp,3
+  eq \where
+.endm
+
+// Branch if \key is a symbol that can be a key of a layout. Clobbers: \tmp, T
+.macro if_symbol key,tmp,where
+  tagged \tmp,IteratorSymbol
+  cmp \key,\tmp
+  eq \where
+  cell_test \key,\tmp,SymbolCell
   eq \where
 .endm
 

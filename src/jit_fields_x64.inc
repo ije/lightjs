@@ -146,6 +146,10 @@ Ljit_element:
     jmp 1f
 1:
   jit_template_end
+  mov byte ptr [J-1],JIT_STEP_SIZE
+  jit_pc K
+  jit_runtime Ljit_set_element
+  jmp Ljit_next
 Ljit_fast:
   // A successful access jumps past the interpreter call on a miss.
   mov byte ptr [J-1],JIT_STEP_SIZE

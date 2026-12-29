@@ -146,7 +146,7 @@ Linterp_retire:
   lsl w17,w17,w12
   b Linterp_retire_block
 2:
-  mov w17,0x7fffffff
+  mov w17,LOOP_REFUSED
 Linterp_retire_block:
   ldp x11,x15,[x16,JIT_BLOCK_START]
   cbz x15,3f

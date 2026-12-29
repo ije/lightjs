@@ -441,27 +441,8 @@ Ldispatch_wasm:
 // Clobbers: B, F, G, H
 // Preserves: A, C, D, E, T, P, K, J, S, R
 Larguments_init:
-  imm(B,0)
-  st(B,C,OBJ_HEAD)
-  st(B,C,NONEXT)
-  imm(B,Arguments)
-  st(B,C,OBJ_KIND)
-  root_proto B,F
-  st(B,C,PROTO)
-  tag_object B,C
-  st(B,K,ARGS)
-  ld(B,R,0)
-  ld(F,B,SELF)
-  st(F,C,32)
-  ld(F,B,ARGS)
-  st(F,C,40)
-  st(K,C,ARG_FRAME)
-  st(A,C,ARG_COUNT)
-  // The mapped prefix lives in the formal parameter slots.
-  xor F,F
-  test qword ptr [E+FLAGS],STRICT_FN+UNMAPPED_ARGS+REST_PARAM
-  cmovz F,[E+ARITY]
-  st(F,C,ARG_MAPPED)
+  ld(H,R,0)
+  call Larguments_head
   mov G,F
   shlq(G,4)
   neg G
@@ -475,6 +456,34 @@ Larguments_init:
   plus(F,1)
   jmp 1b
 2:
+  ret
+
+// Fill everything but the values of a compact arguments object.
+// In: A, C, E, K as above, H = environment or frame of the caller
+// Out: K's ARGS field, F = first argument that needs a value
+// Clobbers: B
+// Preserves: A, C, D, E, G, H, T, P, K, J, S, R
+Larguments_head:
+  imm(B,0)
+  st(B,C,OBJ_HEAD)
+  st(B,C,NONEXT)
+  imm(B,Arguments)
+  st(B,C,OBJ_KIND)
+  root_proto B,F
+  st(B,C,PROTO)
+  tag_object B,C
+  st(B,K,ARGS)
+  ld(F,H,SELF)
+  st(F,C,32)
+  ld(F,H,ARGS)
+  st(F,C,40)
+  st(K,C,ARG_FRAME)
+  st(A,C,ARG_COUNT)
+  // The mapped prefix lives in the formal parameter slots.
+  xor F,F
+  test qword ptr [E+FLAGS],STRICT_FN+UNMAPPED_ARGS+REST_PARAM
+  cmovz F,[E+ARITY]
+  st(F,C,ARG_MAPPED)
   ret
 #endif
 

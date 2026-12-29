@@ -451,7 +451,10 @@ Ldefine_field:
   shrq(E,48)
   cmp E,EMPTY_KIND>>48
   eq 1f
+  fold_attributes E
   compare_shape E
+  ne 3f
+  sealed_object E,C
   ne 3f
   keep(A,B)
   untag B
