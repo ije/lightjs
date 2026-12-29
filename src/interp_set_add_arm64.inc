@@ -2,7 +2,7 @@
 
 // Mix the prototype's page and slot with the incoming shape.
 .macro interp_transition_index dst,proto,shape
-  eor \dst,\proto,\proto,lsr 12
+  eor \dst,\proto,\proto,lsr IC_SET_HASH_BITS
   eor \dst,\dst,\shape,lsr 3
   ubfx \dst,\dst,3,IC_SET_HASH_BITS
 .endm

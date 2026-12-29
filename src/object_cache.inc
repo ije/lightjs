@@ -218,8 +218,9 @@ Llayout_none: .asciz "\377"  // no key has this text
 #define LAYOUT_WIDE    (24*8)
 #define LAYOUT_WIDEST  (MAX_SHAPE_FIELDS*8)
 .macro layout_hint dst,proto
-  mov \dst,\proto
-  shr \dst,4
+  // Prototypes often have the same place in different pages, so use all bits.
+  imul \dst,\proto,0x61c88647
+  shr \dst,24
   and \dst,255
   shl \dst,3
   add \dst,[S+SHAPE_BASE]
