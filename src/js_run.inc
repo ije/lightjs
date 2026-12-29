@@ -37,9 +37,9 @@ Lrun_script:
   mov A,S
   system(js_page_reset)
   ld(A,S,HEAP_START)
-  imm(B,PAGE_BYTES-1)
+  imm(B,PAGE_MAX-1)
   plus(A,B)
-  mask(A,-PAGE_BYTES)
+  mask(A,-PAGE_MAX)
   st(A,S,POOL_START)
   st(A,S,POOL_FRESH)
 #ifdef __aarch64__

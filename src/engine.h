@@ -7,9 +7,9 @@
 #define POOL_SPACE 0x67000000
 #define POOL_BYTES 0x49000000
 // The pool has pages of cells with one size and one kind each. See pages.c.
-#define PAGE_BITS 14
-#define PAGE_BYTES 0x4000
-#define PAGE_WORDS 2048
+#define PAGE_BITS 13
+#define PAGE_BYTES 0x2000
+#define PAGE_WORDS 1024
 #define POOL_PAGES (POOL_BYTES >> PAGE_BITS)
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
@@ -333,10 +333,10 @@
 // of page 0. A row has a pair of words for each 64 cells: a bit for each cell that is in
 // use, and one for each that the mark reached. A row of POOL_WAITS has the cells for which
 // weak map entries wait. Then come the mark stacks.
-#define POOL_ROWS 0x130000  // at least 16 * POOL_PAGES
-#define ROW_SHIFT 7
+#define POOL_ROWS 0x250000  // at least 16 * POOL_PAGES
+#define ROW_SHIFT 6
 #define POOL_WAITS (POOL_ROWS + (POOL_PAGES << ROW_SHIFT))
-#define WAIT_SHIFT 6
+#define WAIT_SHIFT 5
 #define POOL_STACK (POOL_WAITS + (POOL_PAGES << WAIT_SHIFT))
 // A word for each cell, or a record for each weak entry of 56 bytes (POOL_WAIT).
 #define STACK_BYTES (POOL_PAGES * (PAGE_BYTES / 56 * 16))
@@ -350,7 +350,7 @@
 #define STATE_LARGE 2    // one cell in one or more pages
 #define STATE_TAIL 4     // continues a large cell
 #define STATE_WAITING 8  // the row of POOL_WAITS is in use
-#define ROW_KINDS 32
+#define ROW_KINDS 16  // behind the words of 64 cells
 #if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
 #error Mark queue overlaps member caches
 #endif
@@ -683,12 +683,12 @@
 #define BIN_END     8
 #define BIN_NEXT    16
 #define BIN_PAGES   24  // 32 bits: page + 1, linked by PAGE_LINK
-#define BIN_OPEN    28  // 32 bits: page + 1 of the runs
+#define BIN_BATCH   28  // 32 bits: pages to open next time
 #define SMALL_MIN   32
 #define SMALL_MAX   160
 #define SMALL_SIZES ((SMALL_MAX - SMALL_MIN) / 8 + 1)
-#define WIDE_CLASSES 23
-#define WIDE_MAX    0x2000  // longer cells have pages of their own
+#define WIDE_CLASSES 21
+#define WIDE_MAX    0x1000  // longer cells have pages of their own
 #define KINDS       11
 #define BIN_COUNT   (KINDS * SMALL_SIZES + WIDE_CLASSES)
 // Kinds of cells. Bits 8 and up of a kind plus four times the size in bytes give the bin of

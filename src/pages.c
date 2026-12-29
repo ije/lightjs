@@ -8,6 +8,11 @@
 #include "pages.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "win32.h"
+#else
+#include <unistd.h>
+#endif
 
 #ifdef __x86_64__
 #define PAGE_CALL ENGINE_ABI __attribute__((visibility("hidden"), force_align_arg_pointer))
@@ -20,14 +25,18 @@ extern const uint16_t js_page_words[WIDE_CLASSES] __attribute__((visibility("hid
 
 struct bin {
   uintptr_t cursor, end, next;
-  uint32_t pages, open;
+  uint32_t pages, batch;  // pages with free cells, and how many pages to open next
 };
 
 _Static_assert(sizeof(struct bin) == BIN_BYTES && offsetof(struct bin, end) == BIN_END &&
   offsetof(struct bin, next) == BIN_NEXT && offsetof(struct bin, pages) == BIN_PAGES && BIN_COUNT < 256, "bin layout");
 
 // Pages to clear at once.
-#define CLEAR_PAGES 4
+#define CLEAR_PAGES 8
+// A bin opens one page, then twice as many each time it is empty again, up to BATCH_PAGES
+// and to this share of the pool.
+#define BATCH_PAGES 8
+#define BATCH_SHARE 256
 
 #define BASE(s) POOL_WORD(s, POOL_START)
 #define FRESH(s) POOL_WORD(s, POOL_FRESH)
@@ -52,10 +61,10 @@ static uint64_t bits_below(size_t n) {
 static void check_page(ljs_script *s, struct row *rows, size_t i) {
   struct page *p = page_at(rows, i);
   if (p->state & STATE_TAIL) return;
-  for (size_t cell = 0, cells = page_cells(p); cell < 8 * 64; cell++) {
+  for (size_t cell = 0, cells = page_cells(p); cell < PAGE_WORDS / 4; cell++) {
     uint64_t live = rows[i].words[cell / 64].live >> (cell & 63) & 1, mark = rows[i].words[cell / 64].mark >> (cell & 63) & 1;
     if (cell >= cells) {
-      if (p->state & STATE_MIXED ? cell < 128 && (live | mark) : live | mark) abort();
+      if (p->state & STATE_MIXED ? cell < 64 && (live | mark) : live | mark) abort();
       continue;
     }
     if (mark > live || (live && cell_kind(rows, i, cell) % 16 >= KINDS)) abort();
@@ -66,6 +75,9 @@ static void check_page(ljs_script *s, struct row *rows, size_t i) {
 #define CHECKED 0
 #define FULL(s) (USED(s) >= POOL_WORD(s, POOL_BUDGET))
 #endif
+
+// The budget limits new memory. Pages that are free but not given back are used first.
+#define NO_BUDGET(s, i) (FULL(s) && (CHECKED || !page_at(pool_rows(s), i)->memory))
 
 // Find COUNT free pages at the lowest address. Return POOL_PAGES if there is no room.
 static size_t find_pages(ljs_script *s, size_t count) {
@@ -121,13 +133,12 @@ static char *take_pages(ljs_script *s, size_t first, size_t count, int kind) {
   return start;
 }
 
-// Link the free cells of page I and clear them if the page is OLD.
-static void open_page(ljs_script *s, struct bin *b, size_t i, int old) {
+// Link the free cells of page I behind the run LAST and clear them if the page is OLD.
+// Out: the last run
+static uint64_t *open_page(ljs_script *s, struct bin *b, size_t i, int old, uint64_t *last) {
   struct row *rows = pool_rows(s);
-  size_t words = page_at(rows, i)->words, cells = PAGE_WORDS / words, opened = 0;
-  uint64_t *start = (uint64_t *)(BASE(s) + (i << PAGE_BITS)), *last = NULL;
-  size_t run = 0, length = 0;
-  b->next = 0;
+  size_t words = page_at(rows, i)->words, cells = PAGE_WORDS / words, run = 0, length = 0;
+  uint64_t *start = (uint64_t *)(BASE(s) + (i << PAGE_BITS));
   for (size_t w = 0; w * 64 < cells; w++) {
     size_t count = cells - w * 64 < 64 ? cells - w * 64 : 64;
     uint64_t all = bits_below(count), holes = all & ~rows[i].words[w].live;
@@ -140,7 +151,7 @@ static void open_page(ljs_script *s, struct bin *b, size_t i, int old) {
       size_t cell = w * 64 + bit;
       // A run can go on in the next word.
       if (length && run + length == cell) length += n;
-      else run = cell, length = n, opened++;
+      else run = cell, length = n;
       uint64_t *p = start + run * words;
       if (old) clear(start + cell * words, n * words * 8, page_at(rows, i)->kind);
       if (run == cell) {
@@ -152,47 +163,59 @@ static void open_page(ljs_script *s, struct bin *b, size_t i, int old) {
       USED(s) += n * words * 8;
     }
   }
+  return last;
+}
+
+// Open free pages for the cells of a bin.
+// Out: as js_page_open
+static size_t open_bin(ljs_script *s, struct bin *b, size_t words, size_t kind) {
+  struct row *rows = pool_rows(s);
+  size_t most = page_count(s) / BATCH_SHARE, want = b->batch < most ? b->batch : most, n = 0;
+  uint64_t *last = NULL;
+  b->next = 0;
+  for (; b->pages && (!n || n < want); n++) {
+    size_t i = b->pages - 1;
+    b->pages = page_at(rows, i)->link;
+    last = open_page(s, b, i, 1, last);
+  }
+  for (; !last || n < want; n++) {
+    size_t i = find_pages(s, 1);
+    if (i == POOL_PAGES || NO_BUDGET(s, i)) {
+      if (last) break;
+      return i == POOL_PAGES ? 2 : 0;
+    }
+    take_pages(s, i, 1, words * 8 > SMALL_MAX ? 0 : kind);
+    POOL_WORD(s, POOL_HOLE) = i + 1;
+    struct page *p = page_at(rows, i);
+    p->recip = ((uint64_t)1 << 32) / (words * 8) + 1;
+    p->words = words;
+    if (words * 8 > SMALL_MAX) p->state = STATE_MIXED;
+    else p->kind = kind;
+    p->bin = b - bins(s);
+    last = open_page(s, b, i, 0, last);
+  }
   b->cursor = b->end = 0;
-  b->open = i + 1;
+  b->batch = b->batch ? b->batch < BATCH_PAGES ? 2 * b->batch : BATCH_PAGES : 2;
+  return 1;
 }
 
 // Get room for a cell of BYTES. Out: the cell if it has pages of its own, 1 if its bin has a
 // free run now, 0 if the pool needs a mark first, and 2 if it is full.
 PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
   struct row *rows = pool_rows(s);
-  size_t words = (bytes + 7) / 8, count = 1, index = 0;
-  struct bin *b = NULL;
-  if (words * 8 <= SMALL_MAX) index = (kind & 15) * SMALL_SIZES + words - SMALL_MIN / 8;
+  size_t words = (bytes + 7) / 8, result;
+  if (words * 8 <= SMALL_MAX) result = open_bin(s, bins(s) + (kind & 15) * SMALL_SIZES + words - SMALL_MIN / 8, words, kind);
   else if (words * 8 <= WIDE_MAX) {
     size_t class = 0;
     while (js_page_words[class] < words) class++;
-    words = js_page_words[class];
-    index = KINDS * SMALL_SIZES + class;
-  } else count = (words + PAGE_WORDS - 1) / PAGE_WORDS;
-  if (words * 8 <= WIDE_MAX) {
-    b = bins(s) + index;
-    size_t next = b->pages;
-    if (next--) {
-      b->pages = page_at(rows, next)->link;
-      open_page(s, b, next, 1);
-      goto opened;
-    }
-  }
-  size_t first = find_pages(s, count);
-  if (first == POOL_PAGES) return 2;
-  // The budget limits new memory. Pages that are free but not given back are used first.
-  if (FULL(s) && (CHECKED || count > 1 || !page_at(rows, first)->memory)) return 0;
-  char *start = take_pages(s, first, count, b && words * 8 > SMALL_MAX ? 0 : kind);
-  if (count == 1) POOL_WORD(s, POOL_HOLE) = first + 1;
-  struct page *p = page_at(rows, first);
-  if (b) {
-    p->recip = ((uint64_t)1 << 32) / (words * 8) + 1;
-    p->words = words;
-    if (words * 8 > SMALL_MAX) p->state = STATE_MIXED;
-    else p->kind = kind;
-    p->bin = index;
-    open_page(s, b, first, 0);
+    result = open_bin(s, bins(s) + KINDS * SMALL_SIZES + class, js_page_words[class], kind);
   } else {
+    size_t count = (words + PAGE_WORDS - 1) / PAGE_WORDS, first = find_pages(s, count);
+    if (first == POOL_PAGES) return 2;
+    if (FULL(s) && (count > 1 || NO_BUDGET(s, first))) return 0;
+    result = (size_t)take_pages(s, first, count, kind);
+    if (count == 1) POOL_WORD(s, POOL_HOLE) = first + 1;
+    struct page *p = page_at(rows, first);
     p->kind = kind;
     p->state = STATE_LARGE;
     p->link = words;
@@ -204,9 +227,8 @@ PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
       if (count <= span[0] || first + count > span[1]) span[0] = count, span[1] = first + count;
     }
   }
-opened:
-  if (POOL_WORD(s, POOL_STATE) == POOL_RETRIED) POOL_WORD(s, POOL_STATE) = POOL_TIGHT;
-  return b ? 1 : (size_t)start;
+  if (result && result != 2 && POOL_WORD(s, POOL_STATE) == POOL_RETRIED) POOL_WORD(s, POOL_STATE) = POOL_TIGHT;
+  return result;
 }
 
 // Let a cell with pages of its own grow or shrink in place to BYTES. Return 0 if it is
@@ -248,16 +270,19 @@ static void free_run(struct row *row, size_t from, size_t count) {
 PAGE_CALL void js_page_close(ljs_script *s) {
   struct row *rows = pool_rows(s);
   for (struct bin *b = bins(s), *last = b + BIN_COUNT; b < last; b++) {
-    if (!b->open) continue;
-    size_t i = b->open - 1;
-    struct page *p = page_at(rows, i);
-    uintptr_t from = b->cursor, end = b->end, next = b->next, start = BASE(s) + (i << PAGE_BITS);
-    int left = 0;
+    if (!b->batch) continue;
+    uintptr_t from = b->cursor, end = b->end, next = b->next;
     for (;;) {
       if (from < end) {
-        free_run(rows + i, (from - start) / 8 / p->words, (end - from) / 8 / p->words);
+        size_t i = (from - BASE(s)) >> PAGE_BITS;
+        struct page *p = page_at(rows, i);
+        free_run(rows + i, (from & (PAGE_BYTES - 1)) / 8 / p->words, (end - from) / 8 / p->words);
         USED(s) -= end - from;
-        left = 1;
+        // The runs of a page come together.
+        if (b->pages != i + 1) {
+          p->link = b->pages;
+          b->pages = i + 1;
+        }
       }
       if (!next) break;
       uint64_t head = *(uint64_t *)next;
@@ -265,11 +290,7 @@ PAGE_CALL void js_page_close(ljs_script *s) {
       end = from + (head >> 48) * 8;
       next = head & 0xffffffffffff;
     }
-    if (left) {
-      p->link = b->pages;
-      b->pages = i + 1;
-    }
-    b->cursor = b->end = b->next = b->open = 0;
+    b->cursor = b->end = b->next = b->batch = 0;
   }
 }
 
@@ -357,29 +378,34 @@ PAGE_CALL void js_page_reset(ljs_script *s) {
   js_release_pages(s, rows - count * sizeof(struct page), rows + count * sizeof(struct row));
 }
 
-// Give free pages back to the system, except for the first KEEP bytes of them.
+// Give free pages back to the system, except for the first KEEP bytes of them. The system
+// can have larger pages.
 PAGE_CALL void js_page_trim(ljs_script *s, size_t keep) {
   struct row *rows = pool_rows(s);
   char *start = (char *)BASE(s);
-  size_t count = page_count(s), last = 0;
-  for (size_t i = 0, end; i < count; i = end) {
-    end = i + 1;
-    struct page *p = page_at(rows, i);
-    if (*(uint64_t *)p) {
-      if (p->state & STATE_LARGE) end = i + (p->link + PAGE_WORDS - 1) / PAGE_WORDS;
-      last = end;
+  size_t unit = sysconf(_SC_PAGESIZE) >> PAGE_BITS, count = page_count(s), last = 0, from = 0, to = 0;
+  if (!unit) unit = 1;
+  for (size_t i = 0; i < count; i += unit) {
+    int used = 0, memory = 0;
+    for (size_t k = i; k < i + unit && k < count; k++) {
+      struct page *p = page_at(rows, k);
+      if (*(uint64_t *)p) used = 1, last = k + 1;
+      memory |= p->memory;
+    }
+    if (used || !memory) continue;
+    if (keep >= unit << PAGE_BITS) {
+      keep -= unit << PAGE_BITS;
+      last = i + unit < count ? i + unit : count;
       continue;
     }
-    if (!p->memory) continue;
-    if (keep >= PAGE_BYTES) {
-      keep -= PAGE_BYTES;
-      last = end;
-      continue;
+    for (size_t k = i; k < i + unit && k < count; k++) page_at(rows, k)->memory = MEMORY_NONE;
+    if (to != i) {
+      if (from < to) js_release_pages(s, start + (from << PAGE_BITS), start + (to << PAGE_BITS));
+      from = i;
     }
-    for (; end < count && !*(uint64_t *)page_at(rows, end) && page_at(rows, end)->memory; end++) page_at(rows, end)->memory = 0;
-    p->memory = 0;
-    js_release_pages(s, start + (i << PAGE_BITS), start + (end << PAGE_BITS));
+    to = i + unit;
   }
+  if (from < to) js_release_pages(s, start + (from << PAGE_BITS), start + (to << PAGE_BITS));
   FRESH(s) = (uintptr_t)start + (last << PAGE_BITS);
   // The mark stacks.
   char *stack = (char *)POOL_WORD(s, POOL_MARK) + POOL_STACK;
