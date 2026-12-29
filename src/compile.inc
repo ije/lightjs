@@ -200,6 +200,8 @@ Lcompile_limit:
   st(A,S,SYNTAX_MESSAGE)
   imm(R,RangeErr)
 Lcompile_abort:
+  ld(A,S,COMPILE_LAZY)
+  jnz(A,Lcompile_lazy_fail)
   ld(A,S,EVAL_SITE)
   jz(A,1f)
   ld(A,S,EVAL_PENDING)
@@ -271,7 +273,21 @@ Lcompile_abort:
   .endm
   forget_keys KEY_CACHE,KEY_SLOTS
 #ifdef __aarch64__
-  forget_keys KEY_MORE,KEY_MORE_SLOTS
+  ldr x9,[S,KEY_COUNT]
+  cbz x9,4f
+  mov C,S
+  plus_far C,KEY_MORE
+  add C,C,x9,lsl 3
+1:
+  ldr A,[C],8
+  cmp A,B
+  ccmp A,D,2,HS
+  hs 2f
+  str xzr,[C,-8]
+2:
+  subs x9,x9,1
+  ne 1b
+4:
 #endif
   st(B,S,HEAP)
   ld(A,S,SAVED_NAME)
@@ -295,6 +311,41 @@ Lcompile_abort:
   cmp R,-1
   eq Lreport_syntax_error
   jump Lthrow_limit
+
+// In: R = length of the text
+// Out: ARENA, J = place for the syntax tree
+// Clobbers: A, B, C, D, E, F, G, H, T, K, R
+// Preserves: P, S
+Lcompile_arena:
+  entry
+  ld(B,S,REALM_ROOT)
+  plus(B,CACHE_PAGE)
+  ld(A,B,ARENA_CACHE-CACHE_PAGE)
+  jz(A,1f)
+  imm(C,0)
+  st(C,B,ARENA_CACHE-CACHE_PAGE)
+  jump 2f
+1:
+  imm(A,ARENA_SIZE)
+  system(js_vm_arena)
+  jz(A,Lcompile_limit)
+2:
+  st(A,S,ARENA)
+  mov J,A
+  // Reserve one slot per two source bytes, plus keywords and short
+  // names. The table stays at most half full.
+  plus(R,256)
+  imm(B,512)
+  imm(A,NAME_SLOTS)
+3:
+  cmp B,R
+  hs 4f
+  shlq(B,1)
+  cmp B,A
+  lo 3b
+4:
+  invoke(Lcompile_arena_setup)
+  leave
 
 // J = the new arena, B = name table capacity.
 Lcompile_arena_setup:
@@ -324,6 +375,9 @@ Lcompile_arena_setup:
   st(A,S,PARSE_SCOPE)
   st(A,S,PARSE_NO_IN)
   st(A,S,PARSE_ARROWS)
+  st(A,S,PARSE_COVER)
+  st(A,S,PARSE_METHOD)
+  st(A,S,PARSE_SKELETON)
   invoke(Llex_keywords)
   leave
 
@@ -411,6 +465,32 @@ Lgen_keep:
 1:
   ret
 
+// In: C = bytes
+// Out: C = cleared cell, B = its end
+// Clobbers: D, E
+Lgen_block:
+  entry
+  mov B,C
+  invoke(Lallocate_cell)
+  plus(B,C)
+  // If the pool is full, the linear heap may still hold old run data.
+  ld(D,S,POOL_START)
+  cmp C,D
+  lo 1f
+  ld(D,S,POOL_MARK)
+  cmp C,D
+  lo 3f
+1:
+  mov D,C
+  imm(E,0)
+2:
+  st(E,D,0)
+  plus(D,8)
+  cmp D,B
+  lo 2b
+3:
+  leave
+
 // Link a compilation's closure blocks both ways. A frame or JIT slot can
 // keep any one of them alive, and unaligned bytecode operands are missed
 // by the collector's aligned scan.
@@ -426,41 +506,41 @@ Lgen_eval_heap:
   ret
 1:
   entry
-  mov B,A
-  plus(B,16)
-  cmp B,4096
+  mov C,A
+  plus(C,24)
+  ld(B,S,EVAL_BLOCK)
+  cmp B,-1
+  eq 11f
+  cmp C,EVAL_SHARED
+  ls 12f
+  // Larger code gets a cell before the current block, which stays in use.
+  invoke(Lgen_block)
+  ld(D,S,EVAL_BLOCK)
+  ld(E,D,0)
+  st(E,C,0)
+  st(D,C,8)
+  st(C,D,0)
+  jz(E,10f)
+  st(C,E,8)
+10:
+  mov A,C
+  plus(A,16)
+  leave
+11:
+  cmp C,4096
   hs 2f
   // A short expression and its descriptor usually fit in 512 bytes.
-  ld(C,S,EVAL_BLOCK)
-  cmp C,-1
-  ne 11f
-  cmp B,128
-  hi 11f
-  imm(B,512)
+  cmp C,128
+  hi 12f
+  imm(C,512)
   jump 2f
-11:
-  imm(B,4096)
+12:
+  imm(C,4096)
 2:
-  mov C,B
-  invoke(Lallocate_cell)
-  plus(B,C)
+  invoke(Lgen_block)
+  // The collector would take the address behind the block for the next cell.
+  minus(B,8)
   st(B,S,EVAL_END)
-  // If the pool is full, the linear heap may still hold old run data.
-  ld(D,S,POOL_START)
-  cmp C,D
-  lo 21f
-  ld(D,S,POOL_MARK)
-  cmp C,D
-  lo 22f
-21:
-  mov D,C
-  imm(E,0)
-211:
-  st(E,D,0)
-  plus(D,8)
-  cmp D,B
-  lo 211b
-22:
   ld(D,S,EVAL_BLOCK)
   st(C,S,EVAL_BLOCK)
   cmp D,-1

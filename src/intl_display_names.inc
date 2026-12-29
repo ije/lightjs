@@ -71,7 +71,7 @@ Ldisplay_names_language:
   cmp B,0
   eq 1f
   take(P,K)
-  jump Lreturn_string
+  jump Lreturn_text
 1:
   ld(A,K,LOCALE_LANG)
   untag A
@@ -115,8 +115,7 @@ Ldisplay_names_part:
   lo 2f
   imm(G,4)
   eq 2f
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   jump 1f
 2:
   invoke(Ldisplay_names_name)
@@ -129,8 +128,7 @@ Ldisplay_names_part:
   st(A,SP,24)
   mov B,P
   ld(A,SP,8)
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   imm(C,43)
   invoke(Lbinary)
   mov B,A
@@ -151,8 +149,7 @@ Ldisplay_names_part:
   cmp G,A
   eq 4f
   plus(A,16)
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   mov B,P
   imm(C,43)
   invoke(Lbinary)
@@ -183,7 +180,7 @@ Ldisplay_names_field:
   imm(G,16)
   invoke(Ldisplay_names_find)
   cmp B,0
-  ne Lreturn_string
+  ne Lreturn_text
   jump Lthrow_display_code
 Ldisplay_names_currency:
   untag A
@@ -200,7 +197,7 @@ Ldisplay_names_currency:
   jz(A,1f)
   invoke(Lcurrency_display)
   take(P,K)
-  jump Lreturn_string
+  jump Lreturn_text
 1:
   mov A,P
   take(P,K)
@@ -217,7 +214,7 @@ Ldisplay_names_name:
   entry
   invoke(Ldisplay_names_find)
   cmp B,0
-  ne Lreturn_string
+  ne Lreturn_text
   jump 1f
 Ldisplay_names_fallback:
   entry
@@ -227,7 +224,7 @@ Ldisplay_names_fallback:
   byte(b,B,0)
   cmp B,110
   eq Lreturn_undefined
-  jump Lreturn_string
+  jump Lreturn_text
 
 // In: as above. Out: A name, B zero if the table has none. Then A is the code.
 Ldisplay_names_find:

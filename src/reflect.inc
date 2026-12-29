@@ -1,4 +1,4 @@
-Lreflect_key: .asciz "Reflect"
+  js_text Lreflect_key,"Reflect"
 Lreflect_names:
   .asciz "apply","construct","defineProperty","deleteProperty","get"
   .asciz "getOwnPropertyDescriptor","getPrototypeOf","has","isExtensible"
@@ -254,8 +254,7 @@ Lreflect_set:
   bits(E,F)
   cmp E,R
   ne Lreturn_true
-  imm(F,StrTag)
-  bits(B,F)
+  key_value B
   mov C,R
   invoke(Ltyped_index)
   untag C
@@ -293,8 +292,7 @@ Lreflect_receiver:
   imm(F,Tag)
   cmp B,F
   hs 3f
-  imm(F,StrTag)
-  bits(B,F)
+  key_value B
   invoke(Ltyped_index)
   untag B
   cmp D,0
@@ -357,8 +355,7 @@ Lreflect_receiver:
   imm(D,Tag)
   cmp B,D
   hs 7f
-  imm(D,StrTag)
-  bits(B,D)
+  key_value B
 7:
   keep(A,B)
   mov A,B

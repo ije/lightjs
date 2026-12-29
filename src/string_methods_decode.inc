@@ -1,170 +1,3 @@
-// 16 bytes can start 17 units, as the last byte can lead a surrogate pair.
-#define UNIT_BLOCK 17
-// Repeated walks over at least WALK_MIN units pay for decoding the text when
-// their sum exceeds the position WALK_SHIFT times doubled.
-#define WALK_MIN 1024
-#define WALK_SHIFT 3
-// endsWith remembers the end of flat text from this size.
-#define END_MEASURE 4096
-// A row of the string cursors. The walked units are above the position.
-#define CURSOR_TEXT 0
-#define CURSOR_UNITS 8
-#define CURSOR_WALKED 12
-#define CURSOR_AT 16
-#define CURSOR_EPOCH 24
-
-Lstring_needle:
-  // Flat text needs no conversion.
-  imm(B,StrTag)
-  xorq(B,A)
-  shrq(B,47)
-  jz(B,2f)
-  imm(C,Template)
-  invoke(Lunary)
-  st(A,SP,0)
-2:
-  ld(A,SP,8)
-  cmp R,STRING_METHOD_endsWith
-  ne 1f
-  imm(B,Tag)
-  cmp A,B
-  eq Lstring_default_end
-1:
-  invoke(Lstring_integer)
-  jump Lstring_position
-Lstring_default_end:
-  imm(A,0x7fffffff)
-Lstring_position:
-  st(A,SP,8)
-Lstring_decode:
-  ld(A,S,HEAP)
-  keep(A,A)
-  cmp R,STRING_METHOD_split
-  eq Lstring_split_bytes
-  cmp R,STRING_METHOD_indexOf
-  lo Lstring_decode_units
-  cmp R,STRING_METHOD_includes
-  hi Lstring_decode_units
-  ld(A,SP,32)
-  st(A,SP,8)
-  if_rope A,1f
-  jump 2f
-1:
-  invoke(Lsearch_units)
-  jnz(A,Lstring_grown)
-  st(B,SP,32)
-  // The text of a flattened rope stays.
-  ld(C,S,HEAP)
-  st(C,SP,0)
-2:
-  cmp R,STRING_METHOD_indexOf
-  eq Lstring_bytes_find
-  cmp R,STRING_METHOD_lastIndexOf
-  eq Lstring_bytes_find
-  cmp R,STRING_METHOD_includes
-  eq Lstring_bytes_find
-  cmp R,STRING_METHOD_startsWith
-  eq Lstring_bytes_start
-  jump Lstring_bytes_end
-Lstring_decode_units:
-  ld(A,SP,32)
-  if_rope A,Lstring_slice_view
-  // The text of a flattened rope stays.
-  ld(C,S,HEAP)
-  st(C,SP,0)
-  cmp R,STRING_METHOD_slice
-  lo 5f
-  cmp R,STRING_METHOD_repeat
-  hs 1f
-  // Slice ASCII text by bytes.
-  imm(D,-2)
-  invoke(Lstring_ascii)
-  cmp A,0
-  eq 6f
-  mov B,A
-  mov H,A
-  ld(A,SP,32)
-  untag A
-  mov T,A
-  imm(G,0)
-  jump Lstring_slice_with
-6:
-  ld(A,SP,32)
-5:
-  cmp R,STRING_METHOD_repeat
-  hs 1f
-  ld(B,S,UNITS_SOURCE)
-  cmp A,B
-  ne 3f
-  ld(A,S,UNITS_DATA)
-  ld(B,S,UNITS_COUNT)
-  jump 4f
-3:
-  cmp R,STRING_METHOD_slice
-  hs 1f
-  ld(D,SP,16)
-  cmp D,0
-  negv 2f
-  invoke(Lstring_ascii)
-  cmp A,0
-  eq 2f
-  cmp R,STRING_METHOD_charAt
-  eq 3f
-  cmp R,STRING_METHOD_at
-  ne Lstring_number
-3:
-  plus(SP,48)
-  jump Lascii_char
-2:
-  ld(A,SP,32)
-1:
-  cmp R,STRING_METHOD_repeat
-  hs 3f
-  invoke(Lstring_view)
-  cmp A,0
-  ne 4f
-  ld(A,SP,32)
-3:
-  cmp R,STRING_METHOD_isWellFormed
-  lo 3f
-  // toWellFormed edits its copy in place.
-  invoke(Lstring_units)
-  jump 4f
-3:
-  invoke(Lstring_shared)
-  // Keep one large decoded string for repeated indexing and slicing.
-  cmp R,STRING_METHOD_repeat
-  hs 4f
-  // Do not displace the indexed string with one-off character reads.
-  cmp B,32
-  lo 4f
-  cmp B,0x80000
-  hs 3f
-  ld(C,SP,32)
-  st(C,S,LENGTH_SOURCE)
-  st(B,S,LENGTH_UNITS)
-  jump 4f
-3:
-  ld(C,SP,32)
-  st(C,S,UNITS_SOURCE)
-  disable_byte_append C,E
-  st(A,S,UNITS_DATA)
-  st(B,S,UNITS_COUNT)
-  ld(C,S,HEAP)
-  st(C,SP,0)
-4:
-  cmp R,STRING_METHOD_slice
-  lo Lstring_char
-  cmp R,STRING_METHOD_repeat
-  lo Lstring_slice
-  cmp R,STRING_METHOD_isWellFormed
-  lo Lstring_search
-  cmp R,STRING_METHOD_padStart
-  lo Lstring_well
-  cmp R,STRING_METHOD_split
-  eq Lstring_split
-  jump Lstring_pad
-
 Lstring_value:
   imm(B,BoxTag)
   cmp A,B
@@ -265,153 +98,6 @@ Lstring_integer:
 3:
   leave
 
-// Use decoded views after coercions, when no call can replace them.
-Lstring_view:
-  ld(D,S,VIEW_SOURCE)
-  cmp A,D
-  ne 3f
-  ld(B,S,VIEW_UNITS)
-  ld(A,S,LENGTH_DATA)
-  ret
-3:
-  // The rows describe consecutive slices of the shared decode buffer.
-  // An empty key ends the list. Collection clears all the keys.
-  imm(G,SHORT_VIEWS)
-  plus(G,S)
-  mov H,G
-  plus(H,512)
-2:
-  ld(D,G,0)
-  cmp D,A
-  eq 6f
-  jz(D,2f)
-  plus(G,64)
-  cmp G,H
-  lo 2b
-2:
-  mov B,A
-  untag B
-  mov D,S
-  plus(D,0x2000)
-  plus(D,UNIT_VIEWS-0x2000)
-  mov C,D
-  plus(C,256)
-4:
-  ld(E,D,0)
-  cmp E,B
-  eq 5f
-  plus(D,32)
-  cmp D,C
-  lo 4b
-  ld(D,S,LENGTH_SOURCE)
-  cmp A,D
-  ne 7f
-  ld(F,S,LENGTH_UNITS)
-  cmp F,0x80000
-  hs 1f
-  shlq(F,1)
-  plus(F,2)
-  jump 8f
-7:
-  // Without a length query, bound the work on one-off reads.
-  imm(F,256)
-8:
-  ld(D,S,MEMBER_TABLE)
-  jz(D,1f)
-  minus(D,0x200000)
-  cmp G,H
-  eq 8f
-  minus(H,512)
-  cmp G,H
-  eq 7f
-  // Start at the previous row's end, with room for the last surrogate pair.
-  ld(H,G,24-64)
-  mov C,H
-  plus(C,F)
-  plus(D,0x100000)
-  cmp C,D
-  ls 4f
-  minus(D,0x100000)
-8:
-  // Rewind only when the rows or the buffer are full.
-  imm(G,SHORT_VIEWS)
-  plus(G,S)
-  mov E,G
-  imm(C,0)
-  imm(H,8)
-8:
-  st(C,E,0)
-  plus(E,64)
-  minus(H,1)
-  jnz(H,8b)
-7:
-  mov H,D
-  mov C,D
-  plus(C,F)
-4:
-  // Only immutable literals and pooled text survive another read.
-  ld(E,S,APPEND_OPEN)
-  cmp A,E
-  eq 7f
-  mov E,S
-  plus(E,STRINGS)
-  cmp B,E
-  lo 7f
-  ld(E,S,POOL_FRESH)
-  cmp B,E
-  lo 8f
-7:
-  ld(E,S,LENGTH_SOURCE)
-  cmp A,E
-  ne 1f
-  imm(G,0)
-8:
-  entry
-  keep(A,G)
-  imm(E,0)
-  st(E,S,VIEW_SOURCE)
-  mov D,H
-  invoke(Lstring_decode_bytes)
-  take(D,G)
-  jz(A,9f)
-  st(A,S,LENGTH_DATA)
-  st(B,S,VIEW_UNITS)
-  st(D,S,VIEW_SOURCE)
-  jnz(G,7f)
-  disable_byte_append D,E
-  leave
-7:
-  st(D,G,0)
-  st(B,G,8)
-  st(A,G,16)
-  mov F,B
-  shlq(F,1)
-  plus(F,A)
-  st(F,G,24)
-  st(D,S,LENGTH_SOURCE)
-  st(B,S,LENGTH_UNITS)
-9:
-  leave
-6:
-  st(A,S,LENGTH_SOURCE)
-  ld(B,G,8)
-  st(B,S,LENGTH_UNITS)
-  st(A,S,VIEW_SOURCE)
-  ld(A,G,16)
-  jump 9f
-5:
-  st(A,S,VIEW_SOURCE)
-  ld(A,D,8)
-  ld(B,D,16)
-  ld(C,D,24)
-9:
-  st(A,S,LENGTH_DATA)
-  st(B,S,VIEW_UNITS)
-  ret
-1:
-  imm(A,0)
-  ret
-
 // Like Lstring_units, but a long string is decoded once into the pool. The
 // caller must not modify the units or treat them as the end of the heap.
 Lstring_shared:
@@ -424,7 +110,7 @@ Lstring_shared:
   invoke(Lstring_units)
   cmp B,256
   lo 2f
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
   ld(D,S,POOL_MARK)
   cmp A,D
   hs 2f
@@ -474,51 +160,6 @@ Lshare_units:
 1:
   ret
 
-// Set OUT to the UTF-16 units that start in the 16 bytes of WTF-8 text
-// in the first vector register. unit_masks sets up two others.
-.macro unit_masks
-#ifdef __aarch64__
-  movi v2.16b,0xbf
-  movi v3.16b,0xf0
-#else
-  pcmpeqb xmm2,xmm2
-  movdqa xmm3,xmm2
-  movdqa xmm1,xmm2
-  psrlw xmm2,15
-  psllw xmm2,6
-  packuswb xmm2,xmm2
-  pxor xmm2,xmm1
-  psrlw xmm3,12
-  packuswb xmm3,xmm3
-  pxor xmm3,xmm1
-#endif
-.endm
-.macro count_units out
-#ifdef __aarch64__
-  // Each match is -1.
-  cmgt v1.16b,v0.16b,v2.16b
-  cmhs v0.16b,v0.16b,v3.16b
-  add v0.16b,v0.16b,v1.16b
-  neg v0.16b,v0.16b
-  addv b0,v0.16b
-  fmov \out,d0
-#else
-  movdqa xmm1,xmm0
-  pcmpgtb xmm1,xmm2
-  movdqa xmm4,xmm0
-  pmaxub xmm4,xmm3
-  pcmpeqb xmm4,xmm0
-  paddb xmm1,xmm4
-  pxor xmm4,xmm4
-  psubb xmm4,xmm1
-  pxor xmm1,xmm1
-  psadbw xmm4,xmm1
-  pshufd xmm1,xmm4,0x4e
-  paddd xmm1,xmm4
-  movq \out,xmm1
-#endif
-.endm
-
 // Find text in the decoded strings. The end of a decoded string, such as
 // the rest of the input in a lexer, shares its units.
 // In: A = raw flat text
@@ -557,22 +198,16 @@ Lshared_units:
   cmp H,0
   eq 6f
   // Count the units before the text from the last position used in it.
-  weak_row B,E,G,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
+  text_row B,E,G
+  ld(H,B,8)
+  mov G,H
+  shrq(G,32)
+  plus(G,E)
+  low32 H
+  cmp G,T
+  ls 5f
   imm(H,0)
-  ld(F,B,0)
   mov G,E
-  cmp F,E
-  ne 5f
-  ld(F,B,24)
-  ld(H,S,REGEXP_EPOCH)
-  cmp F,H
-  imm(H,0)
-  ne 5f
-  ld(F,B,16)
-  cmp F,T
-  hi 5f
-  ld32(h,B,CURSOR_UNITS)
-  mov G,F
 5:
   // A walk longer than the rest of the text does not pay off.
   mov F,T
@@ -580,19 +215,44 @@ Lshared_units:
   plus(F,T)
   cmp F,C
   hi 4b
-  entry
-  keep(A,T)
-  mov A,T
-  mov T,B
-  mov B,G
-  invoke(Lunits_between)
-  invoke(Lstring_cursor)
-  take(A,T)
+  // Count the first bytes, and those of surrogate pairs twice.
+  unit_masks
+50:
+  mov F,T
+  minus(F,G)
+  cmp F,16
+  lo 51f
 #ifdef __aarch64__
-  take(R,x30)
+  ldr q0,[G],16
 #else
-  pop R
+  movdqu xmm0,[G]
+  add G,16
 #endif
+  count_units F
+  plus(H,F)
+  jump 50b
+51:
+  cmp G,T
+  hs 52f
+  byte(f,G,0)
+  plus(G,1)
+  cmp F,128
+  lo 53f
+  cmp F,192
+  lo 51b
+  cmp F,240
+  lo 53f
+  plus(H,1)
+53:
+  plus(H,1)
+  jump 51b
+52:
+  // H = units before T
+  mov F,T
+  minus(F,E)
+  shlq(F,32)
+  bits(F,H)
+  st(F,B,8)
 6:
   mov B,D
   minus(B,H)

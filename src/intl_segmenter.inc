@@ -1,11 +1,11 @@
 #include "intl_segmenter_data.inc"
 
-Lsegmenter_name: .asciz "segment"
-Lsegmenter_index: .asciz "index"
-Lsegmenter_input: .asciz "input"
-Lsegmenter_word: .asciz "isWordLike"
-Lsegmenter_tag: .asciz "Segmenter String Iterator"
-Lsegmenter_containing: .asciz "containing"
+  js_text Lsegmenter_name,"segment"
+  js_text Lsegmenter_index,"index"
+  js_text Lsegmenter_input,"input"
+  js_text Lsegmenter_word,"isWordLike"
+  js_text Lsegmenter_tag,"Segmenter String Iterator"
+  js_text Lsegmenter_containing,"containing"
 .p2align 2
 
 // Keep the immutable UTF-16 input separate from each iterator's cursor.
@@ -60,7 +60,7 @@ Lintl_segment:
   st(B,C,8)
   mov R,C
   invoke(Lstring_units)
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
   st(A,R,40)
   st(A,R,72)
   shlq(B,1)

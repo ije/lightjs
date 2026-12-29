@@ -709,13 +709,13 @@ static uint32_t new_node(struct heap *h, uint64_t v, uintptr_t p, ptrdiff_t bloc
         if (WORD(p, OBJ_KIND) == kinds[i].kind) type = kinds[i].type, name = kinds[i].name;
   } else if (v >= ArrTag) type = OBJECT, name = "Array";
   else if (v >= StrTag) {
-    type = v >> 47 & 1 ? CONCAT : STRING;
-    if (type == CONCAT) name = "(concatenated string)";
-    else {
-      name = POINTER(v);
-      length = strnlen(name, 1024);
-      if (!length) return add_node(h, p, block, type, "", 0);
-    }
+    int node = v >> 47 & 1;
+    uint64_t counts = WORD(p, STR_COUNTS);
+    type = !node ? STRING : counts >> 63 ? SLICED : CONCAT;
+    name = node ? (char *)WORD(p, STR_DATA) : (char *)p;
+    length = (uint32_t)counts < 1024 ? (uint32_t)counts : 1024;
+    if (!name) name = "(concatenated string)", length = 0;
+    else if (!length) return add_node(h, p, block, type, "", 0);
   } else if (v >= Tag) {
     type = v & SymbolCell ? SYMBOL : BIGINT;
     name = type == SYMBOL ? "symbol" : "bigint";
@@ -726,7 +726,6 @@ static uint32_t new_node(struct heap *h, uint64_t v, uintptr_t p, ptrdiff_t bloc
 // The node that a value or a raw pointer refers to, or 0.
 static uint32_t node_at(struct heap *h, uint64_t v) {
   uintptr_t p = v & 0x7ffffffffff8;
-  int string = v >= StrTag && v < ArrTag && !(v >> 47 & 1);
   if (v < Tag ? v >> 47 : v < StrTag && !(v >> 47 & 1)) return 0;
   if (v >= FnTag && v < FnTag + 0x10000) return 0;
   if (!inside(h, p)) return 0;
@@ -736,7 +735,7 @@ static uint32_t node_at(struct heap *h, uint64_t v) {
   uint32_t *slot = slot_of(h, start);
   if (*slot) return *slot == UINT32_MAX ? 0 : *slot - 1;
   // A value can point into a part of another object only through its tag.
-  uint32_t node = new_node(h, v, string ? start : p, block);
+  uint32_t node = new_node(h, v, p, block);
   *slot = node + 1;
   return node;
 }

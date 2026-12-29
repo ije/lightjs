@@ -1,9 +1,5 @@
 // The kinds of fields of a date and the parts of a Temporal type.
 
-.macro if_word word
-  .asciz "\word"
-  .p2align 4
-.endm
 // Numbers of eras from one in the lists of names. The era of a calendar with
 // only one is not here.
 Lintl_era_slots:
@@ -32,26 +28,25 @@ Lintl_era_slots:
   .asciz "reiwa"
   .byte 7,0
   .byte 0
-Lintl_related_year: .asciz "relatedYear"
-Lintl_year_name: .asciz "yearName"
-Lintl_first_year: .asciz "元"
-.p2align 4
-// The name of the fraction takes two places.
-Lintl_fields:
-  if_word weekday
-  if_word era
-  if_word year
-  if_word month
-  if_word day
-  if_word dayPeriod
-  if_word hour
-  if_word minute
-  if_word second
-  if_word fractionalSecond
-  if_word timeZoneName
+  js_text Lintl_related_year,"relatedYear"
+  js_text Lintl_year_name,"yearName"
+  js_text Lintl_first_year,"元",1
+.p2align 3
+.set Lintl_fields,.+STR_HEAD
+  js_text_row Lintl_fields_weekday,"weekday"
+  js_text_row Lintl_fields_era,"era"
+  js_text_row Lintl_fields_year,"year"
+  js_text_row Lintl_fields_month,"month"
+  js_text_row Lintl_fields_day,"day"
+  js_text_row Lintl_fields_dayPeriod,"dayPeriod"
+  js_text_row Lintl_fields_hour,"hour"
+  js_text_row Lintl_fields_minute,"minute"
+  js_text_row Lintl_fields_second,"second"
+  js_text_row Lintl_fields_fractionalSecond,"fractionalSecond"
+  js_text_row Lintl_fields_timeZoneName,"timeZoneName"
 
-Lintl_short: .asciz "short"
-Lintl_long: .asciz "long"
+  js_text Lintl_short,"short"
+  js_text Lintl_long,"long"
 // Fields in pattern order, from weekday to timeZoneName.
 Lintl_date_mask: .ascii "11111000000"
 Lintl_time_mask: .ascii "00000111110"

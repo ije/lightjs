@@ -279,8 +279,8 @@ Ljit_generic_binary:
   cbnz x9,17f
   tbnz w2,8,15f
 17:
-  // Table lookups can return the same four-byte Latin-1 cells. Rotate
-  // the low two bits to the top to check alignment and range together.
+  // Table lookups can return the same Latin-1 cells. Rotate
+  // the low bits to the top to check alignment and range together.
   mov w1,17
   adr x2,Lbyte_strings
   mov x3,StrTag
@@ -299,7 +299,7 @@ Ljit_generic_binary:
   cbz x9,19f
   jit_emit orr x17,x17,x23
 19:
-  jit_emit ror x17,x17,2
+  jit_emit ror x17,x17,CHAR_SHIFT
   jit_emit cmp x17,256
   jit_ins b.HS .
   bl Ljit_bcold
@@ -312,7 +312,7 @@ Ljit_generic_binary:
   ldr x2,[sp,24]
   jit_rrr and x21,x0,0xffffffffffff
   output_begin
-    interp_append_byte x16,x17,x23,x30,w30,4f,x21
+    interp_append_byte x16,x17,x23,x30,w30,x21,w21,4f,1
     b .+8
 4:
   output_end
@@ -322,12 +322,14 @@ Ljit_generic_binary:
   b 31f
 20:
   output_begin
-    interp_append_byte x16,x17,x23,x30,w30,4f
+    interp_append_byte x16,x17,x23,x30,w30,x21,w21,4f
     b .+8
 4:
   output_end
   jit_ins b .
-  b 3f
+  bl Ljit_bcold
+  bl Ljit_base
+  b 31f
 12:
   // Ordinary addition keeps both inputs immutable. Extend a long rope
   // with the same count and edge flags as Lconcat_pair.
@@ -344,18 +346,16 @@ Ljit_generic_binary:
     rope_test x16,x23
     b.NE 4f
     and x23,x16,0x7fffffffffff
-    ldr x23,[x23,16]
+    ldr x23,[x23,STR_COUNTS]
     cmp w23,ROPE_MIN
     b.LO 4f
     and x30,x17,0xffffffffffff
-    ldrb w30,[x30]
-    lsr w30,w30,7
-    add x30,x30,1
-    orr x30,x30,0x100000000
+    ldur x30,[x30,STR_COUNTS]
     add x23,x23,x30
     tst w23,-POOL_LIMIT
     b.NE 4f
     bic x23,x23,0x2000000000000000
+    bic x23,x23,STR_SPAN
     b .+8
 4:
   output_end
@@ -364,11 +364,11 @@ Ljit_generic_binary:
   mov x9,32
   bl Ljit_bump
   ldp x3,x2,[sp,16]
-  jit_ins stp x0,x0,[x16]
+  jit_ins stp x0,x0,[x16,STR_HEAD+STR_LEFT]
   orr w0,w0,w2
   orr w0,w0,w3,lsl 10
   bl Ljit_heap_store
-  jit_emit stp x23,xzr,[x16,16]
+  jit_emit stp x23,xzr,[x16],STR_HEAD
   jit_emit mov x17,StrTag
   jit_emit orr x16,x16,x17
   jit_emit orr x16,x16,0x800000000000
@@ -410,8 +410,7 @@ Ljit_binary_check_add:
   bl Ljit_here
   str x0,[sp,8]
   bl Ljit_cold_begin
-  ldr x0,[CTX,JIT_SKIP]
-  cbz x0,Ljit_binary_slow
+  // An append uses x21.
   bl Ljit_base
 Ljit_binary_slow:
   bl Ljit_save

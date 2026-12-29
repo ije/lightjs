@@ -115,8 +115,7 @@ Lcollection_iterator:
   literal Tag+ToStringTagSymbol
   mov B,A
   ld(A,SP,8)
-  imm(E,StrTag)
-  bits(A,E)
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)

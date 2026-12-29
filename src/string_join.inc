@@ -3,10 +3,11 @@
 #define JOIN_COUNT  8
 #define JOIN_MODE   16  // JOIN_*
 #define JOIN_START  24
-#define JOIN_BUFFER 32
+#define JOIN_EXTRA  32  // bytes minus units
+#define JOIN_BUFFER 48
 #define JOIN_BYTES  512
 #define JOIN_FRAME  (JOIN_BUFFER + JOIN_BYTES)
-#define JOIN_BLOCK  17  // most that one step writes: a block or a number, and NUL
+#define JOIN_BLOCK  17  // most that one step writes: a block and NUL
 
 // Write an int32 in decimal.
 // In: B = value in the low half, J = output
@@ -154,10 +155,77 @@ Ljoin_values:
   entry
   keep(P,K)
   keep(J,J)
+  cmp C,JOIN_NEW
+  ne 9f
+  // Short flat strings: the sum of their counts gives the size of the result.
+  mov P,A
+  mov K,B
+  mov H,A
+  mov J,B
+  imm(G,0)
+  calendar_const F,StrTag>>47&0x1ffff
+2:
+  ld(D,H,0)
+  minus(H,8)
+  mov E,D
+  shrq(E,47)
+  cmp E,F
+  ne 9f
+  untag D
+  ld(D,D,STR_COUNTS)
+  mov E,D
+  shrq(E,61)
+  jnz(E,9f)
+  plus(G,D)
+  mov E,G
+  low32 E
+  cmp E,ROPE_MIN
+  hs 9f
+  minus(J,1)
+  jnz(J,2b)
+  jz(E,9f)
+  mov C,E
+  invoke(Ltext_cell)
+  st(G,C,STR_COUNTS)
+  mov T,C
+  mov H,P
+  mov G,K
+3:
+  ld(A,H,0)
+  minus(H,8)
+  untag A
+  ld32(d,A,STR_COUNTS)
+  mov J,D
+  invoke(Lbytes_copy)
+  plus(C,J)
+  minus(G,1)
+  jnz(G,3b)
+  imm(A,StrTag)
+  bits(A,T)
+#ifdef __aarch64__
+  cmp K,3
+  ne 4f
+  ldp F,E,[P,-16]
+  ldr D,[P]
+  eor T,D,E,lsr 4
+  and T,T,31
+  mov G,CONCAT_CACHE
+  add G,G,S
+  add T,G,T,lsl 5
+  stp D,E,[T]
+  stp A,F,[T,16]
+4:
+#endif
+  take(J,B)
+  take(P,K)
+  leave
+9:
   minus(SP,JOIN_FRAME)
   st(A,SP,JOIN_FIRST)
   st(B,SP,JOIN_COUNT)
   st(C,SP,JOIN_MODE)
+  imm(D,0)
+  st(D,SP,JOIN_EXTRA)
   mov P,A
   mov K,B
   jz(C,1f)
@@ -169,36 +237,14 @@ Ljoin_values:
   ld(D,S,APPEND_OPEN)
   cmp D,B
   ne 1f
-  // Values of an open string that something has decoded need more care.
   ld(R,S,APPEND_END)
-#ifdef __aarch64__
-  tbnz R,63,1f
-#else
-  cmp B,[S+UNITS_SOURCE]
-  je 1f
-  cmp B,[S+VIEW_SOURCE]
-  je 1f
-#endif
-  ld(J,S,APPEND_TOP)
-  minus(J,1)
-  mov D,S
-  plus(D,SCRIPT_SIZE)
-  cmp J,D
-  hs 1f
+  untag B
+  ld32(j,B,STR_COUNTS)
+  plus(J,B)
   imm(C,JOIN_OPEN)
   st(C,SP,JOIN_MODE)
   jump 2f
 1:
-#ifndef __aarch64__
-  // Write where the next cell will be if there is room for any result.
-  // ARM64 is faster with the text in the cache.
-  ld(J,S,POOL_TOP)
-  mov R,J
-  plus(R,JOIN_BYTES)
-  ld(D,S,POOL_END)
-  cmp R,D
-  ls 2f
-#endif
   mov J,SP
   plus(J,JOIN_BUFFER)
   mov R,J
@@ -240,72 +286,48 @@ Ljoin_next:
   imm(C,0xfffa)
   cmp B,C
   ne Ljoin_other
+  mov C,A
+  rope_node C
+  ld(B,C,STR_COUNTS)
   if_rope A,2f
-  untag A
-  jump Ljoin_text
+  mov A,C
+  jump 3f
 2:
-  rope_node A
-  ld32(b,A,16)
-  ld(A,A,24)
+  ld(A,C,STR_DATA)
   jz(A,Ljoin_slow)
-  cmp B,ROPE_MIN
-  hs Ljoin_slow
-// Copy the flat text at A.
+  forget_span B
+3:
+  // Surrogates at the ends can meet others.
+  mov C,B
+  shrq(C,61)
+  jnz(C,Ljoin_slow)
+  mov D,B
+  low32 D
+  shrq(B,32)
+  mov C,J
+  plus(C,D)
+  cmp C,R
+  hi Ljoin_slow
+  cmp B,D
+  eq 5f
+  ld(E,SP,JOIN_EXTRA)
+  plus(E,D)
+  minus(E,B)
+  st(E,SP,JOIN_EXTRA)
+5:
+  jz(D,Ljoin_next)
+  mov C,J
+  plus(J,D)
+  invoke(Lbytes_copy)
+  jump Ljoin_next
+// Copy the text of a number or a constant at A.
 Ljoin_text:
   byte(b,A,0)
-  cmp B,237
-  ne 1f
-  // A low surrogate can join the unit before it.
-  byte(b,A,1)
-  cmp B,0xb0
-  hs Ljoin_slow
-1:
-  mov B,A
-  mask(B,4095)
-  cmp B,4080
-  hi 3f
-#ifdef __aarch64__
-  ldr q0,[A],16
-  cmeq v1.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  str q0,[J]
-  fmov B,d1
-  cbnz B,2f
-  add J,J,16
-#else
-  movdqu xmm0,[A]
-  pxor xmm1,xmm1
-  pcmpeqb xmm1,xmm0
-  movdqu [J],xmm0
-  pmovmskb esi,xmm1
-  test esi,esi
-  jnz 2f
-  add A,16
-  add J,16
-#endif
-  cmp J,R
-  ls 1b
-  jump Ljoin_slow
-2:
-#ifdef __aarch64__
-  rbit B,B
-  clz B,B
-  add J,J,B,lsr 2
-#else
-  bsf esi,esi
-  add J,B
-#endif
-  jump Ljoin_next
-3:
-  // Blocks must not touch the next page before the text does.
-  byte(b,A,0)
   jz(B,Ljoin_next)
-  cmp J,R
-  hi Ljoin_slow
   put(b,J,0)
   plus(A,1)
   plus(J,1)
-  jump 1b
+  jump Ljoin_text
 Ljoin_double:
   // An error here would leave an open string without its end.
   ld(B,SP,JOIN_MODE)
@@ -318,6 +340,11 @@ Ljoin_double:
   cmp B,C
   hi Ljoin_slow
 1:
+  // The text of a number has up to 25 bytes.
+  mov B,J
+  plus(B,32)
+  cmp B,R
+  hi Ljoin_slow
   invoke(Lformat_number)
   st(A,S,HEAP)
   jump Ljoin_text
@@ -332,114 +359,35 @@ Ljoin_done:
   imm(A,0)
   put(a,J,0)
   ld(R,SP,JOIN_START)
+  mov G,J
+  minus(G,R)
+  // The counts of the new text
+  mov B,G
+  ld(C,SP,JOIN_EXTRA)
+  minus(B,C)
+  shlq(B,32)
+  plus(B,G)
   ld(C,SP,JOIN_MODE)
   cmp C,JOIN_OPEN
-  ne Ljoin_copy
-  mov B,J
-  plus(B,1)
-  st(B,S,APPEND_TOP)
+  ne 1f
   ld(A,SP,JOIN_FIRST)
   ld(A,A,0)
-  ld(B,S,LENGTH_SOURCE)
-  cmp A,B
-  ne Ljoin_leave
-  ld(D,S,LENGTH_UNITS)
-1:
-  byte(b,R,0)
-  jz(B,3f)
-  plus(R,1)
-  mov C,B
-  mask(C,0xc0)
-  cmp C,0x80
-  eq 1b
-  plus(D,1)
-  cmp B,240
-  lo 1b
-  plus(D,1)
-  jump 1b
-3:
-  st(D,S,LENGTH_UNITS)
+  jz(G,Ljoin_leave)
+  mov C,A
+  untag C
+  ld(D,C,STR_COUNTS)
+  join_counts E,D,B,F
+  st(E,C,STR_COUNTS)
 Ljoin_leave:
   plus(SP,JOIN_FRAME)
   take(J,B)
   take(P,K)
   leave
-
-// The text from R to J is in the buffer.
-Ljoin_copy:
-  mov G,J
-  minus(G,R)
-  cmp G,STR_NODE_MIN
-  hs 1f
-  imm(B,32)
-  reserve_cell 5f
-  cmp C,R
-  eq 2f
-3:
-#ifdef __aarch64__
-  ldp q0,q1,[R]
-  stp q0,q1,[C]
-#else
-  movdqu xmm0,[R]
-  movdqu xmm1,[R+16]
-  movdqu [C],xmm0
-  movdqu [C+16],xmm1
-#endif
-2:
-  imm(A,StrTag)
-  bits(A,C)
-  jump Ljoin_result
-5:
-  imm(C,32)
-  invoke(Lallocate_cell)
-  jump 3b
 1:
-  // The last block overlaps the one before it.
-#ifdef __aarch64__
-  ldur q0,[J,-16]
-  mov B,R
+  jz(G,4f)
+  mov A,R
+  invoke(Lcopy_text)
 2:
-  ldr q1,[B],16
-  orr v0.16b,v0.16b,v1.16b
-  add C,B,16
-  cmp C,J
-  b.LS 2b
-  umaxv b0,v0.16b
-  fmov wb,s0
-  tbnz wb,7,4f
-#else
-  movdqu xmm0,[J-16]
-  mov B,R
-2:
-  movdqu xmm1,[B]
-  por xmm0,xmm1
-  add B,16
-  lea C,[B+16]
-  cmp C,J
-  jbe 2b
-  pmovmskb esi,xmm0
-  test esi,esi
-  jnz 4f
-#endif
-  mov C,G
-  plus(C,33)
-  invoke(Lallocate_cell)
-  plus(C,32)
-  invoke(Ljoin_move)
-  minus(C,32)
-  imm(D,0)
-  st(D,C,0)
-  st(D,C,8)
-  mov D,G
-  shlq(D,32)
-  bits(D,G)
-  st(D,C,16)
-  imm(A,StrTag)
-  imm(D,0x800000000000)
-  bits(A,D)
-  bits(A,C)
-  plus(C,32)
-  st(C,C,-8)
 #ifdef __aarch64__
   ld(B,SP,JOIN_COUNT)
   ld(E,SP,JOIN_MODE)
@@ -462,57 +410,20 @@ Ljoin_copy:
   stp D,E,[T]
   stp A,F,[T,16]
 #endif
-  jump Ljoin_result
-4:
-  mov C,G
-  plus(C,1)
-  invoke(Lallocate_cell)
-  mov A,C
-  invoke(Ljoin_move)
-  mov B,G
-  plus(B,1)
-  invoke(Ljoin_box)
 Ljoin_result:
   ld(B,SP,JOIN_MODE)
   jz(B,Ljoin_leave)
+  jump Ljoin_append
+4:
+  addr(A,Lempty)
+  imm(B,StrTag)
+  bits(A,B)
+  jump Ljoin_result
 Ljoin_append:
   ld(B,SP,JOIN_FIRST)
   ld(B,B,0)
   invoke(Lappend_string)
   jump Ljoin_leave
-Ljoin_box:
-  entry
-  jump Lbox_result
-
-// Copy the text from R to its NUL at J, at least 32 bytes. Go from the end
-// because the destination can lie 32 bytes behind R.
-// In: C = destination
-// Clobbers: B, D, v0
-Ljoin_move:
-  mov D,J
-  minus(D,15)
-  mov B,C
-  minus(B,R)
-1:
-#ifdef __aarch64__
-  ldr q0,[D]
-  str q0,[D,B]
-#else
-  movdqu xmm0,[D]
-  movdqu [D+B],xmm0
-#endif
-  minus(D,16)
-  cmp D,R
-  hi 1b
-#ifdef __aarch64__
-  ldr q0,[R]
-  str q0,[C]
-#else
-  movdqu xmm0,[R]
-  movdqu [C],xmm0
-#endif
-  ret
-
 // Join the values behind the first one, then the first with the result.
 Ljoin_slow:
   ld(C,SP,JOIN_MODE)

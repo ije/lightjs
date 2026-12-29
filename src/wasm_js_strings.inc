@@ -1,6 +1,6 @@
-Lwasm_builtins_key: .asciz "builtins"
-Lwasm_strings_key: .asciz "importedStringConstants"
-Lwasm_js_string: .asciz "js-string"
+  js_text Lwasm_builtins_key,"builtins"
+  js_text Lwasm_strings_key,"importedStringConstants"
+  js_text Lwasm_js_string,"js-string"
 .p2align 2
 Lwasm_options:
   entry
@@ -172,47 +172,21 @@ Lwasm_string_builtin:
 Lwasm_string_data:
   entry
   mov R,A
-1:
-  ld(B,S,HEAP)
+  invoke(Ltext_span)
+  ld(D,S,HEAP)
   ld(C,SP,0)
-  st(B,C,32)
-  if_rope R,3f
-  mov A,R
-  imm(D,-2)
-  invoke(Lstring_ascii)
-  jz(A,2f)
-  mov B,A
-  mov A,R
-  untag A
-  jump 5f
-2:
-  mov A,R
-  invoke(Lstring_shared)
-  jump 6f
-3:
-  mov C,R
-  rope_node C
-  ld(C,C,0)
-  jz(C,4f)
-  mov A,R
-  invoke(Lflatten)
-  mov C,R
-  rope_node C
-  ld(C,C,0)
-  jz(C,4f)
-  mov R,A
-  jump 1b
-4:
-  mov A,R
-  invoke(Lstring_data)
-  ld(C,S,HEAP)
-  ld(D,SP,0)
-  st(C,D,32)
-  ne 6f
-5:
+  st(D,C,32)
+  text_wide B,D,1f
+  low32 B
   imm(H,1)
   leave
-6:
+1:
+  mov A,R
+  invoke(Lflatten)
+  ld(D,S,HEAP)
+  ld(C,SP,0)
+  st(D,C,32)
+  invoke(Lstring_shared)
   imm(H,0)
   leave
 
@@ -249,30 +223,12 @@ Lwasm_string_slice:
 1:
   minus(B,E)
   jz(H,1f)
-  cmp B,STR_NODE_MIN
-  lo 3f
-  mov D,A
-  plus(D,E)
+  plus(A,E)
   mov C,B
-  plus(C,33)
-  invoke(Lcopy_ascii)
+  shlq(C,32)
+  bits(B,C)
+  invoke(Ltext_view)
   jump Lwasm_string_box
-3:
-  // Widen a short slice so that one encoder makes all other strings.
-  mov D,A
-  plus(D,E)
-  minus(SP,STR_NODE_MIN*2)
-  mov A,SP
-  mov C,A
-  mov E,B
-4:
-  jz(E,Lwasm_string_encode)
-  byte(f,D,0)
-  st16(f,C,0)
-  plus(D,1)
-  plus(C,2)
-  minus(E,1)
-  jump 4b
 1:
   shlq(E,1)
   plus(A,E)
@@ -382,23 +338,13 @@ Lwasm_string_into:
   jump 1b
 
 Lwasm_string_encode:
-  invoke(Lstring_value_text)
+  invoke(Lstring_text)
+  // Keep a text that the pool cannot hold.
   ld(B,R,32)
-  if_rope A,2f
-  mov D,A
-  untag D
-  cmp D,B
-  lo 2f
-  // A text that the pool cannot hold moves down over the units.
-  imm(A,StrTag)
-  bits(A,B)
-1:
-  byte(c,D,0)
-  put(c,B,0)
-  plus(D,1)
-  plus(B,1)
-  jnz(C,1b)
-2:
+  mov C,A
+  untag C
+  cmp C,B
+  hs Lwasm_string_box
   st(B,S,HEAP)
 Lwasm_string_box:
   invoke(Lwasm_external_box)

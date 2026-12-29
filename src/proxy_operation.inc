@@ -29,8 +29,7 @@ Lproxy_op:
   imm(A,Tag)
   cmp B,A
   hs 2f
-  imm(A,StrTag)
-  bits(B,A)
+  key_value B
 2:
   st(B,R,8)
   ld(C,R,32)
@@ -62,10 +61,12 @@ Lproxy_op:
   byte(c,D,0)
   addr(A,Lreflect_names)
   plus(A,C)
-  imm(D,StrTag)
-  bits(A,D)
+  invoke(Lplace_read)
+  eq 11f
+  key_value A
   imm(C,At)
   invoke(Lbinary)
+11:
   imm(B,Tag)
   mov D,A
   minus(D,B)
@@ -550,8 +551,7 @@ Lproxy_keys:
   imm(A,Tag)
   cmp B,A
   hs 3f
-  imm(A,StrTag)
-  bits(B,A)
+  key_value B
 3:
   keep(C,D)
   keep(E,E)

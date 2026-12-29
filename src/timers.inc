@@ -498,16 +498,12 @@ Lhost_event:
 // The response belongs to the host queue until the next event or cleanup.
 Lop_complete:
   mov R,A
-  ld(B,SP,8)
-  ld(B,B,0)
-  invoke(Lreserve)
-  mov A,C
-  ld(B,SP,8)
-  ld(C,B,0)
-  plus(B,8)
-  system(memcpy)
-  imm(B,StrTag)
-  bits(A,B)
+  ld(A,SP,8)
+  ld(B,A,0)
+  minus(B,1)
+  plus(A,8)
+  invoke(Ltext_counts)
+  invoke(Lcopy_text)
   imm(B,1)
   cmp R,EVENT_REJECT
   ne 1f

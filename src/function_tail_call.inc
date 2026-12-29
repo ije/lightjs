@@ -19,6 +19,7 @@ Ltail_target:
   lo Ltail_wrap
   cmp T,SCRIPT_SIZE
   hs Ltail_wrap
+  if_lazy E,T,H,Ltail_copy
   // Small strict calls with no captures need only a fresh stack frame.
   // Read the receiver before the new frame overlaps the old callee slot.
   ld(T,E,FLAGS)
@@ -99,14 +100,17 @@ Ltail_copy:
   imm(H,IS_CLASS)
   jump Ldispatch_target
 Ltail_native:
-  imm(E,Tag)
-  xorq(E,C)
-  cmp E,NativeCall
-  eq Lnative_method
-  cmp E,NativeApply
-  eq Lnative_method
-  cmp E,NativeRef+RefApply
-  eq Lnative_method
+  mov E,C
+  imm(F,Tag)
+  minus(E,F)
+  imm(F,NATIVE_COUNT)
+  cmp E,F
+  hs Ltail_wrap
+  native_address F,Lnative_flags
+  plus(F,E)
+  byte(f,F,0)
+  mask(F,TAIL_CALL)
+  jnz(F,Lnative_method)
 Ltail_wrap:
   // Wrapped and native calls may inspect the callee slot through R.
   invoke(Ldispatch)

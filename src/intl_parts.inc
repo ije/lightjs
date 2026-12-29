@@ -1,13 +1,13 @@
 // Build the output as a string or as parts.
 
-Lintl_type: .asciz "type"
-Lintl_numbering: .asciz "numberingSystem"
-Lintl_literal: .asciz "literal"
-Lintl_space: .asciz " "
-Lintl_nbsp: .asciz " "
-Lintl_comma_space: .asciz ", "
-Lintl_dot: .asciz "."
-Lintl_colon: .asciz ":"
+  js_text Lintl_type,"type"
+  js_text Lintl_numbering,"numberingSystem"
+  js_text Lintl_literal,"literal"
+  js_text Lintl_space," "
+  js_text Lintl_nbsp," ",1
+  js_text Lintl_comma_space,", "
+  js_text Lintl_dot,"."
+  js_text Lintl_colon,":"
 .p2align 2
 
 // R is the formatting frame. Emit the same fragments for both APIs.

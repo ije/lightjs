@@ -11,62 +11,35 @@
 
 // Find a property with attributes in a layout.
 // In: B = raw key or symbol, D = kind of an object with attributes
-// Out: D = address of its key in the layout, or zero
-// Clobbers: E, F, G, H and flags
+// Out: D = address of its key in the layout or zero, E = FIELD_AT
+// Clobbers: F, G, H, T and flags
 // Preserves: all others
 Lattr_find:
   entry
-  invoke(Lattr_place)
+  invoke(Llayout_find)
   jz(D,Lreturn_value)
-  ld(E,D,0)
-  byte(e,E,0)
-  cmp E,ATTR_NAME
+  ld(F,D,0)
+  byte(f,F,0)
+  cmp F,ATTR_NAME
   eq Lreturn_value
   imm(D,0)
+  imm(E,0)
   leave
 
-// Find any property in a layout with attributes. The cache of Lshape_find has
-// what it finds for a layout and a key. Next to that it keeps this answer for the
-// address ATTR_PLACE behind the layout, where no layout can start.
-// In: B = raw key or symbol, D = kind of an object with attributes
-// Out: D = address of its key in the layout, or zero
-// Clobbers: E, F, G, H and flags
+// Find any property in a layout with attributes.
+// In: B = raw key or symbol, D = kind of an object with attributes, or that plus 1
+// Out: D = address of its key in the layout or zero, E = FIELD_AT
+// Clobbers: F, G, H, T and flags
 // Preserves: all others
-#define ATTR_PLACE 8
-Lattr_place:
-  untag D
-  plus(D,ATTR_PLACE)
-  // Only names of compiled code stay where they are.
-  mov F,B
-  minus(F,S)
-  cmp F,COMPACT_SIZE
-  lo Lattr_scan
-  ld(F,S,HEAP_START)
-  cmp B,F
-  hs Lattr_scan
-  ld(E,S,MEMBER_TABLE)
-  jz(E,Lattr_scan)
-  shape_cached Lattr_scan
-
-// Lshape_find or Lattr_place for any object with a layout.
-Llayout_find:
-#ifdef __aarch64__
-  tbz D,ATTR_KIND_BIT,1f
-#else
-  bt D,ATTR_KIND_BIT
-  jnc 1f
-#endif
-  jump Lattr_place
-1:
-  jump Lshape_find
-
-// Lattr_place without the cache. In: D = raw layout + ATTR_PLACE
 Lattr_scan:
-  minus(D,ATTR_PLACE)
+  mov H,D
+  untag D
+  mask(D,-8)
   ld(E,D,0)
 #ifdef __aarch64__
   shape_keys D,E
 #endif
+  keep(D,H)
   plus(E,D)
 1:
   cmp D,E
@@ -86,7 +59,8 @@ Lattr_scan:
   mov G,B
   compare_key F,G,wh,wt,1b
 8:
-  ret
+  take(F,H)
+  jump Lfield_at
 2:
   byte(g,F,0)
   cmp G,SYMBOL_NAME
@@ -94,9 +68,11 @@ Lattr_scan:
   ld(F,F,-SYMBOL_TEXT)
   cmp F,B
   ne 1b
-  ret
+  jump 8b
 9:
+  plus(SP,16)
   imm(D,0)
+  imm(E,0)
   ret
 
 // Find the value of a property with attributes.
@@ -116,15 +92,15 @@ Lattr_slot:
 Lattr_any:
   entry
   ld(D,C,OBJ_KIND)
-  invoke(Lattr_place)
+  invoke(Llayout_find)
   jz(D,Lreturn_value)
 Lattr_flags:
-  ld(E,D,0)
-  byte(f,E,0)
+  ld(G,D,0)
+  byte(f,G,0)
   imm(T,WRITABLE+ENUMERABLE+CONFIG)
   cmp F,ATTR_NAME
   ne Lfield_slot
-  ld(T,E,ATTR_FLAGS)
+  ld(T,G,ATTR_FLAGS)
   jump Lfield_slot
 
 // In: B = tagged key

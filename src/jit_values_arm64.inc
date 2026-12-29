@@ -16,12 +16,6 @@ Ljit_heap_offset:
   orr w0,w0,w3,lsl 10
 Ljit_heap_store:
   str w0,[J],4
-#ifdef YOUNG_BYTES
-  ldr x7,[CTX,JIT_YOUNG]
-  cbz x7,1f
-  jit_emit str xzr,[x22,YOUNG_CLEAN]
-1:
-#endif
   ret
 Ljit_heap_init:
 Ljit_putm:
@@ -427,7 +421,8 @@ Lopt_cold_spent:
   ldr x2,[CTX,JIT_DPOS]
 // In: x1 = descriptor, x2 = bytecode offset, w3 = 1 for cold arms
 Ljit_marked_at:
-  ldr x1,[x1,FNDESC_NOSPEC]
+  ldr x1,[x1,FNDESC_CONSTS]
+  ldr x1,[x1,CODE_HDR_NOSPEC]
   mov w0,0
   cbz x1,9f
   lsr x2,x2,1

@@ -40,7 +40,7 @@ static int64_t position(const struct pair *pair, uintptr_t *at) {
   int64_t place = 0, position = -1;
   *at = 0;
   if (pair->pc <= code || pair->pc > end) return 0;
-  const unsigned char *p = (unsigned char *)end, *limit = (unsigned char *)WORD(pair->function, FNDESC_CONSTS) - 24;
+  const unsigned char *p = (unsigned char *)end, *limit = (unsigned char *)WORD(pair->function, FNDESC_CONSTS) - CODE_HDR_SIZE;
   while (p < limit) {
     code += varint(&p) * 2;
     // The end can have one zero byte.
@@ -264,8 +264,9 @@ static void find(ljs_script *s, const char *text, struct place *place) {
   if (!source) return;
   size_t offset = (uintptr_t)text - (source->base ? source->base : WORD(s, SOURCE_COPY));
   uint32_t column, line = js_source_line(source, offset, &column);
-  if (source->url && *source->url) place->file = source->url;
-  else if (*source->info.name) place->file = source->info.name;
+  // Strings of a script can have lines like a sourceURL comment, so the name of the host comes first.
+  if (*source->info.name) place->file = source->info.name;
+  else if (source->url && *source->url) place->file = source->url;
   else if (source->base) place->flags |= EVAL;
   if (!line) return;
   place->line = line;

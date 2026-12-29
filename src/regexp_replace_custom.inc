@@ -43,7 +43,7 @@ Lregexp_custom_replace:
   eq Lregexp_symbol_out
   st(A,R,64)
   invoke(Lstring_units)
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
   st(A,R,80)
   shlq(B,1)
   plus(B,A)

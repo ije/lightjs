@@ -144,9 +144,10 @@ Lregexp_run:
   st(A,K,48)
   ld(B,R,24)
   st(B,K,56)
+  if_rope A,Lregexp_rope
+Lregexp_flat:
   cmp C,RegExpReplace
   eq Lregexp_reuse_result
-  if_rope A,Lregexp_rope
 Lregexp_reuse_failed:
 #ifdef __aarch64__
   str xzr,[R]
@@ -178,7 +179,8 @@ Lregexp_reuse_failed:
   eor G,E,D,ror 13
   mov F,0x9e37
   mul w6,w6,w5
-  lsr w16,w6,19
+  ldr B,[S,REGEXP_MASK]
+  and x16,B,G,lsr 19
   mov T,H
   add H,H,x16,lsl 8
   // Only look for a second slot if the first is occupied this epoch.
@@ -190,27 +192,37 @@ Lregexp_reuse_failed:
   cmp E,A
   ccmp x16,D,0,EQ
   eq 33f
-  ubfx G,G,6,13
+  and G,B,G,lsr 6
   add H,T,G,lsl 8
   ldp E,G,[H]
   ldr x16,[H,16]
+  cmp x16,F
+  ne 32f
   cmp E,A
   ccmp G,D,0,EQ
-  ccmp x16,F,0,EQ
-  ne 32f
+  eq 33f
+  cache_replace E,G,REGEXP_MASK,REGEXP_CONFLICTS,REGEXP_MAX
+  b 32f
 33:
   ldr G,[H,24]
   cmn G,1
   eq Lregexp_cached_miss
-  // Stay on the allocation fast path until all captures have roots.
   ldr G,[K,32]
   add G,G,1
   mov B,32+160
   add B,B,G,lsl 3
   reserve_cell 31f
+34:
   bl Lregexp_cached_array
   b Lregexp_done
 31:
+  mov C,B
+  invoke(Lallocate_cell)
+  // A collection ends the row.
+  ldr E,[H,16]
+  ldr F,[S,REGEXP_EPOCH]
+  cmp E,F
+  eq 34b
   ldr C,[K,64]
   ldr D,[K,40]
 32:
@@ -361,7 +373,7 @@ Lregexp_decode:
 5:
   ldrb wg,[H]
   adr E,Lbyte_strings
-  add E,E,G,lsl 2
+  add E,E,G,lsl CHAR_SHIFT
   mov G,StrTag
   orr E,E,G
   str E,[K,56]
@@ -443,23 +455,11 @@ Lregexp_decoded:
   eq Lregexp_return
   jump Lregexp_seek
 
-// Read the units of a growing rope or flatten it.
 Lregexp_rope:
-  invoke(Lsearch_units)
-  jnz(A,1f)
-  mov A,B
+  invoke(Lflatten)
   st(A,K,48)
   st(A,R,16)
-  ld(C,K,64)
-  ld(D,K,40)
-  ld(E,K,16)
-  jump Lregexp_reuse_failed
-1:
-  imm(C,0)
-#ifdef __aarch64__
-  st(C,R,0)
-#endif
-  jump Lregexp_decoded
+  jump Lregexp_flat
 
 Lregexp_attempt:
   ld(B,K,8)

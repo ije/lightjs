@@ -305,8 +305,30 @@ Lgen_string:
   orr A,A,D
 1:
 #endif
-  imm(B,1)
-  jump Lstring_node
+  // One character shares its text with those of the runtime.
+  mov B,A
+  untag B
+  ld(C,B,STR_COUNTS)
+  shrq(C,32)
+  cmp C,1
+  ne 1f
+  byte(c,B,0)
+  cmp C,196
+  hs 1f
+  byte(d,B,1)
+  jz(D,2f)
+  mask(C,3)
+  shlq(C,6)
+  mask(D,63)
+  bits(C,D)
+2:
+  addr(A,Lbyte_strings)
+  shlq(C,CHAR_SHIFT)
+  plus(A,C)
+  imm(B,StrTag)
+  bits(A,B)
+1:
+  ret
 
 // Encode literal arrays in a single constant. A child array points to
 // another payload, so every execution still creates a fresh object.
@@ -734,8 +756,6 @@ Lgen_accessor_bytes:
 #endif
 
 Lgen_object:
-  ld(A,R,AST_C)
-  jnz(A,Lreject_proto_twice)
   invoke(Lgen_literal_names)
   ld(A,S,GEN_TEMP)
   keep(A,A)
@@ -809,11 +829,15 @@ Lgen_object:
   b 64b
 65:
   eor D,D,D,lsr 15
-  mov x9,SITE_PROBES
   ldr x10,[S,NAME_AREA]
+  mov x12,D
+  mov x13,SITE_FIRST-1
+  mov x14,x10
+62:
+  mov x9,SITE_PROBES
 63:
-  and D,D,SITE_SHAPES-1
-  add T,x10,D,lsl 3
+  and D,D,x13
+  add T,x14,D,lsl 3
   add x11,D,1
   ldr D,[T]
   cbz D,67f
@@ -837,6 +861,13 @@ Lgen_object:
   mov D,x11
   subs x9,x9,1
   ne 63b
+  mov D,x12
+  add x14,x14,x13,lsl 3
+  add x14,x14,8
+  add x13,x13,x13
+  add x13,x13,1
+  cmp x13,SITE_SHAPES
+  lo 62b
   b 68f
 67:
   add H,x10,NAME_AREA_NEXT
@@ -920,9 +951,6 @@ Lgen_object_copy:
   jump Lgen_object_step
 #endif
 Lgen_object_next:
-  ld(B,R,AST_C)
-  cmp B,0
-  negv Lreject_shorthand
   ld32(b,R,AST_KIND)
   cmp B,AST_COMPUTED
   ne 10f

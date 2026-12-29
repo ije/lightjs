@@ -154,14 +154,16 @@ enum {
   LJS_REF,      // From the host only: the value that ljs_hold keeps. length: the ljs_ref
   LJS_SCRIPT,   // For ljs_resume only: a classic script. The host call runs it like
                 // ljs_eval, and gives its value or throws its error.
-  LJS_SHARED    // From the host only: a new SharedArrayBuffer, WebAssembly.Memory or WebAssembly.Module
+  LJS_SHARED,   // From the host only: a new SharedArrayBuffer, WebAssembly.Memory or WebAssembly.Module
                 // for the ljs_shared in data. The script takes a reference of its own.
+  LJS_CODE      // For ljs_resume only: data is a const ljs_code *. Like LJS_SCRIPT, see ljs_eval_code.
 };
 
-// Text from script is WTF-8 with U+0000 as C0 80, and NUL-terminated. Text
+// Text from script is WTF-8 with U+0000 as C0 80. It has no NUL at its end. Text
 // from the host is UTF-8 of any bytes. Invalid sequences become U+FFFD.
+#define LJS_ASCII 1  // The text only has the characters U+0001 to U+007F.
 typedef struct ljs_value {
-  uint32_t type, flags;  // flags are zero
+  uint32_t type, flags;  // From script: LJS_ASCII for text. The host can leave it out.
   double number;         // LJS_NUMBER, and 0 or 1 for LJS_BOOLEAN
   const char *data;
   size_t length;
@@ -196,6 +198,9 @@ void ljs_fix_prototype(ljs_script *script);
 //       undefined for shared memory, and with FATAL true also for invalid UTF-8.
 //   __ljsEncode(text, bytes)  Write UTF-8 to a buffer or a view and return the number of
 //       bytes. Return undefined and write nothing if the text may not fit.
+//   __ljsWatchRef(ref, number)  Report the number once after a collection found the target of
+//       this WeakRef dead. A WeakRef that is dead itself reports nothing.
+//   __ljsWatchRef()  Take the next number to report, or undefined. This takes constant time.
 //   __ljsStack(error, limit)  Return the frames of an error, innermost first, as arrays of
 //       [function, file, line, column, flags], or undefined without a stack. Names can be "",
 //       and line is 0 for an unknown place. Flags: 1 constructor, 2 async function, 4 top level,
@@ -207,7 +212,8 @@ void ljs_fix_prototype(ljs_script *script);
 //       V8, and Error.prototype has none.
 //   __ljsStack(fn)  Also call fn(error, frames) for the value of the property when something
 //       reads it for the first time. The property is undefined during the call.
-// A line "//# sourceURL=NAME" gives the file of a source, such as the text of an eval.
+// A line "//# sourceURL=NAME" gives the file of a source without a name from the host,
+// such as the text of an eval.
 // A SyntaxError of a source has its own place as the first frame, without a function.
 // If the realm has the function __ljsImport(specifier, referrer, type), import() of
 // a module that the loader does not find gives its result, or waits for its promise.
@@ -269,6 +275,26 @@ int ljs_call_ref(ljs_script *script, ljs_ref function, const ljs_value *args, si
 // Run SOURCE as a later classic script in the global scope. The debugger and
 // profiles show NAME, which can be NULL. The same nesting rules apply.
 int ljs_eval(ljs_script *script, const char *name, const char *source, size_t length, ljs_value *out);
+
+// The skeleton of a classic script lists its functions. With it, the engine reads
+// a function only when something calls it, and runs the text in place without a copy.
+// Make it when you build your program. It depends on the version of the engine, not on
+// the CPU. Returns NULL for a syntax error, invalid UTF-8 or a text with U+0000. Free
+// the result with free().
+void *ljs_skeleton(const char *source, size_t length, size_t *skeleton_length);
+
+// A script with its skeleton. The source has a NUL byte behind its LENGTH bytes. Source and
+// skeleton must stay valid and unchanged until ljs_free of the main script. They can be
+// read-only, and all scripts and threads can share them. The skeleton is aligned to 4 bytes.
+// If it is NULL or made from another text or by another version of the engine, this is
+// the same as ljs_eval, which copies the source. The same applies to debug code.
+typedef struct {
+  const char *name, *source;
+  size_t length;
+  const void *skeleton;
+  size_t skeleton_length;
+} ljs_code;
+int ljs_eval_code(ljs_script *script, const ljs_code *code, ljs_value *out);
 
 // Stop the script that a started SCRIPT runs now. This is the only entry that any
 // thread may call at any time before ljs_free. Pass the main script. Script code

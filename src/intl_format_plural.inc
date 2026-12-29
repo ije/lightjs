@@ -103,18 +103,13 @@ Lintl_plural:
   jump Lintl_result
 2:
   invoke(Lintl_plural_select)
+  invoke(Lintl_plural_row)
   st(A,R,112)
   ld(A,R,0)
   invoke(Lintl_plural_select)
-  untag A
-  addr(B,Lintl_plural_names)
-  minus(A,B)
-  shrq(A,3)
+  invoke(Lintl_plural_row)
   calendar_mul A,6
   ld(C,R,112)
-  untag C
-  minus(C,B)
-  shrq(C,3)
   plus(A,C)
   ld(B,R,64)
   ld(B,B,480)
@@ -122,7 +117,32 @@ Lintl_plural:
   byte(h,A,0)
   jump Lintl_plural_result
 
-// In: A = number, R = frame of a call. Out: A = name in Lintl_plural_names
+// The first two bytes tell the names apart.
+// In: A = name of a category
+// Out: A = its row in Lintl_plural_names
+// Clobbers: B, C, D, E
+Lintl_plural_row:
+  entry
+  untag A
+  byte(c,A,0)
+  byte(d,A,1)
+  imm(A,0)
+  addr(B,Lintl_plural_names)
+1:
+  byte(e,B,0)
+  cmp E,C
+  ne 2f
+  byte(e,B,1)
+  cmp E,D
+  eq 3f
+2:
+  plus(B,8)
+  plus(A,1)
+  jump 1b
+3:
+  leave
+
+// In: A = number, R = frame of a call. Out: A = name of the category, a copy
 Lintl_plural_select:
   entry
   ld(R,R,64)
@@ -279,6 +299,5 @@ Lintl_plural_result:
   shlq(H,3)
   addr(A,Lintl_plural_names)
   plus(A,H)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   jump Lintl_result

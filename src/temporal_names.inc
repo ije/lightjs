@@ -106,7 +106,7 @@ Ltemporal_ops:
   temporal_op TmPlainDateTimeISO,77,256,0,0,"plainDateTimeISO"
   temporal_op TmZonedDateTimeISO,78,256,0,0,"zonedDateTimeISO"
 Ltemporal_end:
-Ltemporal_key: .asciz "Temporal"
-Liso_calendar: .asciz "iso8601"
-Ltemporal_day_input: .asciz "day"
-Ltemporal_year_input: .asciz "year"
+  js_text Ltemporal_key,"Temporal"
+  js_text Liso_calendar,"iso8601"
+  js_text Ltemporal_day_input,"day"
+  js_text Ltemporal_year_input,"year"

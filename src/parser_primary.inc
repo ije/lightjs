@@ -112,7 +112,6 @@ Lparse_primary:
 Lparse_primary_super:
   cmp K,TOK_SUPER
   ne Lparse_primary_name
-  invoke(Lparse_use_this)
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_FLAGS)
   mov D,C
@@ -120,14 +119,8 @@ Lparse_primary_super:
   jz(D,15f)
   bits(C,FUNC_FLAG_SUPER_ARROW)
   st(C,B,FUNC_FLAGS)
-16:
-  ld(B,B,FUNC_PARENT)
-  ld(C,B,FUNC_FLAGS)
-  mov D,C
-  mask(D,FUNC_FLAG_ARROW)
-  jnz(D,16b)
-  bits(C,FUNC_FLAG_SUPER_ARROW)
-  st(C,B,FUNC_FLAGS)
+  imm32 E,(FUNC_FLAG_HAS_ARROW+FUNC_FLAG_SUPER_ARROW)
+  invoke(Lparse_use_outer)
 15:
   parse_node AST_SUPER_GET,32
   mov R,A
@@ -140,12 +133,16 @@ Lparse_primary_super:
   ld(B,B,FUNC_FLAGS)
   mask(B,FUNC_FLAG_FIELD)
   jnz(B,Lreject_super)
+  imm32 A,FUNC_FLAG_DERIVED
+  invoke(Lparse_super_owner)
   imm(B,AST_SUPER_CALL)
   st32(b,R,AST_KIND)
   invoke(Llex_next)
   invoke(Lparse_arguments)
   jump 14f
 11:
+  imm(A,FUNC_FLAG_CLASS+FUNC_FLAG_METHOD)
+  invoke(Lparse_super_owner)
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_FLAGS)
   mov D,C
@@ -185,6 +182,22 @@ Lparse_primary_super:
   st(A,R,AST_A)
   mov A,R
   leave
+// In: A = flags, one of which the function that owns this must have, R = node
+// Clobbers: B, C
+// Preserves: A, D, E, F, G, H, T, P, K, J, S, R
+Lparse_super_owner:
+  ld(B,S,PARSE_FN)
+1:
+  ld(C,B,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_ARROW)
+  jz(C,2f)
+  ld(B,B,FUNC_PARENT)
+  jump 1b
+2:
+  ld(C,B,FUNC_FLAGS)
+  mask(C,A)
+  jz(C,Lreject_super_node)
+  ret
 Lparse_primary_name:
   cmp K,TOK_NAME
   ne Lparse_primary_number
@@ -343,7 +356,7 @@ Lparse_primary_function:
   keep(B,B)
   invoke(Llex_next)
   take(B,C)
-  imm(A,16)
+  imm(A,0)
   invoke(Lparse_function)
   leave
 Lparse_primary_array:
@@ -447,7 +460,7 @@ Lparse_primary_array:
   cmp C,D
   lo 21b
   minus(D,A)
-  mask(E,1023)
+  mask(E,511)
   shlq(E,5)
   ld(R,S,MEMBER_TABLE)
   minus(R,REGEXP_LITERAL_OFFSET)
@@ -470,13 +483,16 @@ Lparse_primary_array:
   take(D,E)
   take(A,B)
   jnz(F,22f)
+  minus(A,STR_HEAD)
   st(A,S,HEAP)
   ld(A,R,16)
   jump 25f
 22:
   keep(D,D)
   minus(B,A)
-  invoke(Lpool_string)
+  minus(A,STR_HEAD)
+  invoke(Lpool_bytes)
+  plus(A,STR_HEAD)
   plus(B,A)
   imm(C,StrTag)
   bits(A,C)
@@ -498,6 +514,15 @@ Lparse_primary_array:
   parse_node AST_REGEXP,24
   st(R,A,AST_A)
   jump Lparse_primary_consume
+// Lparse_ident for the name at the start of property B, one token later.
+Lparse_shorthand:
+  entry
+  keep(B,B)
+  invoke(Lparse_ident)
+  take(B,C)
+  ld32(c,B,AST_POS)
+  st32(c,A,AST_POS)
+  leave
 Lparse_primary_object:
   cmp K,123
   eq 11f
@@ -556,11 +581,12 @@ Lparse_object_next:
   ne 201f
   cmp K,61
   ne 203f
-  // Shorthand with a default is only valid in a binding pattern.
+  // Shorthand with a default is only valid in a pattern.
   imm(C,-1)
   st(C,B,AST_C)
+  st(C,R,AST_C)
   st(D,S,TOK_VALUE)
-  invoke(Lparse_ident)
+  invoke(Lparse_shorthand)
   keep(A,A)
   parse_node AST_ASSIGN,40
   take(B,C)
@@ -582,7 +608,7 @@ Lparse_object_next:
   imm(C,0)
   st(C,B,AST_C)
   st(D,S,TOK_VALUE)
-  invoke(Lparse_ident)
+  invoke(Lparse_shorthand)
   jump Lparse_object_value
 201:
   cmp K,58
@@ -605,6 +631,8 @@ Lparse_object_next:
 22:
   imm(A,0)
 221:
+  imm(B,FUNC_FLAG_METHOD)
+  st(B,S,PARSE_METHOD)
   ld(B,SP,0)
   invoke(Lparse_function)
   ld(B,A,AST_A)
@@ -620,9 +648,6 @@ Lparse_object_next:
   mask(D,FUNC_FLAG_REST)
   jnz(D,Lreject_accessor)
 23:
-  ld(C,B,FUNC_FLAGS)
-  bits(C,FUNC_FLAG_METHOD)
-  st(C,B,FUNC_FLAGS)
   ld(D,SP,8)
   invoke(Lparse_method_name)
   jump Lparse_object_value
@@ -645,8 +670,12 @@ Lparse_object_next:
   plus(B,1)
   jnz(C,30b)
   ld(C,SP,24)
+  jz(C,32f)
   // Duplicate prototype setters are allowed in assignment patterns.
+  ld(D,R,AST_C)
+  jnz(D,32f)
   st(C,R,AST_C)
+32:
   ld(B,SP,8)
   imm(C,OwnProto)
   st(C,B,AST_C)
@@ -695,6 +724,14 @@ Lparse_object_value:
   jump Lparse_object_next
 Lparse_object_done:
   plus(SP,16)
+  ld(A,R,AST_C)
+  jz(A,1f)
+  ld(A,S,PARSE_COVER)
+  st(A,J,0)
+  st(R,J,8)
+  st(J,S,PARSE_COVER)
+  plus(J,16)
+1:
   invoke(Llex_next)
   mov A,R
   leave

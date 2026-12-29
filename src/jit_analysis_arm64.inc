@@ -217,7 +217,8 @@ Ljit_analyze_liveness:
   ldr x9,[CTX,JIT_ENTRY]
   orr x0,x0,x9
   ldr x9,[CTX,JIT_DESC]
-  ldr x9,[x9,FNDESC_ENTRIES]
+  ldr x9,[x9,FNDESC_CONSTS]
+  ldr x9,[x9,CODE_HDR_ENTRIES]
   cbnz x0,43f
   cbz x9,43f
   mov x10,0

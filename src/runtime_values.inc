@@ -58,7 +58,7 @@ Lis_truthy:
   imm(A,0)
   ret
 
-Lnative_source: .asciz "function () { [native code] }"
+  js_text Lnative_source,"function () { [native code] }"
 .p2align 2
 // In: A = value
 // Out: A = raw NUL-terminated text without a tag
@@ -123,7 +123,7 @@ Lto_text:
 1:
   imm(B,Tag)
   cmp A,B
-  lo Lformat_number
+  lo Lprimitive_text
   imm(C,StrTag)
   cmp A,C
   hs 1f
@@ -155,6 +155,7 @@ Lto_text:
   invoke(Lconcat_copy)
   st(D,S,HEAP)
   mov A,B
+  invoke(Lpool_string)
   leave
 7:
   invoke(Lis_symbol)

@@ -46,7 +46,7 @@
 #define FU_PRIVATE_END   472      // size of the private record
 #define FU_RECHECK       480      // the jump behind the body of the parent if it did, or 0
 #define FU_CUT           488      // first source unit after super(...)
-#define FU_PUSHED        496      // the constructor has made its own context
+#define FU_DEPTH         496      // 1 if the frame has its own context in front of the one of the class
 #define FU_CONSTS        576
 #define FU_CHANGES       568      // code before super(...) could change the parent
 #define FU_MAPS          0x2000
@@ -161,6 +161,11 @@
       .set Lfuse_flags,FT_MATH
     .endif
   .endr
+#ifdef __aarch64__
+  .if (\id) == OP_GetText
+    .set Lfuse_flags,FT_MATH
+  .endif
+#endif
   .irp op,OP_TestSeq,OP_TestSne,OP_TestSeqAny,OP_TestSneAny,OP_InitField,OP_NewResult
     .if (\id) == \op
       .set Lfuse_flags,FT_OK+FT_R1
@@ -372,7 +377,7 @@ Lfuse:
   st(A,R,FU_TARGET)
   st(A,R,FU_PRIVATE)
   st(A,R,FU_CUT)
-  st(A,R,FU_PUSHED)
+  st(A,R,FU_DEPTH)
   st(A,R,FU_CHANGES)
   st(A,R,FU_RECHECK)
   st(A,R,FU_REGISTERS)
@@ -1224,14 +1229,11 @@ Lfuse_function:
   imm(D,0)
   st(D,R,FU_CLOSURE)
   mov P,A
-  // Only the closure's own context is at hand, unless the constructor has
-  // already put another one in front of it.
+  // Only the closure's own context is at hand.
   ld(D,R,FU_SELF)
   ld(D,D,32)
   ld(E,A,32)
   xorq(D,E)
-  ld(E,R,FU_PUSHED)
-  bits(D,E)
   ld(P,A,8)
   jz(D,11f)
   st(A,R,FU_CLOSURE)
@@ -1323,9 +1325,6 @@ Lfuse_next:
   jnz(B,2f)
   invoke(Lfuse_own)
   jz(A,Lfuse_next)
-  cmp A,OP_PushContext
-  ne 3f
-  st(A,R,FU_PUSHED)
   jump 3f
 2:
   mov C,G
@@ -2015,14 +2014,14 @@ Lfuse_copy:
 // Preserves: F, G, H, T, K, S, R
 Lfuse_context:
   ld32(b,R,FU_KIND)
-  jz(B,9f)
+  jz(B,7f)
   ld32(b,R,FU_KIND+4)
   cmp A,OP_PushContext
   eq 2f
   cmp A,OP_Closure
   eq 3f
   mask(B,FUSE_PUSHED)
-  jz(B,9f)
+  jz(B,6f)
   imm(C,OP_LdaIn)
   cmp A,OP_LdaContext
   eq 1f
@@ -2053,6 +2052,9 @@ Lfuse_context:
 #else
   jnz(B,Lfuse_fail)
 #endif
+  ld(B,R,FU_DEPTH)
+14:
+  plus(D,B)
   st16(a,J,0)
   st32(d,J,2)
   plus(J,6)
@@ -2075,7 +2077,10 @@ Lfuse_context:
   mask(B,FUSE_PUSHED)
   jnz(B,4f)
   ld(B,R,FU_CLOSURE)
+  jnz(B,31f)
+  ld(B,R,FU_DEPTH)
   jz(B,9f)
+31:
   entry
   imm(C,0)
   invoke(Lfuse_new_context)
@@ -2094,6 +2099,23 @@ Lfuse_context:
 82:
   imm(A,0)
   leave
+6:
+  // The context of the class is behind the one of the frame.
+  ld(B,R,FU_CLOSURE)
+  jnz(B,9f)
+  mov B,G
+  mask(B,FT_ENV)
+  jz(B,9f)
+  ld(B,R,FU_DEPTH)
+  jz(B,9f)
+  entry
+  ld32(d,P,2)
+  jump 14b
+7:
+  cmp A,OP_PushContext
+  ne 9f
+  imm(B,1)
+  st(B,R,FU_DEPTH)
 9:
   ret
 
@@ -2312,7 +2334,7 @@ Lfuse_build:
   ld(B,R,FU_NCONST)
   shlq(B,3)
   plus(A,B)
-  plus(A,24)
+  plus(A,CODE_HDR_SIZE)
   cmp A,R
   hs Lfuse_fail
   keep(A,D)
@@ -2330,22 +2352,26 @@ Lfuse_build:
   imm(A,0)
   st(A,H,FNDESC_JIT)
   st(A,H,FNDESC_DEOPTS)
-  st(A,H,FNDESC_NOSPEC)
+#ifdef __aarch64__
+  str wzr,[H,FNDESC_WORK]
+#else
+  st(A,H,FNDESC_DIRECT)
+#endif
+  mov C,K
+  plus(K,CODE_HDR_SIZE)
+1:
+  st(A,C,0)
+  plus(C,8)
+  cmp C,K
+  lo 1b
   // Only the constructor itself can read super here.
-  ld(B,H,FNDESC_HOME)
+  ld(B,H,FNDESC_CONSTS)
+  ld(B,B,CODE_HDR_HOME)
   jz(B,11f)
   ld(C,R,FU_REST_SHIFT)
   minus(B,C)
-  st(B,H,FNDESC_HOME)
+  st(B,K,CODE_HDR_HOME)
 11:
-#ifdef __aarch64__
-  str wzr,[H,FNDESC_WORK]
-  st(A,H,FNDESC_ENTRIES)
-#else
-  st(A,H,FNDESC_DIRECT)
-  st(A,H,FNDESC_BASE)
-  st(A,H,FNDESC_BASE_JIT)
-#endif
   imm(A,JIT_CALL_THRESHOLD)
   st(A,H,FNDESC_COUNTER)
   ld(A,H,FLAGS)
@@ -2380,11 +2406,8 @@ Lfuse_build:
   ld(A,R,FU_OUT)
   st(A,H,FNDESC_CODE)
   st(J,H,FNDESC_CODE_END)
-  st(H,K,0)
-  st(A,K,8)
-  imm(A,0)
-  st(A,K,16)
-  plus(K,24)
+  st(H,K,CODE_HDR_DESC)
+  st(A,K,CODE_HDR_CODE)
   st(K,H,FNDESC_CONSTS)
   ld(B,R,FU_NCONST)
   mov C,R
@@ -2502,7 +2525,8 @@ Lunfuse:
   // One that changes its parent once can do so again.
   imm(A,-1)
   st(A,C,FNDESC_FUSED)
-  st(A,D,FNDESC_UNFUSED)
+  ld(D,D,FNDESC_CONSTS)
+  st(A,D,CODE_HDR_UNFUSED)
   st(C,R,8)
   ld(B,R,INSTANCE_LIST)
   ld(A,B,FUSE_LIST)

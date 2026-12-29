@@ -55,7 +55,7 @@ Ljit_tier:
   jit_constant_offset \name
 .endm
   jit_table jit_constant_offset,jit_routine_offset
-.if JIT_TABLE+Ljit_table_size > SHORT_VIEWS
+.if JIT_TABLE+Ljit_table_size > SHAPE_ROOTS
   .error "JIT table overlaps the string views"
 .endif
 
@@ -132,10 +132,11 @@ Ljit_continue:
   cmp C,1
   ja 1f
   // Code of the object tier continues in the baseline.
-  cmp qword ptr [E+FNDESC_BASE_JIT],0
-  je Linterp_dispatch
-  mov C,[E+FNDESC_BASE]
-  mov A,[E+FNDESC_BASE_JIT]
+  mov C,[E+FNDESC_CONSTS]
+  mov A,[C+CODE_HDR_BASE_JIT]
+  test A,A
+  jz Linterp_dispatch
+  mov C,[C+CODE_HDR_BASE]
 1:
   mov T,C
   and T,-3
@@ -157,16 +158,17 @@ Ljit_resume_found:
   add A,C
   jmp A
 Ljit_continue_loop:
-  mov edx,[E+FNDESC_BASE+4]
+  mov D,[E+FNDESC_CONSTS]
+  mov edx,[D+CODE_HDR_BASE+4]
   test C,C
   jz Linterp_dispatch
-  mov A,[E+FNDESC_BASE_JIT]
+  mov A,[D+CODE_HDR_BASE_JIT]
   test A,A
   jz Linterp_dispatch
   add C,[E+FNDESC_CODE]
   cmp A,[C]
   jne Linterp_dispatch
-  mov edx,[E+FNDESC_BASE]
+  mov edx,[D+CODE_HDR_BASE]
   jmp 1b
 #endif
 
@@ -556,16 +558,17 @@ Ljit_publish:
   cmp B,D
   jne 3f
   mov C,[R+JIT_LOCAL]
-  mov qword ptr [P+FNDESC_BASE_JIT],0
+  mov E,[P+FNDESC_CONSTS]
+  mov qword ptr [E+CODE_HDR_BASE_JIT],0
   cmp qword ptr [B],0
   je 4f
   or C,A
   cmp qword ptr [R+JIT_FLOW],0
   je 4f
   mov D,[B]
-  mov [P+FNDESC_BASE_JIT],D
+  mov [E+CODE_HDR_BASE_JIT],D
   mov C,[P+FNDESC_DIRECT]
-  mov [P+FNDESC_BASE],C
+  mov [E+CODE_HDR_BASE],C
   and C,1
   lea D,[P+FNDESC_JIT]
 4:
@@ -589,11 +592,12 @@ Ljit_first_code:
   jbe 3f
   cmp qword ptr [P+FNDESC_JIT],0
   jne 3f
-  mov [P+FNDESC_BASE_JIT],A
-  mov [P+FNDESC_BASE],edx
+  mov E,[P+FNDESC_CONSTS]
+  mov [E+CODE_HDR_BASE_JIT],A
+  mov [E+CODE_HDR_BASE],edx
   mov C,B
   sub C,[P+FNDESC_CODE]
-  mov [P+FNDESC_BASE+4],edx
+  mov [E+CODE_HDR_BASE+4],edx
 3:
   push A
   call Ljit_start_profile

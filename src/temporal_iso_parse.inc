@@ -634,8 +634,8 @@ Liso_annotations:
   imm(B,0)
   put(b,C,0)
   minus(C,A)
-  imm(A,StrTag)
-  bits(A,C)
+  mov A,C
+  text_value A
   ld(H,SP,8)
   cmp H,0
   eq 3f

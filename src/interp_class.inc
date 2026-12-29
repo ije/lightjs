@@ -84,7 +84,8 @@ Linterp_super_read:
   untag C
   ldr B,[C,PROTO]
   mov A,R
-  member_load 1f
+  bl Lplace_load
+  ne 1f
   mov R,A
   interp_next
 1:

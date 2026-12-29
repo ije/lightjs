@@ -184,6 +184,7 @@ Lintern_name:
 #ifdef __aarch64__
   mov x11,A
   ldr A,[S,HEAP]
+  add A,A,STR_HEAD
   mov B,A
   add D,S,SCRIPT_SIZE
   mov H,0
@@ -229,10 +230,10 @@ Lintern_name:
 3:
   // Share other names only within this compilation.
   ldr T,[S,MEMBER_TABLE]
-  sub T,T,0x630000
+  sub T,T,EVAL_KEYS_OFFSET
   ldr x9,[T,-8]
   eor H,H,H,lsr 13
-  and H,H,4095
+  and H,H,1023
   add T,T,H,lsl 4
   ldp D,E,[T]
   cmp E,x9
@@ -258,7 +259,11 @@ Lintern_name:
   ret
 4:
   str B,[S,HEAP]
-  mov D,A
+  sub B,B,A
+  keep(B,x30)
+  bl Ltext_seal
+  take(B,x30)
+  ret
 5:
   sub B,B,A
   mov A,D
@@ -266,6 +271,7 @@ Lintern_name:
 #else
   entry
   ld(A,S,HEAP)
+  plus(A,STR_HEAD)
   mov B,A
   mov D,S
   plus(D,SCRIPT_SIZE)
@@ -308,6 +314,9 @@ Lintern_name:
 5:
   st(B,S,HEAP)
   minus(B,A)
+  keep(B,B)
+  invoke(Ltext_seal)
+  take(B,C)
   leave
 7:
   st(B,S,HEAP)
@@ -321,14 +330,17 @@ Lintern_name:
 // Let the blocks of eval code own text that its compilation just built, so
 // that the collector can free both. Other late code uses the linear heap.
 // Once the code needs a second block, short text shares cells.
-// In: A = raw text at the end of the linear heap
-// Out: A = owned text
+// In: A = raw text at the end of the linear heap with STR_HEAD bytes before it
+// Out: A = owned text with its counts
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Ltext_own:
   ld(B,S,EVAL_BLOCK)
-  jz(B,4f)
+  jz(B,Ltext_seal)
   entry
+  invoke(Ltext_seal)
+  minus(A,STR_HEAD)
+  ld(B,S,EVAL_BLOCK)
   cmp B,-1
   eq 3f
   ld(B,B,0)
@@ -338,6 +350,8 @@ Ltext_own:
   cmp C,EVAL_TEXT_MAX
   hi 3f
   ld(B,S,EVAL_TEXT)
+  plus(C,7)
+  mask(C,-8)
   mov D,B
   plus(D,C)
   ld(E,S,EVAL_TEXT_END)
@@ -345,7 +359,7 @@ Ltext_own:
   ls 1f
   keep(A,C)
   imm(C,EVAL_TEXT_BYTES)
-  invoke(Lallocate_cell)
+  invoke(Lallocate_text)
   ld(A,SP,0)
   // A full pool gives linear memory after the text. Leave the text there.
   cmp C,A
@@ -355,6 +369,9 @@ Ltext_own:
   plus(C,EVAL_TEXT_BYTES)
   st(C,S,EVAL_TEXT_END)
   invoke(Lgen_keep)
+  imm(B,0)
+  imm(C,EVAL_TEXT_BYTES)
+  system(memset)
   take(A,C)
   ld(B,S,EVAL_TEXT)
 1:
@@ -366,17 +383,18 @@ Ltext_own:
   mov A,B
   mov B,D
   system(memcpy)
+  plus(A,STR_HEAD)
   leave
 2:
   st(C,S,HEAP)
   take(A,C)
+  plus(A,STR_HEAD)
   leave
 3:
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
+  plus(A,STR_HEAD)
   invoke(Lgen_keep)
   leave
-4:
-  ret
 
 #ifdef __aarch64__
 // In: A = text, E = its size with the terminator, G = limit of names,
@@ -392,7 +410,10 @@ Lname_save:
   cmp E,64
   ccmp x9,G,2,LS
   hs 1f
+  add D,D,STR_HEAD
   add F,D,E
+  add F,F,7
+  and F,F,-8
   ldr G,[S,HEAP_START]
   cmp F,G
   hi 1f
@@ -406,6 +427,12 @@ Lname_save:
   add C,C,1
   cmp C,E
   lo 2b
+  keep(A,x30)
+  keep(B,D)
+  mov A,D
+  bl Ltext_seal
+  take(B,D)
+  take(A,x30)
   ret
 1:
   mov D,0
@@ -524,16 +551,80 @@ Lkey_slot:
   add H,H,1
   subs x9,x9,1
   ne 1b
-  // Only the mask of KEY_MORE has this bit.
-  tbnz x16,15,5f
-  mov x16,KEY_MORE_SLOTS-1
-  mov H,x17
+  // Go on in the larger table, or make it larger.
+  add x9,S,KEY_CACHE
+  cmp T,x9
+  ldr x16,[S,KEY_COUNT]
+  ne 5f
+  cbnz x16,6f
+  mov x16,KEY_MORE_FIRST
+  str x16,[S,KEY_COUNT]
+6:
   mov T,S
   plus_far T,KEY_MORE
+  add T,T,x16,lsl 3
+  sub x16,x16,1
+  // Similar names have hashes in a row, which would fill 16 slots early.
+  mov x9,KEY_MIX
+  mul H,x17,x9
+  lsr H,H,5
   b 0b
 5:
+  cmp x16,KEY_MORE_SLOTS/2
+  lo 7f
   mov D,0
   mov x10,0
+  ret
+7:
+  stp A,B,[SP,-32]!
+  stp x17,x30,[SP,16]
+  mov A,S
+  plus_far A,KEY_MORE
+  lsl B,x16,4
+  add B,B,A
+  mov x17,KEY_MIX
+8:
+  // Move the keys from the slots at x9 to B.
+  add T,A,x16,lsl 4
+  ldr x9,[S,KEY_COUNT]
+  add x9,A,x9,lsl 3
+  lsl x16,x16,1
+  sub F,x16,1
+9:
+  ldr D,[x9],8
+  cbz D,13f
+  mov C,D
+  mov H,0
+10:
+  ldrb we,[C],1
+  cbz E,11f
+  add H,H,H,lsl 5
+  add H,H,E
+  b 10b
+11:
+  eor H,H,H,lsr 13
+  mul H,H,x17
+  lsr H,H,5
+  mov x10,16
+12:
+  and H,H,F
+  ldr G,[T,H,lsl 3]
+  cbz G,14f
+  add H,H,1
+  subs x10,x10,1
+  ne 12b
+  cmp x16,KEY_MORE_SLOTS/2
+  lo 8b
+  b 13f
+14:
+  str D,[T,H,lsl 3]
+13:
+  cmp x9,B
+  lo 9b
+  str x16,[S,KEY_COUNT]
+  ldp x17,x30,[SP,16]
+  ldp A,B,[SP],32
+  b 6b
 #else
   inc H
   dec T

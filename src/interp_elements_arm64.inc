@@ -1,44 +1,4 @@
-// In-bounds read from a rope. Lstring_data sets EQ for one-byte data.
-Linterp_rope_char:
-  stp x17,x30,[sp,-16]!
-  // Read through a view without flattening or spilling the whole frame.
-  and x30,x16,0x7fffffffffff
-  ldr x30,[x30]
-  cmp x30,0
-  b.LE 3f
-  and x16,x16,0x7fffffffffff
-  ldr x17,[x16,8]
-  tbnz x17,63,4f
-  ldr x17,[x16,16]
-  eor x17,x17,x17,lsr 32
-  tst x17,0xffffffff
-  b.NE 5f
-  ldr w17,[x16,8]
-  add x16,x30,x17
-  ldp x17,x30,[sp],16
-  ldrb w16,[x16,x17]
-  b 2f
-4:
-  view_units x30,x17
-  mov x16,x30
-  ldp x17,x30,[sp],16
-  b 1f
-5:
-  orr x16,x16,0x800000000000
-3:
-  mov x17,3
-  bl Lopt_stub_spill
-  ldp x17,x30,[sp],16
-  b.NE 1f
-  ldrb w16,[x16,x17]
-  b 2f
-1:
-  ldrh w16,[x16,x17,lsl 1]
-2:
-  cmn xzr,xzr
-  ret
-
-// x16 = raw array, allocation size or string header.
+// x16 = raw array, allocation size or tagged rope.
 // Spill the live registers of both JIT tiers, including the tag registers.
 
 #include "opt_stubs_arm64.inc"
@@ -90,10 +50,13 @@ Linterp_get_keyed:
   bl Linterp_typed_form
   // Not a plain element read: machine code gets the generic cold path.
   ldurh w14,[PC,-4]
+  cmp w14,OP_GetText
+  b.EQ 3f
   cmp w14,OP_GetKeyed
   b.NE 1f
   sub x15,PC,4
   bl Linterp_nospec_mark
+3:
   // The fast read uses the register of the accumulator.
   mov x0,ACC
   fmov d0,x0
@@ -109,10 +72,40 @@ Linterp_get_keyed:
 1:
   mov x0,ACC
 2:
-  mov x2,At
-  bl Lbinary
+  bl Lkeyed_get
   mov ACC,x0
   interp_next
+
+// Read a keyed property. An own field that a site has seen needs no frame.
+// In: A = key, B = receiver
+// Out: A = value
+// Clobbers: B, C, D, E, F, G, H, T, x9-x17, the FP registers. Preserves: P, K, J, S, R
+Lkeyed_get:
+  mov x2,At
+  mov x9,StrTag
+  eor x9,x0,x9
+  lsr x10,x9,47
+  cbnz x10,Lbinary
+  eor x10,x1,OBJECT_TAG
+  sub x11,x10,S
+  cmp x11,SCRIPT_SIZE
+  b.HS Lbinary
+  ldr x12,[S,MEMBER_TABLE]
+  cbz x12,Lbinary
+  ldr x12,[x10,OBJ_KIND]
+  field_row x11,x9,x12,x13
+  ldp x13,x14,[x11,FIELD_KEY]
+  cmp x13,x9
+  ccmp x14,x12,0,EQ
+  b.NE Lbinary
+  ldr x11,[x11,FIELD_AT]
+  cbz x11,Lbinary
+  tbnz x11,0,1f
+  ldr x10,[x10,OBJ_HEADER]
+1:
+  and x11,x11,-8
+  ldr x0,[x10,x11]
+  ret
 // Array elements for optimized code. A miss has no effect.
 .macro dense_index receiver,key,miss,other
   fmov d31,\key
@@ -233,9 +226,14 @@ Linterp_dense_hit:
   cmp x0,x0
   ret
 1:
-  local_object x13,Linterp_dense_miss
   mov x15,x30
+  local_object x13,2f
   bl Linterp_view_at
+  b 3f
+2:
+  mov x16,x13
+  bl Linterp_text_at
+3:
   mov x23,x16
   mov x30,x15
   b.LO Linterp_dense_hit
@@ -266,42 +264,27 @@ Linterp_text_get:
 4:
   eor x23,x15,x17,lsr 3
   eor x23,x23,x23,lsr 12
-  and x23,x23,4095
   stp x0,x1,[sp,-16]!
+  ldr x0,[S,CACHE_MASK]
+  and x23,x23,x0
   ldr x0,[S,MEMBER_TABLE]
   add x23,x0,x23,lsl 5
   sub x23,x23,SHAPE_CACHE_OFFSET
   ldp x0,x1,[x23]
-  eor x1,x1,x17
-  tst x1,0xffffffffffff
-  ccmp x0,x15,0,EQ
-  ldp x0,x1,[x23,16]
-  ldr x23,[S,MEMBER_EPOCH]
-  ccmp x1,x23,0,EQ
-  mov x23,x0
+  cmp x0,x15
+  ccmp x1,x17,0,EQ
   ldp x0,x1,[sp],16
   b.NE 5f
-  cbz x23,8f
-  tst x17,1<<OUTLINE_KIND_BIT
-  and x15,x17,0xffffffffffff
-  b.EQ 6f
-  ldr x16,[x16,32]
-  sub x16,x16,32
-6:
-  ldr x17,[x15]
-  cmp x17,MAX_SHAPE_FIELDS*8
-  b.LS 7f
-  ldr x15,[x15,8]
+  ldr x23,[x23,FIELD_AT]
 7:
-  sub x23,x23,x15
-  add x16,x16,24
+  cbz x23,8f
+  tbnz x23,0,6f
+  ldr x16,[x16,OBJ_HEADER]
+6:
+  and x23,x23,-8
   ldr x23,[x16,x23]
   b Linterp_dense_hit
 5:
-  // The cache has only names of compiled code.
-  sub x23,x15,S
-  cmp x23,COMPACT_SIZE
-  b.LO 3f
   ldr x23,[S,HEAP_START]
   cmp x15,x23
   b.HS 3f
@@ -316,6 +299,7 @@ Linterp_text_get:
   mov B,x15
   mov D,x17
   bl Lshape_find
+  mov x23,x4
   ldr x16,[sp,112]
   ldp x14,x15,[sp,96]
   ldp x12,x13,[sp,80]
@@ -325,7 +309,7 @@ Linterp_text_get:
   ldp x2,x3,[sp,16]
   ldp x0,x1,[sp],128
   ldr x17,[x16,OBJ_KIND]
-  b 4b
+  b 7b
 8:
   // The name is absent or inherited, or has attributes.
   tbnz x17,ATTR_KIND_BIT,3f
@@ -339,15 +323,17 @@ Linterp_text_get:
   stp x13,x14,[sp,112]
   mov x0,x13
   mov x1,x15
-  bl Linterp_inherited
-  b.EQ 9f
+  bl Lproperty_place
+  b.NE 81f
+  mov x0,JS_TAG
+  cbz x16,9f
+  tbnz x16,0,81f
+  and x16,x16,-8
+  ldr x0,[x16]
+  b 9f
+81:
   ldp B,A,[sp,112]
   bl Ltext_get
-  b.NE 9f
-  ldp x1,x2,[sp,112]
-  and x2,x2,0xffffffffffff
-  bl Linterp_inherit_fill
-  cmp x0,x0
 9:
   mov x23,x0
   ldp x2,x3,[sp,16]
@@ -410,9 +396,6 @@ Linterp_static_set:
   ccmp x17,WRITABLE,0,LO
   b.NE 1f
   str x14,[x16,PROP_VALUE]
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
 1:
   ret
 // Store a number to an integer element of a typed array.
@@ -487,9 +470,6 @@ Linterp_dense_set:
 1:
   str x14,[x16,x17,lsl 3]
 2:
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
   b Linterp_dense_hit
 3:
   // Append into spare capacity.
@@ -632,8 +612,9 @@ Linterp_set_keyed:
   b.NE 1f
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
-  ldr x9,[x9,FNDESC_STRICT]
-  cbnz x9,Linterp_keyed_failed
+  ldr x9,[x9,FLAGS]
+  tst x9,STRICT_FN
+  b.NE Linterp_keyed_failed
 1:
   interp_next
 // Memory for feedback of a function. The machine code of the function holds
@@ -720,7 +701,8 @@ Linterp_nospec_mark:
   ldr x9,[x9,CODE_HDR_DESC]
 // The same for an instruction of the function with descriptor x9.
 Linterp_nospec_function:
-  ldr x10,[x9,FNDESC_NOSPEC]
+  ldr x10,[x9,FNDESC_CONSTS]
+  ldr x10,[x10,CODE_HDR_NOSPEC]
   cbnz x10,1f
   ldr x11,[x9,FNDESC_CODE]
   ldr x12,[x9,FNDESC_CODE_END]
@@ -730,7 +712,8 @@ Linterp_nospec_function:
   and x12,x12,-8
   lsl x12,x12,1
   interp_pool x10,x12,x13,x14,2f
-  str x10,[x9,FNDESC_NOSPEC]
+  ldr x11,[x9,FNDESC_CONSTS]
+  str x10,[x11,CODE_HDR_NOSPEC]
 1:
   ldr x11,[x9,FNDESC_CODE]
   sub x11,x15,x11

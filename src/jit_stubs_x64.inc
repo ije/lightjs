@@ -202,94 +202,16 @@ Ljit_get_field:
   interp_field 2f,1,1f
   ret
 2:
-  mov F,[K+FRAME_CONSTS]
-  cmp qword ptr [C+OBJ_KIND],0
-  je Ljit_get_dictionary
-  call Lfield_other
-  jne Ljit_step
   mov D,ObjTag
   or C,D
-  interp_field Ljit_step,1,Ljit_step
+  mov F,[K+FRAME_CONSTS]
+  call Lfield_other
+  jne Ljit_step
+  mov R,A
   ret
 1:
   xor C,D
   interp_other_field Ljit_step
-  ret
-
-// Find the entry of Lscan_prototype for key B and raw object C.
-// In: E = MEMBER_TABLE. Out: F = valid entry. Clobbers: D, G, flags
-.macro scan_entry miss
-  mov F,C
-  shr F,3
-  xor F,B
-  mov G,F
-  shr G,12
-  xor F,G
-  and F,4095
-  shl F,6
-  lea F,[E+F-0x80000]
-  cmp B,[F]
-  jne \miss
-  cmp C,[F+8]
-  jne \miss
-  mov D,[C]
-  cmp D,[F+16]
-  jne \miss
-  mov D,[S+MEMBER_EPOCH]
-  cmp D,[F+24]
-  jne \miss
-.endm
-
-// A site that had learned one dictionary meets another. Look the property up
-// in the cache of Lscan_prototype, which all sites share. The site learns an
-// object only after some accesses, or it would learn one each time.
-// In: B = operands of the site, C = raw object with kind 0, F = constants
-// Out: ZF = 1 and D = own property, or ZF = 0 to run the bytecode
-// Clobbers: A, B, E, F, G, H, T. Preserves: C, P, K, J, S, R
-#define FIELD_HITS  16      // hits before a site takes over an entry
-#define DICTIONARY_HITS 40  // word of a cache entry behind those of scan_cached
-Ldictionary_other:
-  mov A,[B+8]
-  or A,[B+24]
-  jnz 9f
-  cmp dword ptr [B+4],eax
-  jne 9f
-  cmp A,[B+32]
-  je 8f
-  mov E,[S+MEMBER_TABLE]
-  test E,E
-  jz 8f
-  movzx eax,word ptr [B+2]
-  mov B,[F+A*8]
-  untag_key B
-  scan_entry 1f
-  inc dword ptr [F+DICTIONARY_HITS]
-  test byte ptr [F+DICTIONARY_HITS],FIELD_HITS-1
-  jz 8f
-  mov D,[F+32]
-  test D,D
-  jz 8f
-  cmp D,D
-9:
-  ret
-1:
-  call Lscan_prototype
-  test D,D
-  jz 8f
-  cmp D,D
-  ret
-8:
-  test SP,SP
-  ret
-Ljit_get_dictionary:
-  call Ldictionary_other
-  jne Ljit_step
-  interp_data Ljit_step
-  ret
-Ljit_set_dictionary:
-  call Ldictionary_other
-  jne Ljit_step
-  interp_write Ljit_step
   ret
 
 Ljit_set_field:
@@ -310,102 +232,94 @@ Ljit_set_field:
   sub T,S
   cmp T,SCRIPT_SIZE
   jae Ljit_step
-  mov F,[K+FRAME_CONSTS]
-  cmp qword ptr [C+OBJ_KIND],0
-  je Ljit_set_dictionary
-  call Lfield_other
+  share_step Ljit_step
+  mov D,[C+OBJ_KIND]
+  test D,D
+  jz Ljit_set_dictionary
+  // A frozen field cannot change.
+  test byte ptr [C+NONEXT],1
+  jnz Ljit_step
+  mov T,D
+  shr T,48
+  fold_attributes T
+  cmp T,SHAPE_KIND
   jne 3f
-  mov eax,[B+4]
-  test eax,eax
-  jle 4f
-  interp_inline_key 4f
-  mov [C+A],R
+  mov F,[K+FRAME_CONSTS]
+  movzx eax,word ptr [B+2]
+  mov B,[F+A*8]
+  untag_key B
+  call Lshape_find
+  test E,E
+  jz 3f
+  and E,-8
+  mov [C+E],R
   ret
-4:
-  lea B,[J+2]
 3:
   call Ladd_other
   jne Ljit_step
-  movsx T,word ptr [J+2]
-  mov C,[K+T*8]
-  interp_add Ljit_step
+  ret
+// Change plain data that an object has in its list.
+// In: B = operands of the site, C = raw object with kind 0, R = value
+Ljit_set_dictionary:
+  // A field definition also sets the attributes.
+  cmp dword ptr [B+IC_SET-8],FIELD_STORE
+  je Ljit_step
+  movzx eax,word ptr [B+2]
+  mov F,[K+FRAME_CONSTS]
+  mov B,[F+A*8]
+  untag_key B
+  mov D,ObjTag
+  or C,D
+  call Lplace_own
+  test D,D
+  jle Ljit_step
+  test cl,PLACE_ACCESSOR+PLACE_FIXED
+  jnz Ljit_step
+  and D,-8
+  mov [D],R
   ret
 
-// The same for stores that add a property to objects of several prototypes.
-// Entries hold IC_ADD_* fields behind the key, MEMBER_EPOCH and the hits.
-// In: B = operands of the site, C = raw object
-// Out: ZF = 1 and B = operands to use, or ZF = 0
-// Clobbers: A, D-H, T. Preserves: C, P, K, J, S, R
-#define ADD_KEY     0
-#define ADD_EPOCH   8
-#define ADD_HITS    16
-#define ADD_OFFSET  (INHERIT_OFFSET-0x40000)
-.macro add_entry dst,kind,proto
-  mov \dst,\kind
-  shr \dst,3
-  xor \dst,F
-  mov T,\proto
-  shr T,4
-  xor \dst,T
-  mov T,\dst
-  shr T,12
-  xor \dst,T
-  and \dst,4095
-  shl \dst,6
-  lea \dst,[G+\dst-ADD_OFFSET]
-.endm
+// Add a property to a layout that any site has seen with this key.
+// In: J = opcode of the store, C = raw object, R = value
+// Out: ZF = 1 if the property was added
+// Clobbers: A, B, D-H, T. Preserves: C, P, K, J, S, R
 Ladd_other:
-  mov G,[S+MEMBER_TABLE]
-  test G,G
-  jz 9f
-  movzx eax,word ptr [B+2]
+  cmp qword ptr [S+MEMBER_TABLE],0
+  je 9f
+  movzx eax,word ptr [J+4]
   mov F,[K+FRAME_CONSTS]
   mov F,[F+A*8]
   untag F
-  cmp F,[S+HEAP_START]
-  jae 9f
-  mov H,[S+MEMBER_EPOCH]
-  add_entry E,[C+OBJ_KIND],[C+PROTO]
+  mov D,[C+PROTO]
+  mov A,[C+OBJ_KIND]
+  add_row E,A,D
   cmp F,[E+ADD_KEY]
-  jne 1f
-  cmp H,[E+ADD_EPOCH]
-  jne 1f
-  inc dword ptr [E+ADD_HITS]
-  test byte ptr [E+ADD_HITS],FIELD_HITS-1
-  jz 2f
-  mov B,E
-  cmp E,E
-  ret
-1:
-  mov A,[B+IC_ADD_FROM]
-  test A,A
-  jz 9f
-  cmp [B+IC_ADD_EPOCH],r11d
   jne 9f
-  add_entry E,A,[B+IC_ADD_PROTO]
-  mov [E+ADD_KEY],F
-  mov [E+ADD_EPOCH],H
-  mov D,B
-  call 3f
+  cmp A,[E+ADD_FROM]
+  jne 9f
+  cmp D,[E+ADD_PROTO]
+  jne 9f
+  // A private record does not affect other properties.
+  mov A,[C+NONEXT]
+  and A,7
+  or A,[C+OBJ_HEAD]
+  jnz 9f
+  mov B,F
+  push E
+  call Lchain_place
+  pop E
+  jne 9f
+  test cl,PLACE_ACCESSOR+PLACE_FIXED
+  jnz 9f
+  mov D,[E+ADD_TO]
+  mov [C+OBJ_KIND],D
+  untag D
+  mov D,[D]
+  mov [C+D+OBJ_HEADER-8],R
+  cmp A,A
+  ret
 9:
   test SP,SP
-  ret
-2:
-  // The site takes over the entry, and the table keeps what it had.
-  push E
-  call 1b
-  pop D
-  mov E,B
-  call 3f
-  cmp E,E
-  ret
-3:
-  movdqu xmm0,[D+IC_ADD_FROM]
-  movdqu xmm1,[D+IC_ADD_PROTO]
-  mov A,[D+IC_ADD_EPOCH]
-  movdqu [E+IC_ADD_FROM],xmm0
-  movdqu [E+IC_ADD_PROTO],xmm1
-  mov [E+IC_ADD_EPOCH],A
   ret
 
 // Run the InstanceOf at J. The site keeps a constructor without its own
@@ -482,121 +396,57 @@ Ljit_instance:
   mov [J+INSTANCE_PROTO],G
   jmp Ljit_step
 
-// A site caches one layout. Find what any site learned for this key and the
-// layout of the receiver. If nothing did, share what this site is about to
-// forget. Entries hold the operands of GetNamed, the key and MEMBER_EPOCH.
-// A site takes over an entry after some hits.
-// In: B = operands of the site, C = raw object, F = constants of its function
-// Out: ZF = 1 and B = operands to use, or ZF = 0
-// Clobbers: A, D, E, F, G, H, T. Preserves: C, P, K, J, S, R
-#define FIELD_KEY    48
-#define FIELD_EPOCH  56
-.macro field_entry dst,kind
-  mov \dst,\kind
-  shr \dst,3
-  xor \dst,F
-  mov T,\dst
-  shr T,12
-  xor \dst,T
-  and \dst,4095
-  shl \dst,6
-  lea \dst,[G+\dst-INHERIT_OFFSET]
-.endm
+// A site caches one layout. Read what the others need from the shared cache.
+// In: B = operands of the site, C = receiver, F = constants of its function
+// Out: ZF = 1 and A = value, or ZF = 0
+// Clobbers: B, D-H, T. Preserves: C, P, K, J, S, R. A on a miss is lost
 Lfield_other:
-  // Loads also learn frozen layouts.
-  cmp word ptr [B-2],OP_GetNamed
-  je 1f
-  test byte ptr [C+NONEXT],1
-  jnz 9f
-1:
-  mov G,[S+MEMBER_TABLE]
-  test G,G
-  jz 9f
+  share_step 9f
   movzx eax,word ptr [B+2]
   mov F,[F+A*8]
   untag_key F
-  mov H,[S+MEMBER_EPOCH]
-  mov A,[C+OBJ_KIND]
-  field_entry E,A
-  cmp F,[E+FIELD_KEY]
-  jne 1f
-  cmp H,[E+FIELD_EPOCH]
-  jne 1f
-  cmp A,[E+8]
-  jne 1f
-  inc dword ptr [E]
-  test byte ptr [E],FIELD_HITS-1
-  jnz 2f
-  // Stores cannot use what a prototype has.
-  cmp dword ptr [E+4],0
+  // A name that is an index can be in the slots of an object.
+  test F,F
+  js 5f
+  movzx eax,byte ptr [F]
+  sub al,'0'
+  cmp al,9
+  jbe 9f
+5:
+  cmp dword ptr [B+4],0
+  mov B,F
   jg 3f
-  cmp word ptr [B-2],OP_GetNamed
-  je 3f
+  call Lmethod_place
+  jne 1f
+4:
+  mov A,Tag
+  test D,D
+  jz 2f
+  test cl,PLACE_ACCESSOR
+  jnz 1f
+  and D,-8
+  mov A,[D]
 2:
-  mov B,E
-  cmp E,E
+  cmp A,A
+1:
   ret
 3:
-  // The site may never see its own layout again.
-  push E
-  call 1f
-  pop E
-  mov eax,[E+4]
-  mov [B+4],eax
-  movdqu xmm0,[E+8]
-  movdqu [B+8],xmm0
-  test eax,eax
-  jg 4f
-  movdqu xmm0,[E+24]
-  movdqu [B+24],xmm0
-  mov A,[E+40]
-  mov [B+40],A
-4:
-  cmp A,A
+  call Lproperty_place
+  je 4b
   ret
-1:
-  mov A,[B+8]
-  test A,A
-  jz 9f
-  cmp F,[S+HEAP_START]
-  jae 9f
-  field_entry E,A
-  cmp dword ptr [B+4],0
-  jg 11f
-  cmp word ptr [B-2],OP_GetNamed
-  jne 9f
-  jmp 2f
-11:
-  // A store must not share a field that only loads can use.
-  if_attributes A,D,12f
-  jmp 2f
-12:
-  untag A
-  mov ecx,[B+4]
-  mov A,[A+D+8-OBJ_HEADER]
-  cmp byte ptr [A],ATTR_NAME
-  je 9f
-2:
-  movdqu xmm0,[B]
-  movdqu xmm1,[B+16]
-  movdqu xmm2,[B+32]
-  movdqu [E],xmm0
-  movdqu [E+16],xmm1
-  movdqu [E+32],xmm2
-  mov [E+FIELD_KEY],F
-  mov [E+FIELD_EPOCH],H
 9:
   test SP,SP
   ret
 
-// The length of a string for GetArrayLength. Out: R = result.
+// The length of a string or an array with a list for GetArrayLength. Out: R = result.
 Ljit_text_length:
   movsx T,word ptr [J+2]
   mov A,[K+T*8]
   mov T,A
   shr T,48
-  cmp edi,(StrTag>>48)&65535
-  jne 1f
+  sub edi,(StrTag>>48)&65535
+  cmp edi,(ArrTag-StrTag)>>48
+  ja 1f
   call Linterp_text_length
   mov R,A
   ret
@@ -612,15 +462,39 @@ Ljit_text_length:
 Ljit_get_element:
   movsx T,word ptr [J+2]
   mov B,[K+T*8]
+  // Try the slots before the text of a string.
   indexed_slot B,R,1f,1f,1f
   mov R,[A]
   ret
 1:
-  call Linterp_argument_value
-  je 1f
-  call Lread_name
-  jne Ljit_step
+  mov C,B
+  mov D,R
+  call Ltext_char
+  jnc 1f
+  mov R,A
+  ret
 1:
+  call Linterp_argument_value
+  jne 2f
+  ret
+2:
+  call Lread_name
+  jne 2f
+  ret
+2:
+  mov T,R
+  shr T,48
+  cmp T,(StrTag>>48)&65535
+  jne Ljit_step
+  push R
+  lea T,[J+2]
+  mov [S+INTERP_PC],T
+  movsx T,word ptr [J+2]
+  mov B,[K+T*8]
+  mov A,R
+  call Lkeyed_get
+  mov R,A
+  add SP,8
   ret
 
 // Read a field whose name is that of the layout, without a call of the runtime.

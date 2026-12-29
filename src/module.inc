@@ -300,17 +300,17 @@ Lresolution_failed:
   imm(A,-6)
   jump Lexit
 
-Lfrom_word: .asciz "from"
-Las_word: .asciz "as"
-Lmeta_word: .asciz "meta"
-Lsource_word: .asciz "source"
-Ldefer_word: .asciz "defer"
-Ldefault_name: .asciz "default"
-Lwith_word: .asciz "with"
-Limport_type_word: .asciz "type"
-Limport_text_word: .asciz "text"
-Limport_json_word: .asciz "json"
-Limport_bytes_word: .asciz "bytes"
+  js_text Lfrom_word,"from"
+  js_text Las_word,"as"
+  js_text Lmeta_word,"meta"
+  js_text Lsource_word,"source"
+  js_text Ldefer_word,"defer"
+  js_text Ldefault_name,"default"
+  js_text Lwith_word,"with"
+  js_text Limport_type_word,"type"
+  js_text Limport_text_word,"text"
+  js_text Limport_json_word,"json"
+  js_text Limport_bytes_word,"bytes"
 .p2align 2
 
 Lmodule_type:

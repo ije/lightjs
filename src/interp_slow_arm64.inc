@@ -50,9 +50,21 @@ Linterp_call_bound:
   bl Linterp_bind_frame
   b Linterp_call_target
 
+// Compile a function for its first call from the interpreter.
+// In: x10 = argc, x11 = callee frame, x12 = callee, x14 = descriptor
+Linterp_call_lazy:
+  interp_save
+  stp x10,x11,[sp,-32]!
+  str x12,[sp,16]
+  mov E,x14
+  bl Lcompile_lazy
+  ldr x12,[sp,16]
+  ldp x10,x11,[sp],32
+  b Linterp_call_target
+
 // In: x10 = argc, x11 = callee frame, x13 = closure, x14 = descriptor
 Linterp_call_wasm:
-  ldr x15,[x14,ENTRY_PC]
+  if_lazy x14,x15,x16,Linterp_call_lazy
   adr x16,Lwasm_call
   cmp x15,x16
   b.NE Linterp_call_generic
@@ -431,7 +443,7 @@ Linterp_jit_typeof:
   bl Linterp_jit_type
   ldr x30,[sp],16
   mov x16,StrTag
-  orr x17,x16,x17,lsl TYPE_NAME_SHIFT
+  orr x17,x16,x17,lsl TEXT_ROW_SHIFT
   adr x16,Ltype_names
   add x16,x16,x17
   ret

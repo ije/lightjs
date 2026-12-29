@@ -2,10 +2,8 @@
 
 Lfunction_source:
   ld(B,S,SOURCE)
-#ifdef __aarch64__
-  ldr D,[S,HEAP_START]
-  cbnz D,3f
-#endif
+  ld(D,S,HEAP_START)
+  jnz(D,3f)
   mov D,S
   plus(D,STRINGS)
   cmp C,D
@@ -15,17 +13,7 @@ Lfunction_source:
   cmp C,D
   hs 2f
 3:
-  // The body of a lazy function comes from a copy of its source.
-  ld(D,S,EVAL_SITE)
-  jz(D,4f)
-  ld(E,D,-16)
-  cmp E,-5
-  ne 4f
-  ld(D,D,-40)
-  minus(D,B)
-  plus(C,D)
-4:
-  // Eval source is already owned by the script.
+  // Modules and later code stay in place.
   imm(D,StrTag)
   bits(C,D)
   jump 1f
@@ -36,11 +24,11 @@ Lfunction_source:
   st(B,S,SOURCE_COPY)
   ret
 
-Lempty: .asciz ""
-Larguments_name: .asciz "arguments"
-Lcallee_name: .asciz "callee"
+  js_text Lempty,""
+  js_text Larguments_name,"arguments"
+  js_text Lcallee_name,"callee"
 Largument_keys: .asciz "0","1","2","3","4","5","6","7","8","9"
-Lname_key: .asciz "name"
+  js_text Lname_key,"name"
 .p2align 2
 
 // A new closure lists only this entry. It matches no key and stands for the
@@ -54,7 +42,7 @@ Lclosure_lazy: .quad 0,Tag|CellBase|(SymbolCell+PrivateBase),Tag,0,FIRST_OWN
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lclosure:
-  imm(B,48)
+  imm(B,40)
   ld(E,A,FLAGS)
   mov F,E
   mask(E,IS_CLASS)
@@ -64,7 +52,7 @@ Lclosure:
   jump 2f
 1:
   jz(F,2f)
-  imm(B,56)
+  imm(B,48)
 2:
   entry
   invoke(Lreserve)
@@ -103,8 +91,6 @@ Lclosure:
   st(C,B,PROTO)
   st(A,B,8)
   st(K,B,32)
-  ld(C,A,FAST_ONE)
-  st(C,B,40)
   ld(C,A,FLAGS)
   imm(A,FnTag)
   bits(A,B)
@@ -151,8 +137,13 @@ Lclosure_fill:
   ld(C,A,BOUND_NAME)
   jump 2f
 1:
-  imm(F,StrTag)
-  bits(C,F)
+  entry
+  key_value C
+#ifdef __aarch64__
+  take(R,x30)
+#else
+  pop R
+#endif
   formal_length D,A
 #ifdef __aarch64__
   ucvtf d0,D
@@ -242,9 +233,9 @@ Lclosure_expand:
   take(A,B)
   leave
 
-Lsymbol_iterator_name: .asciz "Symbol.iterator"
-Lsymbol_primitive_name: .asciz "Symbol.toPrimitive"
-Lsymbol_tag_name: .asciz "Symbol.toStringTag"
+  js_text Lsymbol_iterator_name,"Symbol.iterator"
+  js_text Lsymbol_primitive_name,"Symbol.toPrimitive"
+  js_text Lsymbol_tag_name,"Symbol.toStringTag"
 .p2align 2
 
 // Computed keys may change on every evaluation. Name the fresh closure,

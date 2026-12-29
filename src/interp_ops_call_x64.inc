@@ -112,6 +112,19 @@ Linterp_call_frame:
   cmp C,OP_New
   je 1f
   mov H,[G+FRAME_THIS]
+  mov T,FnTag
+  cmp B,T
+  jae 1f
+  cmp C,OP_Call
+  jne 1f
+  // A built-in function can read its arguments in place.
+  mov C,B
+  call Lnative_try
+  jnc Linterp_result
+  mov B,C
+  mov C,OP_Call
+  mov F,-8
+  mov H,[G+FRAME_THIS]
 1:
   keep(B,H)
   sub G,8

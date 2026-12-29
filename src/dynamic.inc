@@ -185,12 +185,12 @@ Lsource_part:
   jump Lsource_part
 1:
   ret
-Lfunction_prefix: .asciz "function anonymous("
-Lgenerator_fn_prefix: .asciz "function* anonymous("
-Lasync_fn_prefix: .asciz "async function anonymous("
-Lasync_gen_fn_prefix: .asciz "async function* anonymous("
-Lfunction_middle: .asciz "\n) {\n"
-Lfunction_end: .asciz "\n}"
+  js_text Lfunction_prefix,"function anonymous("
+  js_text Lgenerator_fn_prefix,"function* anonymous("
+  js_text Lasync_fn_prefix,"async function anonymous("
+  js_text Lasync_gen_fn_prefix,"async function* anonymous("
+  js_text Lfunction_middle,"\n) {\n"
+  js_text Lfunction_end,"\n}"
 .p2align 2
 
 Ldynamic_eval:

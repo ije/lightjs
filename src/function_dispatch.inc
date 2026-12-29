@@ -26,30 +26,6 @@
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Ldispatch:
-#ifdef __aarch64__
-  cmp A,1
-  ne 2f
-  ldr C,[B,16]
-  sub E,C,JS_TAG
-  sub E,E,NativeRef+Abs
-  cmp E,Exp-Abs
-  hi 2f
-  add D,B,16
-  ldr A,[B]
-Linvoke_math:
-  cmp A,JS_TAG
-  hs 1f
-  sub C,C,JS_TAG
-  sub C,C,NativeRef
-  keep(D,x30)
-  bl Lmath_number
-  take(D,x30)
-  ret
-1:
-  sub B,D,16
-  mov A,1
-2:
-#endif
   imm(H,IS_CLASS)
   jump Ldispatch_entry
 // In: same as Ldispatch, but class constructors are allowed
@@ -140,13 +116,6 @@ Ldispatch_super:
   mov x9,E
   bl Linterp_invoke
   b Lderived_result
-// Return cached plain data of B in A, or 0 in B.
-Lmember_read:
-  member_load 1f
-  ret
-1:
-  mov B,0
-  ret
 #else
   // Ordinary local calls need only a stack environment. Preserve the
   // general path for boxing, lazy functions and rest parameters.
@@ -227,6 +196,7 @@ Ldispatch_wasm:
   addr(F,Lproxy_marker)
   cmp E,F
   eq Lproxy_function
+  if_lazy E,F,G,Ldispatch_lazy
   jnz(H,1f)
   mov T,B
   ld(B,D,8)
@@ -338,9 +308,6 @@ Ldispatch_wasm:
   // The interpreter reads parameters from the incoming argument pairs.
   // They would overwrite context slots here.
   addr(H,Linterp_enter)
-  cmp [E+ENTRY_PC],H
-  je 7f
-  addr(H,Lcompile_lazy_entry)
   cmp [E+ENTRY_PC],H
   je 7f
 #endif
@@ -595,7 +562,6 @@ Larguments_expand:
   mov A,H
   invoke(Llength_number_value)
   invoke(Lto_text)
-  invoke(Lpool_string)
   mov B,A
   take(H,C)
   take(F,G)
@@ -663,6 +629,9 @@ Ldispatch_done:
   mov SP,R
   take(K,D)
   leave
+Ldispatch_lazy:
+  invoke(Lcompile_lazy)
+  jump Ldispatch_target
 Ldispatch_derived:
   ld(T,E,ENTRY_PC)
   jump Lderived_body

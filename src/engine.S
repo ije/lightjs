@@ -14,6 +14,7 @@
 .p2align 4
 wasm_entry js_engine_start
 #include "js_macros.inc"
+Lengine_start:
 #include "runtime_callable.inc"
 #include "scope.inc"
 #include "js_compile.inc"
@@ -35,9 +36,9 @@ wasm_entry js_engine_start
 #include "dynamic.inc"
 #include "calendar.inc"
 #include "scanner.inc"
+#include "text.inc"
 #include "string_append.inc"
 #include "string_join.inc"
-#include "string_grow.inc"
 #include "class.inc"
 #include "fuse.inc"
 #include "private.inc"
@@ -49,7 +50,6 @@ wasm_entry js_engine_start
 #include "exception.inc"
 #include "module.inc"
 #include "iteration.inc"
-#include "iteration_methods.inc"
 #include "destructuring.inc"
 #include "object.inc"
 #include "object_facts.inc"
@@ -118,6 +118,8 @@ Lintl_file_end:
 #ifdef __aarch64__
 image_end engine
 #endif
+
+Lengine_end:
 
 #ifdef __ELF__
 .section .note.GNU-stack,"",%progbits

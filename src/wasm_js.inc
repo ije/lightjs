@@ -2,16 +2,16 @@
 #include "wasm_opcodes.inc"
 #include "wasm_map.inc"
 
-Lwasm_key: .asciz "WebAssembly"
-Lwasm_js_tag: .asciz "JSTag"
-Lwasm_module_key: .asciz "module"
-Lwasm_instance_key: .asciz "instance"
-Lwasm_exports_key: .asciz "exports"
-Lwasm_module_tag: .asciz "WebAssembly.Module"
-Lwasm_instance_tag: .asciz "WebAssembly.Instance"
-Lwasm_compile_name: .asciz "CompileError"
-Lwasm_link_name: .asciz "LinkError"
-Lwasm_runtime_name: .asciz "RuntimeError"
+  js_text Lwasm_key,"WebAssembly"
+  js_text Lwasm_js_tag,"JSTag"
+  js_text Lwasm_module_key,"module"
+  js_text Lwasm_instance_key,"instance"
+  js_text Lwasm_exports_key,"exports"
+  js_text Lwasm_module_tag,"WebAssembly.Module"
+  js_text Lwasm_instance_tag,"WebAssembly.Instance"
+  js_text Lwasm_compile_name,"CompileError"
+  js_text Lwasm_link_name,"LinkError"
+  js_text Lwasm_runtime_name,"RuntimeError"
 .p2align 2
 
 // Operations are enumerable, interface objects are not.
@@ -165,8 +165,8 @@ Lwasm_proto:
 1:
   literal Tag+ToStringTagSymbol
   mov B,A
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)

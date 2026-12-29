@@ -253,7 +253,7 @@ Ljson_indent:
   jump 5b
 
 Ljson_hex: .ascii "0123456789abcdef"
-Ljson_spaces: .asciz "          "
+  js_text Ljson_spaces,"          "
 .p2align 2
 // Write a string with quotes and escapes.
 // In: A = raw or tagged string, P = cursor, K = limit, J = state
@@ -467,6 +467,8 @@ Ljson_replacer:
   imm(B,Tag)
   cmp A,B
   eq 3f
+  // The list has flat keys.
+  invoke(Lflatten)
   ld(C,SP,16)
   mov B,A
   invoke(Lfind_own)
@@ -831,13 +833,12 @@ Ljson_rows:
 // In: A = raw key, B = tagged object with attributes
 Ljson_get:
   entry
-  imm(C,StrTag)
-  bits(C,A)
-  keep(B,C)
   mov R,B
-  mov C,B
-  untag C
   mov B,A
+  key_value A
+  keep(R,A)
+  mov C,R
+  untag C
   invoke(Lattr_any)
   ld(A,D,0)
   imm(B,Tag)
@@ -1255,8 +1256,7 @@ Ljson_item_generic:
   ld(A,A,ATTR_BASE)
   if_hidden A,D,wd,Ljson_item
 1:
-  imm(B,StrTag)
-  bits(A,B)
+  key_value A
   st(A,R,ITEM_KEY)
   mov B,A
   ld(A,R,ITEM_OBJECT)
@@ -1461,12 +1461,14 @@ Ljson_writer:
   st(P,S,HEAP)
   ld(A,J,JS_BASE)
   invoke(Lpool_string)
+  imm(B,StrTag)
+  bits(A,B)
   jump 1f
 2:
   ld(A,J,JS_BASE)
+  invoke(Ltext_measure)
+  invoke(Lcopy_text)
 1:
-  imm(B,0)
-  invoke(Lstring_node)
 3:
   take(B,C)
   st(B,S,HANDLER)

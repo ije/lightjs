@@ -20,6 +20,7 @@
 
 #include "parser_lexer.inc"
 #include "parser_scope.inc"
+#include "skeleton.inc"
 #include "parser_statements.inc"
 #include "parser_class.inc"
 #include "parser_function.inc"

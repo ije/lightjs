@@ -71,13 +71,17 @@ Lreserve_tag:
   hi 1b
   b 3f
 5:
-  // Once the list is empty, both sizes can use the last available run.
+  // Once the list is empty, both sizes can use the last available run. Make it
+  // the current one for the inline paths.
   ldr C,[S,POOL_LARGE]
   ldr D,[S,POOL_LARGE_END]
   add x16,C,B
   cmp x16,D
   hi 6f
-  str x16,[S,POOL_LARGE]
+  str x16,[S,POOL_TOP]
+  str D,[S,POOL_END]
+  str xzr,[S,POOL_LARGE]
+  str xzr,[S,POOL_LARGE_END]
   b Lreserve_tag
 Lreserve_large:
   ldr C,[S,POOL_LARGE]
@@ -172,7 +176,11 @@ Lreserve_tag:
   plus(B,R)
   cmp B,D
   hi 8f
-  st(B,S,POOL_LARGE)
+  st(B,S,POOL_TOP)
+  st(D,S,POOL_END)
+  imm(D,0)
+  st(D,S,POOL_LARGE)
+  st(D,S,POOL_LARGE_END)
   jump Lreserve_tag
 8:
   imm(C,0)
@@ -221,8 +229,7 @@ Lreserve_tag:
 
 Lreserve_heap:
   plus(B,C)
-  mov D,S
-  plus(D,SCRIPT_SIZE)
+  heap_end D
   cmp B,D
   hi Lthrow_limit
   st(B,S,HEAP)
@@ -320,13 +327,93 @@ Lzero_cell:
   ne 1b
   leave
 
-// Move a string just built at the end of the linear heap into the pool.
-// A is its first byte and is the only register changed.
-// In: A = raw text at the end of the linear heap
-// Out: A = its pool copy, or the same text if it does not fit
+// Allocate a cell without references. The marks do not read it.
+// In: C = size in bytes
+// Out: C = uninitialized cell
+// Clobbers: none
+// Preserves: A, B, D, E, F, G, H, T, P, K, J, S, R
+Lallocate_text:
+  entry
+  keep(A,B)
+  keep(D,E)
+  mov R,C
+  cmp C,1008
+  hi 2f
+  mov B,C
+  plus(B,7)
+  mask(B,-8)
+  cmp B,32
+  hs 1f
+  imm(B,32)
+1:
+  reserve_cell 2f,,TEXT_TOP,TEXT_END
+  take(D,E)
+  take(A,B)
+  leave
+2:
+  mov C,R
+  invoke(Lallocate_cell)
+  ld(A,S,POOL_START)
+  mov B,C
+  minus(B,A)
+  imm(A,POOL_BYTES)
+  cmp B,A
+  hs 5f
+  keep(F,G)
+  keep(H,T)
+  keep(C,C)
+  mov B,C
+  mov C,B
+  plus(C,32)
+  cmp R,1008
+  ls 3f
+  // A long cell has its size before it.
+  minus(B,8)
+  jump 4f
+3:
+  // Take up to half of what is left of the current run for the next texts. The
+  // inline paths need the rest.
+  ld(D,S,POOL_TOP)
+  mov A,D
+  minus(A,B)
+  cmp A,R
+  lo 4f
+  minus(A,31)
+  cmp A,R
+  hi 4f
+  ld(A,S,POOL_END)
+  minus(A,D)
+  shrq(A,1)
+  mask(A,-8)
+  cmp A,TEXT_RUN_MIN
+  lo 4f
+  cmp A,TEXT_RUN_MAX
+  ls 31f
+  imm(A,TEXT_RUN_MAX)
+31:
+  st(D,S,TEXT_TOP)
+  plus(D,A)
+  st(D,S,TEXT_END)
+  st(D,S,POOL_TOP)
+  mov C,D
+4:
+  mov A,S
+  imm(D,1)
+  system(js_leaf)
+  take(C,D)
+  take(H,T)
+  take(F,G)
+5:
+  take(D,E)
+  take(A,B)
+  leave
+
+// Move bytes just built at the end of the linear heap into the pool.
+// In: A = first byte. The heap top is their end.
+// Out: A = the pool copy, or the same bytes if they do not fit
 // Clobbers: none
 // Preserves: B, C, D, E, F, G, H, T, P, K, J, S, R
-Lpool_string:
+Lpool_bytes:
   entry
   keep(B,C)
   keep(D,E)
@@ -342,12 +429,7 @@ Lpool_string:
   hi 2f
   st(A,S,HEAP)
   keep(A,C)
-  mov B,C
-  cmp B,32
-  hs 1f
-  imm(B,32)
-1:
-  invoke(Lreserve)
+  invoke(Lallocate_text)
   mov A,C
   take(B,C)
   // In a full pool the copy can overlap the scratch.
@@ -724,7 +806,36 @@ Lpool_open:
   st(D,S,POOL_END)
 5:
   imm(B,0)
+  keep(H,D)
   system(memset)
+  take(B,C)
+#ifdef __aarch64__
+  // Most holes have their bits of POOL_LEAF in one word.
+  ldr A,[S,POOL_START]
+  sub D,B,A
+  sub E,C,A
+  lsr F,D,11
+  cmp F,E,lsr 11
+  b.NE 51f
+  mov G,-1
+  lsr D,D,5
+  lsr E,E,5
+  lsl H,G,D
+  lsl G,G,E
+  bic H,H,G
+  mov G,POOL_BYTES+POOL_LEAF
+  add A,A,G
+  ldr G,[A,F,lsl 3]
+  tst G,H
+  b.EQ 2f
+  bic G,G,H
+  str G,[A,F,lsl 3]
+  b 2f
+51:
+#endif
+  mov A,S
+  imm(D,0)
+  system(js_leaf)
   jump 2f
 8:
   // Mark a new pool early only if that is cheap.

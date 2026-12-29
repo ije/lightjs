@@ -1,4 +1,4 @@
-Latomics_key: .asciz "Atomics"
+  js_text Latomics_key,"Atomics"
 Lshared_names:
   .byte 1,0
   .asciz "get byteLength"
@@ -557,9 +557,9 @@ Latomic_value:
   invoke(Lto_int32)
   leave
 
-Latomic_ok: .asciz "ok"
-Latomic_timeout: .asciz "timed-out"
-Latomic_mismatch: .asciz "not-equal"
+  js_text Latomic_ok,"ok"
+  js_text Latomic_timeout,"timed-out"
+  js_text Latomic_mismatch,"not-equal"
 .p2align 2
 
 Latomic_wait:

@@ -310,29 +310,37 @@ ENGINE_ABI int js_async_request(ljs_script *s, const char *operation, const char
   return 1;
 }
 
-// Copy host text into the internal form: U+0000 takes two bytes and each
-// invalid sequence becomes U+FFFD and sets INVALID if that is not NULL. Without
-// OUT, only return the size.
+// Measure host text in the internal form: U+0000 takes two bytes and each
+// invalid sequence becomes U+FFFD and sets INVALID if that is not NULL. With OUT,
+// also write it. Return its counts, see STR_COUNTS.
 __attribute__((visibility("hidden")))
-size_t js_text_copy(char *out, const char *data, size_t length, int *invalid) {
+uint64_t js_text_copy(char *out, const char *data, size_t length, int *invalid) {
+  typedef signed char block __attribute__((vector_size(16)));
   const unsigned char *p = (const void *)data, *end = p + length;
-  size_t size = 0;
+  size_t size = 0, units = 0;
   while (p < end) {
     const unsigned char *start = p;
-    for (uint64_t w[8]; end - p >= 64; p += 64) {
-      uint64_t bits = 0;
-      memcpy(w, p, 64);
-      for (int i = 0; i < 8; i++) bits |= w[i] | (w[i] - 0x0101010101010101);
-      if (bits & 0x8080808080808080) break;
+    for (block b[4]; end - p >= 64; p += 64) {
+      memcpy(b, p, 64);
+      uint64_t ascii[2];
+      block all = (block)(b[0] > 0) & (block)(b[1] > 0) & (block)(b[2] > 0) & (block)(b[3] > 0);
+      memcpy(ascii, &all, 16);
+      if ((ascii[0] & ascii[1]) != UINT64_MAX) break;
     }
     for (uint64_t w; end - p >= 8; p += 8) {
       memcpy(&w, p, 8);
       if ((w | (w - 0x0101010101010101)) & 0x8080808080808080) break;
     }
     while (p < end && *p && *p < 0x80) p++;
-    const void *from = start;
     size_t n = p - start;
-    if (!n) {
+    if (n) {
+      if (out) memcpy(out + size, start, n);
+      size += n;
+      units += n;
+    }
+    // Text in other scripts has long runs of characters of several bytes.
+    while (p < end && (!*p || *p >= 0x80)) {
+      const void *from = p;
       unsigned c = *p++, tail = c < 0xc2 || c > 0xf4 ? 0 : 1 + (c > 0xdf) + (c > 0xef);
       unsigned low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80, high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
       n = tail + 1;
@@ -342,18 +350,19 @@ size_t js_text_copy(char *out, const char *data, size_t length, int *invalid) {
         from = "\xef\xbf\xbd", n = 3;
         if (invalid) *invalid = 1;
       }
+      if (out) memcpy(out + size, from, n);
+      size += n;
+      units += 1 + (n == 4);
     }
-    if (out) memcpy(out + size, from, n);
-    size += n;
   }
-  return size;
+  return (uint64_t)units << 32 | size;
 }
 
 static int complete(ljs_script *s, uint64_t id, const char *data, size_t length, int status) {
   if (!s || !id || (!data && length)) return LJS_INVALID;
   struct threads *g = *(struct threads **)((char *)s + THREAD_GROUP);
   if (!g) return LJS_INVALID;
-  size_t size = length >= SCRIPT_BYTES - POOL_SPACE ? length : js_text_copy(NULL, data, length, NULL);
+  size_t size = length >= SCRIPT_BYTES - POOL_SPACE ? length : (uint32_t)js_text_copy(NULL, data, length, NULL);
   if (size >= SCRIPT_BYTES - POOL_SPACE) return LJS_LIMIT;
   struct response *value = malloc(sizeof *value + size + 1);
   if (!value) return LJS_LIMIT;
@@ -390,14 +399,21 @@ int ljs_reject(ljs_script *s, uint64_t id, const char *error) {
 
 // Return when to collect if the script stays this quiet, or INFINITY.
 static double idle_time(ljs_script *s, double now) {
-  size_t used = *(size_t *)((char *)s + POOL_USED), *seen = (void *)((char *)s + IDLE_USED);
+#define FIELD(r, field) *(size_t *)((char *)(r) + (field))
+  size_t used = 0, least = GC_RECLAIM, *seen = &FIELD(s, IDLE_USED);
   double *since = (void *)((char *)s + IDLE_SINCE);
-  if (*(size_t *)((char *)s + HEAP_COPY)) used += *(size_t *)((char *)s + GC_OPENED);
+  for (ljs_script *r = (void *)FIELD(s, REALM_ROOT); r; r = (void *)FIELD(r, REALM_NEXT)) {
+    if (!FIELD(r, POOL_START) || FIELD(r, POOL_FREE) == SIZE_MAX) continue;
+    used += FIELD(r, POOL_USED);
+    if (FIELD(r, HEAP_COPY)) used += FIELD(r, GC_OPENED);
+    // The start leaves a lot of garbage.
+    if (!FIELD(r, POOL_STATE) && FIELD(r, POOL_USED) > GC_IDLE_BYTES) least = GC_IDLE_BYTES;
+  }
   if (used < *seen || used - *seen > GC_IDLE_BYTES || !*since) {
     *seen = used;
     *since = now;
   }
-  return used < GC_RECLAIM ? INFINITY : *since + GC_IDLE_MS;
+  return used < least ? INFINITY : *since + GC_IDLE_MS;
 }
 
 // Wait for a host completion, async notification or the next JS timer.

@@ -909,6 +909,11 @@ Lflow_scan_op:
   // The first frame can compile a loop in the middle of its function.
   cmp K,[R+JIT_FIRST]
   jb 2f
+  jne 1f
+  // The region starts here, also if no path of the scan leads to it, such as
+  // to a loop in a handler. Labels with one path skip the join.
+  mov qword ptr [SP+SC_OPEN],1
+1:
   cmp K,[R+JIT_END]
   jae 2f
   // Nothing falls into a handler, and the runtime continues there.

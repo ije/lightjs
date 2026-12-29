@@ -292,7 +292,8 @@
 .macro opt_super_site t1,t2
   ldr \t2,[CTX,OPT_DESC]
   ldrsh \t1,[BCP,2]
-  ldr \t2,[\t2,FNDESC_HOME]
+  ldr \t2,[\t2,FNDESC_CONSTS]
+  ldr \t2,[\t2,CODE_HDR_HOME]
   cmp \t2,\t1,sxtw
 .endm
 
@@ -427,7 +428,8 @@ Ljit_candidate:
   b.HI Ljit_candidate_reject
   ldr x2,[CTX,JIT_OPLEN]
   ldr x5,[CTX,JIT_DESC]
-  ldr x5,[x5,FNDESC_NOSPEC]
+  ldr x5,[x5,FNDESC_CONSTS]
+  ldr x5,[x5,CODE_HDR_NOSPEC]
   ldr x6,[CTX,JIT_CODE]
   mov x8,x0
   mov w9,0
@@ -486,6 +488,8 @@ Ljit_candidate_scan:
   cmp w3,OP_JmpIfNullish
   b.EQ 3f
   cmp w3,OP_GetKeyed
+  mov w7,OP_GetText
+  ccmp w3,w7,4,NE
   mov w7,OP_SetKeyed
   ccmp w3,w7,4,NE
   mov w7,OP_GetNamedMega

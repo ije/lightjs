@@ -10,7 +10,8 @@
 #define ID_MATH_END  (NativeRef+Exp)
 #define ID_UNARY     (NativeRef+MathBase+7)
 #define ID_UNARY_END (NativeRef+Clz32)
-#define ID_CHAR_CODE (StringMethods+1)
+#define ID_CHAR_CODE (StringMethods+STRING_METHOD_charCodeAt)
+#define ID_CHAR_AT   (StringMethods+STRING_METHOD_at)
 #define ID_PUSH      ArrayMethods
 #define ID_POP       (ArrayMethods+2)
 #define SETS_END     (CollectionMethods+32)   // of Set and Map
@@ -29,8 +30,6 @@ Lflow_is_native:
     cmp C,\id
     je 9f
   .endr
-  cmp C,ID_CHAR_CODE
-  je 9f
   cmp C,NativeRef+Imul
   je 9f
   cmp C,ID_PUSH
@@ -49,6 +48,7 @@ Lflow_is_native:
     cmp A,\last-(\first)
     jbe 1f
   .endm
+  native_range StringMethods,ID_CHAR_AT
   native_range ID_VIEW_GET,ID_VIEW_END-1
   native_range ID_MATH,ID_MATH_END
   native_range ID_UNARY,ID_UNARY_END
@@ -225,8 +225,9 @@ Lflow_native:
     cmp H,\id
     je Lflow_big_native
   .endr
-  cmp H,ID_CHAR_CODE
-  je Lflow_char_code
+  lea C,[H-StringMethods]
+  cmp C,STRING_METHOD_at
+  jbe Lflow_char_code
   cmp H,NativeRef
   jb Lflow_collection
   lea C,[H-ID_VIEW_GET]
@@ -436,7 +437,7 @@ Lflow_store_other:
   mov qword ptr [R+FL_EXIT],0
   jmp Lflow_advance
 
-// s.charCodeAt(i) inside the string
+// s.charAt(i), s.charCodeAt(i), s.codePointAt(i) and s.at(i)
 Lflow_char_code:
   xor eax,eax
   native_argument
@@ -456,9 +457,18 @@ Lflow_char_code:
   mov A,F
   mov B,RG_C
   call Lflow_tagged
+  xor eax,eax
+  mov C,H
+  call Lflow_const32
   flow_call Lflow_run_char
+  cmp H,ID_CHAR_CODE
+  jb Lflow_text_result
+  jne 1f
   inc qword ptr [R+FL_ERA]
   jmp Lflow_number_in_rcx
+1:
+  cmp A,A
+  jmp Lflow_text_result
 
 // get, has, set, add and delete of a Map or a Set
 Lflow_collection:

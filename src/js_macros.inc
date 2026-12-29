@@ -108,16 +108,20 @@
 981:
 #endif
 .endm
-// Bit 47 selects a string node. Its first word distinguishes a rope
-// (tagged left string), view (parent bytes) or flat string (zero).
-// The second word holds the right string, view range or UTF-16 data.
-// Then come the byte and unit counts packed together and the flat bytes.
-// Flags from bit 61 indicate a trailing high surrogate, a leading low
-// surrogate and a high and low surrogate meeting inside a rope.
-#define STR_NODE_MIN 32
-#ifndef ROPE_MIN
-#define ROPE_MIN 256
-#endif
+// A literal with its counts, so that a tagged string can point to it.
+.macro js_text label,string,units=982f-981f-1
+  .p2align 3
+  .long 982f-981f-1,\units
+\label:
+981:
+  .asciz "\string"
+982:
+.endm
+// A row of a table of strings. The table starts at STR_HEAD in the first row.
+.macro js_text_row label,string
+  js_text \label,"\string"
+  .space (1<<TEXT_ROW_SHIFT)-STR_HEAD-(.-\label)
+.endm
 // Set the zero flag for a string node.
 .macro rope_test reg,tmp
 #ifdef __aarch64__
@@ -139,6 +143,37 @@
   jc \label
 #endif
 .endm
+// Remove STR_SPAN from counts.
+.macro forget_span reg
+#ifdef __aarch64__
+  and \reg,\reg,0x7fffffffffffffff
+#else
+  btr \reg,63
+#endif
+.endm
+// Join the counts of two texts whose surrogates do not meet. All registers
+// differ. LEFT and RIGHT have no STR_SPAN.
+.macro join_counts dst,left,right,tmp
+#ifdef __aarch64__
+  and \dst,\left,0xdfffffffffffffff
+  and \tmp,\right,0xbfffffffffffffff
+  add \dst,\dst,\tmp
+#else
+  mov \dst,\left
+  btr \dst,61
+  mov \tmp,\right
+  btr \tmp,62
+  add \dst,\tmp
+#endif
+.endm
+.macro node_tag reg
+#ifdef __aarch64__
+  mov \reg,CellBase
+  movk \reg,StrTag>>48&65535,lsl 48
+#else
+  mov \reg,StrTag+CellBase
+#endif
+.endm
 .macro rope_node reg
 #ifdef __aarch64__
   and \reg,\reg,0x7fffffffffff
@@ -148,86 +183,29 @@
 #endif
 .endm
 #ifdef __aarch64__
-// Find the bytes and the length of ASCII text that is flat and
-// shorter than ROPE_MIN. TEXT is a tagged node or a flat string pointer.
-// Go to OTHER for the rest, or if a block read could cross a page.
-// Clobbers: B, H, x16, v0, v1
+// Find the bytes and the length of ASCII text shorter than ROPE_MIN. TEXT is
+// a string without its tag. Go to OTHER for the rest, or if a block read
+// could cross a page. Clobbers: B, x16
 .macro ascii_text text,len,bytes,other
-  tbz \text,47,991f
   and \bytes,\text,0x7fffffffffff
-  ldp \len,\bytes,[\bytes,16]
+  ldur \len,[\bytes,STR_COUNTS]
+  tbz \text,47,994f
+  ldr \bytes,[\bytes,STR_DATA]
   cbz \bytes,\other
-  lsr B,\len,32
-  and x16,\len,0xffffffff
-  cmp B,x16
+994:
+  ubfx B,\len,32,29
+  and \len,\len,0xffffffff
+  cmp B,\len
   b.NE \other
   cmp B,ROPE_MIN
   b.HS \other
-  mov \len,x16
-  and x16,x16,-16
+  and x16,B,-16
   add x16,x16,\bytes
   and x16,x16,4095
   cmp x16,4080
   b.HI \other
-  b 994f
-991:
-  mov \bytes,\text
-  mov \len,0
-992:
-  add H,\bytes,\len
-  and x16,H,4095
-  cmp x16,4080
-  b.HI \other
-  ldr q0,[H]
-  cmeq v1.16b,v0.16b,0
-  cmlt v0.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  shrn v0.8b,v0.8h,4
-  fmov H,d1
-  fmov x16,d0
-  cbnz H,993f
-  cbnz x16,\other
-  add \len,\len,16
-  cmp \len,ROPE_MIN
-  b.HS \other
-  b 992b
-993:
-  // Ignore the bytes after the terminator.
-  sub B,H,1
-  bic B,B,H
-  tst x16,B
-  b.NE \other
-  rbit H,H
-  clz H,H
-  add \len,\len,H,lsr 2
-994:
 .endm
 #endif
-// A view has either raw bytes or a flat parent node. A negative offset
-// word stores the unit offset above the byte offset and selects the node.
-.macro view_bytes parent,offset
-#ifdef __aarch64__
-  tbz \offset,63,991f
-#else
-  test \offset,\offset
-  jns 991f
-#endif
-  ld(\parent,\parent,24)
-991:
-  low32 \offset
-  plus(\parent,\offset)
-.endm
-.macro view_units parent,offset
-  ld(\parent,\parent,8)
-#ifdef __aarch64__
-  ubfx \offset,\offset,32,31
-  add \parent,\parent,\offset,lsl 1
-#else
-  shl \offset,1
-  shr \offset,33
-  lea \parent,[\parent+\offset*2]
-#endif
-.endm
 // Decode a link of a buffer's view list. Zero ends the list.
 .macro view_link reg,tmp
 #ifdef __aarch64__
@@ -373,8 +351,10 @@
   st(A,S,POOL_AT)
 #ifdef __aarch64__
   str xzr,[S,POOL_END]
+  str xzr,[S,TEXT_END]
 #else
   mov qword ptr [S+POOL_END],0
+  mov qword ptr [S+TEXT_END],0
 #endif
 .endif
 .endm
@@ -459,6 +439,36 @@
 .endif
 .endm
 
+// Keep the block that a unit adds code to.
+.macro gen_unit_save unit,tmp
+  ld(\tmp,S,EVAL_BLOCK)
+  st(\tmp,\unit,UNIT_BLOCK)
+  ld(\tmp,S,EVAL_POS)
+  st(\tmp,\unit,UNIT_POS)
+  ld(\tmp,S,EVAL_END)
+  st(\tmp,\unit,UNIT_END)
+.endm
+
+// The end of the linear heap. The code of a waiting function has less room.
+.macro heap_end reg
+  ld(\reg,S,COMPILE_LAZY)
+  jz(\reg,981f)
+  ld(\reg,S,COMPILE_HEAP_LIMIT)
+  jump 982f
+981:
+  mov \reg,S
+  plus(\reg,SCRIPT_SIZE)
+982:
+.endm
+
+// Branch if function descriptor DESC has no code yet.
+.macro if_lazy desc,tmp,other,label
+  ld(\tmp,\desc,ENTRY_PC)
+  addr(\other,Lcompile_lazy_entry)
+  cmp \tmp,\other
+  eq \label
+.endm
+
 // Clear the unwound stack below C after the RangeError of a full pool. Later
 // frames can leave words of it unset, which would keep the old values alive.
 // Clobbers: B, D, flags
@@ -540,31 +550,53 @@
 .endm
 
 // B is a multiple of eight in [32, 1008]. Larger blocks need a size word.
-.macro reserve_cell slow,tmp=x16
+.macro reserve_cell slow,tmp=x16,top=POOL_TOP,end=POOL_END
   // A disabled pool has no open run.
 #ifdef __aarch64__
-  ldr C,[S,POOL_TOP]
-  ldr D,[S,POOL_END]
+  ldr C,[S,\top]
+  ldr D,[S,\end]
   add \tmp,C,B
   cmp \tmp,D
   hi \slow
-  str \tmp,[S,POOL_TOP]
+  str \tmp,[S,\top]
   ldr D,[S,POOL_TAG_BASE]
   add D,D,C,lsr 3
   lsr B,B,3
   strb wb,[D]
 #else
-  mov D,[S+POOL_TOP]
+  mov D,[S+\top]
   add D,B
-  cmp D,[S+POOL_END]
+  cmp D,[S+\end]
   ja \slow
-  mov C,[S+POOL_TOP]
-  mov [S+POOL_TOP],D
+  mov C,[S+\top]
+  mov [S+\top],D
   mov D,C
   shr D,3
   add D,[S+POOL_TAG_BASE]
   shr B,3
   mov [D],sil
+#endif
+.endm
+
+// Branch if the cell with tag E + INDEX has no references.
+// Clobbers: a, b, c
+.macro if_leaf index,a,b,c,label
+#ifdef __aarch64__
+  mov \a,POOL_LEAF
+  add \a,E,\a
+  lsr \b,\index,8
+  ldr \a,[\a,\b,lsl 3]
+  lsr \b,\index,2
+  lsr \a,\a,\b
+  tbnz \a,0,\label
+#else
+  mov \a,\index
+  shr \a,8
+  mov \a,[E+\a*8+POOL_LEAF]
+  mov \b,\index
+  shr \b,2
+  bt \a,\b
+  jc \label
 #endif
 .endm
 
@@ -678,11 +710,36 @@
 #endif
 .endm
 
+// Address of a table in native_table.
+.macro native_address reg,label
+#ifdef __aarch64__
+  far_addr \reg,\label
+#else
+  addr(\reg,\label)
+#endif
+.endm
+
+// A = first argument of a built-in function, or undefined. See Lnative_method.
+.macro native_first
+#ifdef __aarch64__
+  mov A,JS_TAG
+  cbz F,991f
+#else
+  mov A,Tag
+  test F,F
+  jz 991f
+#endif
+  ld(A,D,-16)
+991:
+.endm
+
 // End the life of every cached descriptor. CLOBBERS tmp.
 .macro forget_members script,tmp,indexes=0
   ld(\tmp,\script,MEMBER_EPOCH)
   plus(\tmp,1)
   st(\tmp,\script,MEMBER_EPOCH)
+  imm(\tmp,0)
+  st(\tmp,\script,CACHE_CONFLICTS)
 #ifdef __aarch64__
   str xzr,[\script,KEYS_LAYOUT]
   str xzr,[\script,ARRAY_SPECIES_CACHE]
@@ -698,14 +755,29 @@
 #endif
 .endm
 
+// Use few rows of the weak tables again.
+.macro start_caches script,tmp
+  imm(\tmp,CACHE_ROWS-1)
+  st(\tmp,\script,CACHE_MASK)
+  imm(\tmp,REGEXP_ROWS-1)
+  st(\tmp,\script,REGEXP_MASK)
+  ld(\tmp,\script,PROPERTY_EPOCH)
+  plus(\tmp,1)
+  st(\tmp,\script,PROPERTY_EPOCH)
+.endm
+
 // The code of any realm can edit an object of another one, and each realm caches
 // lookups in its own objects.
-.macro forget_descriptors tmp,realm,indexes=0
+.macro forget_descriptors tmp,realm,indexes=0,places=1
   ld(\realm,S,REALM_ROOT)
 986:
+.if \places
+  ld(\tmp,\realm,PROPERTY_EPOCH)
+  plus(\tmp,1)
+  st(\tmp,\realm,PROPERTY_EPOCH)
+.endif
   forget_members \realm,\tmp,\indexes
   imm(\tmp,0)
-  st(\tmp,\realm,READ_OWNER)
   ld(\realm,\realm,REALM_NEXT)
   jnz(\realm,986b)
 .endm
@@ -846,53 +918,23 @@
   minus(B,1)
   cmp B,0
   ne 990b
-  imm(A,STRING_LENGTHS)
-  plus(A,S)
-  imm(B,32)
-990:
-  st(C,A,0)
-  plus(A,16)
-  minus(B,1)
-  cmp B,0
-  ne 990b
-  imm(A,SHORT_VIEWS)
-  plus(A,S)
-  imm(B,8)
-990:
-  st(C,A,0)
-  plus(A,64)
-  minus(B,1)
-  cmp B,0
-  ne 990b
-  st(C,S,VIEW_SOURCE)
-  st(C,S,GROW_NODE)
-  st(C,S,GROW_DATA)
-  st(C,S,GROW_LAST)
+  mov A,S
+  plus(A,TEXT_UNITS)
+  .irp row,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+  st(C,A,\row*32)
+  .endr
+  st(C,S,GROW_TOP)
   .irp row,0,16,32,48
     st(C,S,SCAN_TIMES+\row)
   .endr
-  imm(A,TEXT_HASHES)
-  plus(A,S)
-  imm(B,TEXT_HASH_COUNT)
-990:
-  st(C,A,0)
-  plus(A,16)
-  minus(B,1)
-  cmp B,0
-  ne 990b
-  st(C,S,APPEND_RETRY)
 .endm
 
-// Forget the last texts that were appended to, measured, decoded or evaluated, and
-// what was made from them. They survive collections, because a loop over a long
-// text would decode it after each one. Drop them while the script is idle and
-// before a full pool gives up.
+// Forget the text that grew last, the texts that were evaluated last and the copies of
+// array methods. They survive collections, because a loop would make them again after
+// each one. Drop them while the script is idle and before a full pool gives up.
 .macro forget_texts
   imm(A,0)
-  .irp cache,APPEND_OPEN,APPEND_TOP,APPEND_END,LENGTH_SOURCE,LENGTH_DATA,UNITS_SOURCE,UNITS_DATA
-    st(A,S,\cache)
-  .endr
-  .irp cache,ASCII_BASE,EVAL_CACHE,LAZY_CACHE,HOSTED_METHODS
+  .irp cache,APPEND_OPEN,APPEND_END,EVAL_CACHE,HOSTED_METHODS
     st(A,S,\cache)
   .endr
 .endm
@@ -916,6 +958,101 @@
   ld(\tmp,S,MEMBER_TABLE)
   minus(\tmp,\offset)
   plus(\dst,\tmp)
+.endm
+
+// Count a row that loses another key of this epoch, see CACHE_MASK.
+// Clobbers: \tmp, \tmp2, flags
+.macro cache_replace tmp,tmp2,rows=CACHE_MASK,count=CACHE_CONFLICTS,max=CACHE_MAX
+  ld(\tmp,S,\rows)
+  ld(\tmp2,S,\count)
+  plus(\tmp2,2)
+  cmp \tmp2,\tmp
+  lo 986f
+  shlq(\tmp,1)
+  bits(\tmp,1)
+  mask(\tmp,\max-1)
+  st(\tmp,S,\rows)
+  imm(\tmp2,0)
+986:
+  st(\tmp2,S,\count)
+.endm
+
+// Before KEY takes over a row: count it if the row has another key of this
+// epoch. AT and EPOCH are offsets in the row.
+// Clobbers: \tmp, \tmp2, flags
+.macro cache_conflict row,key,tmp,tmp2,epoch=24,at=0
+  ld(\tmp,S,MEMBER_EPOCH)
+  ld(\tmp2,\row,\epoch)
+  cmp \tmp,\tmp2
+  ne 987f
+  ld(\tmp,\row,\at)
+  cmp \tmp,\key
+  eq 987f
+  cache_replace \tmp,\tmp2
+987:
+.endm
+
+// Set DST to the row of the text KEY, see STRING_CURSOR_BITS. Clobbers TMP, x16.
+.macro text_row dst,key,tmp
+  weak_row \dst,\key,\tmp,STRING_CURSOR_BITS,STRING_CURSOR_OFFSET
+  ld(\tmp,\dst,0)
+  cmp \tmp,\key
+  ne 985f
+#ifdef __aarch64__
+  ldr x16,[\dst,24]
+  ldr \tmp,[S,REGEXP_EPOCH]
+  cmp \tmp,x16
+#else
+  mov \tmp,[S+REGEXP_EPOCH]
+  cmp \tmp,[\dst+24]
+#endif
+  eq 986f
+985:
+  st(\key,\dst,0)
+  imm(\tmp,0)
+  st(\tmp,\dst,8)
+  st(\tmp,\dst,16)
+  ld(\tmp,S,REGEXP_EPOCH)
+  st(\tmp,\dst,24)
+986:
+.endm
+
+// Keep the address of the marks from the last word of a row.
+.macro row_marks reg
+#ifdef __aarch64__
+  and \reg,\reg,(1<<ROW_CREDIT)-1
+#else
+  shl \reg,64-ROW_CREDIT
+  shr \reg,64-ROW_CREDIT
+#endif
+.endm
+
+// Set DST to the entry of the text at SRC, see TEXT_UNITS.
+.macro text_entry dst,src
+#ifdef __aarch64__
+  ubfx \dst,\src,CHAR_SHIFT,TEXT_UNITS_BITS
+  add \dst,S,\dst,lsl 5
+#else
+  mov \dst,\src
+  shrq(\dst,CHAR_SHIFT)
+  mask(\dst,(1<<TEXT_UNITS_BITS)-1)
+  shlq(\dst,5)
+  plus(\dst,S)
+#endif
+  plus(\dst,TEXT_UNITS)
+.endm
+
+// Set WORDS words at AT to zero.
+.macro clear_words at,words
+  .irp word,0,1,2,3
+  .if \word<\words
+#ifdef __aarch64__
+  str xzr,[\at,\word*8]
+#else
+  mov qword ptr [\at+\word*8],0
+#endif
+  .endif
+  .endr
 .endm
 
 // An engine descriptor inherits nothing from Object.prototype.
@@ -1001,6 +1138,34 @@
   ls 979f
   mov \dst,\tmp
 979:
+.endm
+
+// Find the entry of an object, which is equal only to itself.
+// In: B = raw collection, E = key above ArrTag
+// Out: H = entry. Clobbers: D, F and flags
+.macro object_entry miss
+  ld(H,B,COLLECTION_MASK)
+  jz(H,\miss)
+  mov D,E
+  .irp bits,32,16,8,3
+    mov F,D
+    shrq(F,\bits)
+    xorq(D,F)
+  .endr
+  mask(H,D)
+  shlq(H,3)
+  ld(F,B,COLLECTION_TABLE)
+  plus(H,F)
+  ld(H,H,0)
+  jz(H,\miss)
+985:
+  ld(F,H,COLLECTION_KEY)
+  cmp F,E
+  eq 986f
+  ld(H,H,COLLECTION_CHAIN)
+  jnz(H,985b)
+  jump \miss
+986:
 .endm
 
 .macro typed_immutable view,tmp
@@ -1126,4 +1291,94 @@
   minus(B,STUB_SIZE)
   jump 988b
 989:
+.endm
+// Make a string of the raw text REG, which can be anywhere. Uses the frame.
+.macro text_value reg,maker=Lcopy_cstring
+.ifnc \reg,A
+  keep(A,A)
+  mov A,\reg
+  invoke(\maker)
+  mov \reg,A
+  ld(A,SP,0)
+  plus(SP,16)
+.else
+  invoke(\maker)
+.endif
+.endm
+// The same for the name of a property or a function.
+.macro key_value reg
+  text_value \reg,Lkey_value
+.endm
+// Set OUT to the UTF-16 units that start in the 16 bytes of WTF-8 text
+// in the first vector register. unit_masks sets up two others.
+.macro unit_masks
+#ifdef __aarch64__
+  movi v2.16b,0xbf
+  movi v3.16b,0xf0
+#else
+  pcmpeqb xmm2,xmm2
+  movdqa xmm3,xmm2
+  movdqa xmm1,xmm2
+  psrlw xmm2,15
+  psllw xmm2,6
+  packuswb xmm2,xmm2
+  pxor xmm2,xmm1
+  psrlw xmm3,12
+  packuswb xmm3,xmm3
+  pxor xmm3,xmm1
+#endif
+.endm
+.macro count_units out
+#ifdef __aarch64__
+  // Each match is -1.
+  cmgt v1.16b,v0.16b,v2.16b
+  cmhs v0.16b,v0.16b,v3.16b
+  add v0.16b,v0.16b,v1.16b
+  neg v0.16b,v0.16b
+  addv b0,v0.16b
+  fmov \out,d0
+#else
+  movdqa xmm1,xmm0
+  pcmpgtb xmm1,xmm2
+  movdqa xmm4,xmm0
+  pmaxub xmm4,xmm3
+  pcmpeqb xmm4,xmm0
+  paddb xmm1,xmm4
+  pxor xmm4,xmm4
+  psubb xmm4,xmm1
+  pxor xmm1,xmm1
+  psadbw xmm4,xmm1
+  pshufd xmm1,xmm4,0x4e
+  paddd xmm1,xmm4
+  movq \out,xmm1
+#endif
+.endm
+
+// Turn a small unsigned integer into a number. Clobbers: d0
+.macro number_value reg
+#ifdef __aarch64__
+  ucvtf d0,\reg
+  fmov \reg,d0
+#else
+  cvtsi2sd xmm0,\reg
+  movq \reg,xmm0
+#endif
+.endm
+// The number of units that COUNTS has.
+.macro text_units dst,counts
+#ifdef __aarch64__
+  ubfx \dst,\counts,32,29
+#else
+  mov \dst,\counts
+  shl \dst,3
+  shr \dst,35
+#endif
+.endm
+// Go to LABEL unless COUNTS are those of ASCII text. Clobbers: TMP
+.macro text_wide counts,tmp,label
+  mov \tmp,\counts
+  shrq(\tmp,32)
+  xorq(\tmp,\counts)
+  low32 \tmp
+  jnz(\tmp,\label)
 .endm

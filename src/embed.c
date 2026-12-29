@@ -42,6 +42,8 @@ struct command {
   ljs_script *script;
   const char *text, *name;
   size_t length;
+  const ljs_code *code;  // of ljs_eval_code
+  struct skeleton **skeleton;  // the result for ljs_skeleton
   const ljs_value *args;
   uint64_t value;  // of ljs_hold, the function of ljs_call_ref, or the frame of ljs_frame_eval
   uint64_t *record;  // of ljs_frame_eval
@@ -80,10 +82,14 @@ extern ENGINE_ABI long js_enter(ljs_script *, long (ENGINE_ABI *)(ljs_script *, 
 extern ENGINE_ABI long js_begin(ljs_script *);
 extern ENGINE_ABI uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
 extern ENGINE_ABI void js_switch(void **, void *, void (ENGINE_ABI *)(void *), void *);
+extern ENGINE_ABI void js_release_pages(ljs_script *, char *, char *);
 
 #define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
 ROUTINE(flat);
 ROUTINE(alloc);
+ROUTINE(text);
+ROUTINE(seal);
+ROUTINE(copy);
 ROUTINE(call);
 ROUTINE(eval);
 ROUTINE(frame);
@@ -172,10 +178,13 @@ static void free_blocks(struct block **list) {
 // With STRICT, return undefined for a text with invalid sequences.
 static uint64_t text(ljs_script *s, const char *data, size_t length, int strict) {
   int broken = 0;
-  size_t size = length < SCRIPT_BYTES - POOL_SPACE ? js_text_copy(NULL, data, length, &broken) : length;
+  if (length >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, TEXT(empty), RangeErr);
+  uint64_t counts = js_text_copy(NULL, data, length, &broken);
+  size_t size = (uint32_t)counts;
   if (strict && broken) return Tag;
   if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, TEXT(empty), RangeErr);
-  char *out = (char *)ENGINE(s, alloc, size + 1, 0);
+  char *out = (char *)ENGINE(s, text, size + STR_HEAD + 1, 0) + STR_HEAD;
+  WORD(out, STR_COUNTS) = counts;
   // Each U+0000 makes the text longer.
   if (size == length && !broken) memcpy(out, length ? data : "", length);
   else js_text_copy(out, data, length, NULL);
@@ -239,6 +248,42 @@ static int valid(ljs_script *s, const ljs_value *v, size_t count, int depth) {
 static uint64_t evaluate(ljs_script *s, const char *name, const char *data, size_t length) {
   debug_of(s)->name = name;
   return ENGINE(s, eval, (uintptr_t)POINTER(text(s, data, length, 0)), 0);
+}
+
+// The result of ljs_skeleton.
+struct skeleton {
+  char version[8];
+  uint64_t hash, length;  // of the text
+  uint32_t data[];        // SKELETON_*
+};
+
+static uint64_t hash(const char *data, size_t length) {
+  uint64_t h = length, w;
+  for (; length >= 8; data += 8, length -= 8) {
+    memcpy(&w, data, 8);
+    h = (h ^ w) * 0x9e3779b97f4a7c15;
+    h ^= h >> 32;
+  }
+  w = 0;
+  memcpy(&w, data, length);
+  h = (h ^ w) * 0x9e3779b97f4a7c15;
+  return h ^ h >> 32;
+}
+
+static size_t skeleton_bytes(const uint32_t *data) {
+  uint32_t count = HALF(data, SKELETON_COUNT);
+  return SKELETON_LIST + count * (size_t)SKIP_SIZE + (count ? HALF(data, SKELETON_LIST + (count - 1) * (size_t)SKIP_SIZE + SKIP_NAMES) * (size_t)4 : 0);
+}
+
+// Run a later script in place if its skeleton fits. Debug code needs all functions.
+static uint64_t evaluate_code(ljs_script *s, const ljs_code *c) {
+  const struct skeleton *k = c->skeleton;
+  if (!k || c->skeleton_length < sizeof *k + SKELETON_LIST || memcmp(k->version, "LJSFN" SKELETON_VERSION, 8) ||
+      k->length != c->length || c->source[c->length] || WORD(s, DEBUG_STATE) || k->hash != hash(c->source, c->length) ||
+      ((uintptr_t)c->source + c->length) >> 47 || ((uintptr_t)k + c->skeleton_length) >> 47 || (uintptr_t)k & 3 ||
+      c->skeleton_length != sizeof *k + skeleton_bytes(k->data)) return evaluate(s, c->name, c->source, c->length);
+  debug_of(s)->name = c->name;
+  return ENGINE(s, eval, (uintptr_t)c->source, (uintptr_t)k->data);
 }
 
 // These run below an entry, so they can throw through this frame. The
@@ -330,10 +375,14 @@ static ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_
   } else if (v < Tag + 4) {
     out = (ljs_value){.type = v == Tag ? LJS_UNDEFINED : v == Tag + 1 ? LJS_NULL : LJS_BOOLEAN, .number = v == Tag + 3};
   } else if (is_string(v)) {
+    int node = v >> 47 & 1;
+    p = (char *)(v & (CellBase - 1));
+    if (node && !WORD(p, STR_DATA)) ENGINE(s, flat, v, 0);
+    uint64_t counts = WORD(p, STR_COUNTS);
     out.type = LJS_STRING;
-    if (v >> 47 & 1) p = POINTER(ENGINE(s, flat, v, 0));
-    out.data = p;
-    out.length = strlen(p);
+    out.data = node ? (const char *)WORD(p, STR_DATA) : p;
+    out.length = (uint32_t)counts;
+    if (out.length == (counts >> 32 & 0x1fffffff)) out.flags = LJS_ASCII;
   } else if (v >= ArrTag && v < ErrorTag) {
     size_t length = WORD(p, ARR_LENGTH), backing = WORD(p, ARR_BACKING);
     if (depth == MAX_DEPTH || length > *budget ||
@@ -389,10 +438,10 @@ static ENGINE_ABI long describe(ljs_script *s, void *error) {
   if (!strncmp(POINTER(stack), POINTER(message), length)) WORD(s, HOST_VALUE) = stack;
   else if (lines) {
     size_t size = strlen(lines) + 1;
-    char *out = (char *)ENGINE(s, alloc, length + size, 0);
+    char *out = (char *)ENGINE(s, text, length + size + 8, 0) + 8;
     memcpy(out, POINTER(message), length);
     memcpy(out + length, lines, size);
-    WORD(s, HOST_VALUE) = StrTag | (uintptr_t)out;
+    WORD(s, HOST_VALUE) = ENGINE(s, seal, (uintptr_t)out, 0);
   }
   return LJS_OK;
 }
@@ -419,9 +468,9 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
     if (end) name = end + 1;
   } while (end && f != Tag && f != Tag + 1);
   if (end || !ENGINE(s, callable, f, 0)) {
-    char *message = (char *)ENGINE(s, alloc, strlen(path) + 20, 0);
+    char *message = (char *)ENGINE(s, text, strlen(path) + 28, 0) + 8;
     strcat(strcpy(message, path), " is not a function");
-    ENGINE(s, raise, StrTag | (uintptr_t)message, TypeErr);
+    ENGINE(s, raise, ENGINE(s, seal, (uintptr_t)message, 0), TypeErr);
   }
   pair[0] = f;
   pair[1] = strchr(path, '.') ? receiver : Tag;
@@ -439,6 +488,26 @@ static ENGINE_ABI long hold(ljs_script *s, void *data) {
 static ENGINE_ABI long eval(ljs_script *s, void *data) {
   struct command *c = data;
   WORD(s, HOST_VALUE) = evaluate(s, c->name, c->text, c->length);
+  return LJS_OK;
+}
+
+static ENGINE_ABI long eval_code(ljs_script *s, void *data) {
+  WORD(s, HOST_VALUE) = evaluate_code(s, ((struct command *)data)->code);
+  return LJS_OK;
+}
+
+static ENGINE_ABI long make_skeleton(ljs_script *s, void *data) {
+  struct command *c = data;
+  static const uint32_t none[SKELETON_LIST / 4];
+  // The parser of debug code finds the same functions.
+  WORD(s, DEBUG_STATE) = 0;
+  uint64_t list = ENGINE(s, eval, (uintptr_t)POINTER(text(s, c->text, c->length, 0)), SKELETON_ONLY);
+  const uint32_t *from = list ? (const uint32_t *)list : none;
+  size_t size = skeleton_bytes(from);
+  struct skeleton *k = *c->skeleton = malloc(sizeof *k + size);
+  if (!k) return LJS_LIMIT;
+  *k = (struct skeleton){"LJSFN" SKELETON_VERSION, hash(c->text, c->length), c->length};
+  memcpy(k->data, from, size);
   return LJS_OK;
 }
 
@@ -495,9 +564,21 @@ static ENGINE_ABI long check_module(ljs_script *s, void *data) {
   return ENGINE(s, module, 0, 0) ? LJS_PENDING : LJS_OK;
 }
 
+// Free the weak tables after a collection, which ended their epochs. Only the hints stay.
+ENGINE_ABI void js_release_tables(ljs_script *s) {
+  char *table = (char *)WORD(s, MEMBER_TABLE);
+  struct host *h = host_of(s);
+  if (!table || (h && h->top)) return;
+  js_release_pages(s, table - TEXT_HASH_OFFSET, table - SHAPE_HINT_OFFSET);
+  js_release_pages(s, table - OWN_CACHE_OFFSET, table + CACHE_MAX * 64);
+  WORD(s, CACHE_MASK) = CACHE_ROWS - 1;
+  WORD(s, REGEXP_MASK) = REGEXP_ROWS - 1;
+}
+
 static ENGINE_ABI long collect(ljs_script *s, void *data) {
   (void)data;
   ENGINE(s, collect, 0, 0);
+  js_release_tables(s);
   return LJS_OK;
 }
 
@@ -698,6 +779,7 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   if (result->type == LJS_ERROR)
     PLACED(js_engine)(s, PLACED(js_op_raise), text(s, result->data, result->length, 0), Error, environment);
   if (result->type == LJS_SCRIPT) return evaluate(s, NULL, result->data, result->length);
+  if (result->type == LJS_CODE) return evaluate_code(s, (const ljs_code *)result->data);
   uint64_t value = Tag;
   convert(s, result, 1, &value);
   return value;
@@ -722,6 +804,11 @@ ENGINE_ABI uint64_t js_host_encode(ljs_script *s, const uint64_t *pair) {
   if (to.type != LJS_BYTES || from.length > to.length) return Tag;
   const char *p = from.data, *end = p + from.length;
   char *out = (char *)to.data;
+  if (from.flags & LJS_ASCII) {
+    memcpy(out, p, from.length);
+    p = end;
+    out += from.length;
+  }
   while (p < end) {
     // U+0000 is C0 80, and a lone surrogate starts with ED A0 or higher.
     const char *zero = memchr(p, 0xc0, end - p), *stop = zero ? zero : end;
@@ -905,10 +992,6 @@ ljs_ref ljs_hold(ljs_script *s, const ljs_value *value) {
     index = r->free - 1;
     r->free = r->slots[index].next;
     *((uint64_t *)WORD(POINTER(WORD(s, HOST_HELD)), ARR_ELEMENTS) + index) = v;
-#ifdef __aarch64__
-    // This store has no barrier, so the next young collection scans the old pool.
-    WORD(s, YOUNG_CLEAN) = 0;
-#endif
   } else {
     if (!r || r->count == r->capacity) {
       uint32_t capacity = r ? r->capacity * 2 : 16;
@@ -969,8 +1052,9 @@ int ljs_start(ljs_script *s, ljs_value *out) {
 
 int ljs_resume(ljs_script *s, const ljs_value *result, ljs_value *out) {
   if (!ready(s) || !host_of(s)->top || host_of(s)->top->paused) return refuse(out, LJS_INVALID);
-  if (result && (result->type == LJS_SCRIPT ? result->length && !result->data : !valid(host_of(s)->top->realm, result, 1, 0)))
-    return refuse(out, LJS_INVALID);
+  if (result && (result->type == LJS_SCRIPT ? result->length && !result->data :
+                 result->type == LJS_CODE ? !result->data || !((const ljs_code *)result->data)->source :
+                 !valid(host_of(s)->top->realm, result, 1, 0))) return refuse(out, LJS_INVALID);
   if (result && !take_external(host_of(s), result, 1)) return refuse(out, LJS_INVALID);
   host_of(s)->result = result;
   return enter(s, out, NULL);
@@ -996,6 +1080,27 @@ int ljs_eval(ljs_script *s, const char *name, const char *source, size_t length,
   if (!ready(s) || (!source && length)) return LJS_INVALID;
   if (length > LJS_MAX_SOURCE) return LJS_LIMIT;
   return enter(s, out, &(struct command){.body = eval, .script = s, .text = source, .name = name, .length = length});
+}
+
+int ljs_eval_code(ljs_script *s, const ljs_code *code, ljs_value *out) {
+  if (out) *out = (ljs_value){0};
+  if (!ready(s) || !code || !code->source) return LJS_INVALID;
+  if (code->length > LJS_MAX_SOURCE) return LJS_LIMIT;
+  return enter(s, out, &(struct command){.body = eval_code, .script = s, .code = code});
+}
+
+void *ljs_skeleton(const char *source, size_t length, size_t *skeleton_length) {
+  int broken = 0;
+  // Only a text that needs no copy can stay in place.
+  if (!source || length > LJS_MAX_SOURCE || (uint32_t)js_text_copy(NULL, source, length, &broken) != length || broken) return NULL;
+  ljs_script *s;
+  if (ljs_compile(&s, "", NULL)) return NULL;
+  struct skeleton *k = NULL;
+  if (!ljs_start(s, NULL))
+    transfer(s, &(struct command){.body = make_skeleton, .script = s, .text = source, .length = length, .skeleton = &k, .quiet = 1});
+  ljs_free(s);
+  if (k) *skeleton_length = sizeof *k + skeleton_bytes(k->data);
+  return k;
 }
 
 ljs_script *js_host_top(ljs_script *s, int *paused) {

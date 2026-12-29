@@ -1,7 +1,23 @@
-Lunscopable_names:
-  .asciz "at","copyWithin","entries","fill","find","findIndex","findLast"
-  .asciz "findLastIndex","flat","flatMap","includes","keys","toReversed"
-  .asciz "toSorted","toSpliced","values",""
+// The keys of a layout need their counts.
+.p2align 3
+.set Lunscopable_names,.+STR_HEAD
+  js_text_row Lunscopable_at,"at"
+  js_text_row Lunscopable_copyWithin,"copyWithin"
+  js_text_row Lunscopable_entries,"entries"
+  js_text_row Lunscopable_fill,"fill"
+  js_text_row Lunscopable_find,"find"
+  js_text_row Lunscopable_findIndex,"findIndex"
+  js_text_row Lunscopable_findLast,"findLast"
+  js_text_row Lunscopable_findLastIndex,"findLastIndex"
+  js_text_row Lunscopable_flat,"flat"
+  js_text_row Lunscopable_flatMap,"flatMap"
+  js_text_row Lunscopable_includes,"includes"
+  js_text_row Lunscopable_keys,"keys"
+  js_text_row Lunscopable_toReversed,"toReversed"
+  js_text_row Lunscopable_toSorted,"toSorted"
+  js_text_row Lunscopable_toSpliced,"toSpliced"
+  js_text_row Lunscopable_values,"values"
+  js_text_row Lunscopable_end,""
 Larray_names:
   .byte 0,1
   .asciz "push"
@@ -368,39 +384,48 @@ Ltyped_array_methods:
   imm(B,1)
   st(B,R,ARRAY_METHOD_STEP)
   ld(C,R,ARRAY_METHOD_ID)
-  cmp C,ARRAY_METHOD_push
-  eq Larray_push
-  cmp C,ARRAY_METHOD_join
-  eq Larray_join
-  cmp C,ARRAY_METHOD_locale
-  eq Larray_join
-  cmp C,ARRAY_METHOD_unshift
-  ls Larray_splice
-  cmp C,ARRAY_METHOD_reverse
-  eq Larray_reverse
-  cmp C,ARRAY_METHOD_slice
-  eq Larray_slice
-  cmp C,ARRAY_METHOD_fill
-  eq Larray_fill
-  cmp C,ARRAY_METHOD_copyWithin
-  eq Larray_copy
-  cmp C,ARRAY_METHOD_at
-  eq Larray_at
-  cmp C,ARRAY_METHOD_lastIndexOf
-  ls Larray_search
-  cmp C,ARRAY_METHOD_findLastIndex
-  ls Larray_callback
-  cmp C,ARRAY_METHOD_toReversed
-  eq Larray_copy_array
-  cmp C,ARRAY_METHOD_with
-  eq Larray_at
-  cmp C,ARRAY_METHOD_flatMap
-  eq Larray_callback
-  cmp C,ARRAY_METHOD_flat
-  eq Larray_flat
-  cmp C,ARRAY_METHOD_sort
-  lo Larray_splice
-  hi Larray_sort
+  // Go to the method with A = length and C = id.
+  addr(E,Larray_entries)
+#ifdef __aarch64__
+  sub F,C,ARRAY_METHOD_push
+  ldrsw F,[E,F,lsl 2]
+#else
+  movsxd F,dword ptr [E+C*4-ARRAY_METHOD_push*4]
+#endif
+  plus(E,F)
+  goto(E)
+.macro array_entry first,last,label
+  .rept \last-\first+1
+    .long \label-Larray_entries
+  .endr
+.endm
+Larray_entries:
+  array_entry ARRAY_METHOD_push,ARRAY_METHOD_push,Larray_push
+  array_entry ARRAY_METHOD_join,ARRAY_METHOD_join,Larray_join
+  array_entry ARRAY_METHOD_pop,ARRAY_METHOD_unshift,Larray_splice
+  array_entry ARRAY_METHOD_reverse,ARRAY_METHOD_reverse,Larray_reverse
+  array_entry ARRAY_METHOD_slice,ARRAY_METHOD_slice,Larray_slice
+  array_entry ARRAY_METHOD_fill,ARRAY_METHOD_fill,Larray_fill
+  array_entry ARRAY_METHOD_copyWithin,ARRAY_METHOD_copyWithin,Larray_copy
+  array_entry ARRAY_METHOD_at,ARRAY_METHOD_at,Larray_at
+  array_entry ARRAY_METHOD_includes,ARRAY_METHOD_lastIndexOf,Larray_search
+  array_entry ARRAY_METHOD_map,ARRAY_METHOD_findLastIndex,Larray_callback
+  array_entry ARRAY_METHOD_concat,ARRAY_METHOD_concat,Larray_concat
+  array_entry ARRAY_METHOD_splice,ARRAY_METHOD_splice,Larray_splice
+  array_entry ARRAY_METHOD_toReversed,ARRAY_METHOD_toReversed,Larray_copy_array
+  array_entry ARRAY_METHOD_with,ARRAY_METHOD_with,Larray_at
+  array_entry ARRAY_METHOD_flatMap,ARRAY_METHOD_flatMap,Larray_callback
+  array_entry ARRAY_METHOD_flat,ARRAY_METHOD_flat,Larray_flat
+  array_entry ARRAY_METHOD_toSpliced,ARRAY_METHOD_toSpliced,Larray_splice
+  array_entry ARRAY_METHOD_sort,ARRAY_METHOD_sort,Larray_sort_two
+  array_entry ARRAY_METHOD_toSorted,ARRAY_METHOD_toSorted,Larray_sort
+  .rept ARRAY_METHOD_locale-ARRAY_METHOD_toString
+    .long Larray_to_string-Larray_entries
+  .endr
+  array_entry ARRAY_METHOD_locale,ARRAY_METHOD_locale,Larray_join
+
+Larray_sort_two:
+  // Fewer than two elements have an order.
   cmp A,1
   hi Larray_sort
 

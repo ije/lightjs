@@ -717,7 +717,7 @@ Lintl_date_field:
   eq Lintl_date_fraction
   cmp C,TOKEN_NAMED
   hs Lintl_date_named
-  addr(B,Lintl_fields+16*11)
+  addr(B,Lintl_fields_timeZoneName)
   cmp C,TOKEN_ZONE
   eq Lintl_zone_name
   cmp C,TOKEN_WEEKDAY
@@ -730,7 +730,7 @@ Lintl_date_field:
   eq Lintl_date_hebrew_year
   // The first year of an era can have a character.
   ld(A,R,DATE_YEAR)
-  addr(B,Lintl_fields+16*2)
+  addr(B,Lintl_fields_year)
   imm(E,1)
   cmp A,1
   ne Lintl_date_number
@@ -747,7 +747,7 @@ Lintl_date_field:
   imm(C,1)
   invoke(Lintl_field_width)
   plus(A,(ROW_ERAS-ROW_WEEKDAYS)/2-1)
-  addr(B,Lintl_fields+16)
+  addr(B,Lintl_fields_era)
   ld(C,R,DATE_ERA)
   jump Lintl_date_name
 3:
@@ -812,19 +812,19 @@ Lintl_date_named:
   ld(C,R,DATE_WEEKDAY)
   jump Lintl_date_name
 2:
-  plus(B,16*3)
+  addr(B,Lintl_fields_month)
   ld(C,R,DATE_MONTH)
   jump Lintl_date_name
 3:
   cmp C,TOKEN_NAMED+3
   eq 1f
   hi 4f
-  plus(B,16*4)
+  addr(B,Lintl_fields_day)
   ld(C,R,DATE_DAY)
   minus(C,1)
   jump Lintl_date_name
 1:
-  plus(B,16)
+  addr(B,Lintl_fields_era)
   ld(C,R,DATE_ERA)
   jump Lintl_date_name
 4:
@@ -837,7 +837,7 @@ Lintl_date_named:
   jump Lintl_date_name
 1:
   // AM or PM
-  plus(B,16*5)
+  addr(B,Lintl_fields_dayPeriod)
   ld(D,R,DATE_HOUR)
   imm(C,0)
   cmp D,12
@@ -886,7 +886,7 @@ Lintl_date_period:
   imm(A,2)
 4:
   plus(A,(ROW_PERIOD_NAMES-ROW_WEEKDAYS)/2-1)
-  addr(B,Lintl_fields+16*5)
+  addr(B,Lintl_fields_dayPeriod)
   mov C,D
 
 // In: A = list of the row, B = type, C = index in the list
@@ -991,7 +991,7 @@ Lintl_date_numeric:
   imm(E,1)
 2:
   mov B,D
-  shlq(B,4)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Lintl_fields)
   plus(B,A)
   ld(A,R,DATE_YEAR)
@@ -1056,7 +1056,7 @@ Lintl_date_affixed:
   take(B,E)
   ld(A,R,DATE_LEAP)
   jz(A,Lintl_date_digits)
-  addr(C,Lintl_fields+16*3)
+  addr(C,Lintl_fields_month)
   cmp B,C
   ne Lintl_date_digits
   imm(C,1)
@@ -1109,13 +1109,13 @@ Lintl_date_affix:
 // The letters of the hundreds, tens and ones of a year, with a mark before the last.
 Lintl_date_hebrew_year:
   ld(A,R,DATE_YEAR)
-  addr(B,Lintl_fields+16*2)
+  addr(B,Lintl_fields_year)
   imm(E,1)
   cmp A,1
   negv Lintl_date_number
   calendar_div 1000
   mov A,C
-  addr(B,Lintl_fields+16*2)
+  addr(B,Lintl_fields_year)
   jz(A,Lintl_date_number)
   mov F,R
   minus(F,DATE_SPACE)
@@ -1165,7 +1165,7 @@ Lintl_date_hebrew_year:
   st16(d,F,0)
   plus(F,2)
 4:
-  addr(B,Lintl_fields+16*2)
+  addr(B,Lintl_fields_year)
   jump Lintl_date_digits
 
 Lintl_date_fraction:
@@ -1205,5 +1205,5 @@ Lintl_date_fraction:
   mov F,R
   minus(F,DATE_SPACE)
   invoke(Ldate_digits)
-  addr(B,Lintl_fields+16*9)
+  addr(B,Lintl_fields_fractionalSecond)
   jump Lintl_date_digits

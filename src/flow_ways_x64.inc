@@ -83,6 +83,8 @@ Lflow_way_key:
 // Clobbers: B, C, D, H, T, flags
 // Preserves: the others
 Lflow_remember:
+  // The access runs next, and its site learns instead of sharing.
+  mov dword ptr [S+SHARED_READS],0
   movzx edx,word ptr [J]
   cmp C,OP_Call
   je 1f
@@ -138,7 +140,8 @@ Lflow_find_ways:
   call Lflow_add_way
   mov D,[R+FL_FRAME]
   mov G,[D+FR_DESC]
-  mov A,[G+FNDESC_NOSPEC]
+  mov A,[G+FNDESC_CONSTS]
+  mov A,[A+CODE_HDR_NOSPEC]
   test A,A
   jz 9f
   flow_map_size

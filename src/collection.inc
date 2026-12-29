@@ -1,8 +1,8 @@
-Lsize_key: .asciz "size"
-Ladd_key: .asciz "add"
-Lkeys_key: .asciz "keys"
-Lmap_iter_tag: .asciz "Map Iterator"
-Lset_iter_tag: .asciz "Set Iterator"
+  js_text Lsize_key,"size"
+  js_text Ladd_key,"add"
+  js_text Lkeys_key,"keys"
+  js_text Lmap_iter_tag,"Map Iterator"
+  js_text Lset_iter_tag,"Set Iterator"
 .p2align 2
 
 // The owner field of a method is the raw collection type.
@@ -31,8 +31,8 @@ Lcollection_proto:
   st(E,D,24)
   literal Tag+ToStringTagSymbol
   mov B,A
-  imm(A,StrTag)
-  bits(A,G)
+  mov A,G
+  key_value A
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)
@@ -192,6 +192,8 @@ Lcollection_create:
   ld(E,S,REALM_ROOT)
   ld(E,E,WEAK_EPOCH)
   st(E,C,40)
+  imm(E,Tag)
+  st(E,C,WEAK_NUMBER)
   tag_object E,C
   jump Lcollection_finish
 1:
@@ -517,16 +519,23 @@ Lcollection_find:
   shrq(T,3)
   mask(T,TEXT_HASH_COUNT-1)
   shlq(T,4)
-  plus(T,S)
-  imm(F,TEXT_HASHES)
+  ld(F,S,MEMBER_TABLE)
   plus(T,F)
+  minus(T,TEXT_HASH_OFFSET)
   ld(A,T,0)
   mov H,D
   cmp A,D
+  ne 31f
   ld(D,T,8)
+  mov A,D
+  shrq(A,32)
+  ld(F,S,REGEXP_EPOCH)
+  low32 D
+  cmp A,F
   eq 4f
+31:
   hash_text_fast
-  // Only sealed pooled text keeps its contents.
+  // Only sealed pooled text and compiled names keep their contents.
   ld(A,S,APPEND_OPEN)
   cmp A,E
   eq 4f
@@ -537,9 +546,14 @@ Lcollection_find:
   hs 4f
   ld(F,S,POOL_START)
   cmp A,F
-  lo 4f
+  hs 32f
+  place_key A,F,H,4f
+32:
   st(A,T,0)
-  st(D,T,8)
+  ld(F,S,REGEXP_EPOCH)
+  shlq(F,32)
+  bits(F,D)
+  st(F,T,8)
   jump 4f
 3:
   big_test E,F

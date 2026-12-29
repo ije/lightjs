@@ -232,8 +232,7 @@ Lintl_resolved_key:
   eq 2f
   invoke(Llocale_join)
 2:
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   st(A,R,32)
 3:
   leave
@@ -557,7 +556,7 @@ Lintl_hour_defaults:
   ne 4f
   addr(B,Llocale_hours)
 4:
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  text_value A
   st(A,R,INTL_hourCycle)
   leave

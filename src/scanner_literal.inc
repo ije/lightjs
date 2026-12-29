@@ -205,6 +205,7 @@ Ltemplate_raw:
   minus(E,1)
 1:
   ld(D,S,HEAP)
+  plus(D,STR_HEAD)
   mov A,D
   mov F,S
   plus(F,SCRIPT_SIZE)
@@ -271,14 +272,14 @@ Lfreeze_template:
   bits(D,FROZEN_FLAG)
   st(D,R,8)
   leave
-Lraw_key:
-  .asciz "raw"
+  js_text Lraw_key,"raw"
 .p2align 2
 
 Ltemplate_tail:
   entry
   imm(K,96)
   ld(R,S,HEAP)
+  plus(R,STR_HEAD)
   mov D,R
   mov C,S
   plus(C,SCRIPT_SIZE)

@@ -2,7 +2,7 @@
 
 // A bound closure stores the target, receiver and leading arguments after
 // its descriptor. No environment points into the caller's argument stack.
-Lbound_name: .asciz "bound "
+  js_text Lbound_name,"bound "
 .p2align 2
 Lfunction_bind:
   invoke(Lcallable)
@@ -23,7 +23,6 @@ Lfunction_bind:
   st(F,B,80)
   imm(C,0)
   st(C,B,FRAME_SIZE)
-  st(C,B,FAST_ONE)
   st(C,B,FN_START)
   st(C,B,FN_SIZE)
   st(C,B,ARITY)
@@ -117,8 +116,8 @@ Lfunction_labels:
   bits(B,D)
   invoke(Llookup)
   ld(B,SP,24)
+  key_value B
   imm(C,StrTag)
-  bits(B,C)
   cmp A,C
   lo 7f
   imm(C,ArrTag)

@@ -1,17 +1,18 @@
-Lintl_auto: .asciz "auto"
-Lintl_pair: .asciz "2-digit"
+  js_text Lintl_auto,"auto"
+  js_text Lintl_pair,"2-digit"
 .p2align 4
-Lintl_duration_singular:
-  if_word year
-  if_word month
-  if_word week
-  if_word day
-  if_word hour
-  if_word minute
-  if_word second
-  if_word millisecond
-  if_word microsecond
-  if_word nanosecond
+.p2align 3
+.set Lintl_duration_singular,.+STR_HEAD
+  js_text_row Lintl_duration_singular_year,"year"
+  js_text_row Lintl_duration_singular_month,"month"
+  js_text_row Lintl_duration_singular_week,"week"
+  js_text_row Lintl_duration_singular_day,"day"
+  js_text_row Lintl_duration_singular_hour,"hour"
+  js_text_row Lintl_duration_singular_minute,"minute"
+  js_text_row Lintl_duration_singular_second,"second"
+  js_text_row Lintl_duration_singular_millisecond,"millisecond"
+  js_text_row Lintl_duration_singular_microsecond,"microsecond"
+  js_text_row Lintl_duration_singular_nanosecond,"nanosecond"
 
 Lintl_duration_defaults:
   ld(A,R,40)
@@ -66,8 +67,7 @@ Lintl_duration_unit:
   lo 2f
   addr(A,Lintl_numeric)
 2:
-  imm(D,StrTag)
-  bits(A,D)
+  text_value A
 3:
   mov C,A
   untag C
@@ -113,8 +113,7 @@ Lintl_duration_unit:
 5:
   addr(A,Lintl_grouping)
 6:
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   st(A,B,8)
 7:
   cmp G,7
@@ -338,7 +337,7 @@ Lintl_duration_emit:
   st(A,R,8)
   ld(G,H,8)
   mov B,G
-  shlq(B,4)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Lintl_duration_singular)
   plus(A,B)
   st(A,R,120)
@@ -362,7 +361,7 @@ Lintl_duration_emit:
   invoke(Lintl_separator)
 1:
   mov B,G
-  shlq(B,4)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Lintl_duration_singular)
   plus(A,B)
   st(A,R,120)

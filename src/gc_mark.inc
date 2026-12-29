@@ -1,3 +1,24 @@
+// REG = end of the records of what can still die.
+.macro wait_end reg
+  imm(\reg,WAIT_END)
+  plus(\reg,E)
+.endm
+
+// Keep the entry ITEM of a weak map or set. Some are outside the pool.
+.macro keep_entry item,data
+  plus(J,COLLECTION_WEAK_ENTRY+8)
+  mov A,\item
+  minus(A,\data)
+  minus(A,8)
+  cmp A,D
+  hs 971f
+  shrq(A,3)
+  plus(A,E)
+  imm(B,255)
+  put(b,A,0)
+971:
+.endm
+
 // Accept raw, tagged and interior pointers. Only the first word of an
 // allocation has a size byte. The work list has one entry per live block.
 // DATA is the address of the pool or of its copy. C is always that of the pool.
@@ -285,13 +306,14 @@ pool_scan copy,8,0,x17
 // The run caches of CACHE_PAGE are no roots. Only the epoch makes them safe.
 // Clobbers: A, B, C, x16, v0
 .macro pool_forget
-  forget_descriptors A,B,1
+  // Lplace_forget looks for the dead places.
+  forget_descriptors A,B,1,0
   ld(A,S,GC_COUNT)
   plus(A,1)
   st(A,S,GC_COUNT)
   forget_views
   imm(A,0)
-  .irp cache,READ_OWNER,READ_KEY,READ_SLOT,READ_PROTO,SLOTS_BARE,SITE_KEY,GROW_LIMIT,FORIN_KEY
+  .irp cache,SLOTS_BARE,SITE_KEY,GROW_LIMIT,FORIN_KEY
     st(A,S,\cache)
   .endr
   st(A,S,PROMISE_SPECIES_CACHE)
@@ -315,6 +337,8 @@ pool_scan copy,8,0,x17
   st(A,S,POOL_SMALL)
   st(A,S,POOL_LARGE)
   st(A,S,POOL_LARGE_END)
+  st(A,S,TEXT_TOP)
+  st(A,S,TEXT_END)
   st(A,S,POOL_TOP)
   st(A,S,POOL_END)
   st(A,S,POOL_FREE)
@@ -325,11 +349,6 @@ pool_scan copy,8,0,x17
   st(A,S,POOL_GAP)
 #ifdef __aarch64__
   clear_instance_runs
-#endif
-#ifdef YOUNG_BYTES
-  st(A,S,YOUNG_START)
-  st(A,S,YOUNG_TOP)
-  st(A,S,YOUNG_END)
 #endif
 .endm
 
@@ -434,18 +453,6 @@ Lpool_roots:
   plus(A,B)
   ld(B,S,HEAP)
   invoke(Lpool_packed)
-  // Other realms of the group can refer to this pool from their headers,
-  // strings, linear heaps and pools. They share this stack.
-  ld(K,S,REALM_ROOT)
-1:
-  cmp K,S
-  eq 2f
-  if_waiting K,A,2f
-  invoke(Lrealm_roots)
-2:
-  ld(K,K,REALM_NEXT)
-  cmp K,0
-  ne 1b
   leave
 
 // Scan the header and the global variables of realm K. Do not touch unused
@@ -488,170 +495,77 @@ Lheader_roots:
   invoke(Lpool_words)
   leave
 
-// Scan the memory of realm K that can refer to this pool.
+// Other realms of the group can refer to this pool and its guests from everywhere, and
+// no store between realms is recorded, so all their live cells are roots. A shadow realm
+// waits until the mark finds a reference to it.
+// In: K = state record of S, or zero to leave guests alone
+// Clobbers: A, B, G, H, T
+Lgroup_roots:
+  entry
+  keep(P,K)
+  ld(P,S,REALM_ROOT)
+1:
+  cmp P,S
+  eq 2f
+  if_waiting P,A,2f
+  invoke(Lrealm_roots)
+2:
+  ld(P,P,REALM_NEXT)
+  jnz(P,1b)
+  take(P,K)
+  leave
+
+// Scan the memory, the machine code and the guests of realm P once for references to
+// the pool of S, its guests and waiting realms.
+// In: K = state record of S, or zero to leave guests alone
 // Clobbers: A, B, G, H, T
 Lrealm_roots:
   entry
+  keep(P,K)
+  mov K,P
   invoke(Lheader_roots)
   mov A,K
   plus(A,STRINGS)
   ld(B,A,0)
   invoke(Lpool_packed)
   ld(A,K,MODULE_HOST)
-  cmp A,0
-  eq 2f
+  jz(A,1f)
   mov A,K
   plus_far A,COMPILED_START
   ld(B,K,COMPILED_END)
   invoke(Lpool_packed)
-2:
+1:
   // A realm whose first script was stopped before it ran has no pool.
   ld(A,K,POOL_START)
-  jz(A,Lreturn_value)
+  jz(A,4f)
   imm(B,POOL_SPACE)
   plus(A,B)
   ld(B,K,HEAP)
   invoke(Lpool_packed)
-  imm(A,0)
-  invoke(Lrealm_pool)
-  leave
-
-// Scan the live cells of realm K.
-// In: A = 0 for references to this pool, else for those to the guests of S
-// Clobbers: A, B, G, H, T
-Lrealm_pool:
-  entry
   ld(B,K,POOL_FREE)
   cmp B,-1
-  eq Lreturn_value
-  // ljs_gc keeps the words that the last scan of K found.
-  ld(G,S,REALM_ROOT)
-  plus(G,CACHE_PAGE)
-  ld(G,G,REALM_GROUP-CACHE_PAGE)
-  jz(G,1f)
-  keep(A,A)
-  mov B,A
-  mov A,K
-  mark_system js_group_refs,1
-  take(G,H)
-  jz(A,5f)
-  ld(B,A,8)
-  ld(A,A,0)
-  jnz(G,6f)
-  invoke(Lpool_words)
-  leave
-6:
-  invoke(Lwasm_scan)
-  leave
-5:
-  mov A,G
-1:
-#if POOL_WORKERS
-  ldr B,[K,POOL_FRESH]
-  ldr G,[K,POOL_START]
-  sub B,B,G
-  mov G,GC_PARALLEL
-  cmp B,G
-  lo 1f
-  keep(A,A)
-  mov B,A
-  mov A,K
+  eq 4f
+  ld(K,SP,8)
+  mov A,P
+  mov B,K
   mark_system js_realm_refs,1
-  take(G,H)
-  cbz A,2f
   keep(A,A)
-  cbnz G,3f
-  invoke(Lpool_words)
-  b 4f
+  jz(A,2f)
+  ld(B,A,0)
+  plus(A,8)
+  jump 3f
+2:
+  // There is no memory for a list. Dead cells can keep others alive this time.
+  ld(A,P,POOL_START)
+  ld(B,P,POOL_FRESH)
 3:
-  invoke(Lwasm_scan)
-4:
+  invoke(Lwasm_words)
   take(A,B)
   mark_system js_refs_free,1
-  leave
-2:
-  mov A,G
-1:
-#endif
-  keep(P,J)
-  keep(A,A)
-  ld(P,K,POOL_MARK)
-  ld(A,K,POOL_FRESH)
-  ld(B,K,POOL_START)
-  minus(A,B)
-  shrq(A,3)
-  plus(A,P)
-  keep(A,A)
-  // P is the next tag and J the start of a run of live cells, or 0.
-  imm(J,0)
-Lrealm_cell:
-  ld(A,SP,0)
-  cmp P,A
-  hs Lrealm_flush
-  byte(h,P,0)
-  cmp H,0
-  eq Lrealm_flush
-  cmp H,128
-  hs 1f
-  // The sweep has not freed the dead cells from here on.
-  ld(T,K,POOL_SWEEP)
-  cmp T,0
-  eq 1f
-  cmp P,T
-  hs Lrealm_flush
-1:
-  invoke(Lrealm_address)
-  cmp J,0
-  ne 2f
-  mov J,B
-2:
-  mask(H,127)
-  cmp H,127
-  ne 3f
-  ld32(h,B,0)
-3:
-  plus(P,H)
-  jump Lrealm_cell
-Lrealm_flush:
-  cmp J,0
-  eq 4f
-  mov A,J
-  invoke(Lrealm_address)
-  ld(J,SP,16)
-  jnz(J,3f)
-  invoke(Lpool_words)
-  jump 4f
-3:
-  invoke(Lwasm_scan)
-  imm(J,0)
 4:
-  ld(A,SP,0)
-  cmp P,A
-  hs 6f
-  ld(B,P,0)
-  cmp B,0
-  eq 5f
-  plus(P,1)
-  jump Lrealm_cell
-5:
-  plus(P,8)
-  jump Lrealm_cell
-6:
-  take(A,B)
-  take(A,B)
-  take(P,J)
-  leave
-
-// Out: B = cell of tag P in realm K
-// Clobbers: T, flags
-Lrealm_address:
-  mov B,P
-  ld(T,K,POOL_MARK)
-  minus(B,T)
-  shlq(B,3)
-  ld(T,K,POOL_START)
-  plus(B,T)
-  ret
+  take(P,K)
+  invoke(Lcode_roots)
+  jump Lwasm_guests
 
 // Keep everything that the machine code of realm P refers to: watched
 // prototypes and function literals in vm_cell.object, and the eval code in
@@ -794,47 +708,11 @@ Lcode_forget:
   jump 5b
 7:
 #ifdef __aarch64__
-  bl Lfeedback_forget
+  mark_system js_forget_records
 #endif
+  invoke(Lplace_forget)
   take(P,K)
   leave
-
-#ifdef __aarch64__
-// Free the records of dead functions. No code can use them any more.
-// Clobbers: A, B, G, H, T, P, K
-// Preserves: C, D, E, F, J, S, R
-Lfeedback_forget:
-  entry
-  mov P,FUNCTION_RECORDS
-  add P,P,S
-  // The list of dead records.
-  mov B,0
-1:
-  ldr K,[P]
-  cbz K,3f
-  ldr G,[K,8]
-  bl Lweak_block
-  cmp H,128
-  b.LO 2f
-  mov P,K
-  b 1b
-2:
-  ldr A,[K]
-  str A,[P]
-  str B,[K]
-  mov B,K
-  b 1b
-3:
-  cbz B,4f
-  keep(C,D)
-  keep(E,F)
-  mov A,B
-  system(js_free_records)
-  take(E,F)
-  take(C,D)
-4:
-  leave
-#endif
 
 // Find out whether a first mark would be short. Trace a limited number of
 // cells, then clear their marks. Weak references count as strong.
@@ -848,6 +726,8 @@ Lpool_probe:
   minus(D,C)
   ld(E,S,POOL_MARK)
   invoke(Lpool_roots)
+  imm(K,0)
+  invoke(Lgroup_roots)
   // J counts bytes and P traced cells.
   imm(J,0)
   imm(P,0)
@@ -1006,30 +886,33 @@ Lsweep_rest:
 .endif
 .endm
 
-// A weak map entry with a live key keeps its value. Other entries wait on
-// their key: its block gets a size word that names the entry, and the
-// drain traces the value when it reaches the key. Each entry is visited
-// once, so chains cost linear time.
+// An entry of a weak map or set with a live key keeps its value. That of a set is the key. Other
+// entries get a record and wait on their key: its block gets a size word that names the first
+// record, and the drain keeps the entries when it reaches the key. Each entry is visited once, so
+// chains cost linear time.
 // In: K = first container, T = first one that was visited before
 // Out: T = K
 // Clobbers: A, B, G, H, P, K
 .macro pool_ephemerons words,data=C
   keep(K,T)
 2:
-  ld(G,K,8)
-  cmp G,WeakMapCtor
-  ne 5f
+  ld(G,K,COLLECTION_TABLE)
+  invoke(Lweak_block)
+  jz(G,21f)
+  bits(H,128)
+  put(h,G,0)
+21:
   mov P,K
   plus(P,COLLECTION_HEAD)
 3:
   ld(P,P,COLLECTION_NEXT)
-  cmp P,0
-  eq 5f
+  jz(P,5f)
   in_copy P,\data
   ld(G,P,COLLECTION_KEY)
   invoke(Lweak_block)
   cmp H,128
   lo 4f
+  keep_entry P,\data
   mov A,P
   plus(A,COLLECTION_VALUE)
   mov B,A
@@ -1037,50 +920,66 @@ Lsweep_rest:
   invoke(Lpool_\words)
   jump 3b
 4:
-  mov A,G
-  minus(A,E)
-  shlq(A,3)
-  plus(A,\data)
-  ld(B,A,0)
-  imm(T,0)
-  cmp H,127
-  ne 41f
-  mov T,B
-  shrq(T,61)
-  cmp T,WEAK_WAITING
-  eq 42f
-  mov H,B
-  shlq(H,32)
-  shrq(H,32)
-  imm(T,1)
-41:
-  st(B,P,COLLECTION_SAVED)
-  st(T,P,COLLECTION_PREV)
-  // Bits 32 to 60 hold the entry offset in words.
+  // A = first word of the record, T = block of the key.
+  mov T,G
+  minus(T,E)
+  shlq(T,3)
+  plus(T,\data)
+  mov A,K
+  minus(A,\data)
+  shlq(A,29)
   mov B,P
   minus(B,\data)
-  shlq(B,29)
+  shrq(B,3)
+  bits(A,B)
+  cmp H,127
+  ne 41f
+  ld(B,T,0)
+  shrq(B,61)
+  cmp B,WEAK_WAITING
+  eq 42f
+41:
+  imm(B,127)
+  put(b,G,0)
+  ld(G,T,0)
+  st(G,P,COLLECTION_SAVED)
+  cmp H,B
+  imm(B,0)
+  ne 43f
+  mov H,G
+  shlq(H,32)
+  shrq(H,32)
+  imm(B,1)
+43:
+  invoke(Lweak_record)
+  // Bits 32 to 60 hold the number of the record.
+  wait_end B
+  minus(B,G)
+  shlq(B,28)
   bits(H,B)
   imm(B,WEAK_WAITING)
   shlq(B,61)
   bits(H,B)
-  st(H,A,0)
-  imm(A,127)
-  put(a,G,0)
+  st(H,T,0)
   jump 3b
 42:
-  // Another entry already waits for this key.
+  // Link the record behind the first one of this key.
+  ld(B,T,0)
   shlq(B,3)
   shrq(B,35)
-  shlq(B,3)
-  plus(B,\data)
-  ld(A,B,COLLECTION_PREV)
-  mov T,A
-  mask(T,1)
-  minus(A,T)
-  st(A,P,COLLECTION_PREV)
-  bits(T,P)
-  st(T,B,COLLECTION_PREV)
+  shlq(B,4)
+  wait_end T
+  minus(T,B)
+  ld(B,T,8)
+  mov H,B
+  mask(H,1)
+  minus(B,H)
+  invoke(Lweak_record)
+  wait_end B
+  minus(B,G)
+  shrq(B,3)
+  bits(B,H)
+  st(B,T,8)
   jump 3b
 5:
   ld(K,K,72)
@@ -1124,12 +1023,14 @@ Lpool_mark:
   minus(D,C)
   ld(E,S,POOL_MARK)
   invoke(Lpool_roots)
+  wait_end A
+  st(A,S,POOL_WAIT)
   invoke(Lwasm_roots)
 #if POOL_WORKERS
   // Share the first full pool too. Later marks use the previous live size.
-  ldr A,[S,POOL_BUDGET]
+  ldr A,[S,POOL_LIVE]
   mov B,GC_PARALLEL
-  cmp A,B
+  cmp A,B,lsr 2
   b.HI 7f
   ldr A,[S,POOL_STATE]
   cbnz A,1f
@@ -1168,11 +1069,9 @@ Lpool_mark:
   jz(A,6f)
   mark_system js_realm_next
   jz(A,6f)
-  mov K,A
-  invoke(Lrealm_roots)
-  mov P,K
+  mov P,A
   ld(K,S,WASM_STATE)
-  invoke(Lwasm_realm)
+  invoke(Lrealm_roots)
   ld(T,S,POOL_WEAK)
   jump 1b
 6:
@@ -1181,24 +1080,117 @@ Lpool_mark:
   str J,[x9,FULL_LIVE-CACHE_PAGE]
 Lpool_marked:
 #endif
-  // Drop dead weak entries, targets and tokens. Keep live entries.
-  ld(K,S,POOL_WEAK)
-Lpool_weak_list:
-  cmp K,0
-  eq Lpool_mark_done
-  ld(G,K,8)
-  cmp G,WeakRefCtor
-  ne 3f
-  ld(G,K,32)
+  // Drop the weak targets, tokens and entries that died. Link the WeakRefs to report
+  // again, as this mark can drop some of them.
+  imm(A,0)
+  st(A,S,WEAK_REPORTS)
+  ld(P,S,POOL_WAIT)
+Lpool_weak_next:
+  wait_end A
+  cmp P,A
+  hs Lpool_mark_done
+  ld(K,P,0)
+  mov T,K
+  shrq(T,32)
+  low32 K
+  shlq(K,3)
+  plus(K,C)
+  plus(P,16)
+  jnz(T,1f)
+  ld(G,P,-8)
+  imm(A,-1)
+  cmp G,A
+  eq 11f
+  plus(G,E)
+  byte(h,G,0)
+  cmp H,128
+  hs Lpool_weak_next
+11:
+  imm(A,Tag)
+  st(A,K,32)
+  ld(G,K,WEAK_NUMBER)
+  cmp G,A
+  eq Lpool_weak_next
+  ld(G,S,WEAK_REPORTS)
+  st(G,K,WEAK_REPORT)
+  st(K,S,WEAK_REPORTS)
+  jump Lpool_weak_next
+1:
+  imm(A,WAIT_REGISTRY)
+  cmp T,A
+  eq Lpool_weak_registry
+  ld(G,K,COLLECTION_KEY)
   invoke(Lweak_block)
   cmp H,128
   hs Lpool_weak_next
-  imm(A,Tag)
-  st(A,K,32)
-  jump Lpool_weak_next
+  // Unlink the entry K of the container T.
+  shlq(T,3)
+  plus(T,C)
+  ld(A,K,COLLECTION_PREV)
+  ld(B,K,COLLECTION_NEXT)
+  st(B,A,COLLECTION_NEXT)
+  jz(B,2f)
+  st(A,B,COLLECTION_PREV)
+  jump 3f
+2:
+  st(A,T,COLLECTION_TAIL)
 3:
-  cmp G,FinalCtor
-  ne 5f
+  ld(B,T,COLLECTION_MASK)
+  ld(A,K,COLLECTION_HASH)
+  mask(A,B)
+  shlq(A,3)
+  ld(H,T,COLLECTION_TABLE)
+  plus(A,H)
+4:
+  ld(H,A,0)
+  cmp H,K
+  eq 5f
+  mov A,H
+  plus(A,COLLECTION_CHAIN)
+  jump 4b
+5:
+  ld(H,K,COLLECTION_CHAIN)
+  st(H,A,0)
+  ld(G,T,COLLECTION_SIZE)
+  minus(G,1)
+  st(G,T,COLLECTION_SIZE)
+  // Shrink a sparse table in place so it can grow again from a small one. The
+  // new one is at most half full.
+  shlq(G,3)
+  cmp G,B
+  hs Lpool_weak_next
+  cmp B,7
+  ls Lpool_weak_next
+  shrq(B,2)
+  st(B,T,COLLECTION_MASK)
+  mov K,T
+  ld(A,K,COLLECTION_TABLE)
+  mov G,B
+  plus(G,1)
+  shlq(G,3)
+  plus(G,A)
+  imm(H,0)
+  mov T,A
+6:
+  st(H,T,0)
+  plus(T,8)
+  cmp T,G
+  lo 6b
+  mov T,K
+  plus(T,COLLECTION_HEAD)
+7:
+  ld(T,T,COLLECTION_NEXT)
+  jz(T,Lpool_weak_next)
+  ld(G,T,COLLECTION_HASH)
+  mask(G,B)
+  shlq(G,3)
+  plus(G,A)
+  ld(H,G,0)
+  st(H,T,COLLECTION_CHAIN)
+  st(T,G,0)
+  jump 7b
+Lpool_weak_registry:
+  keep(P,P)
   imm(T,0)
   st(T,K,64)
   mov B,K
@@ -1245,115 +1237,19 @@ Lpool_weak_list:
   mov B,P
   jump 3b
 4:
-  cmp T,0
-  eq Lpool_weak_next
+  jz(T,5f)
   ld(A,K,48)
   ld(B,A,24)
-  cmp B,0
-  ne Lpool_weak_next
+  jnz(B,5f)
   imm(B,1)
   st(B,A,24)
   keep(D,E)
   mov D,A
   invoke(Lenqueue_job)
   take(D,E)
-  jump Lpool_weak_next
 5:
-  // Unlink entries with dead keys, then rebuild the buckets.
-  imm(T,0)
-  mov P,K
-  plus(P,COLLECTION_HEAD)
-3:
-  ld(A,P,COLLECTION_NEXT)
-  cmp A,0
-  eq 4f
-  ld(G,A,COLLECTION_KEY)
-  invoke(Lweak_block)
-  cmp H,128
-  hs 6f
-  ld(B,A,COLLECTION_NEXT)
-  st(B,P,COLLECTION_NEXT)
-  imm(T,1)
-  ld(G,K,COLLECTION_SIZE)
-  minus(G,1)
-  st(G,K,COLLECTION_SIZE)
-  cmp B,0
-  eq 7f
-  st(P,B,COLLECTION_PREV)
-  jump 3b
-7:
-  st(P,K,COLLECTION_TAIL)
-  jump 4f
-6:
-  st(P,A,COLLECTION_PREV)
-  plus(J,COLLECTION_WEAK_ENTRY+8)
-  mov G,A
-  invoke(Lweak_block)
-  bits(H,128)
-  cmp G,0
-  eq 6f
-  put(h,G,0)
-6:
-  mov P,A
-  jump 3b
-4:
-  ld(G,K,COLLECTION_TABLE)
-  invoke(Lweak_block)
-  bits(H,128)
-  cmp G,0
-  eq 4f
-  put(h,G,0)
-4:
-  cmp T,0
-  eq Lpool_weak_next
-  ld(A,K,COLLECTION_TABLE)
-  cmp A,0
-  eq Lpool_weak_next
-  ld(B,K,COLLECTION_MASK)
-  // Shrink a sparse table in place so it can grow again from a small one.
-  ld(G,K,COLLECTION_SIZE)
-  plus(G,G)
-  imm(H,7)
-7:
-  cmp H,G
-  hs 8f
-  plus(H,H)
-  plus(H,1)
-  jump 7b
-8:
-  cmp H,B
-  hs 8f
-  mov B,H
-  st(B,K,COLLECTION_MASK)
-8:
-  mov G,B
-  plus(G,1)
-  shlq(G,3)
-  plus(G,A)
-  imm(H,0)
-  mov P,A
-4:
-  st(H,P,0)
-  plus(P,8)
-  cmp P,G
-  lo 4b
-  mov P,K
-  plus(P,COLLECTION_HEAD)
-4:
-  ld(P,P,COLLECTION_NEXT)
-  cmp P,0
-  eq Lpool_weak_next
-  ld(G,P,COLLECTION_HASH)
-  mask(G,B)
-  shlq(G,3)
-  plus(G,A)
-  ld(H,G,0)
-  st(H,P,COLLECTION_CHAIN)
-  st(P,G,0)
-  jump 4b
-Lpool_weak_next:
-  ld(K,K,72)
-  jump Lpool_weak_list
+  take(P,A)
+  jump Lpool_weak_next
 Lpool_mark_done:
   invoke(Lcode_forget)
   invoke(Lwasm_sweep)
@@ -1446,64 +1342,20 @@ Lview_buffers:
   take(E,F)
   take(C,D)
 6:
-  // C and E stay in use. J is the most that the budget can be. Later A is
-  // what the time of this mark asks for.
+  // C and E stay in use.
   mov P,J
   st(J,S,POOL_LIVE)
-  mov A,J
-  shrq(A,1)
-  imm(B,GC_GROWTH)
-  plus(A,B)
-  shlq(J,2)
-  cmp J,A
-  ls 3f
-  mov J,A
-3:
-  keep(C,D)
+  keep(C,E)
   mark_ticks A
-  take(C,D)
-  ld(B,S,GC_CLOCK)
+  ld(C,S,GC_CLOCK)
   st(A,S,GC_CLOCK)
-  minus(A,B)
-  // A large heap would save little for its longer marks.
-  imm(B,GC_MAX_BUDGET)
-  cmp J,B
-  hi 4f
-  mov J,B
-  ld(B,S,GC_TICKS)
-  ld(D,S,GC_OPENED)
-#ifdef __aarch64__
-  ucvtf d0,A
-  ucvtf d1,D
-  ucvtf d2,B
-  fmul d0,d0,d1
-  fdiv d0,d0,d2
-  // This saturates.
-  fcvtzu A,d0
-  mov B,1<<40
-  cmp A,B
-  csel A,A,B,LO
-#else
-  cvtsi2sd xmm0,A
-  cvtsi2sd xmm1,D
-  cvtsi2sd xmm2,B
-  mulsd xmm0,xmm1
-  divsd xmm0,xmm2
-  mov B,1<<40
-  cvtsi2sd xmm1,B
-  minsd xmm0,xmm1
-  cvttsd2si A,xmm0
-#endif
-  shlq(A,GC_MUTATOR_SHIFT)
-  imm(B,GC_MIN_BUDGET)
-  cmp A,B
-  hs 3f
-  mov A,B
-3:
-  cmp J,A
-  ls 4f
+  minus(A,C)
+  mov C,A
+  mov B,J
+  mov A,S
+  system(js_gc_budget)
   mov J,A
-4:
+  take(C,E)
   st(J,S,POOL_BUDGET)
 #if POOL_COPY
   keep(C,E)

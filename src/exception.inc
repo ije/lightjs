@@ -117,19 +117,19 @@ Lerror_name:
   addr(A,Lerror_type)
 1:
   ret
-Ltype_name: .asciz "TypeError"
-Lreference_name: .asciz "ReferenceError"
-Lrange_name: .asciz "RangeError"
-Lsyntax_name: .asciz "SyntaxError"
-Luri_name: .asciz "URIError"
-Leval_name: .asciz "EvalError"
-Lsuppressed_name: .asciz "SuppressedError"
-Lerror_sep: .asciz ": "
-Lstack_key: .asciz "stack"
-Lstack_limit_key: .asciz "stackTraceLimit"
-Lerror_type: .asciz "Error"
-Laggregate_name: .asciz "AggregateError"
-Lcause_key: .asciz "cause"
+  js_text Ltype_name,"TypeError"
+  js_text Lreference_name,"ReferenceError"
+  js_text Lrange_name,"RangeError"
+  js_text Lsyntax_name,"SyntaxError"
+  js_text Luri_name,"URIError"
+  js_text Leval_name,"EvalError"
+  js_text Lsuppressed_name,"SuppressedError"
+  js_text Lerror_sep,": "
+  js_text Lstack_key,"stack"
+  js_text Lstack_limit_key,"stackTraceLimit"
+  js_text Lerror_type,"Error"
+  js_text Laggregate_name,"AggregateError"
+  js_text Lcause_key,"cause"
 .p2align 2
 
 // In: A = raw message, B = constructor ID such as TypeErr
@@ -144,8 +144,8 @@ Lmake_error:
   imm(F,0)
   invoke(Lerror_new)
   mov R,A
-  imm(A,StrTag)
-  bits(A,D)
+  mov A,D
+  key_value A
   addr(B,Lmessage_key)
   invoke(Ladd_property)
   imm(E,WRITABLE+CONFIG)
@@ -313,8 +313,7 @@ Lerror_method:
   eq 6f
   keep(A,R)
   addr(A,Lerror_sep)
-  imm(C,StrTag)
-  bits(A,C)
+  key_value A
   imm(C,43)
   invoke(Lbinary)
   mov B,A

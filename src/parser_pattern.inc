@@ -34,7 +34,7 @@ Lparse_pattern:
   cmp D,AST_IDENT
   ne 3f
   cmp B,0
-  negv Lparse_pattern_done
+  negv 11f
   ld(A,R,AST_A)
   jnz(B,2f)
   // An eval in an initializer can read any parameter.
@@ -56,6 +56,10 @@ Lparse_pattern:
   ld32(c,R,AST_POS)
   st32(c,A,VAR_INIT)
   jump Lparse_pattern_done
+11:
+  mov A,R
+  invoke(Lparse_strict_target)
+  jump Lparse_pattern_done
 3:
   cmp D,AST_ARRAY
   eq 4f
@@ -75,6 +79,11 @@ Lparse_pattern:
   ne Lreject_pattern
   jump Lparse_pattern_done
 4:
+  imm(A,0)
+  cmp D,AST_OBJECT
+  ne 41f
+  st(A,R,AST_C)
+41:
   keep(R,R)
   ld(R,R,AST_A)
 5:

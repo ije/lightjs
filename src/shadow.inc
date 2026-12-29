@@ -87,51 +87,23 @@ Lshadow_move:
   root_begin
   mov A,R
   invoke(Lflatten)
-  mov P,A
-  untag P
-  mov B,P
+  mov B,A
+  untag B
   ld(D,SP,56)
   invoke(Lshadow_owns)
   hs 2f
-  mov A,P
-  system(strlen)
-  mov J,A
-  plus(J,1)
-  mov C,J
-  invoke(Lallocate_cell)
-  mov K,C
-  mov A,C
-  mov B,P
-  mov C,J
-  system(memcpy)
-  mov P,K
+  untag A
+  ld(B,A,STR_COUNTS)
+  invoke(Lcopy_text)
 2:
-  imm(A,StrTag)
   if_rope R,3f
-  bits(A,P)
   jump 9f
 3:
-  rope_node R
   // The next move finds these bytes.
-  st(P,R,24)
-  ld(B,R,16)
-  bits(A,P)
-  // The byte count is too high if surrogates were joined.
-  mov C,B
-  shrq(C,63)
-  jnz(C,9f)
-  // A node caches its units, so each realm needs its own.
-  imm(C,32)
-  invoke(Lallocate_cell)
-  imm(D,0)
-  st(D,C,0)
-  st(D,C,8)
-  st(B,C,16)
-  st(P,C,24)
-  imm(A,StrTag)
-  imm(B,0x800000000000)
-  bits(A,B)
-  bits(A,C)
+  rope_node R
+  mov B,A
+  untag B
+  st(B,R,STR_DATA)
   jump 9f
 5:
   big_test A,C

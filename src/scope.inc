@@ -298,17 +298,12 @@ Llate_object:
 #ifdef __aarch64__
   // Only cache the global object's own data properties. Lexical and
   // dynamic bindings have already been checked above.
-  member_bucket F,G,B,C,xzr
-  ldp G,H,[F]
-  cmp G,B
-  ccmp H,C,0,EQ
-  ne 1f
-  ldr G,[F,24]
-  ldr H,[S,MEMBER_EPOCH]
-  cmp G,H
-  ne 1f
-  ldp D,H,[F,32]
-  cbnz H,1f
+  keep(B,C)
+  untag B
+  untag C
+  invoke(Lscan_prototype)
+  take(B,C)
+  jz(D,1f)
   ldp A,H,[D,16]
   bic H,H,WRITABLE+ENUMERABLE+CONFIG
   cbz H,Lreturn_value

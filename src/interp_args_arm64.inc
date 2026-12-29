@@ -307,8 +307,8 @@ Linterp_materialize_args:
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
   ldr x1,[x9,FNDESC_NPARAMS]
-  ldr x9,[x9,FNDESC_STRICT]
-  cmp x9,0
+  ldr x9,[x9,FLAGS]
+  tst x9,STRICT_FN
   csel x1,x1,xzr,EQ
   add x0,x1,ARGS_SLOTS
   bl Linterp_arguments_object

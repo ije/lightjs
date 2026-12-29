@@ -204,7 +204,8 @@ Ljit_loop_entry:
 #endif
 // x0 = loop header record. Returns a byte per slot: written in the loop
 // (bit 0), only arithmetic (bit 1), only signed bit operations (bit 2),
-// only arithmetic or copies of it, also in a standalone loop (bit 4).
+// never a number (bit 4), only arithmetic or copies of it, also in a standalone
+// loop (bit 5).
 // x17 is a hint for register allocation, one bit per slot modulo 64.
 Ljit_assigned:
   stp x30,x0,[sp,-16]!
@@ -308,7 +309,7 @@ Ljit_assigned_scan:
   b 3f
 201:
   // Bit 31 distinguishes copied assignment flags from an opcode.
-  and w3,w16,31
+  and w3,w16,63
   b 3f
 2:
   cmp w14,OP_Mov
@@ -369,11 +370,13 @@ Ljit_assigned_scan:
   ldrh w2,[x10,4]
   mvn x0,x0
 5:
+  mov w4,0x11
+51:
   cbz w2,8f
-  strb w1,[x8,x0]
+  strb w4,[x8,x0]
   add x0,x0,1
   sub w2,w2,1
-  b 5b
+  b 51b
 8:
   // A store keeps the accumulator: what made it still counts.
   cmp w14,OP_Star

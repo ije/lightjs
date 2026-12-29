@@ -277,13 +277,18 @@ Lclass_record:
   ldr D,[C,FLAGS]
   tst D,DERIVED
   b.NE 1f
-  str xzr,[C,FNDESC_CTOR_FIELDS]
+  // Before the first call, -1 keeps the generator from counting.
+  ldr D,[C,ENTRY_PC]
+  adr x9,Lcompile_lazy_entry
+  cmp D,x9
+  csetm D,EQ
+  str D,[C,FNDESC_CTOR_FIELDS]
 1:
 #endif
   plus(E,INSTANCE_LIST)
   cmp R,8
   lo 1f
-  plus(E,16)
+  plus(E,STATIC_LIST-INSTANCE_LIST)
 1:
   record_cell C,FIELD_RECORD
   imm(D,0)

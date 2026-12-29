@@ -6,44 +6,7 @@
 #define he r8w
 #endif
 
-#define STRING_METHOD_charAt 0
-#define STRING_METHOD_charCodeAt 1
-// Linvoke_builtin_one knows this number.
-#define STRING_METHOD_codePointAt 2
-#define STRING_METHOD_at 3
-#define STRING_METHOD_slice 4
-#define STRING_METHOD_substring 5
-#define STRING_METHOD_substr 6
-#define STRING_METHOD_repeat 7
-#define STRING_METHOD_indexOf 8
-#define STRING_METHOD_lastIndexOf 9
-#define STRING_METHOD_startsWith 10
-#define STRING_METHOD_endsWith 11
-#define STRING_METHOD_includes 12
-#define STRING_METHOD_trim 13
-#define STRING_METHOD_trimStart 14
-#define STRING_METHOD_trimEnd 15
-#define STRING_METHOD_concat 16
-#define STRING_METHOD_isWellFormed 17
-#define STRING_METHOD_toWellFormed 18
-#define STRING_METHOD_toString 19
-#define STRING_METHOD_valueOf 20
-#define STRING_METHOD_padStart 21
-#define STRING_METHOD_padEnd 22
-#define STRING_METHOD_split 23
-#define STRING_METHOD_match 24
-#define STRING_METHOD_search 25
-#define STRING_METHOD_replace 26
-#define STRING_METHOD_replaceAll 27
-#define STRING_METHOD_toLower 28
-#define STRING_METHOD_toUpper 29
-#define STRING_METHOD_toLocaleLower 30
-#define STRING_METHOD_toLocaleUpper 31
-#define STRING_METHOD_localeCompare 32
-#define STRING_METHOD_matchAll 33
-#define STRING_METHOD_normalize 34
-#define STRING_METHOD_html 35
-
+#include "string_text.inc"
 #include "case.inc"
 #include "normalize.inc"
 
@@ -149,7 +112,7 @@ Lstring_names:
   .byte STRING_METHOD_html+12,0
   .asciz "sup"
   .byte 255
-Lpad_space: .asciz " "
+  js_text Lpad_space," "
 .p2align 2
 
 Lstring_raw:
@@ -213,17 +176,16 @@ Lstring_raw:
   leave
 
 #ifdef __aarch64__
-// charCodeAt for string A and an integer index E, if the text is already
-// decoded or known to be ASCII. Otherwise return non-zero in x15. Change
-// only x10 to x15, d0 and q31.
+// charCodeAt for string A and an integer index E if the text is ASCII.
+// Otherwise return non-zero in x15. Change only x10 to x15 and d0.
 Lstring_code:
   cmp E,JS_TAG
   hs 8f
   fmov d0,E
   fcvtzs x13,d0
   mov x14,A
-  interp_char_code x14,x13,w10,x10,x11,x12,w11
-  hs 8f
+  interp_char_code x14,x13,w10,x10,x11,w11,x12,8f
+  b.HS 8f
   ucvtf d0,x10
   fmov A,d0
   mov x15,0
@@ -231,216 +193,100 @@ Lstring_code:
 8:
   mov x15,1
   ret
-#else
-// Read a unit of a string that is already decoded or known to be ASCII.
-// In: A = string, H = index, not negative
-// Out: A = unit and E = 0, or A as before and E = 1
-// Clobbers: B, G
-// Preserves: C, D, F, H, T, P, K, J, S, R
-Lstring_code:
-  mov G,A
-  mov B,A
-  shr B,47
-  cmp B,0x1fff4
-  eq 5f
-  cmp B,0x1fff5
-  ne 8f
-  rope_node G
-  mov E,[G]
-  test E,E
-  js 4f
-  mov esi,dword ptr [G+20]
-  and esi,0x1fffffff
-  cmp H,B
-  hs 8f
-  test E,E
-  jnz 2f
-  ld(E,G,8)
-  test E,E
-  jnz 3f
-  cmp esi,dword ptr [G+16]
-  jne 8f
-  ld(G,G,24)
-  movzx eax,byte ptr [G+H]
-  jump 9f
-3:
-  movzx eax,word ptr [E+H*2]
-  jump 9f
-2:
-  cmp qword ptr [G+8],0
-  jl 3f
-  cmp esi,dword ptr [G+16]
-  jne 4f
-  mov esi,dword ptr [G+8]
-  add E,B
-  movzx eax,byte ptr [E+H]
-  jmp 9f
-3:
-  mov B,[G+8]
-  view_units E,B
-  movzx eax,word ptr [E+H*2]
-  jmp 9f
-4:
-  ld(G,G,24)
-  cmp G,0
-  eq 8f
-  imm(B,StrTag)
-  bits(G,B)
-5:
-  ld(B,S,UNITS_SOURCE)
-  cmp B,G
-  ne 6f
-  cmp H,[S+UNITS_COUNT]
-  hs 8f
-  ld(B,S,UNITS_DATA)
-  jump 7f
-6:
-  ld(B,S,VIEW_SOURCE)
-  cmp B,G
-  ne 6f
-  cmp H,[S+VIEW_UNITS]
-  hs 8f
-  ld(B,S,LENGTH_DATA)
-7:
-  movzx eax,word ptr [B+H*2]
-  jump 9f
-6:
-  untag G
-  ld(B,S,ASCII_BASE)
-  cmp B,G
-  ne 8f
-  cmp H,[S+ASCII_COUNT]
-  hs 8f
-  movzx eax,byte ptr [G+H]
-9:
-  imm(E,0)
-  ret
-8:
-  imm(E,1)
-  ret
 #endif
-// A decoded view of the open buffer must be invalidated by Lappend_general.
-.macro disable_byte_append source,tmp
-#ifdef __aarch64__
-  ldr \tmp,[S,APPEND_OPEN]
-  cmp \tmp,\source
-  b.NE 997f
-  ldr \tmp,[S,APPEND_END]
-  orr \tmp,\tmp,0x8000000000000000
-  str \tmp,[S,APPEND_END]
-997:
-#endif
-.endm
 
 Lstring_methods:
 #ifdef __aarch64__
-  sub x9,C,StringMethods+STRING_METHOD_charCodeAt
-  cmp x9,STRING_METHOD_codePointAt-STRING_METHOD_charCodeAt
-  hi 8f
-  cbz F,8f
+  cmp C,StringMethods+STRING_METHOD_charCodeAt
+  ccmp F,0,4,EQ
+  eq 8f
   ldur E,[D,-16]
   mov x16,x30
-  mov x17,A
   bl Lstring_code
-  cbnz x15,7f
-  cbz x9,6f
-  lsr x11,x10,10
-  cmp x11,54
-  ne 6f
-  // Join a high surrogate and the next unit.
-  mov x9,x10
-  // The index can be a fraction or NaN.
-  fmov d0,E
-  fcvtzs x10,d0
-  add x10,x10,1
-  scvtf d0,x10
-  fmov E,d0
-  mov A,x17
-  bl Lstring_code
-  cbnz x15,7f
-  lsr x11,x10,10
-  cmp x11,55
-  ne 5f
-  and x9,x9,1023
-  add x9,x9,64
-  and x10,x10,1023
-  orr x9,x10,x9,lsl 10
-5:
-  ucvtf d0,x9
-  fmov A,d0
-6:
   mov x30,x16
+  cbnz x15,8f
   ret
-7:
-  mov x30,x16
 8:
 #else
-  // The same test as Lstring_code on ARM64. Keep A, C, D and F.
-  mov B,C
-  minus(B,StringMethods+STRING_METHOD_charCodeAt)
-  cmp B,STRING_METHOD_codePointAt-STRING_METHOD_charCodeAt
-  hi 8f
-  cmp F,0
-  eq 8f
-  ld(E,D,-16)
-  imm(B,Tag)
-  cmp E,B
-  hs 8f
-  movq xmm0,E
-  cvttsd2si H,xmm0
-  cvtsi2sd xmm1,H
-  ucomisd xmm0,xmm1
-  jne 8f
-  jp 8f
-  test H,H
-  js 8f
-  mov T,A
-  invoke(Lstring_code)
-  jnz(E,8f)
   cmp C,StringMethods+STRING_METHOD_charCodeAt
-  eq 6f
-  mov B,A
-  shrq(B,10)
-  cmp B,54
-  ne 6f
-  // Join a high surrogate and the next unit.
-  movq xmm1,A
-  mov A,T
-  plus(H,1)
-  invoke(Lstring_code)
-  jnz(E,8f)
-  mov B,A
-  shrq(B,10)
-  cmp B,55
-  movq B,xmm1
-  ne 5f
-  mask(B,1023)
-  plus(B,64)
-  shlq(B,10)
-  mask(A,1023)
-  bits(B,A)
-5:
-  mov A,B
-6:
-  cvtsi2sd xmm0,A
+  jne 8f
+  test F,F
+  jz 8f
+  mov G,A
+  mov E,D
+  mov C,A
+  mov D,[D-16]
+  call Ltext_code
+  jc 7f
+  mov A,G
+  mov D,E
+  mov C,StringMethods+STRING_METHOD_charCodeAt
+  jmp 8f
+7:
+  cvtsi2sd xmm0,eax
   movq A,xmm0
   ret
 8:
+  // A slice between two valid places and a search from the start convert nothing.
+  mov G,A
+  shr G,48
+  cmp G,StrTag>>48&65535
+  jne 9f
+  lea T,[C-StringMethods]
+  cmp T,STRING_METHOD_indexOf
+  je 5f
+  sub T,STRING_METHOD_slice
+  cmp T,STRING_METHOD_substring-STRING_METHOD_slice
+  ja 9f
+  cmp F,2
+  jne 9f
+  movsd xmm0,[D-16]
+  movsd xmm1,[D-32]
+  cvttsd2si E,xmm0
+  cvttsd2si T,xmm1
+  cvtsi2sd xmm2,E
+  cvtsi2sd xmm3,T
+  ucomisd xmm0,xmm2
+  jne 9f
+  jp 9f
+  ucomisd xmm1,xmm3
+  jne 9f
+  jp 9f
+  mov G,A
+  rope_node G
+  mov G,[G+STR_COUNTS]
+  text_units H,G
+  cmp E,T
+  ja 9f
+  cmp T,H
+  ja 9f
+  mov D,E
+  mov C,T
+  jmp Ltext_slice
+5:
+  cmp F,1
+  jne 9f
+  mov E,[D-16]
+  mov G,E
+  shr G,48
+  cmp G,StrTag>>48&65535
+  jne 9f
+  entry
+  mov R,STRING_METHOD_indexOf
+  xor H,H
+  keep(A,F)
+  keep(E,H)
+  jmp Lstring_search
+9:
 #endif
   entry
   mov R,C
   minus(R,StringMethods)
-  // Indexing, searching, slicing, concat and trim read nodes. Others read
-  // flat text.
-  cmp R,STRING_METHOD_substr
-  ls 1f
-  mov G,R
-  minus(G,STRING_METHOD_indexOf)
-  cmp G,STRING_METHOD_concat-STRING_METHOD_indexOf
-  ls 1f
-  minus(G,STRING_METHOD_match-STRING_METHOD_indexOf)
-  cmp G,STRING_METHOD_search-STRING_METHOD_match
-  ls 1f
+  // These read flat text. The others take any string.
+  cmp R,STRING_METHOD_toLower
+  lo 1f
+  cmp R,STRING_METHOD_matchAll
+  eq 1f
   invoke(Lflatten)
 1:
   imm(E,Tag)
@@ -524,7 +370,7 @@ Lstring_methods:
   cmp R,STRING_METHOD_padStart
   hs Lstring_padding
   cmp R,STRING_METHOD_isWellFormed
-  hs Lstring_decode
+  hs Lstring_ready
   mov A,E
   cmp R,STRING_METHOD_indexOf
   hs Lstring_needle
@@ -533,7 +379,7 @@ Lstring_methods:
   cmp R,STRING_METHOD_repeat
   eq Lstring_repeat
   cmp R,STRING_METHOD_slice
-  lo Lstring_decode
+  lo Lstring_ready
   ld(A,SP,8)
   imm(B,Tag)
   cmp A,B
@@ -541,7 +387,7 @@ Lstring_methods:
   invoke(Lstring_integer)
   jump Lstring_position
 
-Lhtml_quote: .asciz "&quot;"
+  js_text Lhtml_quote,"&quot;"
 .p2align 4
 Lhtml_tags:
   .asciz "<a name=\""

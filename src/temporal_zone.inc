@@ -142,8 +142,8 @@ Ltemporal_zone_file:
 7:
   take(B,D)
   st(C,R,TEMPORAL_ZONE_FILE)
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  text_value A
   st(A,R,TEMPORAL_ZONE)
   ld(A,R,136)
   invoke(Ltemporal_zone_offset)
@@ -168,8 +168,7 @@ Ltemporal_zone_missing:
   eq 1f
   invoke(Ltemporal_offset_id)
 1:
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   st(A,R,TEMPORAL_ZONE)
   leave
 
@@ -472,7 +471,7 @@ Ltemporal_resolve_zone:
   invoke(Linstant_write_ms)
   jump Ltemporal_zoned
 
-Ltemporal_direction: .asciz "direction"
+  js_text Ltemporal_direction,"direction"
 Ltemporal_directions: .asciz "next","previous",""
 .p2align 2
 Ltemporal_transition:
@@ -850,7 +849,7 @@ Ltemporal_offset_id:
   imm(C,0)
   put(c,E,0)
   take(A,B)
-  jump Lreturn_string
+  jump Lreturn_text
 
 Ltemporal_to_zoned:
   cmp F,0
@@ -936,5 +935,5 @@ Ltemporal_to_zoned:
   invoke(Linstant_write_ms)
   jump Ltemporal_zoned
 
-Ltemporal_plain_time: .asciz "plainTime"
+  js_text Ltemporal_plain_time,"plainTime"
 .p2align 2

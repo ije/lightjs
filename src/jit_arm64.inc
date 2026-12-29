@@ -71,7 +71,7 @@
 #define JIT_LWORDS   360   // words of a live set
 #define JIT_LIVESETS 368   // a live set per code unit
 #define JIT_FIXED    376   // bit 3: signed integer before any branch, never overwritten
-#define ASSIGNED_NUMBER 16   // bit 4 of a slot in Ljit_assigned
+#define ASSIGNED_NUMBER 32   // bit 5 of a slot in Ljit_assigned
 #define JIT_CHECKED  392   // 1: a failed check takes a cold path instead of leaving
 #define JIT_NEWFIX   400   // nonzero in a call that New checked: its branch over it
 #define JIT_LEAVE    408   // 1: the next exit is the planned end of loop code
@@ -93,9 +93,6 @@
 #define JIT_NDEPS    0x3a08
 #define JIT_DEPS     0x3a10  // JIT_MAX_DEPS pairs of prototype object and key bits, see key_bit
 #define JIT_TRY      0x3310  // innermost handler offset per bytecode unit, or zero
-#ifdef YOUNG_BYTES
-#define JIT_YOUNG    0x3318  // newest allocation in a nursery-eligible loop
-#endif
 #define JIT_WATCH    0x3328  // epoch of the last dominating validity check
 #define JIT_RESUMES  0x3330  // loop exits and suspensions in descending bytecode order
 #define JIT_LEAF     0x3338  // tagged direct entry offset, see FNDESC_RESUME

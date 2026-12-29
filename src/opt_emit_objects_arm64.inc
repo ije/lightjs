@@ -272,16 +272,6 @@ Lopt_allocate:
   add x9,x9,x10
   // x30 can hold a live SSA value. The refill also preserves x12.
   opt_emit mov x12,x30
-#ifdef YOUNG_BYTES
-  ldr x0,[CTX,JIT_YOUNG]
-  cbz x0,3f
-  ldr x0,[CTX,JIT_MODE]
-  cbnz x0,3f
-  str BCP,[CTX,JIT_YOUNG]
-  bl Ljit_bump_shape
-  b 4f
-3:
-#endif
   cbz x10,31f
   bl Ljit_bump_pair
   b 4f
@@ -445,7 +435,7 @@ Lopt_intrinsic:
 9:
   cmp w0,ArrayMethods+11
   b.LS Lopt_array_call
-  cmp w0,StringMethods+2
+  cmp w0,StringMethods+STRING_METHOD_at
   b.LS Lopt_char_code
   cmp w0,NativeRef+FromChar
   b.EQ Lopt_from_char
@@ -809,7 +799,7 @@ Lopt_emit_append:
   mov w3,0
   opt_rrr and x17,x0,0xffffffffffff
   output_begin
-    interp_append_byte x16,x17,x12,x13,w13,4f
+    interp_append_byte x16,x17,x12,x13,w13,x14,w14,4f
     b .+8
 4:
   output_end
@@ -882,14 +872,14 @@ Lopt_byte_char:
   opt_guard HS
   mov w1,17
   adr x2,Lbyte_strings
+  mov x0,StrTag
+  orr x2,x2,x0
   bl Ljit_imm
-  opt_emit add x16,x17,x16,lsl 2
-  opt_emit mov x17,StrTag
-  opt_emit orr x16,x16,x17
+  opt_emit add x16,x17,x16,lsl CHAR_SHIFT
   b Lopt_tagged
 
 // Join the high surrogate in w16 with the next unit.
-// In: STA = node of codePointAt. x17 has the index at runtime.
+// In: STA = node of codePointAt
 Lopt_code_point:
   str x30,[sp,-16]!
   opt_emit lsr w12,w16,10
@@ -897,6 +887,14 @@ Lopt_code_point:
   str J,[sp,8]
   opt_emit b.NE .
   opt_emit mov w15,w16
+  // The read of the unit can have changed x17.
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  mov w3,w0
+  mov w1,17
+  mov w2,0
+  opt_rrr mov w0,w0
   ldr w0,[STA,NODE_B]
   mov w1,13
   bl Lopt_src
@@ -941,15 +939,25 @@ Lopt_char_code:
   mov w1,16
   mov w2,0
   opt_rrr mov x0,x0
-  jit_chars x12,x13,x14,w13
+  ldr w0,[STA,NODE_IMM]
+  cmp w0,StringMethods+STRING_METHOD_at
+  b.NE 1f
+  opt_emit sxtw x17,w17
+  jit_chars x12,x13,w13,x14,1
+  b 2f
+1:
+  jit_chars x12,x13,w13,x14
+2:
   opt_guard HS
   ldr w0,[STA,NODE_IMM]
   cmp w0,StringMethods
+  mov w1,StringMethods+STRING_METHOD_at
+  ccmp w0,w1,4,NE
   b.EQ Lopt_byte_char
-  cmp w0,StringMethods+1
-  b.EQ 1f
+  cmp w0,StringMethods+STRING_METHOD_codePointAt
+  b.NE 3f
   bl Lopt_code_point
-1:
+3:
   mov w1,w24
   mov w2,0
   mov w3,16

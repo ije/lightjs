@@ -70,8 +70,7 @@ Lobject_methods:
   record_cell C,ARR_HEADER+16
   st(H,C,ARR_HEADER+8)
   ld(H,E,0)
-  imm(T,StrTag)
-  bits(H,T)
+  key_value H
   st(H,C,ARR_HEADER)
   imm(H,2)
   st(H,C,ARR_LENGTH)
@@ -321,8 +320,7 @@ Lcopy_own:
   shrq(C,48)
   jnz(C,11f)
   if_symbol_key A,C,wc,12f
-  imm(C,StrTag)
-  bits(A,C)
+  key_value A
   jump 11f
 12:
   ld(A,A,-SYMBOL_TEXT)

@@ -1,17 +1,17 @@
-Lbytes_from64: .asciz "setFromBase64"
-Lbytes_from16: .asciz "setFromHex"
-Lbytes_to64: .asciz "toBase64"
-Lbytes_to16: .asciz "toHex"
-Lbytes_read: .asciz "read"
-Lbytes_written: .asciz "written"
-Lbytes_alphabet: .asciz "alphabet"
-Lbytes_base: .asciz "base64"
-Lbytes_url: .asciz "base64url"
-Lbytes_last: .asciz "lastChunkHandling"
-Lbytes_loose: .asciz "loose"
-Lbytes_strict: .asciz "strict"
-Lbytes_stop: .asciz "stop-before-partial"
-Lbytes_omit: .asciz "omitPadding"
+  js_text Lbytes_from64,"setFromBase64"
+  js_text Lbytes_from16,"setFromHex"
+  js_text Lbytes_to64,"toBase64"
+  js_text Lbytes_to16,"toHex"
+  js_text Lbytes_read,"read"
+  js_text Lbytes_written,"written"
+  js_text Lbytes_alphabet,"alphabet"
+  js_text Lbytes_base,"base64"
+  js_text Lbytes_url,"base64url"
+  js_text Lbytes_last,"lastChunkHandling"
+  js_text Lbytes_loose,"loose"
+  js_text Lbytes_strict,"strict"
+  js_text Lbytes_stop,"stop-before-partial"
+  js_text Lbytes_omit,"omitPadding"
 Lbytes_hex: .ascii "0123456789abcdef"
 Lbytes_b64: .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 Lbytes_b64url: .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -517,4 +517,4 @@ Lbytes_end:
   ld(A,S,HEAP)
   st(D,S,HEAP)
   plus(SP,48)
-  jump Lown_ascii
+  jump Lreturn_pooled_string

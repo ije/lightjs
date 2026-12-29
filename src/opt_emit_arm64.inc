@@ -170,19 +170,6 @@ Lopt_emit:
   mov x0,x9
   bl Ljit_patch
 99:
-#ifdef YOUNG_BYTES
-  // A loop with no outgoing calls can publish young references only via
-  // a heap store. Crossing the runtime always ends the clean interval.
-  ldr x0,[CTX,OPT_LOOP]
-  cbz x0,1f
-  ldr x0,[CTX,OPT_AREA]
-  cbnz x0,1f
-  ldr x0,[CTX,OPT_ALLOCS]
-  cbz x0,1f
-  str x0,[CTX,JIT_YOUNG]
-  opt_emit str xzr,[x22,YOUNG_CLEAN]
-1:
-#endif
   // A dictionary receiver can become a shaped record after warmup.
   // Allow one retry, recorded on the second operand of the back edge.
   ldr x1,[CTX,OPT_DICTIONARY]

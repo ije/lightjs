@@ -1,10 +1,5 @@
 // Runtime calls made by machine code with live registers. x17 selects the operation.
 
-#ifdef YOUNG_BYTES
-Lopt_stub_young_cell:
-  mov x17,2
-  b Lopt_stub_spill
-#endif
 // x12 is the callee and x13 is the plan. Return EQ on success.
 Lopt_stub_replan:
   mov x17,4
@@ -41,18 +36,27 @@ Lopt_stub_concat:
   b 3f
 1:
   cmp x17,x13,lsr 48
-  ccmp x13,x16,0,NE
+  b.EQ 6f
+  cmp x13,x16
   b.HI 2f
 3:
+  mov x16,0
+  b 7f
+6:
+  mov x16,2
+7:
   mov A,x13
   mov B,x12
-  mov x16,0
 4:
   stp x24,x30,[sp,-48]!
   stp x26,x27,[sp,16]
   str x28,[sp,32]
   cbz x16,1f
+  tbnz x16,1,8f
   bl Ljoin_values
+  b 5f
+8:
+  bl Lconcat_shared
   b 5f
 1:
   mov C,43
@@ -80,14 +84,24 @@ Lopt_stub_lookup:
   add x10,x10,x17,lsr 4
   cmp x9,x10
   b.NE 2f
+  mov E,x13
+  mov x9,ArrTag
+  cmp E,x9
+  b.LO 4f
+  object_entry 5f
+  b 6f
+5:
+  mov H,0
+  b 6f
+4:
   stp x24,x30,[sp,-64]!
   stp x26,x27,[sp,16]
   stp x28,x17,[sp,32]
-  mov E,x13
   bl Lcollection_find
   ldp x26,x27,[sp,16]
   ldp x28,x17,[sp,32]
   ldp x24,x30,[sp],64
+6:
   tbz x17,3,1f
   mov x16,x25
   cbz H,3f
@@ -189,16 +203,7 @@ Lopt_stub_spill:
   bl Linterp_validate_this
   b 3f
 6:
-#ifdef YOUNG_BYTES
-  tbz x17,1,4f
-  tbnz x17,0,5f
-  mov B,x16
-  bl Lyoung_reserve
-  b 3f
-4:
-#else
   tbnz x17,1,5f
-#endif
   cbnz x17,2f
   ldr C,[S,HEAP]
   add C,C,7
@@ -217,22 +222,16 @@ Lopt_stub_spill:
   bl Lgrow_elements
   b 3f
 5:
-  mov A,StrTag
-  orr A,A,x16
-  str A,[sp,-16]!
-  bl Lgrown_units
+  // Linterp_char_view has the index behind this frame.
+  mov A,x16
+  ldr D,[sp,416+8]
+  bl Ltext_span
+  text_units E,B
+  mov C,-1
+  cmp D,E
+  b.HS 3f
+  bl Ltext_unit
   mov C,A
-  cbnz A,51f
-  ldr A,[sp]
-  bl Lflatten
-  ldr A,[sp],16
-  bl Lstring_data
-  mov C,A
-  b 3f
-51:
-  // Two-byte units clear Z.
-  add sp,sp,16
-  cmp C,0
 3:
   mov x16,C
   ldp x14,x15,[sp,400]

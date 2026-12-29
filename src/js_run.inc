@@ -52,16 +52,13 @@ Lrun_script:
   st(A,S,POOL_FRESH)
 #ifdef __aarch64__
   clear_instance_runs
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_START]
-  str xzr,[S,YOUNG_TOP]
-  str xzr,[S,YOUNG_END]
-#endif
   str xzr,[S,POOL_SWEEP]
   str xzr,[S,POOL_GAP]
   str xzr,[S,POOL_SMALL]
   str xzr,[S,POOL_LARGE]
   str xzr,[S,POOL_LARGE_END]
+  str xzr,[S,TEXT_TOP]
+  str xzr,[S,TEXT_END]
   // Shape transitions use only compiled keys. Keep their identity across
   // runs in the last 16 MiB of the pool, beyond the mark queue.
   mov B,POOL_SPACE-0x1000000
@@ -87,6 +84,7 @@ Lrun_script:
   sub B,B,0x40000
   str B,[S,MEMBER_TABLE]
   forget_members S,B,1
+  start_caches S,B
 #else
   // Keep constructor layouts outside the collected pool. Each node has its
   // root, the capacity, a sibling and a child link before its immutable key
@@ -116,10 +114,13 @@ Lrun_script:
   minus(B,0x40000)
   st(B,S,MEMBER_TABLE)
   forget_members S,B
+  start_caches S,B
   imm(B,0)
   st(B,S,POOL_SMALL)
   st(B,S,POOL_LARGE)
   st(B,S,POOL_LARGE_END)
+  st(B,S,TEXT_TOP)
+  st(B,S,TEXT_END)
 #endif
   imm(B,POOL_BYTES)
   plus(B,A)
@@ -162,18 +163,12 @@ Lrun_script:
   st(B,S,INDEXED_PROTO)
   st(B,S,SLOTS_BARE)
   st(B,S,VIEW_BUFFERS)
-  st(B,S,READ_OWNER)
   st(B,S,OBJECT_PROTO+NONEXT)
   st(B,S,REFLECT_THIS+8)
   st(B,S,REGEXP_PROTO+8)
   st(B,S,REGEXP_EXEC_SLOT)
   st(B,S,APPEND_OPEN)
-  st(B,S,APPEND_TOP)
   st(B,S,APPEND_END)
-  st(B,S,ASCII_BASE)
-  st(B,S,UNITS_SOURCE)
-  st(B,S,LENGTH_SOURCE)
-  st(B,S,VIEW_SOURCE)
   st(B,S,ZONE_CACHE)
   st(B,S,CURRENCY_NAMES)
   st(B,S,DATE_PROTO)
@@ -216,7 +211,6 @@ Lrun_script:
   minus(C,1)
   jnz(C,1b)
   st(B,S,MODULE_SOURCE_PROTO)
-  st(B,S,LAZY_CACHE)
   st(B,S,HOSTED_METHODS)
   st(B,S,EVAL_CACHE)
   st(B,S,EVAL_BINDINGS)

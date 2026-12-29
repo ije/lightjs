@@ -381,7 +381,8 @@ Lflow_super_effects:
   movsx T,word ptr [K+2]
   test T,T
   jz 9b
-  cmp T,[E+FNDESC_HOME]
+  mov A,[E+FNDESC_CONSTS]
+  cmp T,[A+CODE_HDR_HOME]
   jne 9b
   bts C,FS_THIS
   ret

@@ -1,4 +1,4 @@
-Lagent_key: .asciz "agent"
+  js_text Lagent_key,"agent"
 Lagent_names:
   .byte 0,1
   .asciz "start"
@@ -118,8 +118,8 @@ Lagent_method:
 1:
   plus(A,B)
   st(A,S,HEAP)
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  text_value A
   jump Ldispatch_done
 5:
   cmp C,AgentLeaving

@@ -680,7 +680,7 @@ Limport_ask:
   ld(C,B,MODREC_HOST)
 1:
   ld(A,C,0)
-  invoke(Lhost_text)
+  invoke(Lcopy_cstring)
 2:
   keep(A,A)
   ld(B,SP,120)
@@ -710,26 +710,8 @@ Limport_ask:
   mov C,R
   invoke(Lpromise_resolve)
   jump Limport_finished
-// In: A = text of the host
-// Out: A = its copy as a string
-// Clobbers: B, C, D, E, F, G, H, T
-Lhost_text:
-  entry
-  mov R,A
-  system(strlen)
-  mov B,A
-  plus(B,1)
-  keep(B,B)
-  invoke(Lreserve)
-  mov A,C
-  mov B,R
-  take(C,D)
-  system(memcpy)
-  imm(C,StrTag)
-  bits(A,C)
-  leave
-Limport_url_key: .asciz "url"
-Limport_ask_key: .asciz "__ljsImport"
+  js_text Limport_url_key,"url"
+  js_text Limport_ask_key,"__ljsImport"
 .p2align 2
 
 Limport_resume:

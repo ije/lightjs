@@ -1,4 +1,4 @@
-Lregexp_compile_name: .asciz "compile"
+  js_text Lregexp_compile_name,"compile"
 Lregexp_legacy_names:
   .byte 0
   .asciz "input"
@@ -217,33 +217,27 @@ Lregexp_legacy:
   ld(A,R,0)
   cmp A,0
   eq Lregexp_legacy_empty
-  // Lstring_result expects the frame of a string method.
-  minus(SP,48)
-  ld(B,S,HEAP)
-  st(B,SP,0)
-  keep(C,R)
-  invoke(Lflatten)
-  invoke(Lstring_shared)
-  take(C,R)
+  mov B,A
+  rope_node B
+  ld(B,B,STR_COUNTS)
+  text_units B,B
   cmp C,3
   ne 1f
+  imm(D,0)
   ld(B,R,24)
   shrq(B,1)
   jump 5f
 1:
   cmp C,4
   ne 2f
-  ld(C,R,32)
-  plus(A,C)
-  shrq(C,1)
-  minus(B,C)
+  ld(D,R,32)
+  shrq(D,1)
   jump 5f
 2:
   ld(D,R,16)
   cmp C,2
   ne 3f
-  cmp D,0
-  eq 6f
+  jz(D,Lregexp_legacy_empty)
   mov C,D
   cmp C,9
   ls 4f
@@ -257,20 +251,18 @@ Lregexp_legacy:
 3:
   minus(C,4)
   cmp C,D
-  hi 6f
+  hi Lregexp_legacy_empty
 4:
   shlq(C,4)
   plus(C,R)
   ld(D,C,24)
   ld(B,C,32)
-  minus(B,D)
+  shrq(D,1)
   shrq(B,1)
-  plus(A,D)
 5:
-  jump Lstring_result
-6:
-  imm(B,0)
-  jump Lstring_result
+  mov C,B
+  invoke(Ltext_slice)
+  leave
 Lregexp_legacy_empty:
   addr(A,Lempty)
   jump Lreturn_string

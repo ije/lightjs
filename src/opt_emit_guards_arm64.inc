@@ -146,26 +146,6 @@ Lopt_getter:
   bl Lopt_check_globals
   b Lopt_advance
 
-// Emit an SSA store with Ljit_transition, or with the routine x9. The store of a
-// number does not note a reference to a young object.
-// In: STA = store, all other registers as for the routine
-// Clobbers: x0, x1 and what the routine clobbers
-Lopt_transition:
-  adr x9,Ljit_transition
-Lopt_store_field:
-  ldr x1,[CTX,JIT_YOUNG]
-  stp x30,x1,[sp,-16]!
-  ldr w0,[STA,NODE_B]
-  opt_node x0,x0
-  ldrb w0,[x0,NODE_REP]
-  cbz w0,1f
-  str xzr,[CTX,JIT_YOUNG]
-1:
-  blr x9
-  ldp x30,x1,[sp],16
-  str x1,[CTX,JIT_YOUNG]
-  ret
-
 // Store a field that the builder proved to be new. x16 gets the receiver.
 Lopt_known_store:
   ldr w0,[STA,NODE_A]
@@ -187,7 +167,7 @@ Lopt_known_value:
   b.EQ 1f
   ldr BCP,[BCP,IC_SET_ADD]
 1:
-  bl Lopt_transition
+  bl Ljit_transition
 Lopt_known_next:
   ldr w1,[STA,NODE_NEXT]
   cbz w1,Lopt_advance
@@ -389,8 +369,7 @@ Lopt_check_dynamic:
   str BCP,[CTX,JIT_CHECKED]
   ldr x2,[BCP,8]
   bl Ljit_chain_cmp
-  adr x9,Ljit_add_field
-  bl Lopt_store_field
+  bl Ljit_add_field
   str xzr,[CTX,JIT_CHECKED]
   // Consecutive additions to the same receiver keep x16 untagged.
   // The new shape and every prototype guard must agree.
@@ -432,11 +411,10 @@ Lopt_check_dynamic:
   mov w1,14
   bl Lopt_box
   mov w24,w0
-  bl Lopt_transition
+  bl Ljit_transition
   b 92b
 91:
-  adr x9,Ljit_poly_store
-  bl Lopt_store_field
+  bl Ljit_poly_store
   b Lopt_advance
 6:
   cmp w28,SSAOP_PICK

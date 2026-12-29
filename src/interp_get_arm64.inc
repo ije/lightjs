@@ -161,107 +161,57 @@ Linterp_get_fn:
   ccmp x12,FIRST_OWN,0,EQ
   b.NE Linterp_get_miss
   b Linterp_get_guards
-// x0 = receiver, x1 = address of the key. Many layouts can share an inherited
-// method. Try its guarded slot before looking for an own field.
+// Read a property at a site with many layouts.
+// In: x0 = receiver, x1 = address of the key
+// Out: x0 = value
 Linterp_get_mega:
-  mov x9,x0
-  ldr x0,[x1]
-  mov x1,x9
   entry
-  member_slot 4f
-  ldp x9,x10,[D,PROP_VALUE]
-  bic x11,x10,WRITABLE+ENUMERABLE+CONFIG
-  cbnz x11,5f
-  mov x0,x9
+  ldr R,[x1]
+  mov x1,R
+  untag_key x1
+  str x1,[S,SITE_KEY]
+  bl Lproperty_place
+  b.NE 4f
+  cbz x16,2f
+  tbnz x16,0,1f
+  and x16,x16,-8
+  ldr x0,[x16]
   leave
-5:
-  mov x11,D
-  mov R,A
-  mov x0,B
-  mov x12,B
+1:
+  sub x11,x16,PROP_VALUE+PLACE_PROPERTY+PLACE_ACCESSOR
+  mov x12,x0
   bl Linterp_call_getter
   b.EQ Lreturn_value
-  mov B,x0
-  mov A,R
+  b 3f
+2:
+  mov x0,JS_TAG
+  leave
 4:
-  eor x2,x1,OBJECT_TAG
-  sub x9,x2,S
+  // Layouts with attributes have no places.
+  eor C,x0,OBJECT_TAG
+  sub x9,C,S
   cmp x9,x24
   b.HS 3f
-  ldr x3,[x2,8]
-  cbz x3,6f
-  if_attributes x3,x9,8f
-  lsr x9,x3,48
-  compare_shape x9
-  b.NE 3f
-  mov R,x1
-  mov x1,x0
-  untag_key x1
-  bl Lshape_find
-  mov x1,R
-  cbz x3,3f
-  bl Linterp_field_offset
-  b.EQ 1f
-  ldr x2,[x2,32]
-1:
-  ldr x0,[x2,x3]
-  leave
-6:
-  // Many small objects do not fit in the shared cache.
-  ldr D,[x2]
-  and x9,x0,0xffffffffffff
-  first_property x9
-  b.NE 3f
-  ldp x9,x10,[D,PROP_VALUE]
-  mov x11,ACCESSOR+GLOBAL_ALIAS+MODULE_ALIAS
-  tst x10,x11
-  add x11,JS_TAG,ArrayHole
-  ccmp x9,x11,4,EQ
-  b.EQ 7f
-  mov x0,x9
-  leave
-7:
-  tbz x10,0,3f
-  cmp x9,FUNCTION_TAG
-  b.HS 5b
+  ldr x9,[C,OBJ_KIND]
+  if_attributes x9,x10,5f
   b 3f
-8:
-  mov R,x0
-  stp x1,xzr,[sp,-16]!
-  mov x1,x0
-  untag_key x1
+5:
   bl Lattr_slot
-  ldp x1,xzr,[sp],16
-  mov x0,R
   cbz D,3f
   ldr x11,[D]
-  tbz T,0,9f
-  mov x0,x1
-  mov x12,x1
+  tbz T,0,6f
+  mov x12,x0
   bl Linterp_call_function
   b.EQ Lreturn_value
-  mov x1,x0
-  mov x0,R
   b 3f
-9:
+6:
   mov x0,x11
   leave
 3:
-  // x0 = tagged key, x1 = receiver
-  mov R,x0
-  mov x0,x1
-  and x1,R,0xffffffffffff
-  bl Linterp_inherited
-  b.EQ Lreturn_value
-  // Named keys are flat. Lbinary resumes after the member probe.
-  str x1,[S,SITE_KEY]
-  stp x0,x1,[sp,-16]!
   mov x1,x0
   mov x0,R
   mov x2,At
   bl Lbinary
-  ldp x1,x2,[sp],16
-  bl Linterp_inherit_fill
   leave
 // Turn the key address from Lshape_find into a byte offset for object x2.
 // x9 = kind, x3 = offset, EQ for inline storage.
@@ -368,18 +318,6 @@ Linterp_get_teach:
   interp_get_feedback
   stp x9,x10,[sp,16]
   bl Linterp_get_learn
-  // Objects with a layout use the shared entries once a site has too many.
-  ldr x1,[sp,8]
-  lsr x9,x1,48
-  mov w10,ObjTag>>48&65535
-  cmp w9,w10
-  b.EQ 1f
-  ldrh w9,[PC,2]
-  ldr x10,[K,FRAME_CONSTS]
-  ldr x2,[x10,x9,lsl 3]
-  and x2,x2,0xffffffffffff
-  bl Linterp_inherit_fill
-1:
   interp_get_feedback
   ldp x11,x12,[sp,16]
   cmp w9,w11

@@ -50,7 +50,7 @@ Lslots_name:
 // Write the key of a slot.
 // In: A = index
 // Out: A = raw text in a cell of its own
-// Clobbers: B, C, D, E, T
+// Clobbers: B, C, D, E, T, x16, vector registers
 // Preserves: F, G, H, P, K, J, S, R
 Lslots_text:
   entry
@@ -58,16 +58,17 @@ Lslots_text:
   shrq(E,31)
   jnz(E,1f)
   mov R,J
-  imm(B,32)
-  invoke(Lreserve)
+  mov B,A
+  imm(C,10)
+  invoke(Ltext_cell)
   mov J,C
   mov T,C
-  mov B,A
   invoke(Lwrite_int)
   imm(E,0)
   put(e,J,0)
   mov J,R
   mov A,T
+  invoke(Ltext_seal)
   leave
 1:
   // Lwrite_int takes the index as signed.

@@ -13,20 +13,13 @@ Lpool_sweep:
   ld(R,S,POOL_GAP)
   imm(J,0)
   imm(D,32)
-#ifdef __aarch64__
-#ifdef YOUNG_BYTES
-  mov x16,0
-  b 1f
-Lyoung_sweep:
-  entry
-  mov P,E
-  add T,E,D,lsr 3
-  add x16,C,D
-  mov R,C
-  ldr J,[S,POOL_FREE]
-  mov D,32
+  // Runs of F bytes go to Lsweep_long. For a trim this is at first any run.
+  mov F,D
+  ld(A,S,SWEEP_LONG)
+  jnz(A,1f)
+  imm(F,-1)
 1:
-#endif
+#ifdef __aarch64__
   // Compact each block of mark bits to a mask. Only live boundaries
   // matter. Everything between them is a single free run.
   movi v3.16b,128
@@ -74,10 +67,13 @@ Lpool_chunk:
   add x11,C,x11,lsl 3
   sub K,x11,R
   cmp K,D
-  lo 7f
+  lo Lsweep_next
+  cmp K,F
+  hs Lsweep_long
+Lsweep_link:
   stp J,x11,[R]
   mov J,R
-7:
+Lsweep_next:
   cmp H,127
   ne 9f
   ldr H,[x11]
@@ -139,11 +135,14 @@ Lpool_chunk:
   mov K,G
   sub K,R
   cmp K,D
-  jb 7f
+  jb Lsweep_next
+  cmp K,F
+  jae Lsweep_long
+Lsweep_link:
   mov [R],J
   mov [R+8],G
   mov J,R
-7:
+Lsweep_next:
   cmp H,127
   jne 9f
   mov H,[G]
@@ -157,9 +156,6 @@ Lpool_chunk:
 6:
   cmp P,T
   hs 6f
-#ifdef YOUNG_BYTES
-  cbnz x16,Lpool_chunk
-#endif
   cmp J,0
   eq Lpool_chunk
   st(P,S,POOL_SWEEP)
@@ -170,10 +166,6 @@ Lpool_chunk:
   imm(A,0)
   st(A,S,POOL_SWEEP)
   ld(F,S,POOL_FRESH)
-#ifdef YOUNG_BYTES
-  cmp x16,0
-  csel F,x16,F,NE
-#endif
   // Take the reserve of a full pool back once it is free.
   ld(A,S,POOL_MARK)
   cmp F,A
@@ -188,6 +180,19 @@ Lpool_chunk:
   minus(K,R)
   cmp K,D
   lo 7f
+  ld(A,S,SWEEP_LONG)
+  jz(A,9f)
+  cmp K,PAGE_MAX
+  lo 8f
+  ld(B,A,TRIM_LONG)
+  st(B,R,0)
+  st(F,R,8)
+  st(R,A,TRIM_LONG)
+  jump 7f
+8:
+  jnz(J,9f)
+  st(R,A,TRIM_TAIL)
+9:
   st(J,R,0)
   mov J,R
   st(F,J,8)
@@ -322,6 +327,26 @@ Lspare_runs:
 9:
   ret
 
-#ifdef YOUNG_BYTES
-#include "gc_young_arm64.inc"
+// A trim wants the last short run and a list of the long ones.
+// In: R = start of a free run, K = its size, x11 or G = its end
+// Clobbers: K
+// Preserves: A, B, C, D, E, G, H, T, P, J, R, x9, x11, x12
+Lsweep_long:
+  cmp K,PAGE_MAX
+  ld(K,S,SWEEP_LONG)
+  hs 1f
+  st(R,K,TRIM_TAIL)
+  imm(F,PAGE_MAX)
+  jump Lsweep_link
+1:
+  keep(H,A)
+  ld(H,K,TRIM_LONG)
+  st(H,R,0)
+#ifdef __aarch64__
+  str x11,[R,8]
+#else
+  mov [R+8],G
 #endif
+  st(R,K,TRIM_LONG)
+  take(H,A)
+  jump Lsweep_next

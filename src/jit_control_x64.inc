@@ -49,8 +49,7 @@ Ljit_fused:
   mov [R+JIT_TMP],B
   jit_template_begin
     mov A,[K+FRAME_CONSTS]
-    mov A,[A+CODE_HDR_DESC]
-    cmp qword ptr [A+FNDESC_UNFUSED],0
+    cmp qword ptr [A+CODE_HDR_UNFUSED],0
   jit_template_end
   mov word ptr [J],0x840f
   add J,2

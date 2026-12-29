@@ -279,15 +279,6 @@ Ljit_merge_slot:
   ldr x1,[sp,8]
   ldr x1,[x1,JIT_MARK_FLAGS]
   tbz x1,JIT_MARK_HEADER_BIT,82f
-  // A number on entry tells little about a variable that takes other results
-  // than those of arithmetic in the loop.
-  ldr x1,[sp,32]
-  ldr x3,[sp,24]
-  ldrb w1,[x1,x3]
-  and w1,w1,ASSIGNED_NUMBER
-  cmp w0,0
-  ccmp w1,0,0,NE
-  csel w16,wzr,w16,EQ
   cmp w17,0
   csel w6,w6,wzr,NE
   // Ljit_conform guards the initial value before moving it to an integer register.
@@ -296,6 +287,16 @@ Ljit_merge_slot:
   bic w15,w15,SLOT_FLAG_PLAIN
   cmp w0,0
   csel w8,w8,wzr,EQ
+  // A number on entry does not tell what other writes of the loop leave.
+  ldr x1,[sp,32]
+  ldrb w1,[x1,x9]
+  tbnz w1,4,81f
+  cbz w0,82f
+  tbz w1,0,82f
+  tst w1,ASSIGNED_NUMBER
+  b.NE 82f
+81:
+  mov w16,0
 82:
   str w15,[x11,SLOT_FLAGS]
   cbz w8,83f

@@ -2,10 +2,10 @@
 #define INTL_sortMode 464
 #define INTL_nativeScripts 472  // ranges that sort before Latin or 0
 #define COLLATION_RANGES 10  // two starts with their sizes and flags
-Lintl_sort_default: .asciz "default"
+  js_text Lintl_sort_default,"default"
 Lintl_thai: .asciz "th",""
 Lintl_upper_first: .asciz "da","mt",""
-Lintl_upper_name: .asciz "upper"
+  js_text Lintl_upper_name,"upper"
 #include "intl_collation_data.inc"
 
 Lintl_collator_default:
@@ -28,7 +28,7 @@ Lintl_collator_default:
   addr(B,Llocale_case)
   invoke(Lintl_member)
   cmp A,0
-  ne Lreturn_string
+  ne Lreturn_text
 1:
   ld(C,SP,32)
   ld(C,C,40)
@@ -109,8 +109,7 @@ Lintl_collator_defaults:
   ne 1f
   addr(A,Lintl_sort_default)
 1:
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   st(A,R,INTL_collation)
   ld(B,R,40)
   ld(B,B,88)
@@ -145,8 +144,7 @@ Lintl_collator_defaults:
   eq 3f
   addr(A,Lempty)
 3:
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   mov B,A
   addr(C,Llocale_keywords+15)
   invoke(Lintl_resolved_key)

@@ -17,8 +17,7 @@ Llocale_option_next:
   shlq(A,5)
   addr(C,Lintl_ops+8)
   plus(A,C)
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   imm(C,At)
   keep(P,K)
   ld(P,SP,16)
@@ -139,8 +138,7 @@ Llocale_base_alias:
   invoke(Llocale_find)
   cmp B,0
   eq 2f
-  imm(C,StrTag)
-  bits(A,C)
+  text_value A
   invoke(Llocale_lower)
   st(A,R,LOCALE_LANG)
   invoke(Llocale_class)
@@ -210,8 +208,7 @@ Llocale_base_alias:
   ld(A,R,LOCALE_LANG)
   ld(B,R,LOCALE_SCRIPT)
   invoke(Llocale_join)
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   imm(B,Tag)
   invoke(Llocale_new)
   untag A
@@ -403,12 +400,15 @@ Llocale_box_strings:
   mov D,R
   plus(D,E)
   ld(A,D,0)
-  imm(B,StrTag)
+  untag A
   cmp A,0
   ne 2f
-  imm(B,Tag)
+  imm(A,Tag)
+  jump 4f
 2:
-  bits(A,B)
+  // Subtags and aliases are parts of longer texts without counts.
+  text_value A
+4:
   st(A,D,0)
 3:
   plus(E,8)

@@ -1,7 +1,7 @@
-Lwasm_table_tag: .asciz "WebAssembly.Table"
-Lwasm_global_tag: .asciz "WebAssembly.Global"
-Lwasm_element: .asciz "element"
-Lwasm_mutable: .asciz "mutable"
+  js_text Lwasm_table_tag,"WebAssembly.Table"
+  js_text Lwasm_global_tag,"WebAssembly.Global"
+  js_text Lwasm_element,"element"
+  js_text Lwasm_mutable,"mutable"
 Lwasm_value_names:
   .byte 127
   .asciz "i32"

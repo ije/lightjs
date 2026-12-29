@@ -20,13 +20,6 @@ Lpool_copied:
   // The copy must not find objects that only a cache still refers to.
   pool_forget
   clear_instance_runs
-#ifdef YOUNG_BYTES
-  // A young span would extend the pool.
-  mov A,-1
-  str A,[S,YOUNG_START]
-  str xzr,[S,YOUNG_TOP]
-  str xzr,[S,YOUNG_END]
-#endif
   mov A,S
   mov B,sp
   mov C,BP

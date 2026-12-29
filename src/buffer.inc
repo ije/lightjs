@@ -1,7 +1,7 @@
 // Each DataView access uses the same conversions as a one-element typed array.
-Lbuffer_immutable_key: .asciz "immutable"
-Lbuffer_slice_immutable_key: .asciz "sliceToImmutable"
-Lbuffer_transfer_immutable_key: .asciz "transferToImmutable"
+  js_text Lbuffer_immutable_key,"immutable"
+  js_text Lbuffer_slice_immutable_key,"sliceToImmutable"
+  js_text Lbuffer_transfer_immutable_key,"transferToImmutable"
 Lbuffer_names:
   .byte 0,0
   .asciz "get buffer"

@@ -102,8 +102,7 @@ Lregexp_program:
   mask(A,-8)
   ld(J,P,RX_SIZE)
   plus(J,A)
-  mov B,S
-  plus(B,SCRIPT_SIZE)
+  heap_end B
   cmp J,B
   hi Lthrow_limit
   keep(J,A)
@@ -125,7 +124,7 @@ Lregexp_program:
   mov B,J
   system(memmove)
   take(A,B)
-  invoke(Lpool_string)
+  invoke(Lpool_bytes)
   st(A,K,104)
   ld(B,P,RX_SLOTS)
   plus(B,8)

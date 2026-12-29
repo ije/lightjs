@@ -402,16 +402,16 @@ Lwasm_mem_trap:
   imm(A,-2)
   leave
 
-Lwasm_address: .asciz "address"
-Lwasm_i32: .asciz "i32"
-Lwasm_i64: .asciz "i64"
-Lwasm_initial: .asciz "initial"
-Lwasm_maximum: .asciz "maximum"
-Lwasm_shared: .asciz "shared"
-Lwasm_grow_key: .asciz "grow"
-Lwasm_fixed_key: .asciz "toFixedLengthBuffer"
-Lwasm_resizable_key: .asciz "toResizableBuffer"
-Lwasm_memory_tag: .asciz "WebAssembly.Memory"
+  js_text Lwasm_address,"address"
+  js_text Lwasm_i32,"i32"
+  js_text Lwasm_i64,"i64"
+  js_text Lwasm_initial,"initial"
+  js_text Lwasm_maximum,"maximum"
+  js_text Lwasm_shared,"shared"
+  js_text Lwasm_grow_key,"grow"
+  js_text Lwasm_fixed_key,"toFixedLengthBuffer"
+  js_text Lwasm_resizable_key,"toResizableBuffer"
+  js_text Lwasm_memory_tag,"WebAssembly.Memory"
 .p2align 2
 
 Lwasm_address_type:

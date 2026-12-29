@@ -472,122 +472,140 @@ Linline_expand:
   take(A,B)
   leave
 
-// Look in the cache of layouts first, then with \find.
-// In: E = MEMBER_TABLE, B = permanent key or that of a symbol
-.macro shape_cached find
-#ifdef __aarch64__
-  // The places of the keys do not depend on the tag of the kind.
-  and D,D,0xffffffffffff
-  eor F,B,D,lsr 3
-  eor F,F,F,lsr 12
-  and F,F,4095
-  add E,E,F,lsl 5
-  sub E,E,SHAPE_CACHE_OFFSET
-  ldp F,G,[E]
-  ldr H,[S,MEMBER_EPOCH]
-  cmp F,B
-  ccmp G,D,0,EQ
-  ldp G,F,[E,16]
-  ccmp F,H,0,EQ
-  ne 981f
-  mov D,G
-  ret
-981:
-  keep(E,x30)
-  keep(D,H)
-  bl \find
-  take(E,H)
-  take(F,x30)
-  stp B,E,[F]
-  stp D,H,[F,16]
-#else
-  mov F,D
-  shr F,3
-  xor F,B
-  mov G,F
-  shr G,12
-  xor F,G
-  and F,4095
-  shl F,5
-  lea E,[E+F-SHAPE_CACHE_OFFSET]
-  mov H,[S+MEMBER_EPOCH]
-  cmp B,[E]
-  jne 981f
-  cmp D,[E+8]
-  jne 981f
-  cmp H,[E+24]
-  jne 981f
-  mov D,[E+16]
-  ret
-981:
-  keep(E,D)
-  call \find
-  take(F,E)
-  mov [F],B
-  mov [F+8],E
-  mov [F+16],D
-  mov H,[S+MEMBER_EPOCH]
-  mov [F+24],H
-#endif
-  ret
-.endm
-
-// Find a key in a layout.
-// In: B = raw key or symbol, D = kind of an object with a layout
-// Out: D = address of the key in the layout, or zero
-// Clobbers: E, F, G, H, T
+// Find an ordinary field of a layout.
+// In: B = raw key or symbol, D = kind word of an object with a layout
+// Out: D = address of the key in the layout or zero, E = FIELD_AT
+// Clobbers: F, G, H, T
 // Preserves: A, B, C, P, K, J, S, R
 Lshape_find:
+#ifdef __aarch64__
+  and D,D,~(1<<ATTR_KIND_BIT)
+#else
+  btr D,ATTR_KIND_BIT
+#endif
+// The same for any property. A layout with attributes has rows for what
+// Lattr_scan finds, with the kind plus 1. So machine code that compares a row
+// with the kind of an object never takes an accessor for a value.
+Llayout_find:
   imm(E,Tag)
   cmp B,E
-  hs Lshape_symbol
+  hs Llayout_symbol
 #ifdef __aarch64__
-  // Shapes never change. Remember hits and misses for compiled keys
-  // until an epoch change, since a failed eval can rewind its names.
-  ldr E,[S,MEMBER_TABLE]
-  cbz E,Lshape_find_keys
-  sub F,B,S
-  cmp F,COMPACT_SIZE
-  lo Lshape_find_keys
-  ldr F,[S,HEAP_START]
-  cmp B,F
-  hs Lshape_find_keys
+  ubfx E,D,ATTR_KIND_BIT,1
+  orr D,D,E
 #else
-  mov E,[S+MEMBER_TABLE]
-  test E,E
-  jz Lshape_find_keys
-  lea F,[S+COMPACT_SIZE]
-  cmp B,F
-  jb Lshape_find_keys
-  cmp B,[S+HEAP_START]
-  jae Lshape_find_keys
+  mov E,D
+  shr E,ATTR_KIND_BIT
+  and E,1
+  or D,E
 #endif
+  ld(E,S,MEMBER_TABLE)
+  jz(E,Llayout_scan)
+#ifdef __aarch64__
+  permanent_name B,E
+#else
+  mov E,B
+  minus(E,S)
+  cmp E,COMPACT_SIZE
+  lo 3f
+  ld(E,S,HEAP_START)
+  cmp B,E
+#endif
+  hs 3f
 Lshape_find_cached:
-  shape_cached Lshape_find_keys
+  field_row F,B,D,G
+#ifdef __aarch64__
+  ldp G,H,[F,FIELD_KEY]
+  cmp G,B
+  ccmp H,D,0,EQ
+  ne 1f
+  ldp D,E,[F,FIELD_NAME]
+#else
+  ld(G,F,FIELD_KEY)
+  cmp G,B
+  ne 1f
+  ld(H,F,FIELD_LAYOUT)
+  cmp H,D
+  ne 1f
+  ld(D,F,FIELD_NAME)
+  ld(E,F,FIELD_AT)
+#endif
+  ret
+1:
+  jz(G,2f)
+  cache_replace G,H
+2:
+  entry
+  keep(F,D)
+  invoke(Llayout_scan)
+  take(F,G)
+  st(B,F,FIELD_KEY)
+  st(G,F,FIELD_LAYOUT)
+  st(D,F,FIELD_NAME)
+  st(E,F,FIELD_AT)
+  leave
+3:
+  engine_name B,E,F
+  lo Lshape_find_cached
+// Search the keys of a layout.
+Llayout_scan:
+#ifdef __aarch64__
+  tbnz D,ATTR_KIND_BIT,Lattr_scan
+#else
+  bt D,ATTR_KIND_BIT
+  jc Lattr_scan
+#endif
 Lshape_find_keys:
+  mov H,D
   untag D
   ld(E,D,0)
 #ifdef __aarch64__
   shape_keys D,E
 #endif
+  keep(D,H)
   plus(E,D)
 7:
+  cmp D,E
+  hs 5f
   plus(D,8)
   ld(F,D,0)
   cmp F,B
   eq 6f
   mov G,B
-  compare_key F,G,wh,wt,4f
-  ret
-4:
-  cmp D,E
-  lo 7b
-  imm(D,0)
+  compare_key F,G,wh,wt,7b
 6:
+  take(F,H)
+// In: D = address of a key in a layout, F = address of the keys, H = kind word
+// Out: E = FIELD_AT
+// Clobbers: H and flags
+// Preserves: all others
+Lfield_at:
+  mov E,D
+  minus(E,F)
+  // The first key follows the size word.
+  plus(E,OBJ_HEADER-8+FIELD_INLINE)
+#ifdef __aarch64__
+  tbz H,OUTLINE_KIND_BIT,8f
+  sub E,E,OBJ_HEADER+FIELD_INLINE-FIELD_OUTLINE
+8:
+#endif
   ret
+5:
+  plus(SP,16)
+  imm(D,0)
+  imm(E,0)
+  ret
+Llayout_symbol:
+#ifdef __aarch64__
+  tbnz D,ATTR_KIND_BIT,Lattr_scan
+#else
+  bt D,ATTR_KIND_BIT
+  jc Lattr_scan
+#endif
+  jump Lshape_symbol
 
 // Find an own value without making descriptors.
-// In: B = raw key or symbol, C = raw object with a shape
+// In: B = raw key or symbol, C = raw object with a layout
 // Out: D = address of the value, or zero
 // Clobbers: E, F, G, H, T
 // Preserves: A, B, C, P, K, J, S, R
@@ -595,27 +613,23 @@ Lshape_slot:
   entry
   ld(D,C,OBJ_KIND)
   invoke(Lshape_find)
-// The value of the key at D, or zero. An entry frame is open.
+// In: C = raw object, D = zero for no field, E = FIELD_AT, an entry frame is open
+// Out: D = address of the value, or zero
 Lfield_slot:
-  cmp D,0
-  eq Lreturn_value
-  ld(E,C,OBJ_KIND)
-  mov F,C
+  jz(D,Lreturn_value)
+  mov D,C
 #ifdef __aarch64__
-  tbz E,OUTLINE_KIND_BIT,1f
-  ldr F,[C,OBJ_HEADER]
-  sub F,F,OBJ_HEADER
+  tbz E,0,1f
+  add D,C,E
+  sub D,D,FIELD_INLINE
+  leave
 1:
+  ldr D,[C,OBJ_HEADER]
+  add D,D,E
+  sub D,D,FIELD_OUTLINE
+#else
+  lea D,[C+E-FIELD_INLINE]
 #endif
-  untag E
-#ifdef __aarch64__
-  ldr G,[E]
-  shape_keys E,G
-#endif
-  minus(D,E)
-  plus(D,F)
-  // The first key follows the size word.
-  plus(D,OBJ_HEADER-8)
   leave
 
 // List the own data of a small object without making descriptors.

@@ -33,32 +33,35 @@ Lbinary:
   // A short prefix and an integer fit in one cell.
   cmp A,JS_TAG
   hs 5f
-  and F,E,4095
-  cmp F,4080
-  hi 5f
   tbnz E,47,5f
   fmov d1,A
   fcvtzs wg,d1
   scvtf d2,wg
   fcmp d1,d2
   ne 5f
+  ldur F,[E,STR_COUNTS]
+  tst F,0xfffffff0
+  ne 5f
   ldr q0,[E]
-  cmeq v1.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  fmov F,d1
-  cbz F,5f
   mov T,B
-  mov B,32
-  reserve_cell 6f
-  rbit F,F
-  clz F,F
+  mov B,40
+  reserve_cell 6f,,TEXT_TOP,TEXT_END
+  mov T,F
   mov R,J
-  add J,C,F,lsr 2
+  add C,C,STR_HEAD
+  add J,C,wf,uxtw
   str q0,[C]
   mov F,C
   mov B,G
   bl Lwrite_int
   strb wzr,[J]
+  // The digits add as many units as bytes.
+  sub B,J,F
+  sub B,B,w8,uxtw
+  add C,T,B
+  add C,C,B,lsl 32
+  and C,C,0xdfffffffffffffff
+  stur C,[F,STR_COUNTS]
   mov J,R
   mov A,F
   b Lreturn_string
@@ -77,75 +80,44 @@ Ljoin_pair:
   leave
 4:
 #ifdef __aarch64__
-  // A read seals the operand before it can reach ordinary addition.
-  // Invalidate cached concatenations with the pool.
-  bic F,D,0x800000000000
-  bic G,E,0x800000000000
-  sub F,F,S
-  sub G,G,S
-  cmp F,SCRIPT_SIZE
-  ccmp G,SCRIPT_SIZE,2,LO
-  hs 2f
-  eor F,D,E,lsr 4
-  and F,F,31
-  mov G,CONCAT_CACHE
-  add G,G,S
-  add G,G,F,lsl 5
-  ldp F,H,[G]
-  cmp F,A
-  ccmp H,B,0,EQ
-  ne 1f
-  ldp F,H,[G,16]
-  ldr T,[S,MEMBER_EPOCH]
-  cmp H,T
-  ne 1f
-  mov A,F
-  leave
-1:
-  keep(A,B)
-  keep(G,G)
-  tst D,0x800000000000
-  csel R,A,D,NE
-  tst E,0x800000000000
-  csel A,B,E,NE
-  ldr E,[S,HEAP]
-  bl Lconcat_pair
-  take(G,H)
-  take(B,C)
-  ldr H,[S,MEMBER_EPOCH]
-  stp B,C,[G]
-  stp A,H,[G,16]
-  leave
-2:
-  // Both strings can skip ToPrimitive, including ropes and literals
-  // outside the script. Keep the tag only on rope operands.
+  // Both strings can skip ToPrimitive. A read seals the operand before it can
+  // reach ordinary addition.
   orr F,D,E
   tst F,0xffff000000000000
   ne Lcoerce_remainder
-  tst D,0x800000000000
-  csel R,A,D,NE
-  tst E,0x800000000000
-  csel A,B,E,NE
-  ldr E,[S,HEAP]
-  bl Lconcat_pair
+  bl Lconcat_shared
   leave
 #endif
 Lcoerce_remainder:
-#ifdef __aarch64__
   cmp R,InOp
   ne 1f
-  own_key A,B,1f
-  cbnz D,Lreturn_true
-  // Go on with a plain prototype.
-  ldr C,[C,PROTO]
-  eor D,C,OBJECT_TAG
-  sub E,D,S
-  cmp E,SCRIPT_SIZE
-  hs 1f
-  ldr E,[D,OBJ_KIND]
-  cbz E,Lhas_property_chain
-1:
+  imm(D,StrTag)
+  xorq(D,B)
+  mov E,D
+  shrq(E,47)
+  jnz(E,1f)
+  imm(E,ArrTag)
+  cmp A,E
+  lo 1f
+#ifdef __aarch64__
+  mov T,B
+  mov B,D
+  bl Lproperty_place
+  mov B,T
+  ne 1f
+  cbz x16,Lreturn_false
+#else
+  keep(A,B)
+  mov C,A
+  mov B,D
+  call Lproperty_place
+  take(A,B)
+  jne 1f
+  test D,D
+  jz Lreturn_false
 #endif
+  jump Lreturn_true
+1:
   // Two strings need no primitive conversion for equality or ordering.
   mov G,R
   minus(G,Equal)
@@ -365,6 +337,7 @@ Lbinary_after_delete:
   cmp R,Is
   ls Lequality
 1:
+Lbinary_number:
   imm(C,Tag)
   cmp A,C
   hs 1f
@@ -556,40 +529,26 @@ Lequality:
   cmp B,D
   hs Lcompare_unequal
 Lstring_equality:
-  // A node knows its length. Two nodes can compare theirs.
+  // The counts of equal texts are the same.
   mov C,A
-  mov D,B
-  if_rope C,6f
-  mov C,B
-  mov D,A
-  if_rope C,6f
-  jump 8f
-6:
   rope_node C
-  ld(C,C,16)
-  if_rope D,7f
-  // Flat text has no length word. Count it before flattening the node.
-  cmp C,0
-  negv 8f
-  keep(A,B)
-  mov A,D
-  untag A
-  mov B,C
-  low32 B
-  invoke(Lstring_has_length)
-  take(A,B)
-  ne Lcompare_unequal
-  jump 8f
-7:
+  ld(C,C,STR_COUNTS)
+  mov D,B
   rope_node D
-  ld(D,D,16)
+  ld(D,D,STR_COUNTS)
   xorq(C,D)
-  shlq(C,3)
-  shrq(C,35)
+  shlq(C,1)
   jnz(C,Lcompare_unequal)
-8:
-  invoke(Lstring_compare)
-  cmp A,0
+  mov C,B
+  invoke(Ltext_span)
+  mov D,A
+  mov A,C
+  mov C,D
+  invoke(Ltext_span)
+  mov D,B
+  low32 D
+  mov B,C
+  invoke(Lbytes_equal)
   eq Lcompare_equal
   jump Lcompare_unequal
 1:

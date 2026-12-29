@@ -150,28 +150,8 @@ Lopt_write_value:
 41:
   opt_ins str d0,[x0]
 42:
-#ifdef YOUNG_BYTES
-  // No intervening allocation could have promoted this receiver.
-  cmp w28,SSAOP_INIT
-  b.NE 43f
-  ldr w4,[STA,NODE_A]
-  ldr w5,[CTX,JIT_YOUNG]
-  cmp w4,w5
-  b.NE 43f
   str x3,[sp,-16]!
-  bl Ljit_heap_init
-  ldr x3,[sp],16
-  b Lopt_write_fact
-43:
-#endif
-  str x3,[sp,-16]!
-  // A number is no reference to a young object.
-  cbz w15,44f
-  bl Ljit_heap_init
-  b 45f
-44:
   bl Ljit_heap_offset
-45:
   ldr x3,[sp],16
   cmp w28,OP_SetNamedOwn
   mov w0,SSAOP_INIT
@@ -667,8 +647,9 @@ Lopt_emit_access:
   opt_emit blr x16
   add x0,CTX,OPT_KEYS
   ldr x0,[x0,BCP,lsl 3]
-  ldr x0,[x0,FNDESC_STRICT]
-  cbz x0,7f
+  ldr x0,[x0,FLAGS]
+  tst x0,STRICT_FN
+  b.EQ 7f
   opt_emit cmn x3,1
   opt_emit b.NE .+16
   opt_emit mov x2,Const
@@ -723,6 +704,7 @@ Lopt_quick_access:
 2:
   mov x2,0
   quick_access OP_GetKeyed,Linterp_dense_get
+  quick_access OP_GetText,Linterp_dense_get
   quick_access OP_SetKeyed,Linterp_dense_set
   quick_access OP_AddAny,Lquick_AddAny
   quick_access OP_SubAny,Lquick_SubAny
@@ -763,6 +745,8 @@ Lopt_quick_access:
 Lopt_access_token:
   mov x2,At
   cmp w11,OP_GetKeyed
+  mov w0,OP_GetText
+  ccmp w11,w0,4,NE
   b.EQ 1f
   ldr x2,[STA,NODE_IMM]
   ldrh w0,[x2,2]

@@ -1,8 +1,8 @@
-Lrealm_create_key: .asciz "createRealm"
-Lrealm_eval_key: .asciz "evalScript"
-Lrealm_gc_key: .asciz "gc"
-Lmodule_ctor_key: .asciz "AbstractModuleSource"
-Lrealm_dda_key: .asciz "IsHTMLDDA"
+  js_text Lrealm_create_key,"createRealm"
+  js_text Lrealm_eval_key,"evalScript"
+  js_text Lrealm_gc_key,"gc"
+  js_text Lmodule_ctor_key,"AbstractModuleSource"
+  js_text Lrealm_dda_key,"IsHTMLDDA"
 .p2align 3
 // Native objects retain the ordinary function header when crossing a realm.
 // The entry marker is never entered as guest code.

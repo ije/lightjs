@@ -325,6 +325,12 @@ Lparse_class_field:
   jnz(C,Lcompile_reject)
   ld(C,R,AST_A)
   jnz(C,Lreject_constructor_again)
+  imm(C,FUNC_FLAG_CLASS)
+  ld(D,R,AST_CLASS_HERITAGE)
+  jz(D,52f)
+  bits(C,FUNC_FLAG_DERIVED)
+52:
+  st(C,S,PARSE_METHOD)
   take(B,C)
   imm(A,0)
   invoke(Lparse_function)
@@ -391,13 +397,13 @@ Lparse_class_member:
   invoke(Lparse_function)
   jump Lparse_class_append
 61:
+  imm(A,FUNC_FLAG_METHOD)
+  st(A,S,PARSE_METHOD)
   ld(A,SP,8)
   ld(A,A,AST_B)
   invoke(Lparse_function)
   ld(B,A,AST_A)
   ld(C,B,FUNC_FLAGS)
-  bits(C,FUNC_FLAG_METHOD)
-  st(C,B,FUNC_FLAGS)
   ld(D,SP,8)
   invoke(Lparse_method_name)
   ld(E,D,AST_C)

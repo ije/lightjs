@@ -85,9 +85,6 @@ Lsymbol_name:
   st(F,D,SYMBOL_TEXT)
   plus(D,SYMBOL_TEXT)
   st(D,E,SYMBOL_KEY)
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
   leave
 9:
   imm(D,0)
@@ -95,12 +92,13 @@ Lsymbol_name:
 
 // Find a symbol among the keys of a layout. A layout of this realm has the key
 // that Lsymbol_key finds.
-// In: B = symbol, D = kind of an object with a layout
-// Out: D = address of the key, or 0
-// Clobbers: E, F, G, H and flags
+// In: B = symbol, D = kind of an object with a layout, without ATTR_KIND_BIT
+// Out: D = address of the key or 0, E = FIELD_AT
+// Clobbers: F, G, H and flags
 // Preserves: all others
 Lshape_symbol:
   entry
+  keep(T,T)
   mov R,D
   untag R
   keep(B,D)
@@ -109,6 +107,7 @@ Lshape_symbol:
   cmp E,SCRIPT_SIZE
   hs 2f
   invoke(Lsymbol_key)
+  imm(E,0)
   jz(D,1f)
   mov B,D
   ld(D,SP,8)
@@ -116,7 +115,8 @@ Lshape_symbol:
   jz(E,3f)
   invoke(Lshape_find_cached)
 1:
-  take(B,E)
+  take(B,F)
+  take(T,F)
   leave
 3:
   invoke(Lshape_find_keys)
@@ -127,10 +127,11 @@ Lshape_symbol:
   shape_keys R,E
 #endif
   plus(E,R)
+  mov H,R
 3:
   imm(D,0)
   cmp R,E
-  eq 1b
+  eq 4f
   plus(R,8)
   mov D,R
   ld(F,R,0)
@@ -140,13 +141,19 @@ Lshape_symbol:
   ld(F,F,-SYMBOL_TEXT)
   cmp F,B
   ne 3b
+  mov F,H
+  ld(H,SP,8)
+  invoke(Lfield_at)
+  jump 1b
+4:
+  imm(E,0)
   jump 1b
 
 #ifdef __aarch64__
-// Look for a symbol in the cache of Lshape_find. Branch to \none if the layout
-// does not have it and to \miss if the cache does not know.
-// In: B = symbol, D = raw layout with the keys of an object
-// Out: G = place of the value, counted in bytes from 8
+// Look for a symbol in the rows of Lshape_find. Branch to \none if the layout
+// does not have it and to \miss if the rows do not know.
+// In: B = symbol, D = kind of an object with a layout, without ATTR_KIND_BIT
+// Out: G = FIELD_AT
 // Clobbers: E, F, H and flags
 .macro symbol_cached none,miss
   eor F,B,JS_TAG
@@ -157,45 +164,36 @@ Lshape_symbol:
   cbz F,\none
   ldr E,[S,MEMBER_TABLE]
   cbz E,\miss
-  eor G,F,D,lsr 3
-  eor G,G,G,lsr 12
-  and G,G,4095
-  add E,E,G,lsl 5
-  sub E,E,SHAPE_CACHE_OFFSET
-  ldp G,H,[E]
+  field_row E,F,D,G
+  ldp G,H,[E,FIELD_KEY]
   cmp G,F
   ccmp H,D,0,EQ
   ne \miss
-  // Only a key of this realm is in the cache. Its table can have taken the
-  // place of the one that the symbol has its key from.
+  // Only a key of this realm is in a row. Its table can have taken the place of
+  // the one that the symbol has its key from.
   ldr F,[F,-SYMBOL_TEXT]
-  ldp G,E,[E,16]
-  ldr H,[S,MEMBER_EPOCH]
+  ldr G,[E,FIELD_AT]
   cmp F,B
-  ccmp E,H,0,EQ
   ne \miss
   cbz G,\none
-  sub G,G,D
-  // The keys of large layouts are elsewhere.
-  cmp G,MAX_SHAPE_FIELDS*8
-  hi \miss
 .endm
 
-// The same as Lshape_slot for a symbol, usually with only a look at the cache.
+// The same as Lshape_slot for a symbol, usually with only a look at the rows.
 // In: B = symbol, C = raw object, D = its kind with a layout
 // Out: D = address of the value, or zero
 // Clobbers: E, F, G, H
 // Preserves: all others
 Lsymbol_slot:
-  and D,D,0xffffffffffff
+  and D,D,~(1<<ATTR_KIND_BIT)
   symbol_cached 9f,Lshape_slot
-  add E,C,OBJ_HEADER
-  ldr F,[C,OBJ_KIND]
-  tbz F,OUTLINE_KIND_BIT,1f
-  ldr E,[E]
+  tbz G,0,1f
+  add D,C,G
+  sub D,D,FIELD_INLINE
+  ret
 1:
-  add D,E,G
-  sub D,D,8
+  ldr D,[C,OBJ_HEADER]
+  add D,D,G
+  sub D,D,FIELD_OUTLINE
   ret
 9:
   mov D,0
@@ -218,15 +216,18 @@ Lset_own_symbol:
   // A frozen object needs a look at its level.
   ldr D,[T,NONEXT]
   tbnz D,0,9f
-  and D,x9,0xffffffffffff
+  mov D,x9
   symbol_cached 9f,9f
+  and x10,G,-8
+  tbz G,0,1f
+  sub x10,x10,OBJ_HEADER
   add T,T,OBJ_HEADER
-  tbz x9,OUTLINE_KIND_BIT,1f
-  ldr T,[T]
+  b 2f
 1:
-  sub x10,G,8
+  ldr T,[T,OBJ_HEADER]
+2:
   str A,[T,x10]
-  mov x9,D
+  and x9,x9,0xffffffffffff
   mov D,0
   b Lfact_store
 9:

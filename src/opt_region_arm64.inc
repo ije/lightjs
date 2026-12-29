@@ -156,6 +156,8 @@ Lopt_plain_op:
   b.EQ Lopt_array
   cmp w28,OP_GetKeyed
   b.EQ Lopt_array
+  cmp w28,OP_GetText
+  b.EQ Lopt_text_index
   cmp w28,OP_Undefs
   b.EQ Lopt_undefs
   cmp w28,OP_Jmp
@@ -366,6 +368,8 @@ Lopt_plain_op:
   cmp w28,OP_GetTypedField
   b.EQ 801f
   cmp w28,OP_GetKeyed
+  mov w0,OP_GetText
+  ccmp w28,w0,4,NE
   b.EQ 801f
   sub w0,w28,OP_GetTyped
   cmp w0,2*SSA_TYPED_KINDS
@@ -457,23 +461,14 @@ Lopt_plain_op:
   b Lopt_text_length
 70:
   cmp w28,OP_GetKeyed
-  b.NE 71f
-  bl Lopt_reads_text
-  b.EQ Lopt_text_index
-  // Retry an indexed read if its result feeds a string append.
-  ldrh w0,[BCP,2+2]
-  cmp w0,OP_Binary
-  b.NE Lopt_invoke
-  ldrh w0,[BCP,2+2+4]
-  cmp w0,TOK_APPEND
-  b.NE Lopt_invoke
-  b Lopt_text_index
-71:
+  mov w0,OP_GetText
+  ccmp w28,w0,4,NE
+  b.EQ Lopt_invoke
   cmp w28,OP_Call
-  b.NE 711f
+  b.NE 71f
   bl Lopt_calls_at
   b.EQ Lopt_call
-711:
+71:
   cmp w28,OP_SetKeyed
   ldr x0,[CTX,OPT_LOOP]
   ccmp x0,0,0,EQ

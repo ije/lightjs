@@ -49,23 +49,6 @@ Lparse_expression:
 3:
   leave
 
-// A checked expression statement starts with a name. Only that name
-// can be an assignment target, and postfix updates were ruled out.
-// In: K = first name of a preparsed statement
-// Out: A = expression node, K = next token
-// Clobbers: B, C, D, E, F, G, H, T, P, J
-// Preserves: S, R
-Lparse_lazy_expression:
-  entry
-  invoke(Lparse_call)
-  cmp K,61
-  eq Lparse_assign_tail
-  cmp K,TOK_ASSIGN_OP
-  eq Lparse_assign_tail
-  imm(B,0)
-  keep(B,B)
-  jump Lparse_binary_next
-
 // In: K = first token
 // Out: A = AssignmentExpression node, K = next token
 // Clobbers: B, C, D, E, F, G, H, T, P, J
@@ -127,6 +110,14 @@ Lparse_assign:
   cmp A,TOK_ARROW
   eq 14f
 101:
+  mov F,A
+  mov A,R
+  ld(B,S,SOURCE)
+  minus(A,B)
+  invoke(Lskeleton_find)
+  mov B,A
+  mov A,F
+  jnz(B,107f)
   // The head of an outer arrow is parsed twice. Go straight to the arrows
   // that the first pass found in it, or nested heads take exponential time.
   ld(B,S,PARSE_ARROWS)
@@ -140,9 +131,12 @@ Lparse_assign:
   ld(B,S,PARSE_SCOPE)
   ld(B,B,SCOPE_REFS)
   ld(C,S,PARSE_FN_TAIL)
+  ld(D,S,PARSE_COVER)
+  keep(D,D)
   keep(B,C)
   invoke(Lparse_conditional)
   take(B,C)
+  take(D,E)
   cmp K,TOK_ARROW
   ne 3f
   // Reparse the head without its provisional references or functions.
@@ -151,6 +145,7 @@ Lparse_assign:
   ld(A,S,PARSE_SCOPE)
   st(B,A,SCOPE_REFS)
   st(C,S,PARSE_FN_TAIL)
+  st(D,S,PARSE_COVER)
   imm(A,0)
   st(A,C,FUNC_NEXT)
   invoke(Lparse_arrow_found)
@@ -189,6 +184,7 @@ Lparse_assign_tail:
   cmp B,AST_IDENT
 #ifdef __aarch64__
   ne 10f
+  invoke(Lparse_strict_target)
   jnz(R,2f)
   ld(C,A,AST_D)
   bits(C,2)
@@ -196,7 +192,10 @@ Lparse_assign_tail:
   jump 2f
 10:
 #else
-  eq 2f
+  ne 10f
+  invoke(Lparse_strict_target)
+  jmp 2f
+10:
 #endif
   cmp B,AST_MEMBER
   eq 2f
@@ -247,16 +246,21 @@ Lparse_arrow_found:
   entry
   ld(A,S,PARSE_ARROWS)
   jnz(A,1f)
-  // The text behind a lazy function is not part of it.
-  ld(B,S,EVAL_SITE)
+  // At the first call of a function, the map only covers its text.
+  imm(E,0)
+  ld(B,S,COMPILE_LAZY)
   jz(B,11f)
-  ld(C,B,-16)
-  ld(A,B,-24)
-  cmp C,-5
-  eq 12f
+  ld(A,B,FN_SIZE)
+  ld(E,S,PARSE_FUNCTIONS)
+  ld(E,E,FUNC_START)
+  ld(B,S,SOURCE)
+  minus(E,B)
+  jump 12f
 11:
+  keep(E,E)
   ld(A,S,SOURCE)
   system(strlen)
+  take(E,F)
 12:
   mov B,J
   plus(J,A)
@@ -266,6 +270,7 @@ Lparse_arrow_found:
   cmp J,A
   hs Lcompile_limit
   mov A,B
+  minus(A,E)
   st(A,S,PARSE_ARROWS)
 1:
   ld(B,S,SOURCE)
@@ -547,6 +552,34 @@ Lparse_unary:
   cmp K,TOK_POW
   eq Lreject_unary_power
   st(A,R,AST_B)
+  ld(B,R,AST_A)
+  cmp B,Delete
+  ne 4f
+  // Strict code can't delete a variable, and no code a private name.
+  ld32(b,A,AST_KIND)
+  cmp B,AST_CHAIN
+  ne 31f
+  ld(A,A,AST_A)
+  ld32(b,A,AST_KIND)
+31:
+  cmp B,AST_INDEX
+  ne 32f
+  ld(C,A,AST_B)
+  ld32(c,C,AST_KIND)
+  cmp C,AST_PRIVATE
+  ne 4f
+  mov R,A
+  jump Lreject_private_delete
+32:
+  cmp B,AST_IDENT
+  ne 4f
+  ld(C,S,PARSE_FN)
+  ld(C,C,FUNC_FLAGS)
+  mask(C,FUNC_FLAG_STRICT)
+  jz(C,4f)
+  mov R,A
+  jump Lreject_strict_delete
+4:
   mov A,R
   leave
 2:
@@ -562,11 +595,26 @@ Lparse_unary:
   mov A,R
   leave
 
+// Strict code can't assign to eval or arguments.
+// In: A = AST_IDENT
+// Clobbers: C, D
+// Preserves: A, B, E, F, G, H, T, P, K, J, S, R
+Lparse_strict_target:
+  ld(C,A,AST_A)
+  ld32(c,C,NAME_STRICT)
+  jz(C,1f)
+  ld(D,S,PARSE_FN)
+  ld(D,D,FUNC_FLAGS)
+  mask(D,FUNC_FLAG_STRICT)
+  jnz(D,Lreject_strict_target)
+1:
+  ret
+
 // A must be a variable or a property.
 Lparse_target:
   ld32(b,A,AST_KIND)
   cmp B,AST_IDENT
-  eq 1f
+  eq Lparse_strict_target
   cmp B,AST_MEMBER
   eq 1f
   cmp B,AST_SUPER_GET

@@ -109,6 +109,8 @@ Ldelete_field:
   b 3b
 4:
 #endif
+  mov C,R
+  invoke(Lplace_changed)
   imm(D,1)
   take(B,C)
   leave

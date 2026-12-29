@@ -1,9 +1,6 @@
 // Turn a GetNamed miss into inline cache feedback.
 
 // The end of the frame of Linterp_get_learn
-#define SITE_DICTS      8    // plain dictionaries before a site stops to learn them
-#define SITE_READ       (1<<16)  // one read of the last dictionary, counted above their number
-#define SITE_READS_BIT  18   // set after four reads
 #define LEARN_GUARDS    112  // of the chain that it builds
 #define LEARN_ACCESSOR  (LEARN_GUARDS+24*IC_CHAIN_GUARDS)
 #define LEARN_FRAME     (LEARN_ACCESSOR+16)
@@ -23,9 +20,8 @@
 // getter gets this of the frame.
 .macro super_site t1,t2
   ldr \t2,[K,FRAME_CONSTS]
-  ldr \t2,[\t2,CODE_HDR_DESC]
   ldrsh \t1,[PC]
-  ldr \t2,[\t2,FNDESC_HOME]
+  ldr \t2,[\t2,CODE_HDR_HOME]
   cmp \t1,\t2
 .endm
 
@@ -177,16 +173,17 @@ Linterp_call_function:
   cmp x0,x0
   ret
 9:
-  mov B,x0
   ldrh w10,[PC,2]
   ldr x11,[K,FRAME_CONSTS]
-  ldr A,[x11,x10,lsl 3]
-  member_slot 7f
-  mov x11,D
-  mov x0,B
+  ldr x1,[x11,x10,lsl 3]
+  untag_key x1
+  str x30,[sp,-16]!
+  bl Lproperty_place
+  ldr x30,[sp],16
+  b.NE 8f
+  tbz x16,0,8f
+  sub x11,x16,PROP_VALUE+PLACE_PROPERTY+PLACE_ACCESSOR
   b 4b
-7:
-  mov x0,B
 8:
   cmp sp,0
   ret
@@ -231,6 +228,11 @@ Linterp_own_getter:
   csel x10,x10,x11,EQ
   ldr x11,[x10,x12]
   mov x12,x0
+  // The getter had no code before its first call.
+  ldr w9,[PC,4]
+  cbnz w9,Linterp_call_function
+  own_accessor_code x9,x11,x10,x14
+  str w9,[PC,4]
   b Linterp_call_function
 1:
   stp x30,x0,[sp,-32]!
@@ -375,10 +377,9 @@ Linterp_get_generation:
   mov w15,1
   str x15,[PC,24]
   ldr x15,[K,FRAME_CONSTS]
-  ldr x15,[x15,CODE_HDR_DESC]
-  ldr x17,[x15,FNDESC_NOSPEC]
+  ldr x17,[x15,CODE_HDR_NOSPEC]
   cbz x17,2f
-  ldr x15,[x15,FNDESC_CODE]
+  ldr x15,[x15,CODE_HDR_CODE]
   sub x15,PC,x15
   sub x15,x15,2
   lsr x16,x15,4
@@ -514,7 +515,7 @@ Linterp_get_learn:
   ldr x14,[PC,40]
   cbnz x14,22f
   interp_pool x14,IC_POLY_SIZE,x15,x16,Linterp_get_learn_done
-  stp xzr,xzr,[x14,IC_POLY_TRIED]
+  str xzr,[x14,IC_POLY_TRIED]
   str x14,[PC,40]
 22:
   // The site can be polymorphic for the second time.
@@ -646,6 +647,10 @@ Linterp_get_learn_dictionary:
   cmp w12,OP_GetNamedStr
   b.NE Linterp_get_learn_done
 33:
+  // A site has no form for a proxy, since each read runs a trap.
+  far_addr x14,Lproxy_marker
+  cmp x3,x14
+  b.EQ Linterp_get_learn_done
   str x9,[sp,88]
   cmp x3,TypedMarker
   b.NE 330f
@@ -750,59 +755,12 @@ Linterp_get_learn_dictionary:
   cmp x13,x15
   b.EQ Linterp_get_learn_done
   add x14,x14,16
-  cbz x3,341f
-342:
   ldr x11,[S,MEMBER_EPOCH]
   interp_retire_chain PC
   str w11,[PC,4]
   stp x3,x0,[PC,8]
   str x14,[PC,24]
   mov w12,OP_GetNamedSame
-  sturh w12,[PC,-2]
-  b Linterp_get_learn_done
-341:
-  // A site that keeps reading other plain dictionaries looks up each one. From
-  // the second one, cache a dictionary only after a run of reads, so that a
-  // site with long runs stays direct. An epoch of zero shows every read here.
-  ldurh w12,[PC,-2]
-  ldr x11,[PC,16]
-  ldr w15,[PC,4]
-  cmp w12,OP_GetNamedSame
-  ccmp x11,x0,0,EQ
-  ccmp w15,0,4,EQ
-  b.NE 342b
-  ldr x12,[PC,40]
-  cbnz x12,343f
-  interp_pool x12,IC_POLY_SIZE,x15,x16,Linterp_get_learn_done
-  str xzr,[x12]
-  stp xzr,xzr,[x12,IC_POLY_TRIED]
-  str x12,[PC,40]
-343:
-  ldp w11,w15,[x12,IC_POLY_DICTS]
-  cmp w15,w0
-  b.NE 344f
-  add w11,w11,SITE_READ
-  str w11,[x12,IC_POLY_DICTS]
-  tbz w11,SITE_READS_BIT,Linterp_get_learn_done
-  str xzr,[x12,IC_POLY_DICTS]
-  b 342b
-344:
-  and w11,w11,SITE_READ-1
-  add w11,w11,1
-  cmp w11,SITE_DICTS
-  b.HS 345f
-  stp w11,w0,[x12,IC_POLY_DICTS]
-  cmp w11,2
-  b.LO 342b
-  ldurh w12,[PC,-2]
-  cmp w12,OP_GetNamedSame
-  b.NE Linterp_get_learn_done
-  str wzr,[PC,4]
-  b Linterp_get_learn_done
-345:
-  super_site x15,x16
-  b.EQ 342b
-  mov w12,OP_GetNamedMega
   sturh w12,[PC,-2]
   b Linterp_get_learn_done
 39:
@@ -1177,7 +1135,7 @@ Linterp_get_learn_accessor:
   ldr x9,[x9,PROTO]
   b Linterp_get_chain_next
 Linterp_get_long_chain:
-  // The shared entries of inherited names have no limit.
+  // The general lookup costs less than another try to learn at each read.
   ldr x14,[sp,80]
   cbnz x14,Linterp_get_learn_done
   super_site x14,x15

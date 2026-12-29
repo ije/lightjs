@@ -4,6 +4,39 @@
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lfor_in_next:
+#ifdef __aarch64__
+  // The next key of a layout that the object still has, see Lfor_in_lend
+  ldp x9,x10,[x0,FORIN_CURSOR]
+  ldp x11,x12,[x0,FORIN_OBJECT]
+  cmp x9,x10
+  b.EQ 1f
+  and x11,x11,0xffffffffffff
+  ldr x11,[x11,OBJ_KIND]
+  cmp x11,x12
+  b.NE 1f
+  ldr x10,[x9],8
+  str x9,[x0,FORIN_CURSOR]
+  mov x0,StrTag
+  orr x0,x0,x10
+  ret
+1:
+#else
+  mov B,[A+FORIN_CURSOR]
+  cmp B,[A+FORIN_END]
+  je 1f
+  mov C,[A+FORIN_OBJECT]
+  untag C
+  mov C,[C+OBJ_KIND]
+  cmp C,[A+FORIN_SOURCE]
+  jne 1f
+  mov D,[B]
+  add B,8
+  mov [A+FORIN_CURSOR],B
+  mov A,StrTag
+  or A,D
+  ret
+1:
+#endif
   entry
   mov R,A
 Lfor_next_key:
@@ -251,30 +284,29 @@ Lfor_in_walk:
   if_proxy C,D,E,Lfor_in_chain
   // Most prototypes have no enumerable properties.
 1:
-  // An ordinary object holds its prototype.
+  // A plain local object has its prototype in its cell.
+  mov A,C
   mov D,C
   shrq(D,48)
   imm(E,0xfffd)
   cmp D,E
-  ne 3f
+  ne 2f
+  untag C
   mov D,C
-  untag D
-  ld(E,D,OBJ_KIND)
-  cmp E,0
-  eq 2f
-  shrq(E,48)
-  compare_shape E
-  ne 3f
-2:
-  ld(A,D,PROTO)
-  tagged E,1
-  cmp A,E
-  eq 4f
-  imm(E,ArrTag)
-  cmp A,E
-  hs 4f
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  hs 2f
+  ld(D,C,OBJ_KIND)
+  jz(D,3f)
+  shrq(D,48)
+  cmp D,SHAPE_KIND+1
+  eq 3f
+  compare_shape D
+  ne 2f
 3:
-  mov A,C
+  ld(A,C,PROTO)
+  jump 4f
+2:
   imm(C,GetProto)
   invoke(Lunary)
 4:
@@ -300,6 +332,16 @@ Lfor_in_walk:
 Lfor_in_done:
   leave
 4:
+  // A plain object without properties
+  if_slots C,6f
+  ld(D,C,OBJ_HEAD)
+  jnz(D,6f)
+  ld(D,C,OBJ_KIND)
+  jz(D,Lfor_in_done)
+  shrq(D,48)
+  cmp D,SHAPE_KIND+1
+  eq Lfor_in_done
+6:
   invoke(Lfor_in_listed)
 5:
   imm(C,Keys)
@@ -637,6 +679,7 @@ Lobject_binary:
   eq Lset_proto
   cmp R,DefineMany
   eq Ldefine_many
+Lown_key_query:
   mov C,B
   mov B,A
 4:
@@ -1008,7 +1051,9 @@ Lset_proto:
   imm(B,0)
   invoke(Literation_inherit)
   take(A,B)
-  forget_descriptors C,D
+  mov C,B
+  invoke(Lplace_changed)
+  forget_descriptors C,D,0,0
   ld(C,S,REALM_ROOT)
 7:
   mov D,B

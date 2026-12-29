@@ -270,7 +270,6 @@ Ljit_transition:
   mov w1,17
   ldr x2,[BCP,16]
   bl Ljit_imm
-  // A layout is never young.
   jit_emit str x17,[x16,8]
   ldr w3,[BCP,4]
   mov w1,w24

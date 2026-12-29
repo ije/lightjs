@@ -24,7 +24,7 @@ Lopt_literal_char:
 1:
   ret
 
-// Strict equality with a one-character literal. Only a rope leaves.
+// Strict equality with a one-character literal. A string node has more.
 // In: w9 = other operand, w10 = character
 Lopt_emit_same_char:
   str w10,[sp,-16]!
@@ -36,10 +36,8 @@ Lopt_emit_same_char:
   mov w3,17
   opt_emit mov x17,StrTag
   opt_rrr eor x0,x0,x0
-  opt_emit tst x16,0xffff000000000000
-  opt_emit b.NE .+20
-  opt_emit tst x16,0x800000000000
-  opt_guard NE
+  opt_emit tst x16,0xffff800000000000
+  opt_emit b.NE .+12
   opt_emit ldrh w17,[x16]
   ldr w10,[sp],16
   opt_ins cmp w17,0
@@ -83,8 +81,14 @@ Lopt_emit_order:
   mov w3,17
   opt_emit mov x17,StrTag
   opt_rrr eor x0,x0,x0
-  opt_emit tst x16,0xffff800000000000
+  opt_emit tst x16,0xffff000000000000
   opt_guard NE
+  // Only a rope without text leaves.
+  opt_emit tbz x16,47,.+20
+  opt_emit and x16,x16,0x7fffffffffff
+  opt_emit ldr x16,[x16,STR_DATA]
+  opt_emit cmp x16,0
+  opt_guard EQ
   opt_emit ldrh w17,[x16]
   opt_emit rev16 w17,w17
   opt_emit lsr w15,w17,8

@@ -26,7 +26,7 @@ Ljit_op_GetNamedMega:
   bl Ljit_get_end
   ldr x30,[sp],16
   ret
-// Resolve a load or store through the shared Lshape_find cache. Restore
+// Resolve a load or store through the rows of Lshape_find. Restore
 // the frame base in x21 before taking the slow path.
 Ljit_mega_slot:
   mov x8,x30
@@ -38,34 +38,25 @@ Ljit_mega_probe:
   and x2,x2,0xffffffffffff
   mov w1,23
   bl Ljit_imm
-  jit_emit ldr x21,[x22,MEMBER_TABLE]
   jit_emit eor x30,x23,x17,lsr 3
   jit_emit eor x30,x30,x30,lsr 12
-  jit_emit and x30,x30,4095
+  jit_emit ldr x21,[x22,CACHE_MASK]
+  jit_emit and x30,x30,x21
+  jit_emit ldr x21,[x22,MEMBER_TABLE]
   jit_emit add x30,x21,x30,lsl 5
   jit_emit sub x30,x30,SHAPE_CACHE_OFFSET
-  jit_emit ldr x21,[x30,8]
-  jit_emit eor x21,x21,x17
-  jit_emit tst x21,0xffffffffffff
   jit_emit ldr x21,[x30]
-  jit_emit ccmp x23,x21,0,EQ
-  jit_emit ldp x23,x30,[x30,16]
-  jit_emit ldr x21,[x22,MEMBER_EPOCH]
-  jit_emit ccmp x21,x30,0,EQ
+  jit_emit cmp x23,x21
+  jit_emit ldr x21,[x30,8]
+  jit_emit ccmp x17,x21,0,EQ
+  jit_emit ldr x23,[x30,FIELD_AT]
   jit_emit ccmp x23,0,4,EQ
   bl Ljit_base
   mov w0,0x54000000
   bl Ljit_bcold
-  jit_emit and x30,x17,0xffffffffffff
-  jit_emit tbz x17,OUTLINE_KIND_BIT,.+12
-  jit_emit ldr x16,[x16,32]
-  jit_emit sub x16,x16,32
-  jit_emit ldr x17,[x30]
-  jit_emit cmp x17,MAX_SHAPE_FIELDS*8
-  jit_emit b.LS .+8
-  jit_emit ldr x30,[x30,8]
-  jit_emit sub x23,x23,x30
-  jit_emit add x16,x16,24
+  jit_emit tbnz x23,0,.+8
+  jit_emit ldr x16,[x16,OBJ_HEADER]
+  jit_emit and x23,x23,-8
   ldr x30,[sp],16
   ret
 Ljit_op_GetArrayLength:
@@ -152,55 +143,11 @@ Ljit_text_size:
   jit_emit tst x16,0xffff000000000000
   jit_ins b.NE .
   bl Ljit_bcold
-  b 9f
-Ljit_raw_text_size:
-  str x30,[sp,-16]!
-9:
-  output_begin
-    tbz x16,47,1f
-    and x16,x16,0x7fffffffffff
-    ldr x17,[x16,16]
-    ubfx x17,x17,32,29
-    b 2f
-1:
-    ldr x17,[x22,LENGTH_SOURCE]
-    and x17,x17,0xffffffffffff
-    cmp x16,x17
-    ldr x17,[x22,LENGTH_UNITS]
-    b.EQ 2f
-    and x17,x16,4095
-    cmp x17,4064
-    b.HI 5f
-    mov x30,0
-3:
-    ldr q31,[x16,x30]
-    cmle v31.16b,v31.16b,0
-    shrn v31.8b,v31.8h,4
-    fmov x17,d31
-    cbnz x17,4f
-    add x30,x30,16
-    cmp x30,31
-    b.LO 3b
-    b 5f
-4:
-    rbit x17,x17
-    clz x17,x17
-    add x17,x30,x17,lsr 2
-    ldrb w30,[x16,x17]
-    cbnz w30,5f
-2:
-    b .
-5:
-  output_end
-  sub x0,J,4
-  str x0,[sp,8]
-  mov w1,17
-  adr x2,Linterp_text_size
-  bl Ljit_imm
-  jit_emit blr x17
-  ldr x0,[sp,8]
-  bl Ljit_patch
   ldr x30,[sp],16
+Ljit_raw_text_size:
+  jit_emit and x16,x16,0x7fffffffffff
+  jit_emit ldr w17,[x16,STR_COUNTS+4]
+  jit_emit and x17,x17,0x1fffffff
   ret
 // Check the live cache as the interpreter can renew the prototype, epoch
 // and getter after a mutation.

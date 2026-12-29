@@ -410,8 +410,8 @@ Literator_skip_step:
   invoke(Lis_truthy)
   leave
 
-Literator_only_full: .asciz "only-full"
-Literator_allow_partial: .asciz "allow-partial"
+  js_text Literator_only_full,"only-full"
+  js_text Literator_allow_partial,"allow-partial"
 .p2align 2
 
 // Copy a window without reading Array's public species.
@@ -509,9 +509,9 @@ Literator_chunk:
   tagged B,2
   leave
 
-Lzip_mode_key: .asciz "mode"
-Lzip_padding_key: .asciz "padding"
-Lzip_shortest: .asciz "shortest"
-Lzip_longest: .asciz "longest"
-Lzip_strict: .asciz "strict"
+  js_text Lzip_mode_key,"mode"
+  js_text Lzip_padding_key,"padding"
+  js_text Lzip_shortest,"shortest"
+  js_text Lzip_longest,"longest"
+  js_text Lzip_strict,"strict"
 .p2align 2

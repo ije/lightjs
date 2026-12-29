@@ -31,7 +31,6 @@ Lopt_own_accessor:
   csel x0,x0,xzr,NE
   ret
 
-// Receivers without a shape have no guard here.
 // In:  BCP = GetNamed
 // Out: x0 = accessor cell, the descriptor of an own getter, or 0 if the site
 //      has not cached one
@@ -55,6 +54,8 @@ Lopt_accessor_at:
   cmp x2,MapCtor-SetCtor
   b.LS Lopt_size_site
   ldur x0,[x0,26]
+  // Receivers with only symbols have no layout. Their read is a call.
+  cbz x1,2f
   sub x2,x1,ACCESSOR_ONE
   cmp x2,ACCESSOR_HOME-ACCESSOR_ONE
   b.LS 2f
@@ -153,6 +154,7 @@ Lopt_get_accessor:
   mov x11,x0
   cbz x1,Lopt_inline_accessor
   ldur x1,[BCP,10]
+  cbz x1,Lopt_invoke
   sub x1,x1,SetCtor
   cmp x1,MapCtor-SetCtor
   b.LS Lopt_size

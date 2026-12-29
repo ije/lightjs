@@ -442,10 +442,10 @@ Lregexp_escaped_char:
   imm(A,REGEXP_CHAR)
   ret
 
-Lregexp_syntax_chars: .asciz "^$\\.*+?()[]{}|/"
-Lregexp_set_punct: .asciz "&!#%,$:;<=>@`~"
-Lregexp_set_double: .asciz "&!#$%*+,.:;<=>?@^`~"
-Lregexp_set_reserved: .asciz "()[{}/-|"
+  js_text Lregexp_syntax_chars,"^$\\.*+?()[]{}|/"
+  js_text Lregexp_set_punct,"&!#%,$:;<=>@`~"
+  js_text Lregexp_set_double,"&!#$%*+,.:;<=>?@^`~"
+  js_text Lregexp_set_reserved,"()[{}/-|"
 .p2align 2
 
 Lregexp_parse_set:

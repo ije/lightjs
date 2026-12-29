@@ -1,32 +1,32 @@
-Lintl_integer: .asciz "integer"
-Lintl_group: .asciz "group"
-Lintl_decimal: .asciz "decimal"
-Lintl_fraction: .asciz "fraction"
-Lintl_minus: .asciz "minusSign"
-Lintl_plus: .asciz "plusSign"
-Lintl_positive: .asciz "+"
-Lintl_negative: .asciz "-"
-Lintl_nan: .asciz "nan"
-Lintl_NaN: .asciz "NaN"
-Lintl_infinite: .asciz "infinity"
-Lintl_infinity: .asciz "∞"
-Lintl_percent: .asciz "percentSign"
-Lintl_pct: .asciz "%"
-Lintl_currency: .asciz "currency"
-Lintl_unit: .asciz "unit"
-Lintl_per: .asciz "per"
+  js_text Lintl_integer,"integer"
+  js_text Lintl_group,"group"
+  js_text Lintl_decimal,"decimal"
+  js_text Lintl_fraction,"fraction"
+  js_text Lintl_minus,"minusSign"
+  js_text Lintl_plus,"plusSign"
+  js_text Lintl_positive,"+"
+  js_text Lintl_negative,"-"
+  js_text Lintl_nan,"nan"
+  js_text Lintl_NaN,"NaN"
+  js_text Lintl_infinite,"infinity"
+  js_text Lintl_infinity,"∞",1
+  js_text Lintl_percent,"percentSign"
+  js_text Lintl_pct,"%"
+  js_text Lintl_currency,"currency"
+  js_text Lintl_unit,"unit"
+  js_text Lintl_per,"per"
 #define UNIT_NAME_BYTES 32  // holds the longest name of a simple unit
-Lintl_exponent: .asciz "E"
-Lintl_exponent_sep: .asciz "exponentSeparator"
-Lintl_exponent_sign: .asciz "exponentMinusSign"
-Lintl_exponent_int: .asciz "exponentInteger"
-Lintl_wide_minus: .asciz "−"
-Lintl_arabic_pct: .asciz "٪"
-Lintl_narrow_space: .asciz " "
-Lintl_compact_type: .asciz "compact"
+  js_text Lintl_exponent,"E"
+  js_text Lintl_exponent_sep,"exponentSeparator"
+  js_text Lintl_exponent_sign,"exponentMinusSign"
+  js_text Lintl_exponent_int,"exponentInteger"
+  js_text Lintl_wide_minus,"−",1
+  js_text Lintl_arabic_pct,"٪",1
+  js_text Lintl_narrow_space," ",1
+  js_text Lintl_compact_type,"compact"
 Lintl_regional: .asciz "zh-TW","zh-Hant","zh-Hant-TW","zh-HK","en-IN","en-CA","en-AU","en-NZ",""
 Lintl_nan_local: .asciz "zh-TW","非數值","zh-HK","非數值","zh-Hant","非數值","zh-Hant-TW","非數值","fi","epäluku","ru","не число","ar","ليس رقمًا",""
-Lintl_empty: .asciz ""
+  js_text Lintl_empty,""
 // A row of the notations has the places of texts. A list of symbols has codes with
 // their symbol, the byte 2 and the place of the next list. In a list of compact
 // texts each has the zeros of its first number and those that it stands for, both
@@ -799,8 +799,7 @@ Lintl_numeric_value:
   lo 2f
 4:
   // Zero, NaN and infinity follow the number. Other strings keep all digits.
-  imm(B,StrTag)
-  bits(A,B)
+  text_value A
   keep(A,A)
   invoke(Lto_number)
   take(C,B)

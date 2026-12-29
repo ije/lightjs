@@ -79,7 +79,8 @@ Ljit_op_JmpFused:
   mov w24,OP_JmpFused
   mov w1,16
   ldr x2,[CTX,JIT_DESC]
-  add x2,x2,FNDESC_UNFUSED
+  ldr x2,[x2,FNDESC_CONSTS]
+  add x2,x2,CODE_HDR_UNFUSED
   bl Ljit_imm
   jit_emit ldr x16,[x16]
   jit_emit cmp x16,0

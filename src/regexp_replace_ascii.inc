@@ -347,30 +347,9 @@ Lregexp_remove_edges:
 7:
   strb wzr,[D],1
   ldr B,[S,CONCAT_TOP]
-  tbz x15,7,7f
   bl Lconcat_result
   b Lregexp_done
-7:
-  // Both input and replacement were ASCII. Reuse the byte count.
-  bl Lconcat_bytes
-  cmp B,32
-  ls 7f
-  sub B,B,1
-  orr D,B,B,lsl 32
-  mov C,32
-  bl Lallocate_cell
-  stp xzr,xzr,[C]
-  stp D,A,[C,16]
-  orr A,C,0x800000000000
-7:
-  mov B,StrTag
-  orr A,A,B
-  b Lregexp_done
 9:
-  cmp x12,32
-  lo Lregexp_done
-  str A,[S,LENGTH_SOURCE]
-  str x12,[S,LENGTH_UNITS]
   b Lregexp_done
 8:
   ldr D,[K,40]

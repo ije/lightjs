@@ -3,6 +3,17 @@
 // x1 = receiver of the keyed instruction that ends at PC, w12 = its plain
 // opcode, w13 = its first typed form. Keeps x1.
 Linterp_typed_form:
+  // A string gives a read its own form too.
+  asr x9,x1,47
+  add x9,x9,12
+  cmp x9,1
+  mov w14,OP_GetKeyed
+  ccmp w12,w14,0,LS
+  b.NE 6f
+  mov w12,OP_GetText
+  sturh w12,[PC,-4]
+  ret
+6:
   ldurh w14,[PC,-2]
   cmp w12,OP_SetKeyed
   b.NE 1f

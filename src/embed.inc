@@ -1,9 +1,13 @@
 // Entries from C on the engine stack. embed.c owns the policy.
 
-// Texts that C code passes as values
+// Texts that C code passes as values, with their counts as in js_text
 .macro engine_text name,text
+  .p2align 3
+  .long 982f-981f-1,982f-981f-1
 wasm_entry js_text_\name
+981:
   .asciz "\text"
+982:
 .endm
 engine_text empty,""
 engine_text eval,"eval"
@@ -192,15 +196,36 @@ wasm_entry js_op_alloc
   mov A,C
   leave
 
+// A = bytes. Return a raw cell without references.
+wasm_entry js_op_text
+  entry
+  mov C,A
+  invoke(Lallocate_text)
+  mov A,C
+  leave
+
+// A = text of a cell with STR_HEAD bytes before it. Return the string.
+wasm_entry js_op_seal
+  entry
+  invoke(Ltext_seal)
+  jump Lreturn_string
+
+// A = C string. Return a new string.
+wasm_entry js_op_copy
+  jump Lcopy_cstring
+
 // A = argument count, D = last argument, before the function and receiver.
 wasm_entry js_op_call
   mov B,D
   jump Ldispatch
 
 // A = raw source of a later script.
+// A = raw text, D = 0, SKELETON_ONLY to return the skeleton and run nothing, or
+// the skeleton of a text that stays in place
 wasm_entry js_op_eval
   imm(C,0)
   st(C,S,APPEND_OPEN)
+  mov C,D
   imm(B,-3)
   jump Lcompile_global_eval
 
@@ -269,7 +294,7 @@ wasm_entry js_op_stop
   imm(D,Error)
   imm(E,0)
   jump Lop_raise
-Linterrupted_text: .asciz "The host stopped the script"
+  js_text Linterrupted_text,"The host stopped the script"
 .p2align 2
 
 // A = error. Throw it again, without a second stop of the debugger.
@@ -442,18 +467,8 @@ Lhost_install:
   entry
   ld(A,S,HOST_NAME)
   jz(A,1f)
-  system(strlen)
-  mov R,A
-  plus(R,1)
-  mov B,R
-  invoke(Lreserve)
-  mov A,C
-  ld(B,S,HOST_NAME)
-  mov C,R
-  system(memcpy)
+  invoke(Lcopy_cstring)
   mov B,A
-  imm(C,StrTag)
-  bits(B,C)
   mov C,S
   plus(C,GLOBAL_THIS)
   imm(D,ObjTag)
@@ -478,6 +493,9 @@ Lhost_install:
   addr(B,Lhost_encode_key)
   tagged A,HostEncode
   invoke(Lhost_define)
+  addr(B,Lhost_watch_ref_key)
+  tagged A,HostWatchRef
+  invoke(Lhost_define)
 1:
   leave
 
@@ -490,12 +508,13 @@ Lhost_define:
   imm(D,ObjTag)
   bits(C,D)
   jump Lcreate_data_property
-Lhost_context_key: .asciz "__ljsAsyncContext"
-Lhost_proxy_key: .asciz "__ljsIsProxy"
-Lhost_stack_key: .asciz "__ljsStack"
-Lhost_clone_key: .asciz "__ljsClone"
-Lhost_decode_key: .asciz "__ljsDecode"
-Lhost_encode_key: .asciz "__ljsEncode"
+  js_text Lhost_context_key,"__ljsAsyncContext"
+  js_text Lhost_proxy_key,"__ljsIsProxy"
+  js_text Lhost_stack_key,"__ljsStack"
+  js_text Lhost_clone_key,"__ljsClone"
+  js_text Lhost_decode_key,"__ljsDecode"
+  js_text Lhost_encode_key,"__ljsEncode"
+  js_text Lhost_watch_ref_key,"__ljsWatchRef"
 .p2align 2
 
 // Return the async context, and replace it if there is an argument.
@@ -556,6 +575,35 @@ Lhost_decode:
   host_text js_host_decode
 Lhost_encode:
   host_text js_host_encode
+
+// Give a WeakRef a number, or take the number of a watched one with a dead target.
+Lhost_watch_ref:
+  imm(E,Tag)
+  cmp F,2
+  lo 1f
+  ld(B,D,-32)
+  cmp B,E
+  hs Lhost_watch_none
+  ld(A,D,-16)
+  imm(C,ObjTag)
+  cmp A,C
+  lo Lhost_watch_none
+  untag A
+  ld(C,A,OBJ_KIND)
+  cmp C,WeakRefCtor
+  ne Lhost_watch_none
+  st(B,A,WEAK_NUMBER)
+Lhost_watch_none:
+  mov A,E
+  jump Ldispatch_done
+1:
+  ld(B,S,WEAK_REPORTS)
+  jz(B,Lhost_watch_none)
+  ld(A,B,WEAK_REPORT)
+  st(A,S,WEAK_REPORTS)
+  ld(A,B,WEAK_NUMBER)
+  st(E,B,WEAK_NUMBER)
+  jump Ldispatch_done
 
 // D points at the function, F counts the arguments before it.
 Lhost_call:

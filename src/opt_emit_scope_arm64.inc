@@ -4,8 +4,8 @@ Lopt_emit_closure:
   ldr x8,[STA,NODE_IMM]
   ldr x0,[x8,FLAGS]
   tst x0,METHOD
-  mov x9,48
-  mov x0,56
+  mov x9,40
+  mov x0,48
   csel x9,x9,x0,EQ
   opt_emit mov x12,x30
   bl Ljit_bump
@@ -41,8 +41,7 @@ Lopt_emit_closure:
   sub x9,x9,1
   b 1b
 2:
-  opt_emit ldr x12,[x12,FAST_ONE]
-  opt_ins stp x17,x12,[x16,32]
+  opt_ins str x17,[x16,32]
   bl Ljit_heap_store
   ldr x0,[x8,FLAGS]
   tst x0,METHOD

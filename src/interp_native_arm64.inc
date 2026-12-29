@@ -108,73 +108,61 @@ Linterp_call_generic:
   ldr x12,[x11,FRAME_CALLEE]
   // Check the resolved function, including when called through an alias.
   sub C,x12,JS_TAG
-  sub x13,C,StringMethods
-  cmp x13,64
-  b.LO Linterp_string_method
-  cmp C,NativeCall
-  b.EQ Linterp_forward_native
-  cmp C,NativeApply
-  ccmp x10,2,0,EQ
-  b.EQ Linterp_forward_native
-  cmp C,ArrayMethods+2 // pop
-  ccmp x10,0,0,EQ
-  b.EQ Linterp_array_method
-  cmp x10,1
-  b.NE Linterp_binary_math
-  cmp C,ArrayMethods // push
-  b.EQ Linterp_array_method
-  cmp C,ArrayMethods+11 // indexOf
-  b.EQ Linterp_array_method
-  cmp C,ARRAY_METHOD_at
-  b.EQ Linterp_array_at
-  sub x13,C,CollectionMethods
-  cmp x13,CollectionNext-CollectionMethods
-  b.LO Linterp_collection
-  ldur A,[x11,-8]
-  cmp C,NativeRef+Keys
-  b.EQ Linterp_keys
-  cmp C,NativeOwn
-  b.EQ Linterp_has_own
-  cmp C,NativeNext
-  b.EQ Linterp_generator_next
-  cmp C,NativeRef+RegExpExec
-  b.EQ Linterp_regexp_exec
-  cmp C,NativeRef+ParseInt
-  b.EQ Linterp_parse_int
-  sub C,C,NativeRef
-  cmp C,ToString
-  b.EQ Linterp_string_value
-  cmp A,JS_TAG
+  cmp C,NATIVE_COUNT
   b.HS Linterp_call_slow
-  cmp C,IsInteger
-  b.EQ Linterp_is_integer
-  cmp C,IsNaN
-  mov x13,GlobalNaN
-  ccmp C,x13,4,NE
-  b.EQ Linterp_is_nan
-  cmp C,IsFinite
-  mov x13,GlobalFinite
-  ccmp C,x13,4,NE
-  b.EQ Linterp_is_finite
-  cmp C,FromChar
-  b.EQ Linterp_from_char
-  sub x13,C,Abs
-  cmp x13,Exp-Abs
-  b.LS 1f
-  sub x13,C,MathBase+7
-  cmp x13,Clz32-MathBase-7
-  b.HI Linterp_call_slow
-1:
+  far_addr x13,Lnative_direct
+  ldrsw x14,[x13,C,lsl 2]
+  add x13,x13,x14
+  br x13
+
+// Direct entries, see native_direct.
+.macro interp_number reg
+  ldur \reg,[x11,-8]
+  cmp \reg,JS_TAG
+  b.HS Linterp_call_slow
+.endm
+Linterp_apply:
+  cmp x10,2
+  b.EQ Linterp_forward_native
+  b Linterp_call_slow
+Linterp_array_none:
+  cbz x10,Linterp_array_method
+  b Linterp_call_slow
+Linterp_array_one:
+  cmp x10,1
+  b.EQ Linterp_array_method
+  b Linterp_call_slow
+Linterp_math:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
+  sub C,C,NativeRef
   bl Lmath_number
   b Linterp_native_result
-// In: A = object, x10 = argc, x11 = callee frame
+// In: x10 = argc, x11 = callee frame
 Linterp_keys:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  ldur A,[x11,-8]
   interp_save
   stp x10,x11,[sp,-16]!
   bl Lkey_list
   ldp x10,x11,[sp],16
   b.EQ Linterp_native_result
   b Linterp_call_slow
+Linterp_from_char_code:
+  cmp x10,1
+#ifdef __ARM_FEATURE_JCVT
+  b.NE Linterp_from_chars
+#else
+  b.NE Linterp_call_slow
+#endif
+  interp_number A
+  b Linterp_from_char
+Linterp_own:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  ldur A,[x11,-8]
 // In: A = key, x11 = callee frame
 Linterp_has_own:
   mov B,A
@@ -194,6 +182,9 @@ Linterp_has_key:
   b Linterp_call_slow
 // A string converts to itself.
 Linterp_string_value:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  ldur A,[x11,-8]
   mov x16,StrTag>>48&65535
   cmp x16,A,lsr 48
   b.EQ Linterp_native_result
@@ -204,15 +195,24 @@ Linterp_string_value:
   b Linterp_native_result
 // Tests of the number A. The difference is NaN for an infinity.
 Linterp_is_nan:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
   fmov d0,A
   fcmp d0,d0
   cset A,VS
   b 1f
 Linterp_is_finite:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
   fmov d0,A
   fsub d1,d0,d0
   b 2f
 Linterp_is_integer:
+  cmp x10,1
+  b.NE Linterp_call_slow
+  interp_number A
   fmov d0,A
   frintz d1,d0
   fsub d1,d0,d1
@@ -223,18 +223,46 @@ Linterp_is_integer:
   add A,A,2
   add A,A,JS_TAG
   b Linterp_native_result
+// Search in a string for another one.
+// In: x13 = string method, x16 = position if there is one, x10 = argc,
+//   x11 = callee frame
+Linterp_string_search:
+  sub x14,x13,8 // indexOf to includes
+  cmp x14,4
+  b.HI Linterp_call_slow
+  ldr A,[x11,FRAME_THIS]
+  ldur B,[x11,-8]
+  lsr x14,A,48
+  cmp x14,B,lsr 48
+  mov x15,StrTag>>48&65535
+  ccmp x14,x15,0,EQ
+  b.NE Linterp_call_slow
+  // Without a position, indexOf and includes start at 0.
+  tst x13,3
+  ccmp x10,1,0,EQ
+  csel x16,xzr,x16,EQ
+  interp_save
+  bl 1f
+  b Linterp_native_result
+1:
+  entry
+  mov R,x13
+  keep(A,x10)
+  keep(B,x16)
+  b Lstring_search
 // Lower case, trimmed or tested text often needs no new string.
-// In: C = native, x13 = string method, x10 = argc, x11 = callee frame
+// In: C = native, x10 = argc, x11 = callee frame
 Linterp_string_method:
+  sub x13,C,StringMethods
   cmp x10,1
   b.HI 3f
   b.LO 1f
-  cmp x13,3 // charAt, charCodeAt, codePointAt, at
+  cmp x13,STRING_METHOD_at
   b.LS Linterp_string_char
+  mov x16,0x7fffffff
   cmp x13,10 // startsWith
-  ccmp x13,11,4,NE // endsWith
-  b.NE Linterp_call_slow
-  // Compare one end of flat text with a short ASCII text.
+  b.NE Linterp_string_search
+  // Compare the first bytes of flat text with a short ASCII prefix.
   ldur T,[x11,-8]
   ldr A,[x11,FRAME_THIS]
   mov x16,StrTag
@@ -247,16 +275,14 @@ Linterp_string_method:
   ascii_text T,F,E,Linterp_call_slow
   cmp F,16
   b.HS Linterp_call_slow
-  cmp x13,11
-  b.EQ Linterp_string_end
-  and B,A,0xffffffffffff
-  tbz A,47,2f
   and B,A,0x7fffffffffff
-  ldr B,[B,24]
+  ldur wh,[B,STR_COUNTS]
+  cmp H,F
+  b.LO Linterp_call_slow
+  tbz A,47,2f
+  ldr B,[B,STR_DATA]
   cbz B,Linterp_call_slow
 2:
-// In: B = bytes of the text, E = ASCII bytes to compare, F = their count
-Linterp_string_compare:
   and x16,B,4095
   cmp x16,4080
   b.HI Linterp_call_slow
@@ -270,30 +296,9 @@ Linterp_string_compare:
   clz E,E
   cmp F,E,lsr 2
   cset A,LS
-21:
   add A,A,2
   add A,A,JS_TAG
   b Linterp_native_result
-// In: A = tagged text, E and F as above. The bytes of ASCII text are never a
-// part of another character.
-Linterp_string_end:
-  and x12,A,0xffffffffffff
-  tbz A,47,22f
-  and x12,A,0x7fffffffffff
-  ldp x14,x15,[x12,16]
-  // A joined surrogate pair changes the length of a rope.
-  tbnz x14,63,Linterp_call_slow
-  cbz x15,Linterp_call_slow
-  mov w14,w14
-  b 23f
-22:
-  ascii_text x12,x14,x15,Linterp_call_slow
-23:
-  subs x14,x14,F
-  add B,x15,x14
-  b.HS Linterp_string_compare
-  mov A,0
-  b 21b
 3:
   cmp x10,2
   b.NE Linterp_call_slow
@@ -301,14 +306,24 @@ Linterp_string_end:
   b.EQ Linterp_string_replace
   sub x16,x13,4 // slice, substring
   cmp x16,1
-  b.HI Linterp_call_slow
-  // Copy less than 32 characters of flat ASCII text to a new cell.
+  b.LS 2f
+  ldur d0,[x11,-16]
+  fcvtzu w16,d0
+  ucvtf d1,w16
+  fcmp d0,d1
+  b.EQ Linterp_string_search
+  b Linterp_call_slow
+2:
   ldr T,[x11,FRAME_THIS]
-  rope_test T,x16
+  mov x16,StrTag>>48&65535
+  cmp x16,T,lsr 48
   b.NE Linterp_call_slow
-  and T,T,0x7fffffffffff
-  ldp F,E,[T,16]
+  and E,T,0x7fffffffffff
+  ldur F,[E,STR_COUNTS]
+  tbz T,47,3f
+  ldr E,[E,STR_DATA]
   cbz E,Linterp_call_slow
+3:
   ldp d1,d0,[x11,-16]
   fcvtzu wa,d0
   fcvtzu wh,d1
@@ -317,26 +332,24 @@ Linterp_string_end:
   fcmp d0,d2
   fccmp d1,d3,0,EQ
   b.NE Linterp_call_slow
-  // One byte per character
-  lsl G,F,3
-  lsr G,G,35
-  cmp G,wf,uxtw
-  ccmp A,H,2,EQ
+  text_units G,F
+  cmp A,H
   ccmp H,G,2,LS
   b.HI Linterp_call_slow
+  cmp G,wf,uxtw
+  b.NE 4f
   sub H,H,A
-  add E,E,A
-  and x16,E,4095
-  cmp x16,4096-32
-  ccmp H,31,2,LS
-  b.HI Linterp_call_slow
-  mov B,32
-  reserve_cell Linterp_call_slow
-  ldp q0,q1,[E]
-  stp q0,q1,[C]
-  strb wzr,[C,H]
-  mov x16,StrTag
-  orr A,C,x16
+  add A,A,E
+  orr B,H,H,lsl 32
+  interp_save
+  bl Ltext_view
+  b Linterp_native_result
+4:
+  mov D,A
+  mov C,H
+  mov A,T
+  interp_save
+  bl Ltext_slice
   b Linterp_native_result
 1:
   ldr T,[x11,FRAME_THIS]
@@ -405,15 +418,11 @@ Linterp_generator_next:
   cbz B,Linterp_native_result
   bl Lgenerator_object
   b Linterp_native_result
-// Natives with any number of arguments but one or two
-Linterp_other_native:
-  cmp C,NativeNext
-  b.EQ Linterp_generator_next
-  cmp C,NativeRef+RefApply
-  ccmp x10,3,0,EQ
-  b.NE Linterp_call_slow
 // For a function and an object, Reflect.apply(f, receiver, list) does the
 // same as f.apply(receiver, list).
+Linterp_reflect_apply:
+  cmp x10,3
+  b.NE Linterp_call_slow
   ldp x1,x0,[x11,-16]
   ldur x2,[x11,-24]
   eor x3,x0,FUNCTION_TAG
@@ -428,55 +437,15 @@ Linterp_other_native:
   mov x10,2
   mov C,NativeApply
   b Linterp_forward_native
-// has, and the get of a map, search the entries without a native call.
-Linterp_collection:
-  and C,x13,15
-  lsr x13,x13,4
-  cmp C,1
-  b.EQ 1f
-  cmp C,8
-  b.NE Linterp_call_slow
-  tbz x13,0,Linterp_call_slow
-1:
-  ldr B,[x11,FRAME_THIS]
-  eor B,B,OBJECT_TAG
-  sub x9,B,S
-  cmp x9,x24
-  b.HS Linterp_call_slow
-  ldr x9,[B,OBJ_KIND]
-  sub x9,x9,SetCtor
-  cmp x9,x13
-  b.NE Linterp_call_slow
-  interp_save
-  ldur E,[x11,-8]
-  bl 2f
-  b Linterp_native_result
-2:
-  entry
-  keep(K,D)
-  mov R,SP
-  b Lcollection_key
-Linterp_binary_math:
-#ifdef __ARM_FEATURE_JCVT
-  cmp C,NativeRef+FromChar
-  b.EQ Linterp_from_chars
-#endif
+// Math.pow, min, max and imul of two numbers
+Linterp_math_pair:
   cmp x10,2
-  b.NE Linterp_other_native
-  cmp C,NativeRef+ParseInt
-  b.EQ Linterp_parse_radix
-  cmp C,NativeRef+HasOwn
-  b.EQ Linterp_object_has_own
-  sub C,C,NativeRef+Pow
-  cmp C,Max-Pow
-  b.LS 4f
-  cmp C,Imul-Pow
   b.NE Linterp_call_slow
-4:
   ldp A,B,[x11,-16]
   cmp A,JS_TAG
   ccmp B,JS_TAG,2,LO
   b.HS Linterp_call_slow
+  sub C,C,NativeRef+Pow
   cbz C,1f
   cmp C,Imul-Pow
   b.EQ 5f
@@ -498,6 +467,8 @@ Linterp_binary_math:
   entry
   b Lbinary_power
 Linterp_object_has_own:
+  cmp x10,2
+  b.NE Linterp_call_slow
   ldp B,A,[x11,-16]
   b Linterp_has_key
 5:
@@ -530,15 +501,20 @@ Linterp_from_chars:
   tst E,0xff00
   b.NE 2f
   and E,E,255
-  ldr we,[F,E,lsl 2]
+  add x16,F,E,lsl CHAR_SHIFT
+  ldr we,[x16]
   str we,[D],1
   cmp E,256
   cinc D,D,HS
   subs G,G,1
   b.NE 1b
-  mov B,32
-  reserve_cell 2f
+  mov H,sp
+  sub E,D,H
+  orr E,E,x10,lsl 32
+  mov B,40
+  reserve_cell 2f,,TEXT_TOP,TEXT_END
   ldp q0,q1,[sp],32
+  str E,[C],STR_HEAD
   stp q0,q1,[C]
   mov A,StrTag
   orr A,A,C
@@ -548,10 +524,16 @@ Linterp_from_chars:
   b Linterp_call_slow
 #endif
 Linterp_parse_int:
+  cmp x10,1
+  b.HI Linterp_parse_radix
+  b.LO Linterp_call_slow
+  ldur A,[x11,-8]
   mov B,A
   mov A,JS_TAG
   b 1f
 Linterp_parse_radix:
+  cmp x10,2
+  b.NE Linterp_call_slow
   ldp A,B,[x11,-16]
   cmp A,JS_TAG
   b.HI Linterp_call_slow
@@ -601,8 +583,10 @@ Linterp_parse_radix:
 998:
   scvtf d31,\index
 .endm
-// In: x10 = 1, x11 = callee frame
+// In: x10 = argc, x11 = callee frame
 Linterp_array_at:
+  cmp x10,1
+  b.NE Linterp_call_slow
   ldr B,[x11,FRAME_THIS]
   eor B,B,ARRAY_TAG
   sub x9,B,S
@@ -721,9 +705,6 @@ Linterp_splice:
   ldp x17,x30,[sp],16
 4:
   str x13,[x12]
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
   ldr x12,[x12,16]
   add x15,x12,x15,lsl 3
   sub x10,x10,2
@@ -776,175 +757,86 @@ Linterp_splice:
   mov ACC,JS_TAG
   ret
 
-// The immutable Latin-1 cells have room for the encoded character
-// and its terminator. Check the open buffer before writing either.
-.macro interp_append_byte prefix,ptr,top,tmp,word,miss,second
-  ldr \top,[S,APPEND_TOP]
-  ldr \tmp,[S,APPEND_END]
-.ifb \second
-  sub \tmp,\tmp,3
+// Append the character of Lbyte_strings at PTR, and with TWO the one at AUX, to the
+// open string. Their counts are added to those of the string. WORD and AUXW are the
+// lower halves of TMP and AUX. The counts are stored before the text: the other order
+// made the CPU wait for the text before it read the counts again.
+// Clobbers: PTR, TOP, TMP, AUX, v30, v31
+.macro interp_append_byte prefix,ptr,top,tmp,word,aux,auxw,miss,two
+  and \top,\prefix,0xffffffffffff
+  ldur \tmp,[\top,STR_COUNTS]
+  // A high surrogate at the end loses its mark.
+  tbnz \tmp,61,\miss
+  ldur q30,[\ptr,STR_COUNTS]
+.ifnb \two
+  ldur q31,[\aux,STR_COUNTS]
+.endif
+  add \ptr,\top,\word,uxtw
+  ldr \aux,[S,APPEND_END]
+  sub \aux,\aux,\ptr
+.ifb \two
+  cmp \aux,8
 .else
-  sub \tmp,\tmp,5
+  cmp \aux,10
 .endif
-  cmp \top,\tmp
-  // A negative limit marks an external buffer or a cached view.
-  b.GT \miss
-  ldr \word,[\ptr]
-  stur \word,[\top,-1]
-  tst \word,128
-  add \top,\top,1
-  cinc \top,\top,NE
-.ifnb \second
-  ldr \word,[\second]
-  stur \word,[\top,-1]
-  tst \word,128
-  add \top,\top,1
-  cinc \top,\top,NE
+  b.LT \miss
+.ifnb \two
+  fmov \aux,d31
+  add \tmp,\tmp,\aux
 .endif
-  str \top,[S,APPEND_TOP]
-  ldr \tmp,[S,LENGTH_SOURCE]
-  cmp \tmp,\prefix
-  b.NE 9910f
-  ldr \tmp,[S,LENGTH_UNITS]
-.ifb \second
-  add \tmp,\tmp,1
-.else
-  add \tmp,\tmp,2
+  fmov \aux,d30
+  add \tmp,\tmp,\aux
+  stur \tmp,[\top,STR_COUNTS]
+  st1 {v30.d}[1],[\ptr]
+.ifnb \two
+  add \ptr,\ptr,\auxw,uxtw
+  st1 {v31.d}[1],[\ptr]
 .endif
-  str \tmp,[S,LENGTH_UNITS]
-9910:
 .endm
 
-// The active view already establishes the string tag. Zero is an empty cache.
-.macro interp_view_code src,index,word,count,base,miss,oob
-  ldr \count,[S,VIEW_SOURCE]
-  cbz \src,\miss
-  cmp \count,\src
-  b.NE \miss
-  ldr \count,[S,VIEW_UNITS]
-  ldr \base,[S,LENGTH_DATA]
-  cmp \index,\count
-  b.HS \oob
-  ldrh \word,[\base,\index,lsl 1]
-.endm
-
-// A flat string or the cached flat copy of a rope. Return the UTF-16
-// unit and LO on success. HS includes a cache miss or invalid index.
-.macro interp_char_code src,index,word,tmp,count,base,lead,miss=997f,checked
-.ifb \checked
-  interp_view_code \src,\index,\word,\count,\base,9900f,998f
-  b 998f
-9900:
-.endif
-  lsr \tmp,\src,48
-  mov \count,0xfffa
-  cmp \tmp,\count
-  b.NE 997f
-  tbz \src,47,994f
-  and \src,\src,0x7fffffffffff
-  ldr \tmp,[\src]
-  cbnz \tmp,993f
-  ldr \tmp,[\src,16]
-  ubfx \count,\tmp,32,29
-  ldr \base,[\src,8]
-  cbnz \base,995f
-  and \tmp,\tmp,0xffffffff
-  cmp \count,\tmp
-  b.NE 9915f
-  cmp \index,\count
-  b.HS 998f
-  ldr \base,[\src,24]
-  ldrb \word,[\base,\index]
-  b 998f
-993:
-  // A rope or view can keep both its flat bytes and its UTF-16 units.
-  // A rope joining split surrogates must use its normalized flat copy.
-  ldr \tmp,[\src,16]
-  tbnz \tmp,63,9916f
-  ubfx \count,\tmp,32,29
-9915:
-  cmp \index,\count
-  b.HS 998f
-  orr \src,\src,0x800000000000
-  b \miss
-9916:
-  ldr \src,[\src,24]
-  cbz \src,997f
-  mov \tmp,StrTag
-  orr \src,\src,\tmp
-994:
-  ldr \tmp,[S,UNITS_SOURCE]
-  ldr \count,[S,UNITS_COUNT]
-  ldr \base,[S,UNITS_DATA]
-  cmp \tmp,\src
-  b.EQ 995f
-  and \src,\src,0xffffffffffff
-  ldr \tmp,[S,ASCII_BASE]
-  ldr \count,[S,ASCII_COUNT]
-  cmp \tmp,\src
-  b.EQ 992f
-  // Short raw strings can be indexed up to the first non-ASCII byte.
-  and \tmp,\src,4095
-  cmp \tmp,4064
-  mov \count,0
-  b.HI 9911f
-  ldr q31,[\src]
-  cmle v31.16b,v31.16b,0
-  shrn v31.8b,v31.8h,4
-  fmov \tmp,d31
-  cmp \index,16
-  b.LO 9910f
-  cbnz \tmp,9910f
-  ldr q31,[\src,16]
-  cmle v31.16b,v31.16b,0
-  shrn v31.8b,v31.8h,4
-  fmov \tmp,d31
-  mov \count,16
-9910:
-  rbit \tmp,\tmp
-  clz \tmp,\tmp
-  add \count,\count,\tmp,lsr 2
-992:
-  cmp \index,\count
-  b.HS 9911f
-  ldrb \word,[\src,\index]
-  b 998f
-  // Continue a short raw prefix through one- and two-byte sequences.
-  // A two-byte NUL represents a real UTF-16 unit.
-9911:
-  cmp \index,32
-  b.HS \miss
-  add \base,\src,\count
-  sub \tmp,\index,\count
-9912:
-  ldrb \lead,[\base],1
-  cbz \count,997f
-  cmp \count,224
-  b.HS \miss
-  cmp \count,128
-  cbz \tmp,9913f
-  cinc \base,\base,HS
-  sub \tmp,\tmp,1
-  b 9912b
-9913:
-  b.HS 9914f
-  mov \word,\lead
-  b 998f
-9914:
-  and \count,\count,31
-  ldrb \word,[\base]
-  and \word,\word,63
-  orr \word,\word,\lead,lsl 6
-  cmn xzr,xzr
-  b 998f
+// Read a unit of ASCII or decoded text. LO on success, HS if the receiver is no string or
+// the index is out of range. Other strings go to MISS with SRC unchanged.
+// With RELATIVE a negative INDEX counts from the end. LOW is the lower half of COUNT.
+.macro interp_char_code src,index,word,tmp,count,low,base,miss,relative
+  mov \tmp,StrTag>>48&65535
+  cmp \tmp,\src,lsr 48
+  b.NE 998f
+  and \base,\src,0x7fffffffffff
+  ldur \count,[\base,STR_COUNTS]
+  text_units \tmp,\count
+.ifnb \relative
+  tbz \index,63,995f
+  add \index,\index,\tmp
 995:
-  cmp \index,\count
-  b.HS 998f
-  ldrh \word,[\base,\index,lsl 1]
-  b 998f
+.endif
+  tbz \src,47,997f
+  ldr \base,[\base,STR_DATA]
+  cbz \base,\miss
 997:
-  cmp xzr,xzr
+  cmp \tmp,\low,uxtw
+  b.NE 996f
+  cmp \index,\tmp
+  b.HS 999f
+994:
+  ldrb \word,[\base,\index]
+  b 999f
 998:
+  cmp xzr,xzr
+  b 999f
+996:
+  // The decoded text can be longer than a string that shares its start.
+  cmp \index,\tmp
+  b.HS 999f
+  text_entry \tmp,\base
+  ldr \count,[\tmp],TEXT_UNITS_DATA
+  cmp \count,\base
+  b.NE \miss
+  ldp \base,\count,[\tmp]
+  cmp \index,\count
+  b.HS \miss
+  tbnz \base,0,994b
+  ldrh \word,[\base,\index,lsl 1]
+999:
 .endm
 
 #include "interp_string_arm64.inc"

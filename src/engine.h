@@ -7,16 +7,13 @@
 #define POOL_SPACE 0x67000000
 #define POOL_BYTES 0x49000000
 #define POOL_TAGS (POOL_BYTES / 8)
-#if defined(__aarch64__) && !defined(LJS_VM_NOYOUNG)
-#define YOUNG_BYTES      0x800000  // pool span for JIT object cells only
-#endif
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
 #define POOL_SMALL_MAX 256 // longer cells have their own runs
-// Mark after opening four times the live size since the last mark, but at
-// most half the live size plus GC_GROWTH and at least GC_MAX_BUDGET. If this
-// gives GC_MAX_BUDGET, a quick mark can lower it to what the script allocates
-// in 1 << GC_MUTATOR_SHIFT times the time of that mark, or to GC_MIN_BUDGET.
+// Mark again after the script opened what it allocates in GC_SHARE times the time
+// of the last mark. This is at least a quarter of the live size plus GC_MIN_BUDGET
+// and at most half of it plus GC_GROWTH, but never more than four times the live
+// size. The least and the most are not below GC_MIN_BUDGET and GC_MAX_BUDGET.
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
@@ -27,14 +24,14 @@
 // the last complete reserve kept more than the script dropped. Once N bytes are
 // dead, N bytes can be allocated again in cells that are not longer than the
 // dead ones. Cells do not move, so a long cell can fail while short runs are free.
-#define GC_MUTATOR_SHIFT 6
+#define GC_SHARE 48
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
 #define GC_PROBE_BYTES 0x800000
 #define GC_PROBE_CELLS 0x4000
-#define GC_PARALLEL 0x4000000 // share the mark of a pool from this size
+#define GC_PARALLEL 0x4000000 // share the mark of a pool from this size, or a quarter of it live
 #define GC_RECLAIM 0x800000
 // macOS on ARM64: mark a copy of the pool in other threads from this live size (gc_copy_arm64.inc).
 #define GC_COPY 0x10000000
@@ -56,7 +53,6 @@
 #define GC_IDLE_MS 1000
 #define GC_IDLE_BYTES 0x100000
 // Functions of eval code wait for their first call once the pool has this size.
-#define LAZY_POOL 0x8000000
 #if defined(__aarch64__) && defined(__ASSEMBLER__)
 #define SCRIPT_SIZE x24
 #else
@@ -70,8 +66,6 @@
 #endif
 #define APPEND_CALL 4104
 #define APPEND_OPEN 4112
-#define APPEND_TOP 4120
-#define APPEND_RETRY 4128 // end offset after copying a sealed prefix
 #define REALM_ROOT 4136
 #define REALM_NEXT 4144
 #define REALM_SETUP 4152
@@ -99,11 +93,8 @@
 #define GLOBAL_END 0x13c0
 #define UNHANDLED (GLOBAL_END + 8)
 #define SLOTS_BARE (UNHANDLED + 8)  // list or layout of a prototype without indexes
-#define READ_OWNER (SLOTS_BARE + 8)
-#define READ_KEY (READ_OWNER + 8)
-#define READ_SLOT (READ_KEY + 8)
-#define INITIAL_PROTO_HEAD (READ_SLOT + 8)
-#define READ_PROTO (INITIAL_PROTO_HEAD + 8)
+#define SHARED_READS (UNHANDLED + 40) // x64: counts the reads of share_step
+#define INITIAL_PROTO_HEAD (UNHANDLED + 64)
 #define WASM_STATE 0x1428
 #define WASM_FOUND (WASM_STATE + 8)  // JS cells with guest pointers that the current mark found
 #define REALM_TRACE (WASM_FOUND + 8)  // struct realm_trace while a mark looks for dead shadow realms
@@ -130,10 +121,7 @@
 // The root realm links the frames of all running array joins.
 #define JOIN_ACTIVE (RESULT_SHAPE + 24)
 #define PROMISE_PROTO 0x14d8
-// The string whose UTF-16 units LENGTH_DATA holds, and their count.
-#define VIEW_SOURCE 0x1510
-#define VIEW_UNITS (VIEW_SOURCE + 8)
-#define CLOCK_ORIGIN (VIEW_UNITS + 8)
+#define CLOCK_ORIGIN 0x1520
 #define HAS_DDA (CLOCK_ORIGIN + 8)
 #define RUN_BLOCK 1
 #define RUN_POLL 2
@@ -143,8 +131,6 @@
 #define EVENT_PENDING 7
 #define EVENT_REJECT 8
 #define EVENT_IDLE 9
-#define SHORT_VIEWS 0x1c00 // eight 64-byte rows of source, count, UTF-16 start and end
-#define STRING_LENGTHS 0x1e00 // 32 weak pairs of pooled text and unit count
 #define SHAPE_ROOTS 0x2000 // 32-byte roots with capacities 2, 4, 8, 16, 32 and 64
 #define SHAPE_DEFAULT_ROOT (24 + 2 * 32)
 #define SHAPE_WIDE_ROOT (24 + 5 * 32)
@@ -154,21 +140,22 @@
 #define NAME_AREA 0x20c0
 #define NAMED_STORE 0x20c8 // key that a named store adds, or 0
 #define KEYED_LAYOUTS 0x20d0 // layouts past the capacity of their tree made by other stores
-// The last rope read by index whose units have room to grow, its units, the
-// end of their cell and the last rope that such a read flattened.
-#define GROW_NODE 0x20d8
-#define GROW_DATA (GROW_NODE + 8)
-#define GROW_LIMIT (GROW_DATA + 8)
-#define GROW_LAST (GROW_LIMIT + 8)
+// The end of the last rope text with room behind it, and the end of the room.
+#define GROW_TOP 0x20d8
+#define GROW_LIMIT (GROW_TOP + 8)
 // Free part of the cell that holds the short text of a large eval, or 0.
 #define EVAL_TEXT 0x20f8
 #define EVAL_TEXT_END (EVAL_TEXT + 8)
 #define EVAL_TEXT_BYTES 512 // most that one string can keep alive
 #define EVAL_TEXT_MAX 128 // longer text gets a cell of its own
+// The first part of the table has SITE_FIRST rows, and each next one twice as
+// many. A lookup goes on to the next part after SITE_PROBES rows in use.
 #define SITE_SHAPES 32768
+#define SITE_FIRST 1024
 #define SITE_PROBES 16
 #define NAME_AREA_NEXT (SITE_SHAPES * 8)
 #define NAME_AREA_BYTES 0x400000
+#define EVAL_SHARED 512 // most code, with 24 bytes, that shares a block with other code
 #define EVAL_NAMES 16384 // keep room in the key table, so that a miss is short
 // Limits for keys that no named store adds, such as those of maps.
 #define RUNTIME_NAMES 12288
@@ -202,6 +189,8 @@
 // 0 while Error.prototype.stack is an accessor. Else errors have an own stack: Tag+1, or
 // the function that makes its value.
 #define STACK_HOST (GLOBAL_FIXED + 8)
+#define PARSE_SKELETON (STACK_HOST + 8) // skeleton of the text that is compiled, or 0
+#define WEAK_REPORTS (PARSE_SKELETON + 8) // dead WeakRefs that __ljsWatchRef still reports
 #define DEBUG_FLAGS 0    // struct debug: a byte for each site, nonzero to stop there
 #define DEBUG_ACTIVE 8   // 32 bits, nonzero to stop at the next site
 #define DEBUG_THROWS 12  // 32 bits, nonzero to stop at exceptions
@@ -260,9 +249,6 @@
 #define REGEXP_LONG_END 0x2230
 #define REGEXP_LONG_USED 0x2238
 #define REGEXP_SHORT_BYTES 0x2000
-// Weak pairs of pooled text and its hash as a collection key.
-#define TEXT_HASHES 0x2240
-#define TEXT_HASH_COUNT 64
 // Eight layouts without conversion methods of their own: kind, prototype,
 // epoch and the descriptors of the default valueOf and toString, or zero.
 #define TEXT_LAYOUTS 0x2640
@@ -273,34 +259,66 @@
 #define POOL_FRESH 0x2f10
 #define POOL_SMALL 0x2f18
 #define MEMBER_TABLE 0x2f20
-#define PARENT_TABLE_OFFSET 0x680000
-#define REGEXP_BUFFER_OFFSET (PARENT_TABLE_OFFSET + 0x100000)
-#define METHOD_CACHE_BYTES 0x40000
-#define METHOD_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + METHOD_CACHE_BYTES)
-// 4096 answers of Lshape_find: key, shape, result and epoch.
-#define SHAPE_CACHE_OFFSET (METHOD_CACHE_OFFSET + 0x20000)
-// 4096 inherited or absent reads. ARM64: 128 bytes, see INHERIT_KEY. x64: the
-// learned layouts of FIELD_KEY and ADD_KEY.
-#define INHERIT_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
-// Weak RegExp rows: 8192 replacements, 8192 execs, 1024 literals and
+#define ADD_CACHE_OFFSET 0x40000   // additions to layouts
+#define OWN_CACHE_OFFSET 0x80000   // searches of one object
+#define SHAPE_HINT_OFFSET 0x210000 // 1024 sizes of new objects by prototype
+#define EVAL_KEYS_OFFSET 0x630000  // 1024 names of the current compilation
+#define REGEXP_BUFFER_OFFSET 0x780000
+#define SHAPE_CACHE_OFFSET (REGEXP_BUFFER_OFFSET + 0x20000)
+// The fields of layouts by (key, layout). Neither changes nor goes away, so a
+// row stays until another one takes its place. FIELD_AT is the offset of the
+// value in the object plus FIELD_INLINE, or in its vector plus FIELD_OUTLINE,
+// or zero if the layout has no such field.
+#define FIELD_KEY     0
+#define FIELD_LAYOUT  8
+#define FIELD_NAME    16  // address of the key in the layout, or zero
+#define FIELD_AT      24
+#define FIELD_INLINE  1
+#define FIELD_OUTLINE 2
+// 4096 places of names by (name, prototype), see object_place.
+#define PLACE_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
+#define PLACE_KEY    0
+#define PLACE_START  8
+#define PLACE_EPOCH  16  // 32 bits
+#define PLACE_LAYOUT 20  // low half of a layout without the name, or zero
+#define PLACE_COUNT  24  // bytes of the guards, 32 bits
+#define PLACE_AT     28  // the place relative to the realm, 32 bits
+#define PLACE_GUARDS 32  // objects with their first two words
+#define PLACE_GUARD  24
+#define PLACE_LIMIT  4
+#define PLACE_SHIFT  7
+// A byte for each group of objects that is nonzero if a row can depend on one
+#define PLACE_HOLDERS (PLACE_OFFSET - (CACHE_MAX<<PLACE_SHIFT))
+#define HOLDER_GROUPS 4096
+#define PLACE_NONE     -1
+#define PLACE_ACCESSOR 1 // the value is the getter
+#define PLACE_PROPERTY 2 // the value belongs to a property, see PROP_VALUE
+#define PLACE_FIXED    4 // the value is read-only
+// Weak RegExp rows: 8192 replacements, 8192 execs, 512 literals and
 // 1 << REGEXP_MEMBER_BITS rows of class members.
-#define REGEXP_REPLACE_OFFSET (INHERIT_OFFSET + 0x80000)
+#define REGEXP_REPLACE_OFFSET (PLACE_OFFSET + 0x80000)
 #define REGEXP_SPANS_OFFSET (REGEXP_REPLACE_OFFSET + 0x200000)
 #define REGEXP_LITERAL_OFFSET (REGEXP_SPANS_OFFSET + 0x8000)
-#define REGEXP_MEMBER_BITS 11
+#define REGEXP_MEMBER_BITS 9
 #define REGEXP_MEMBER_OFFSET (REGEXP_LITERAL_OFFSET + 0x10000)
-// Weak rows of a long flat string: source, unit offset, byte address and
-// epoch. They let repeated searches start where the last one ended.
-#define STRING_CURSOR_BITS 10
-#define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x8000)
-#define STRING_CURSOR_MIN 256
+// Weak rows of text that is not ASCII: its address, the last place used in it
+// (units, and bytes from bit 32), its marks or 0 and the epoch.
+#define STRING_CURSOR_BITS 9
+#define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x4000)
+#define STRING_CURSOR_MIN 32
+// Weak rows of text that is a key of collections: its address, then its hash and the
+// low half of REGEXP_EPOCH.
+#define TEXT_HASH_COUNT 1024
+#define TEXT_HASH_OFFSET (STRING_CURSOR_OFFSET + 0x4000)
+// Marks have the place of each 64th unit: their number, then the bytes before the
+// character with the unit, shifted by one, and 1 if it is the second half of a pair.
+#define MARK_SHIFT 6
+#define MARK_UNITS (1 << MARK_SHIFT)
+#define MARK_FAR 1024  // units to walk before a text gets marks
+#define ROW_CREDIT 48  // bits above the address of the marks, see READ_CREDIT_SHIFT
 // Epochs in which a cache last remembered a property, by its address. See Lnote_property.
 #define NOTE_BITS 11
-#define NOTE_OFFSET (STRING_CURSOR_OFFSET + 0x8000)
-// 64 rows of methods of iterators, see METHOD_KEY.
-#define METHOD_BITS 6
-#define METHOD_SHIFT 6
-#define METHODS_OFFSET (NOTE_OFFSET - (8 << NOTE_BITS))
+#define NOTE_OFFSET (TEXT_HASH_OFFSET + 0x8000)
 #define POOL_RANGES 0x10000  // 4096 marked allocation ranges
 // Threads that share the mark of a large pool, and whether they can mark a copy of it.
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
@@ -313,18 +331,33 @@
 #else
 #define POOL_COPY 0
 #endif
-#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - NOTE_OFFSET
+// One bit for each 32 bytes of the pool, behind the mark stacks: the cell that starts
+// there has no references. A mark does not read it. No two cells start in 32 bytes.
+// Short texts have a run of their own from TEXT_TOP to TEXT_END, with all bits set.
+#define POOL_LEAF (POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000) // from POOL_MARK
+#define POOL_AREAS (POOL_LEAF + POOL_BYTES/256)
+#if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - NOTE_OFFSET
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28
+#define PROPERTY_EPOCH 0x2f88 // counts changes of properties that no guard notices
 #define REGEXP_EXEC_SLOT 0x2f30
 #define REGEXP_MATCH_SLOT 0x2f38
 #define REGEXP_REPLACE_SLOT 0x2f40
 #define REGEXP_SEARCH_SLOT 0x2f48
 #define POOL_TAG_BASE 0x2f50
-#define LENGTH_SOURCE 0x2f58
-#define LENGTH_UNITS 0x2f60
-#define LENGTH_DATA 0x2f68
+// The tables of MEMBER_EPOCH use the first rows of their space: CACHE_MASK + 1,
+// or half of them if a table has 2048. Once rows of the current epoch replaced
+// half as many others, the number doubles. Rows at old places are only missed.
+#define CACHE_MASK 0x2f58
+#define CACHE_CONFLICTS 0x2f60
+#define CACHE_ROWS 256
+#define CACHE_MAX 4096
+// The same for the replacements and execs of RegExps in one REGEXP_EPOCH.
+#define REGEXP_MASK 0x2f68
+#define REGEXP_CONFLICTS 0x2f80
+#define REGEXP_ROWS 64
+#define REGEXP_MAX 8192
 #define POOL_LARGE 0x2f70
 #define POOL_LARGE_END 0x2f78
 #define SHAPE_FIELDS 8
@@ -347,6 +380,7 @@
 // Fused constructors (fuse.inc) lie below HEAP_START. The end of the next one
 // is behind the cursor of the names, or in the first word without them.
 #define FUSE_BYTES 0x40000
+#define PAGE_MAX 0x4000
 #define FUSE_LIST 0          // record in INSTANCE_LIST of a fused class: the original list
 #define FUSE_CHILDREN 8      // cells with the next cell and a fused subclass
 #define FUSE_RECORD 16
@@ -373,7 +407,7 @@
 #define POOL_MARKED 1  // 0 before the first mark
 #define POOL_RETRIED 2 // marked when full, nothing opened since
 #define POOL_TIGHT 3   // marked when full, then opened a run
-// Weak containers found by the current mark, and the job count that
+// Weak maps and sets found by the current mark, and the job count that
 // decides which WeakRef targets are still kept.
 #define POOL_WEAK 0x2d70
 #define WEAK_EPOCH 0x2d78
@@ -410,8 +444,12 @@
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
-#define POOL_SPARE 0x2e70  // free runs set aside for the handler of a full pool
-#define KEYS_LAYOUT 0x2e78  // kind of an object whose layout has only keys for a loop, during one MEMBER_EPOCH
+#define TEXT_TOP 0x2e70  // see POOL_LEAF
+#define TEXT_END 0x2e78
+#define TEXT_RUN_MIN 256
+#define TEXT_RUN_MAX 8192
+#define POOL_SPARE (UNHANDLED + 16)  // free runs set aside for the handler of a full pool
+#define KEYS_LAYOUT (UNHANDLED + 24)  // kind of an object whose layout has only keys for a loop, during one MEMBER_EPOCH
 // Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
 #define INTL_VERSION "1"
 #define TABLE_SUPPORTED 0
@@ -503,15 +541,17 @@
 #define COLLECTION_PREV 32
 #define COLLECTION_VALUE 40  // not in the entries of a Set
 #define COLLECTION_ENTRY 48
-// Weak entries have a word for the collector. While a mark waits for a key,
-// it holds the first word of the key's block and PREV links the entries of
-// that key. Bit 0 of the first PREV marks a block with its own size word.
+// Weak entries have a word for the collector. While a mark waits for a key, the
+// first entry of that key holds the first word of its block.
 #define COLLECTION_SAVED 48
 #define COLLECTION_WEAK_ENTRY 56
-// Top three bits of the size word that names a waiting entry. Bit 63 alone
+// Top three bits of the size word that names the first record of a key. Bit 63 alone
 // flags a weak container, bits 63 and 62 a weak record.
 #define WEAK_WAITING 5
 #define JOB_FINAL 6
+// A WeakRef has its target and the epoch of its last read at 32 and 40.
+#define WEAK_NUMBER 48  // number that __ljsWatchRef gave it, or undefined
+#define WEAK_REPORT 56  // next in WEAK_REPORTS
 #define DEAD_STACK 0x2000 // cleared below the frames that a full pool unwinds
 #define STACK_SPACE 0x800000
 #define STACK_BUDGET 0x3c0000
@@ -521,12 +561,7 @@
 // RETURNS_CALL start in their baseline there.
 #define TAIL_SPACE 0x100000
 #define TAIL_MARGIN 1024   // stack between a decision before a call and the new frame
-#define ASCII_BASE  0x2f80
-#define ASCII_COUNT 0x2f88
 #define ZONE_CACHE  0x2f90
-#define UNITS_SOURCE 0x2f98
-#define UNITS_DATA   0x2fa0
-#define UNITS_COUNT  0x2fa8
 #define POOL_AT      0x2fb0
 #define POOL_START   0x2fb8
 #define POOL_TOP     0x2fc0
@@ -552,9 +587,13 @@
 #define NAME_HEADS   0x1bf0000
 #define NAME_BUCKETS 0x8000
 #define NAME_CHAIN   0x1c10000
-// Keys that find no place in KEY_CACHE, so that small scripts touch less memory.
+// Keys that find no place in KEY_CACHE. The table has KEY_COUNT slots, or 0 before
+// the first use, and starts KEY_COUNT slots behind KEY_MORE. When a key finds it
+// full, all keys move to the next one, of twice the size.
 #define KEY_MORE     0x1d10000
+#define KEY_MORE_FIRST 2048
 #define KEY_MORE_SLOTS 0x10000
+#define KEY_MIX      0x9e37
 #define COMPILED_START 0x1d90000
 // ARM64 has 16 KB pages, so this one ends where the string area starts.
 // Every realm writes to both.
@@ -573,8 +612,19 @@
 #define DEBUG_ARMED      0x3f94  // 32 bits: the debugger can stop, so debug code leaves the JIT
 #define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
-#define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
+#define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, struct function_records
+#define KEY_COUNT        0x3fb8  // ARM64: slots of the table at KEY_MORE
 #define INTERRUPTED      2       // in the root realm once code has stopped
+// Weak entries for reads by index in text that is not ASCII: its address, its
+// decoded units and their number. Units below 256 take a byte each, at an odd address.
+#define TEXT_UNITS       CACHE_PAGE
+#define TEXT_UNITS_BITS  4
+#define TEXT_UNITS_DATA  8
+#define TEXT_UNITS_COUNT 16
+// A read without an entry pays for decoding this many bytes. The row of the text
+// counts them, and the text is decoded when they cover it.
+#define READ_CREDIT_SHIFT 6
+#define READ_CREDIT_MIN  8
 // The caches of a run start with these.
 #define RUN_CACHES       (CACHE_PAGE + 0x600)
 #define NATIVE_TABLE     RUN_CACHES            // objects of NATIVE_CACHE by the low bits of their function
@@ -681,8 +731,6 @@
 #define FRAME_SIZE  16
 #define FLAGS       24
 #define FN_NAME     32
-#define FAST_ONE    40
-#define FIELD_INIT  0x3000
 #define FN_START    48
 #define FN_SIZE     56
 // A bound function continues with its target, receiver and argument count.
@@ -883,8 +931,8 @@
 #define ASYNC_GEN 131072
 #define ASYNC_BODY 65536
 #define REFLECT_THIS 3584
-#define INSTANCE_LIST 48
-#define HOME_OBJECT 48
+#define INSTANCE_LIST 40
+#define HOME_OBJECT 40
 #define STATIC_LIST 64
 #define CLASS_HOME  STATIC_LIST // prototype of a finished class
 #define ARRAY_PROTO 3360
@@ -946,7 +994,7 @@
 #define SPARSE_COUNT  40  // estimate used by Larray_densify
 #define SPARSE_SIZE   48
 #define SPARSE_MIN    262144 // no gaps in dense storage from this index on
-#define SPARSE_GAP    1024   // largest gap below it
+#define SPARSE_GAP    4096   // largest gap below it
 #define FROZEN_FLAG 0x20000000
 #define INT_ELEMENTS 0x40000000
 #define DOUBLE_ELEMENTS 0x80000000
@@ -1200,6 +1248,30 @@
 #define Tag 0xfff9000000000000
 #define IntTag 0xfff9000100000000
 #define StrTag 0xfffa000000000000
+
+// A tagged string points behind its counts: the bytes in the low half, the
+// UTF-16 units from bit 32, bit 61 for a high surrogate at the end and bit 62
+// for a low one at the start. Text is ASCII if it has as many bytes as units.
+// A high surrogate never meets a low one inside a string.
+// Bit 47 of the pointer is clear for flat text, which has a NUL at its end and
+// U+0000 as C0 80. It is set for a node. A node with STR_DATA has its text there.
+// It is a part of another string with STR_SPAN in the counts, and then has no
+// NUL and no counts of its own. A node without it is a rope of two tagged strings.
+// Names in PROP_KEY, FN_NAME and tables of the engine are raw flat text that can
+// lack counts. key_value and text_value make strings of them.
+#define STR_HEAD 8
+#define STR_COUNTS -8
+#define STR_DATA 0
+#define STR_LEFT 8
+#define STR_RIGHT 16
+#define STR_NODE 32
+#define STR_SPAN 0x8000000000000000
+#define SPAN_MIN 24 // shorter text is as small as a node of it
+#ifndef ROPE_MIN
+#define ROPE_MIN 256
+#endif
+#define CHAR_SHIFT 4 // size of a shared one-character string
+#define CHAR_BYTES (256 << CHAR_SHIFT)
 #define ArrTag 0xfffb000000000000
 #define NaNValue 0x7ff8000000000000
 #define ErrorTag 0xfffc000000000000
@@ -1408,8 +1480,7 @@ _\name:
 #define IC_POLY_TRIED     168     // count at the last tier 2 attempt, plus TRIED_AGAIN per later exit
 #define TRIED_AGAIN       256
 #define TRIED_LIMIT       (3*TRIED_AGAIN)
-#define IC_POLY_DICTS     176     // plain dictionaries with short runs of reads, then the last one (32 bits each)
-#define IC_POLY_SIZE      184     // count, 4 copies of the operands, then the words above
+#define IC_POLY_SIZE      176     // count, 4 copies of the operands, then IC_POLY_TRIED
 #define JIT_COLD_EXITS    256     // exits from cold arms between two checks of their rate
 #define JIT_COLD_SHIFT    20      // they may take 2^-20 s for each byte of bytecode
 #define JIT_COLD_BYTES    512     // and for the exit itself
@@ -1499,10 +1570,13 @@ _\name:
 #define GEN_EFFECT        0x18d0 // expression evaluated only for its effect
 #define EVAL_PENDING      0x18e0 // literal eval sites waiting for bytecode
 #define GEN_WITH          0x18e8  // active with environments during code generation
+#define PARSE_COVER       GEN_LOOP // before that: object literals only valid as patterns, [next, node]
+#define GEN_UNIT          TOK_NL // code generation: UNIT_* record of the text, or 0
+#define PARSE_METHOD      GEN_LABELS // and flags of the next function: FUNC_FLAG_METHOD, _CLASS or _DERIVED
 #define PARSE_WITH        GEN_WITH // before that: with statements around the parser
 #define EVAL_NAME         0x18f0  // name entries of eval and arguments
 #define ARGS_NAME         0x18f8
-#define LAZY_CACHE        0x1900  // recently compiled closed function bodies from eval
+#define COMPILE_LAZY      0x1900  // descriptor that is compiled for its first call, or 0
 #define EVAL_BLOCK        0x1908  // current block of runtime bytecode, or 0 at compile time
 #define EVAL_POS          0x1910
 #define EVAL_END          0x1918
@@ -1510,21 +1584,31 @@ _\name:
 #define RT_GROW           0x1928  // grow a plain dense array in optimized code
 #define RT_INTS           0x1930
 #define RT_DOUBLES        0x1938
-#ifdef YOUNG_BYTES
-#define RT_YOUNG          0x1940
-#define YOUNG_START       0x1948
-#define YOUNG_TOP         0x1950
-#define YOUNG_END         0x1958
-#define YOUNG_CLEAN       0x1960
-#else
 #define JIT_TAGS          0x1940  // x64: tags of objects, arrays and functions, see jit_x64.inc
-#endif
+// The mark lists here what can still die, from the end of its stack downwards, 16 bytes each. No
+// block is also on the stack and all have 64 bytes, so there is room. The first word is the index of
+// the block in the pool, and above 32 bits zero for a WeakRef, WAIT_REGISTRY or, for the entry of a weak
+// map or set, the index of the container. The second word of a WeakRef is the index of the target, or
+// -1 if it is cleared and __ljsWatchRef still reports it. That of an entry has the number of the next record for the same key above bit 0. Bit 0 of the first one
+// tells that the key has its own size word.
+#define POOL_WAIT         0x1960
+#define WAIT_END          (POOL_TAGS + POOL_RANGES + POOL_BYTES/4)  // from POOL_MARK
+#define WAIT_REGISTRY     0xffffffff
+// The frame of Lpool_trim while it sweeps, else 0. Free runs with a whole page then go to TRIM_LONG.
+#define SWEEP_LONG        0x1958
+#define TRIM_TAIL         0   // last short run of the list that Lpool_sweep returns
+#define TRIM_LONG         8
+#define TRIM_FIRST        16  // list of the runs that stay
+#define TRIM_LAST         24
+#define TRIM_KEEP         32  // free bytes that keep their pages, 0 when idle
+#define TRIM_COLD         40  // last run without pages
+#define TRIM_FRAME        48
 #define RT_REPLAN         0x1968  // recheck a constructor after a collection
 #define PARSE_ARROWS      0x1970  // a byte for each source position, 1 where an arrow starts, or 0 before the first
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0
 #define INSTANCE_RUNS     0x1980 // eight top/end pairs for direct constructors
 #define INSTANCE_BYTES    0x2000
-#define JIT_TABLE         INSTANCE_RUNS // x64: constants and routines of machine code, up to SHORT_VIEWS
+#define JIT_TABLE         INSTANCE_RUNS // x64: constants and routines of machine code, up to SHAPE_ROOTS
 #define CTOR_CACHE        0x1a00   // 16 weak {callee, epoch, descriptor, prototype} rows
 #define NAME_SLOTS        65536    // the table grows when it is half full
 #define ARENA_SCRATCH     0x4000000  // decoded strings past the arena end
@@ -1617,7 +1701,8 @@ _\name:
 #define NAME_VAR     16   // scratch for scope resolution
 #define NAME_TOKEN   24   // keyword token or TOK_NAME
 #define NAME_LENGTH  28
-#define NAME_SIZE    32
+#define NAME_FREE    32   // last FREE_* entry of the name
+#define NAME_SIZE    40
 
 // AST nodes. Every node starts with its kind, source offset and list link.
 #define AST_KIND       0    // 32 bits
@@ -1655,7 +1740,7 @@ _\name:
 #define AST_INDEX      17   // A object, B key expression
 #define AST_FUNCTION   18   // A function
 #define AST_ARRAY      19   // A elements, B count
-#define AST_OBJECT     20   // A properties, B count, C duplicate __proto__
+#define AST_OBJECT     20   // A properties, B count, C not 0 if only valid as a pattern
 #define AST_PROPERTY   21   // A key (tagged string or number), B value, C 0 or the Own operator, D raw key
                             // as the name entry of a function. Rest element: A first name, D count
 #define AST_SEQUENCE   22   // A expressions
@@ -1684,7 +1769,8 @@ _\name:
 #define AST_THROW      43   // A expression
 #define AST_DECLARE    44   // A hoisted function or 0 for a lexical binding, B variable
 #define AST_TRY        45   // A block, B catch variable or 0, C catch block or 0, D finally block or 0
-#define AST_LABEL      46   // A name entry, B statement, C enclosing label
+#define AST_LABEL      46   // A name entry, B statement, C enclosing label. During parsing, B is the start of
+                            // the statement, negated for a loop
 #define AST_SWITCH     47   // A discriminant, B cases, C declarations
 #define AST_CASE       48   // A test or 0 for default, B statements, C scratch
 #define AST_FORIN      49   // A target, B object, C body, D enumeration register
@@ -1740,12 +1826,62 @@ _\name:
 #define NAMES_COUNT     8    // 32 bits
 #define NAMES_UP        12   // 32 bits, context hops to the function of the parent
 #define NAMES_MASK      16   // 32 bits, slots of the index less one
-#define NAMES_LIST      24
+#define NAMES_FN        24   // ENCLOSING_* record of the function, or 0 if only evals use the names
+#define NAMES_LIST      32
 #define EVAL_NAME_TEXT  0
 #define EVAL_NAME_SLOT  8    // 32 bits, a global slot number for WHERE_GLOBAL and WHERE_IMPORT
-#define EVAL_NAME_KIND  12   // 16 bits, VAR_KIND
-#define EVAL_NAME_WHERE 14   // 16 bits, VAR_WHERE
-#define EVAL_NAME_SIZE  16
+#define EVAL_NAME_KIND  12   // 16 bits, VAR_KIND as eval sees it
+#define EVAL_NAME_WHERE 14   // 16 bits, VAR_WHERE and the real VAR_KIND from bit 4
+#define EVAL_NAME_HOME  16   // 32 bits, VAR_HOME
+#define EVAL_NAME_INIT  20   // 32 bits, VAR_INIT
+#define EVAL_NAME_SIZE  24
+
+// A function around others that wait for their first call. The parser gets a
+// function with these properties when it reads one of them again.
+#define ENCLOSING_PARENT   0
+#define ENCLOSING_OUTER    8    // record of FUNC_OUTER and its OUTER_ALL
+#define ENCLOSING_UNIT     16
+#define ENCLOSING_FLAGS    24   // 32 bits
+#define ENCLOSING_NCONTEXT 28   // 32 bits
+#define ENCLOSING_NITER    32   // 32 bits
+#define ENCLOSING_ONCE     36   // 32 bits, see Lgen_binds_once
+#define ENCLOSING_SIZE     40
+
+// The skeleton of a text, see skeleton.inc. The names of all functions follow the
+// functions: 32 bits for the place of a reference with its VAR_STRING, VAR_APPEND
+// and the mark of a call or plain store in bit 31.
+// Raise the version when the parser or the generator changes what a record or a name
+// says, or FUNC_FLAG_* or VAR_* bits change. ljs_skeleton gives the data to hosts.
+#define SKELETON_VERSION "1"
+#define SKELETON_ONLY   1    // see js_op_eval
+#define SKELETON_COUNT  0    // 32 bits, functions
+#define SKELETON_LIST   8
+#define SKIP_AT         0    // 32 bits, FUNC_AT
+#define SKIP_END        4    // 32 bits, offset behind the function
+#define SKIP_FLAGS      8    // 32 bits, FUNC_FLAGS. PARAMETERS says that it has initializers. HAS_ARROW,
+                             // TARGET and SUPER of an arrow are what the function around it gets
+#define SKIP_NPARAMS    12   // 16 bits
+#define SKIP_LENGTH     14   // 16 bits
+#define SKIP_NAMES      16   // 32 bits, number of names up to its last one
+#define SKIP_SIZE       20
+#define SKIP_PLACE      0xfffffff
+#define SKIP_FLAG_BITS  (0x7fffffff-FUNC_FLAG_PARAMETERS-FUNC_FLAG_TRY-FUNC_FLAG_ESCAPE-FUNC_FLAG_DUP_PARAMS)
+// A name that a function uses from outside.
+#define FREE_FN         0
+#define FREE_REF        8    // one reference
+#define FREE_NEXT       16
+#define FREE_PLACE      24   // 32 bits, its word in the skeleton
+#define FREE_SIZE       32
+
+// A compiled text with functions that wait. Their code joins its last block.
+#define UNIT_BLOCK      0    // EVAL_BLOCK, EVAL_POS and EVAL_END, or 0 for the linear heap
+#define UNIT_POS        8
+#define UNIT_END        16
+#define UNIT_MODULE     24   // MODULE_CURRENT
+#define UNIT_TEXT       32   // the text, or 0 for SOURCE_COPY
+#define UNIT_FLAGS      40   // FUNC_FLAG_REFLECT of the script
+#define UNIT_SKELETON   48
+#define UNIT_SIZE       56
 
 // The record of a direct eval (see Lgen_snapshot).
 #define SITE_STRICT     0    // 1 in strict code, 2 for an invalid literal, or the descriptor of a literal
@@ -1799,7 +1935,7 @@ _\name:
 // Function being compiled.
 #define FUNC_PARENT     0
 #define FUNC_SCOPE      8
-#define FUNC_BODY       16   // statement list, -1 for a preparsed body
+#define FUNC_BODY       16   // statement list, -1 to wait for the first call
 #define FUNC_NAME       24   // name entry or 0
 #define FUNC_NPARAMS    32
 #define FUNC_NLOCALS    40   // registers for parameters and variables
@@ -1822,17 +1958,20 @@ _\name:
 #define FUNC_ARG_PREFIX  136  // context slots used by the arguments object and mapped parameters
 #define FUNC_ANNEX       144  // AST_ANNEX nodes, linked by AST_B until the body ends
 #define FUNC_ANNEX_TAIL  152
-#define FUNC_LAZY        160  // one of these for a function of eval code, or 0
-#define LAZY_NEVER       1        // uses its environment, or runs at once
-#define LAZY_CHECKED     2        // compile to report errors, but keep no code until the first call
-#define LAZY_INNER       3        // inside such a function
+#define FUNC_AT          160  // 32 bits, see LAZY_AT
+#define LAZY_NOW         0x80000000 // or needs its code together with the function around it
+#define FUNC_SWITCH_DEPTH 164 // 32 bits, switch statements around the parser within this function
 // The nearest outer function whose context this one or a function inside it
 // uses, or 0. Closures link straight to that context. During code generation,
 // OUTER_ALL marks functions that link to the context of their parent.
 #define FUNC_OUTER       168
 #define OUTER_ALL        1
-#define FUNC_HOME        176  // FNDESC_HOME
-#define FUNC_BYTES       184
+#define FUNC_HOME        176  // CODE_HDR_HOME
+#define FUNC_RECORD      184  // during code generation, its ENCLOSING_* record or 0
+#define FUNC_FREE        192  // names that it uses from outside (FREE_*)
+#define FUNC_UP          200  // 32 bits, for an arrow: FUNC_FLAGS that the function around it needs
+#define FUNC_STOP        204  // 32 bits, SKIP_END. A class moves FUNC_END of its constructor
+#define FUNC_BYTES       208
 #define FUNC_FLAG_STRICT    1
 #define FUNC_FLAG_SCRIPT    2
 #define FUNC_FLAG_ARGUMENTS 4    // the body uses the arguments object
@@ -1873,52 +2012,41 @@ _\name:
 #define VAR_OUTER      7    // parameter outside the body variable environment of eval
 #define ARGS_SLOTS   3    // context slots in front of mapped parameters
 
-// Bytecode fields follow the common function descriptor.
+// Bytecode fields follow the common function descriptor and fill its gaps.
+#define FNDESC_SKIP      40   // 32 bits: contexts between a new closure and the one that it links to
+#ifdef __aarch64__
+#define FNDESC_WORK      44   // 32 bits: bytes that loops ran and no compilation has used up
+#endif
+#define FNDESC_FUSED     64   // see fuse.inc
+#define FNDESC_SUPER     72   // arrow's method depth/slot or derived this slot + 1
+#define FNDESC_CTOR_FIELDS FNDESC_SUPER // functions and base classes only, expected inline field count
 #define FNDESC_JIT       80   // machine code of the whole function, or 0
 #define FNDESC_CONSTS    88   // calls load both
 #define FNDESC_FRAME     96   // frame bytes below K, a multiple of 16
 #define FNDESC_NPARAMS   104
-#define FNDESC_SUPER     112  // arrow's method depth/slot or derived this slot + 1
-#define FNDESC_CTOR_FIELDS FNDESC_SUPER // functions and base classes only, expected inline field count
-#define FNDESC_COUNTER   120
+#define FNDESC_COUNTER   112
 #ifdef __aarch64__
 // Offset from FNDESC_JIT. Low bits 00 select loop continuations, 10 selects
 // a leaf reading argument homes, bit 0 selects a numeric entry (bit 1 checks scope).
-#define FNDESC_RESUME    124
+#define FNDESC_RESUME    116
 #endif
-#define FNDESC_CODE_END  128
-#define FNDESC_CODE      136  // bytecode
-#define FNDESC_DEOPTS    144  // 32 bits: exits from its machine code
-#define FNDESC_RECOMPILES 148 // 32 bits
+#define FNDESC_CODE_END  120
+#define FNDESC_CODE      128  // bytecode
+#define FNDESC_DEOPTS    136  // 32 bits: exits from its machine code
+#define FNDESC_RECOMPILES 140 // 32 bits
 #ifdef __aarch64__
-#define FNDESC_NOSPEC    152  // pointer to two bitmaps from Lfunction_record, or 0, one bit per bytecode unit:
-                          // even bytes mark failed speculations, odd bytes cold arms that
-                          // may not leave again. Set by Linterp_nospec_mark
+#define FNDESC_SIZE      144
 #else
-#define FNDESC_DIRECT    152  // baseline: continuation offset << 1 | local frame
+#define FNDESC_DIRECT    144  // baseline: continuation offset << 1 | local frame
                           // optimized: FNDESC_JIT for a pure leaf, FNDESC_JIT | 2 for a caller
+#define FNDESC_SIZE      152
 #endif
-#define FNDESC_STRICT    160  // 1: strict code, a failed write throws
-#define FNDESC_SKIP      168  // 32 bits: contexts between a new closure and the one that it links to
-#ifdef __aarch64__
-#define FNDESC_WORK      172  // 32 bits: bytes that loops ran and no compilation has used up
-#define FNDESC_ENTRIES   176  // JIT_ENTRIES bytecode offsets where optimized code often leaves, from
-                          // Lfunction_record, or 0. The last word is 1 if the baseline lacks one
-#define FNDESC_HOME      184  // register slot that only holds the home object's prototype, or 0
-#define FNDESC_FUSED     192  // see fuse.inc
-#define FNDESC_UNFUSED   200  // the class left this fused code
-#define FNDESC_SIZE      208
-#else
-#define FNDESC_BASE      176  // FNDESC_DIRECT and code of the baseline below object code. Without
-                          // FNDESC_JIT the same of an outer loop, with the offset of its slot
-                          // from FNDESC_CODE in the high half, see Ljit_continue_loop
-#define FNDESC_BASE_JIT  184
-#define FNDESC_NOSPEC    192  // failed guesses, two bits per bytecode unit, or 0
-#define FNDESC_HOME      200  // register slot that only holds the home object's prototype, or 0
-#define FNDESC_FUSED     208  // see fuse.inc
-#define FNDESC_UNFUSED   216  // the class left this fused code
-#define FNDESC_SIZE      224
-#endif
+// Until the first call, fields that only code needs say how to compile it.
+#define LAZY_OUTER       FNDESC_FRAME    // ENCLOSING_* record of the function around it
+#define LAZY_CREATED     FNDESC_COUNTER  // 32 bits, FUNC_CREATED
+#define LAZY_NAMES       FNDESC_CODE_END // names (NAMES_*) around it, or 0
+#define LAZY_AT          FNDESC_DEOPTS   // 32 bits, offset of its own name in an expression, else of the parameters
+#define LAZY_FLAGS       FNDESC_RECOMPILES // 32 bits, FUNC_FLAGS
 
 // Interpreter frame, relative to K. Register i is at K-8-8i.
 #define FRAME_CONTEXT   0
@@ -1933,7 +2061,23 @@ _\name:
 #define FRAME_BYTES     80
 #define FRAME_BCP       72   // ARM64 bytecode PC for a throw from native code
 
-// Header before the constant pool.
+// Header before the constant pool. It also has what only compiled functions need.
+#ifdef __aarch64__
+#define CODE_HDR_ENTRIES   -56 // JIT_ENTRIES bytecode offsets where optimized code often leaves, from
+                               // Lfunction_record, or 0. The last word is 1 if the baseline lacks one
+#define CODE_HDR_SIZE      56
+#else
+#define CODE_HDR_BASE      -64 // FNDESC_DIRECT and code of the baseline below object code. Without
+                               // FNDESC_JIT the same of an outer loop, with the offset of its slot
+                               // from FNDESC_CODE in the high half, see Ljit_continue_loop
+#define CODE_HDR_BASE_JIT  -56
+#define CODE_HDR_SIZE      64
+#endif
+// Memory from Lfunction_record or 0, two bits per bytecode unit. ARM64: even bytes
+// mark failed speculations, odd bytes cold arms that may not leave again.
+#define CODE_HDR_NOSPEC    -48
+#define CODE_HDR_HOME      -40 // register slot that only holds the home object's prototype, or 0
+#define CODE_HDR_UNFUSED   -32 // the class left this fused code
 #define CODE_HDR_DESC      -24
 #define CODE_HDR_CODE      -16
 #define CODE_HDR_HANDLERS  -8
@@ -2249,7 +2393,8 @@ _\name:
 #define OP_Append (OP_UNOPTIMIZED+7)        // the same, but only this instruction can still read the first one
 #ifdef __aarch64__
 #define OP_CopyFields (OP_UNOPTIMIZED+8)    // k names, i flags, cache: object spread or rest of acc
-#define OP_ForInOpen (OP_UNOPTIMIZED+9)
+#define OP_GetText (OP_UNOPTIMIZED+9)      // GetKeyed that saw a string
+#define OP_ForInOpen (OP_UNOPTIMIZED+10)
 #else
 // A parameter of a sloppy function that starts with SaveArgs and reads
 // arguments[i]. It is in its register and in the saved arguments, or in the
@@ -2270,7 +2415,7 @@ _\name:
 #define TYPE_SYMBOL    6
 #define TYPE_BIGINT    7
 #define TYPE_COUNT     8
-#define TYPE_NAME_SHIFT 4
+#define TEXT_ROW_SHIFT 5
 
 #ifdef __ASSEMBLER__
 // Runtime tags and built-in IDs.
@@ -2434,6 +2579,43 @@ _\name:
 #define StringProto 569
 #define ArrayMethods 640
 #define StringMethods 704
+#define STRING_METHOD_charAt 0
+#define STRING_METHOD_charCodeAt 1
+// Linvoke_builtin_one knows this number.
+#define STRING_METHOD_codePointAt 2
+#define STRING_METHOD_at 3
+#define STRING_METHOD_slice 4
+#define STRING_METHOD_substring 5
+#define STRING_METHOD_substr 6
+#define STRING_METHOD_repeat 7
+#define STRING_METHOD_indexOf 8
+#define STRING_METHOD_lastIndexOf 9
+#define STRING_METHOD_startsWith 10
+#define STRING_METHOD_endsWith 11
+#define STRING_METHOD_includes 12
+#define STRING_METHOD_trim 13
+#define STRING_METHOD_trimStart 14
+#define STRING_METHOD_trimEnd 15
+#define STRING_METHOD_concat 16
+#define STRING_METHOD_isWellFormed 17
+#define STRING_METHOD_toWellFormed 18
+#define STRING_METHOD_toString 19
+#define STRING_METHOD_valueOf 20
+#define STRING_METHOD_padStart 21
+#define STRING_METHOD_padEnd 22
+#define STRING_METHOD_split 23
+#define STRING_METHOD_match 24
+#define STRING_METHOD_search 25
+#define STRING_METHOD_replace 26
+#define STRING_METHOD_replaceAll 27
+#define STRING_METHOD_toLower 28
+#define STRING_METHOD_toUpper 29
+#define STRING_METHOD_toLocaleLower 30
+#define STRING_METHOD_toLocaleUpper 31
+#define STRING_METHOD_localeCompare 32
+#define STRING_METHOD_matchAll 33
+#define STRING_METHOD_normalize 34
+#define STRING_METHOD_html 35
 #define NativeRef 1024
 #define ARRAY_METHOD_push 640
 #define ARRAY_METHOD_join 641
@@ -2529,7 +2711,13 @@ _\name:
 #define HostClone 4062
 #define HostDecode 4063
 #define HostEncode 4064
+#define HostWatchRef 4065
 #define HostLast StackSet
+#define NATIVE_COUNT (HostWatchRef + 1)
+// Flags of a built-in function in native_table.
+#define KEEP_THIS 1  // reads the units of a rope receiver, or flattens it
+#define KEEP_ARGS 2  // the same for the arguments
+#define TAIL_CALL 4  // its target replaces its frame
 #define NativeBind 768
 #define NativeApply 769
 #define NativeObjectText 770
@@ -2578,6 +2766,7 @@ _\name:
 #define PromiseAllSettledKeyed 887
 #define MathObject 272
 #define IteratorSymbol 0x10001
+#define WELL_KNOWN 15 // number of symbols from there
 #define ToStringTagSymbol 0x10002
 #define FunctionProto 255
 #define Do 259

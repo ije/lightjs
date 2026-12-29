@@ -492,7 +492,8 @@ Lopt_consume_site:
   cmp w5,w2
   csel w10,w10,w2,EQ
   ldr x6,[CTX,OPT_DESC]
-  ldr x5,[x6,FNDESC_NOSPEC]
+  ldr x5,[x6,FNDESC_CONSTS]
+  ldr x5,[x5,CODE_HDR_NOSPEC]
   cbz x5,1f
   ldr x6,[x6,FNDESC_CODE]
   sub x6,BCP,x6

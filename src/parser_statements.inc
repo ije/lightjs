@@ -27,8 +27,43 @@ Lparse_program:
   st(P,R,FUNC_END)
   invoke(Lparse_annex_vars)
   invoke(Lparse_scope_close)
+  invoke(Lparse_cover_end)
   mov A,R
   leave
+
+// An object literal with a = default or a second __proto__ had to become a
+// pattern. Report the first one that didn't.
+// In: PARSE_COVER = such literals, newest first
+// Clobbers: A, B, C, R
+// Preserves: D, E, F, G, H, T, P, K, J, S
+Lparse_cover_end:
+  ld(A,S,PARSE_COVER)
+  imm(R,0)
+1:
+  jz(A,3f)
+  ld(B,A,8)
+  ld(C,B,AST_C)
+  jz(C,2f)
+  mov R,B
+2:
+  ld(A,A,0)
+  jump 1b
+3:
+  jnz(R,4f)
+  ret
+4:
+  ld(C,R,AST_C)
+  cmp C,0
+  negv 5f
+  jump Lreject_proto_twice
+5:
+  ld(R,R,AST_A)
+6:
+  ld(C,R,AST_C)
+  cmp C,0
+  negv Lreject_shorthand
+  ld(R,R,AST_NEXT)
+  jump 6b
 
 // Statements up to the token A. Returns the list.
 // In: A = closing token, K = current token
@@ -318,7 +353,7 @@ Lparse_stmt_function:
   cmp R,1
   ne Lreject_generator_place
 21:
-  imm(A,17)
+  imm(A,1)
   invoke(Lparse_function)
   cmp R,2
   ne 3f
@@ -397,9 +432,12 @@ Lparse_stmt_expression:
   ld(C,A,AST_C)
   st(C,B,SCOPE_REFS)
   mask(D,1)
-  keep(D,D)
+  keep(D,A)
   ld(R,A,AST_A)
   parse_node AST_LABEL,40
+  ld(B,SP,8)
+  ld32(b,B,AST_POS)
+  st32(b,A,AST_POS)
   st(R,A,AST_A)
   ld(B,S,PARSE_FN)
   ld(C,B,FUNC_LABELS)
@@ -415,6 +453,30 @@ Lparse_stmt_expression:
 22:
   mov R,A
   invoke(Llex_next)
+  // A loop belongs to all labels in front of it.
+  ld(A,S,TOK_START)
+  st(A,R,AST_B)
+  cmp K,TOK_FOR
+  eq 23f
+  cmp K,TOK_WHILE
+  eq 23f
+  cmp K,TOK_DO
+  ne 25f
+23:
+  mov B,R
+24:
+  imm(C,0)
+  minus(C,A)
+  st(C,B,AST_B)
+  ld32(a,B,AST_POS)
+  ld(C,S,SOURCE)
+  plus(A,C)
+  ld(B,B,AST_C)
+  jz(B,25f)
+  ld(C,B,AST_B)
+  cmp C,A
+  eq 24b
+25:
   take(A,B)
   jz(A,3f)
   imm(A,3)

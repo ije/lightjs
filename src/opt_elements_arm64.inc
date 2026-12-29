@@ -177,7 +177,7 @@ Lopt_native_here:
   b Lopt_native_target
 
 // In:  BCP = call
-// Out: EQ if it has called a method at of an array, a typed array or a string.
+// Out: EQ if it has called a method at of an array or a typed array.
 //      Their other forms can take an index that failed before.
 // Clobbers: x0, x1
 Lopt_calls_at:
@@ -185,10 +185,8 @@ Lopt_calls_at:
   mov x1,Tag
   sub x0,x0,x1
   cmp x0,ArrayMethods+ARRAY_AT
-  .irp id,StringMethods+3,NativeRef+TypedMethods+ARRAY_AT
-    mov x1,\id
-    ccmp x0,x1,4,NE
-  .endr
+  mov x1,NativeRef+TypedMethods+ARRAY_AT
+  ccmp x0,x1,4,NE
   ret
 
 // Out: w0 = kind of the elements of the receiver of this call now, or 0
@@ -265,60 +263,6 @@ Lopt_text_native:
   bl Lopt_spent
   cbz w0,Lopt_native_here
   b Lopt_invoke
-
-// text.at(index) is charAt for an index in the text. A constant shows that it
-// counts from the end, as does an exit of the simple form.
-// In: x1 = index, x2 = text
-Lopt_text_at:
-  stp x1,x2,[sp,-32]!
-  opt_mark x1,NODE_NUM|NODE_INDEX
-  mov w0,w1
-  bl Lopt_is_negative
-  cset w0,EQ
-  b.EQ 1f
-  bl Lopt_marked
-  mov x4,0
-  cbz w0,3f
-  mov w0,0
-1:
-  str x0,[sp,16]
-  ldr x1,[sp,8]
-  bl Lopt_text_units
-  opt_mark x0,NODE_NUM
-  mov x2,x0
-  ldr x0,[sp,16]
-  cbnz x0,2f
-  // index + (length & (index >> 31))
-  str x2,[sp,24]
-  mov x4,31
-  ucvtf d0,x4
-  fmov x4,d0
-  bl Lopt_new_constant
-  mov x2,x0
-  ldr x1,[sp]
-  mov x4,0
-  mov w0,OP_Sar
-  bl Lopt_binary
-  mov x2,x0
-  ldr x1,[sp,24]
-  mov x4,0
-  mov w0,OP_BitAnd
-  bl Lopt_binary
-  mov x2,x0
-2:
-  ldr x1,[sp]
-  mov x4,0
-  mov w0,OP_Add
-  bl Lopt_binary
-  opt_mark x0,NODE_NUM|NODE_INDEX
-  str x0,[sp]
-  mov x4,TEXT_ELEMENT
-3:
-  ldp x1,x2,[sp],32
-  add x4,x4,StringMethods
-  mov w0,SSAOP_INTRINSIC
-  bl Lopt_binary
-  b Lopt_result
 
 // In: x0 = node of the element or the length
 Lopt_at_result:
@@ -569,41 +513,6 @@ Lopt_guess_value:
 3:
   ret
 
-// Guess whether an indexed read has a string as its receiver: from the current
-// value of a variable, or if the guard of an array has failed here.
-// In:  BCP = GetKeyed, x24 = key
-// Out: EQ if so
-// Clobbers: x0-x7
-Lopt_reads_text:
-  str x30,[sp,-16]!
-  ldr x0,[CTX,OPT_HAS]
-  cbnz x0,3f
-  cbz x24,3f
-  bl Lopt_spent
-  cbnz w0,3f
-  bl Lopt_operand
-  opt_node x1,x0
-  bl Lopt_guess_value
-  b.HI 4f
-  b.NE 3f
-  lsr x3,x3,48
-  mov x2,StrTag>>48&65535
-  cmp x3,x2
-  b 5f
-4:
-  bl Lopt_marked
-  cbz w0,3f
-  opt_node x1,x24
-  bl Lopt_guess_number
-  cset w0,HS
-  cmp w0,0
-  b 5f
-3:
-  cmp x30,0
-5:
-  ldr x30,[sp],16
-  ret
-
 // Guess whether an indexed write has an object as its receiver, which can have
 // slots: from its current value, or if the guard of an array failed too often.
 // In:  BCP = SetKeyed
@@ -625,9 +534,12 @@ Lopt_writes_object:
   ldr x30,[sp],16
   ret
 
-// A read of one character of a string can use guarded charAt.
-// On a miss, resume at the property read, including inherited indices.
+// A read of a string is a guarded charAt. On a miss, resume at the property
+// read, including inherited indices.
 Lopt_text_index:
+  bl Lopt_spent
+  cbnz w0,Lopt_invoke
+  mov w28,OP_GetKeyed
   bl Lopt_element_key
   bl Lopt_own_checkpoint
   bl Lopt_operand
@@ -675,11 +587,6 @@ Lssa_typed:
 Lssa_element:
 Lopt_array:
   bl Lopt_element_key
-  cmp w28,OP_GetKeyed
-  b.NE 1f
-  bl Lopt_reads_text
-  b.EQ Lopt_text_index
-1:
   bl Lopt_element_receiver
   mov x1,x0
   opt_node x5,x1

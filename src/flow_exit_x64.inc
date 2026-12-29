@@ -264,14 +264,14 @@ Lflow_tag_values:
 // The stack is too deep for the code. J = start of the region
 Lflow_deep:
   mov E,[K+FRAME_CONSTS]
-  mov E,[E+CODE_HDR_DESC]
   // Without code for the function this can be the code of a loop.
-  cmp qword ptr [E+FNDESC_JIT],0
+  mov A,[E+CODE_HDR_DESC]
+  cmp qword ptr [A+FNDESC_JIT],0
   je Linterp_dispatch
-  mov A,[E+FNDESC_BASE_JIT]
+  mov A,[E+CODE_HDR_BASE_JIT]
   test A,A
   jz Linterp_dispatch
-  cmp J,[E+FNDESC_CODE]
+  cmp J,[E+CODE_HDR_CODE]
   jne Linterp_dispatch
   jmp A
 
@@ -375,7 +375,8 @@ Lflow_count:
   push C
   mov G,[K+FRAME_CONSTS]
   mov G,[G+CODE_HDR_DESC]
-  mov A,[G+FNDESC_NOSPEC]
+  mov A,[G+FNDESC_CONSTS]
+  mov A,[A+CODE_HDR_NOSPEC]
   test A,A
   jnz 1f
   flow_map_size
@@ -383,7 +384,8 @@ Lflow_count:
   call Lflow_feedback
   test A,A
   jz 2f
-  mov [G+FNDESC_NOSPEC],A
+  mov C,[G+FNDESC_CONSTS]
+  mov [C+CODE_HDR_NOSPEC],A
 1:
   call Lflow_remember
   mov C,J
@@ -427,7 +429,8 @@ Lflow_count:
   lea C,[F+FNDESC_JIT]
   cmp B,C
   jne 5f
-  mov C,[F+FNDESC_BASE]
+  mov C,[F+FNDESC_CONSTS]
+  mov C,[C+CODE_HDR_BASE]
   mov [F+FNDESC_DIRECT],C
 5:
   mov dword ptr [H],2
@@ -445,6 +448,30 @@ Lflow_count:
   cmp C,H
   je Ljit_start_profile
   ret
+
+// Find the entry of Lscan_prototype for key B and raw object C.
+// In: E = MEMBER_TABLE. Out: F = valid entry, D = epoch. Clobbers: G, flags
+.macro scan_entry miss
+  mov F,C
+  shr F,3
+  xor F,B
+  mov G,F
+  shr G,12
+  xor F,G
+  and F,[S+CACHE_MASK]
+  shl F,6
+  lea F,[E+F-OWN_CACHE_OFFSET]
+  cmp B,[F]
+  jne \miss
+  cmp C,[F+8]
+  jne \miss
+  mov D,[C]
+  cmp D,[F+16]
+  jne \miss
+  mov D,[S+MEMBER_EPOCH]
+  cmp D,[F+24]
+  jne \miss
+.endm
 
 // Look up the property of a record again after MEMBER_EPOCH changed.
 // In: A = offset of the record from S, C = raw receiver, D = RC_* type
@@ -1211,17 +1238,48 @@ Lflow_run_extreme:
   ret
 
 // In: C = string, D = index as a number
-// Out: D = number for the code unit
+//     A = id of charAt, charCodeAt, codePointAt or at
+// Out: D = result
 Lflow_run_char:
+  push A
+  call Ltext_code
+  jnc 2f
+  pop T
+  cmp edi,ID_CHAR_CODE
+  jb 3f
+  je 1f
+  cmp edi,ID_CHAR_AT
+  je 3f
+  mov ecx,eax
+  shr ecx,10
+  cmp ecx,0xd800>>10
+  je 4f
+1:
+  cvtsi2sd xmm0,eax
+  movq D,xmm0
+  ret
+3:
+  cmp eax,256
+  jae 4f
+  call Ltext_byte
+  mov D,A
+  ret
+4:
+  // The runtime needs the string and the index again.
+  movq C,xmm14
+  movq D,xmm0
+  push T
+2:
+  pop A
   flow_save
-  mov A,C
   mov E,D
-  mov B,Tag
   push E
   push E
+  mov D,C
+  mov C,A
+  mov A,D
   lea D,[SP+16]
   mov F,1
-  mov C,ID_CHAR_CODE
   call Lstring_methods
   add SP,16
   mov D,A
@@ -1259,7 +1317,9 @@ Lflow_run_find:
   jne 1f
   mov T,A
   rope_node T
-  mov T,[T+24]
+  cmp qword ptr [T+STR_COUNTS],0
+  jl 9f
+  mov T,[T+STR_DATA]
   test T,T
   jz 9f
   mov A,StrTag
@@ -1355,11 +1415,16 @@ Lflow_run_hash:
   shr esi,3
   and esi,TEXT_HASH_COUNT-1
   shl esi,4
-  lea B,[S+B+TEXT_HASHES]
-  mov D,[B+8]
-  cmp H,[B]
-  je 9f
+  add B,[S+MEMBER_TABLE]
+  sub B,TEXT_HASH_OFFSET
   mov T,H
+  cmp H,[B]
+  jne 3f
+  mov ecx,[B+8]
+  mov eax,[B+12]
+  cmp eax,[S+REGEXP_EPOCH]
+  je 9f
+3:
   xor D,D
 1:
   movzx eax,byte ptr [H]
@@ -1370,6 +1435,7 @@ Lflow_run_hash:
   inc H
   jmp 1b
 2:
+  low32 D
   // Only sealed text of the pool keeps its contents.
   mov A,[SP+24]
   cmp A,[S+APPEND_OPEN]
@@ -1379,7 +1445,9 @@ Lflow_run_hash:
   cmp T,[S+POOL_START]
   jb 9f
   mov [B],T
-  mov [B+8],D
+  mov [B+8],ecx
+  mov eax,[S+REGEXP_EPOCH]
+  mov [B+12],eax
 9:
   pop B
   pop H
@@ -1669,6 +1737,12 @@ Lflow_run_length:
   jmp Lflow_run_end
 // In: C = string, D = index as a number. Out: as above
 Lflow_run_element:
+  call Ltext_char
+  jnc 1f
+  mov D,A
+  cmp A,A
+  ret
+1:
   cmp qword ptr [S+INDEXED_PROTO],0
   jne 9b
   movq xmm0,D
@@ -1886,7 +1960,8 @@ Ljit_saw_bigint:
   jbe 9f
   cmp T,[G+FNDESC_CODE_END]
   jae 9f
-  mov E,[G+FNDESC_NOSPEC]
+  mov E,[G+FNDESC_CONSTS]
+  mov E,[E+CODE_HDR_NOSPEC]
   test E,E
   jz 2f
 1:
@@ -1913,13 +1988,15 @@ Ljit_saw_bigint:
   take(A,B)
   test E,E
   jz 9b
-  mov [G+FNDESC_NOSPEC],E
+  mov D,[G+FNDESC_CONSTS]
+  mov [D+CODE_HDR_NOSPEC],E
   jmp 1b
 
 // Out: ZF = 0 if an operator between JIT_FIRST and JIT_END had BigInts
 // Clobbers: A, C, D, F, G, T, flags
 Ljit_had_bigint:
-  mov G,[P+FNDESC_NOSPEC]
+  mov G,[P+FNDESC_CONSTS]
+  mov G,[G+CODE_HDR_NOSPEC]
   test G,G
   jz 9f
   mov F,[R+JIT_FIRST]

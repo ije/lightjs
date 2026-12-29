@@ -4,8 +4,7 @@ Lproxy_set_receiver:
   imm(D,Tag)
   cmp B,D
   hs 1f
-  imm(D,StrTag)
-  bits(B,D)
+  key_value B
 1:
   keep(A,B)
   mov A,R
@@ -54,8 +53,7 @@ Lproxy_inherited:
   imm(F,Tag)
   cmp B,F
   hs 1f
-  imm(F,StrTag)
-  bits(B,F)
+  key_value B
 1:
   leave
 Lproxy_has_chain:
@@ -100,8 +98,7 @@ Lproxy_function:
   invoke(Lrequire_ctor)
   addr(A,Lproxy_construct)
 1:
-  imm(B,StrTag)
-  bits(A,B)
+  key_value A
   mov B,C
   imm(C,At)
   invoke(Lbinary)
@@ -173,5 +170,5 @@ Lproxy_function:
   invoke(Lis_object)
   lo Lthrow_proxy_construct
   jump Ldispatch_done
-Lproxy_construct: .asciz "construct"
+  js_text Lproxy_construct,"construct"
 .p2align 2

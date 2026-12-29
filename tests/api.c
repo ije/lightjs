@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
 #include <time.h>
 #ifndef _WIN32
 #include <sys/time.h>
@@ -24,7 +27,7 @@
 #define TEXT(s) ((ljs_value){.type = LJS_STRING, .data = (s), .length = sizeof(s) - 1})
 
 static int is_text(ljs_value v, const char *text) {
-  int same = v.type == LJS_STRING && v.length == strlen(text) && !strcmp(v.data, text);
+  int same = v.type == LJS_STRING && v.length == strlen(text) && !memcmp(v.data, text, v.length);
   if (!same) fprintf(stderr, "type %u number %g: %s\n", v.type, v.number, v.type == LJS_STRING ? v.data : "");
   return same;
 }
@@ -382,6 +385,107 @@ static void lazy(void) {
   ljs_free(s);
 }
 
+// Copied initializers and parents read the context of the class, not the one of the constructor.
+static void fused_contexts(void) {
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!eval(s, "{ class A {} class B extends A { #p = #q in this; constructor() { super(); #q in this; () => this } set #q(v) {} }"
+    " for (let i = 0; i < 400; i++) new B }"
+    "(k => { let bad = 0, n = 0; class A { constructor() { this.a = k; n++ } }"
+    " class B extends A { p = k; q = () => k; constructor(a) { super(); this.f = () => a + k + n } }"
+    " for (let i = 0; i < 400; i++) { const o = new B(i); if (o.a !== 3 || o.p !== 3 || o.q() !== 3 || o.f() !== 2 * i + 4) bad++ }"
+    " return bad })(3)", &out) && is_number(out, 0));
+  ljs_free(s);
+}
+
+// A script variable that the global object has as an accessor.
+static void accessors(void) {
+  ljs_script *s = start("let log = []; function define(name, own) { Object.defineProperty(globalThis, name, { get: () => 1,\n"
+                        "  set: v => own ? Object.defineProperty(globalThis, name, { value: v, writable: true }) : log.push(v), configurable: true }) }\n"
+                        "define('kept'); define('own', true); define('idle'); define('late')");
+  ljs_value out;
+  CHECK(!eval(s, "var kept = 2, own = 3, idle, late; function late() {} var read = () => [kept, own, idle, typeof late, log].join(); read()", &out) &&
+        is_text(out, "1,3,1,function,2"));
+  CHECK(!eval(s, "[kept, globalThis.kept, own, globalThis.own, read()].join()", &out) && is_text(out, "1,1,3,3,1,3,1,function,2"));
+  ljs_free(s);
+}
+
+// Scripts with a skeleton run in place, from memory that nothing can write.
+static void skeletons(void) {
+  static const char source[] =
+    "const k = 2; let list = ''\n"
+    "class A { #p = 3; static make = () => new this; get p() { return this.#p }\n"
+    "  constructor() { this.f = () => () => this.p + k } }\n"
+    "class B extends A { constructor(...a) { super(...a); this.n = (() => new.target.name)() }\n"
+    "  m() { return (() => super.p)() } }\n"
+    "function outer(a, b = () => a, {c} = {c: 4}) {\n"
+    "  function self(n) { return n ? self(n - 1) : /[)}]/.test('}') }\n"
+    "  function* gen() { yield* [a, b(), c, arguments.length] }\n"
+    "  list += [...gen(1)].join(); return self(3) }\n"
+    "function bad() { return missing }\n"
+    "function strings() { return 'a\\n' + `<${[1].map(v => `${v}`)}>` }\n"
+    "function counter() { let n = 0; return { next: () => ++n, get n() { return n } } }\n"
+    "const c = counter(); c.next(); c.next()\n"
+    "let place; try { bad() } catch (e) { place = e.stack.split('\\n')[1].trim() }\n"
+    "var all = [outer(1), list, A.make().f()(), new B().n, new B().m(), c.n, strings(), place, String(bad), outer.length]\n"
+    "all.join('|')\n//# sourceURL=app.js";
+  static const char result[] = "true|1,1,4,1|5|B|3|2|a\n<1>|at bad (app:10:25)|function bad() { return missing }|1";
+#ifdef _WIN32
+  size_t length = 0, page = 4096;
+#else
+  size_t length = 0, page = (size_t)sysconf(_SC_PAGESIZE);
+#endif
+  CHECK(!ljs_skeleton("function f( {", 13, &length));
+  CHECK(!ljs_skeleton("'\0'", 3, &length) && !ljs_skeleton("'\xff'", 3, &length));
+  void *skeleton = ljs_skeleton(source, sizeof source - 1, &length);
+  CHECK(skeleton && length < sizeof source && sizeof source < page && length < page);
+#ifdef _WIN32
+  char *map = malloc(2 * page);
+  CHECK(map);
+#else
+  char *map = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  CHECK(map != MAP_FAILED);
+#endif
+  memcpy(map, source, sizeof source);
+  memcpy(map + page, skeleton, length);
+  free(skeleton);
+#ifndef _WIN32
+  CHECK(!mprotect(map, 2 * page, PROT_READ));
+#endif
+  ljs_code code = {"app", map, sizeof source - 1, map + page, length};
+  ljs_script *s = start("function run() { return host() }");
+  ljs_value out;
+  for (int i = 0; i < 2; i++) {
+    ljs_script *realm = ljs_new_realm(s, NULL);
+    CHECK(realm && !ljs_eval_code(realm, &code, &out) && is_text(out, result));
+    ljs_gc(s);
+    CHECK(!eval(realm, "[outer(5), list, new B().m(), String(strings).length].join('|')", &out) &&
+          is_text(out, "true|1,1,4,15,5,4,1|3|65"));
+  }
+  CHECK(ljs_eval_code(s, &(ljs_code){NULL, "", 0, NULL, 0}, &out) == LJS_OK);
+  CHECK(ljs_eval_code(s, NULL, &out) == LJS_INVALID);
+  // The skeleton of another text has no effect.
+  static const char other[] = "function f() { return 1 } f()";
+  code.source = other;
+  code.length = sizeof other - 1;
+  CHECK(!ljs_eval_code(s, &code, &out) && is_number(out, 1));
+  code.source = map;
+  code.length = sizeof source - 1;
+  CHECK(ljs_call(s, "run", NULL, 0, &out) == LJS_HOST);
+  CHECK(!ljs_resume(s, &(ljs_value){.type = LJS_CODE, .data = (char *)&code}, &out) && is_text(out, result));
+  ljs_free(s);
+  // If this fails, the parser gives other skeletons: raise SKELETON_VERSION and update the sum.
+  uint32_t sum = 0;
+  for (size_t i = 24; i < length; i++) sum = sum * 31 + (unsigned char)map[page + i];
+#ifdef __aarch64__
+  uint32_t expected = 3580644887;
+#else
+  uint32_t expected = 1198411031;
+#endif
+  if (sum != expected) fprintf(stderr, "sum %u\n", sum);
+  CHECK(sum == expected);
+}
+
 // The mark of one realm searches the large pool of another one in threads.
 static void far_marks(void) {
   ljs_script *s;
@@ -442,8 +546,6 @@ static void typed_methods(void) {
   ljs_free(s);
 }
 
-// Objects that differ only in their symbols share the cache of an inherited
-// getter, until one of them gets a string with that name.
 // Slices of long texts count units in blocks of bytes. Compare them with an array of the units.
 static void unit_blocks(void) {
   static char text[256];
@@ -463,6 +565,8 @@ static void unit_blocks(void) {
   ljs_free(s);
 }
 
+// Objects that differ only in their symbols share the cache of an inherited
+// getter, until one of them gets a string with that name.
 static void shared_getters(void) {
   static char text[256];
   ljs_script *s;
@@ -470,7 +574,7 @@ static void shared_getters(void) {
   CHECK(!ljs_compile(&s, "let S = Symbol(), base = {}, proto = Object.create(base); Object.defineProperty(proto, 'near', { get() { return this[S] } });"
     "Object.defineProperty(base, 'far', { get() { return this[S] * 2 }, configurable: true });"
     "let list = Array.from({ length: 64 }, (_, i) => Object.defineProperty(Object.create(proto), S, { value: i }));"
-    "let sum = () => { let a, b; for (let n = 0; n < 50; n++) { a = b = 0; for (let o of list) { a += o.near; b += o.far } } print(a, b) }; sum();"
+    "let sum = () => { let a, b; for (let n = 0; n < 50; n++) { a = b = 0; for (let i = 0; i < 64; i++) { let o = list[i]; a += o.near; b += o.far } } print(a, b) }; sum();"
     "Object.defineProperty(list[1], 'near', { value: 1001 }); sum(); Object.defineProperty(list[2], 'far', { get() { return 2004 } }); sum();"
     "for (let i = 0; i < 9; i++) list[3][Symbol()] = i; Object.defineProperty(list[3], 'near', { value: 3003 }); sum();"
     "Object.defineProperty(proto, 'far', { value: 0 }); sum(); Object.setPrototypeOf(list[4], { near: 4004, far: 1 }); sum()", NULL));
@@ -491,6 +595,21 @@ static void arm_exits(void) {
   ljs_set_print(s, collect, text);
   CHECK(!ljs_run(s, NULL));
   CHECK(!strcmp(text, "1number\n2number\n"));
+  ljs_free(s);
+}
+
+// Arms that meet in a loop of a handler write their values before the join.
+static void handler_loops(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "let list = [1, 2, 1];"
+    "function lexical() { let sum = 0; try { throw 1 } catch { for (const x of list) switch (0) { case 0: let b = x; case 1: b = b + 1; sum += b } } return sum }"
+    "function arms() { let sum = 0; try { throw 1 } catch { for (const x of list) { let v; if (x === 1) v = 20; else v = 10; sum += v } } return sum }"
+    "for (let f of [lexical, arms]) { let sum = 0; for (let i = 0; i < 5000; i++) sum += f(); print(sum) }", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strcmp(text, "35000\n250000\n"));
   ljs_free(s);
 }
 
@@ -1080,6 +1199,23 @@ static void context(void) {
   CHECK(!eval(s, "{ let b = new Uint8Array(3), shared = new Uint8Array(new SharedArrayBuffer(4)), gone = new Uint8Array(4); gone.buffer.transfer();"
     "[__ljsEncode('abcd', b), b[0], __ljsEncode(1, b), __ljsEncode('a', gone), __ljsEncode('', gone), __ljsEncode('ab', shared), __ljsDecode(shared), __ljsDecode(shared.buffer, true), __ljsDecode(gone, true), __ljsDecode({}, true), __ljsEncode('a', [])].map(String).join() }", &out)
     && is_text(out, "undefined,0,undefined,undefined,0,2,undefined,undefined,,undefined,undefined"));
+  // The numbers of dead weak references come once, also when more collections run before.
+  CHECK(!eval(s, "var held = [], refs = [], taken = () => { let list = []; for (let n; (n = __ljsWatchRef()) !== undefined;) list.push(n); return list };"
+    "(() => { for (let i = 0; i < 2e4; i++) { let o = {i}, ref = new WeakRef(o); if (i % 4) refs.push(ref); if (i % 2) held.push(o); __ljsWatchRef(ref, i) } })(); taken().length", &out) && is_number(out, 0));
+  ljs_gc(s);
+  CHECK(!eval(s, "'' + [refs.filter(ref => !ref.deref()).length, __ljsWatchRef(), __ljsWatchRef({}, 1), __ljsWatchRef(refs[0], 'x')]", &out));
+  ljs_gc(s);
+  ljs_gc(s);
+  CHECK(!eval(s, "{ let list = taken(); [list.length, new Set(list).size, list.every(i => i % 4 === 2), taken().length, __ljsWatchRef()].join() }", &out) && is_text(out, "4999,4999,true,0,"));
+  CHECK(!eval(s, "held.length = 5000; 0", &out));
+  ljs_gc(s);
+  CHECK(!eval(s, "{ let list = taken(); [list.length, list.every(i => i % 2 && i >= 1e4)].join() }", &out) && is_text(out, "5000,true"));
+  // A reference that is dead itself has nothing to report.
+  CHECK(!eval(s, "held.length = 0; 0", &out));
+  ljs_gc(s);
+  CHECK(!eval(s, "refs = 0", &out));
+  ljs_gc(s);
+  CHECK(!eval(s, "taken().length < 10", &out) && out.number);
   // A realm has layouts of its own, and gets objects of others.
   {
     ljs_script *page = ljs_new_realm(s, "function make(i) { let o = {name: 'n' + i}; o.hash = {name: i}; o.list = [i]; return o }");
@@ -2431,7 +2567,7 @@ static void snapshots(void) {
     "class Item { constructor(i) { this.id = i; this.label = 'item ' + i } }\n"
     "var items = Array.from({length: 1000}, (_, i) => new Item(i));\n"
     "class Vault { #gold; constructor(v) { this.#gold = v } has(o) { return #gold in o } }\n"
-    "let secret = {deep: {text: 'n\\u00e9edle \\ud83d\\ude00 \\ud800 \"'.repeat(1)}};\n"
+    "let secret = {deep: {text: ['n\\u00e9edle', '\\ud83d\\ude00', '\\ud800 \"'].join(' ')}};\n"
     "var wide = {}; for (let i = 0; i < 300; i++) wide['k' + i] = {i};\n"
     "var indexed = {tag: {}}; for (let i = 0; i < 300; i++) indexed[i * 2] = {text: 'slot ' + i};\n"
     "var getter = {get now() { return secret }, 1: [1.5, 2.5]};\n"
@@ -2519,7 +2655,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"created realms", created_realms}, {"realm groups", realm_groups}, {"source places", source_places},

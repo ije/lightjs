@@ -267,142 +267,21 @@ Ljit_new_direct:
   call Lflow_learn
   jmp Ljit_new_direct
 
-// Guard the resolved builtin, so aliases and replacements behave the
-// same as named calls. One argument already occupies the expected slot.
+// Check the resolved function, so that aliases and replacements behave like named calls.
 Ljit_native:
   mov C,[G+FRAME_CALLEE]
-  mov T,Tag
-  sub C,T
-  cmp C,NativeCall
+  mov T,Tag+NativeCall
+  cmp C,T
   je Ljit_native_call
-  cmp C,NativeApply
+  mov T,Tag+NativeApply
+  cmp C,T
   je Ljit_native_apply
-  cmp C,NativeRef+RefApply
+  mov T,Tag+NativeRef+RefApply
+  cmp C,T
   je Ljit_native_reflect
-  cmp A,2
-  je Ljit_native_pair
-  cmp A,1
-  jne 1f
-  cmp C,ArrayMethods
-  je 2f
-  cmp C,StringMethods+1 // charCodeAt
-  je 4f
-  cmp C,ArrayMethods+11
-  je 2f
-  cmp C,NativeRef+Big
-  je Ljit_native_bigint
-  cmp C,NativeRef+ToNumber
-  je Ljit_native_number
-  sub C,NativeRef
-  lea B,[C-Abs]
-  cmp B,Exp-Abs
-  jbe 3f
-  lea B,[C-MathBase-7]
-  cmp B,Clz32-MathBase-7
-  ja Ljit_stage
-3:
-  mov B,[G-8]
-  cmp B,T
-  jae Ljit_stage
-  mov A,B
-  call Lmath_number
+  call Lnative_try
+  jc Ljit_stage
   leave
-4:
-  mov B,[G+FRAME_THIS]
-  mov H,B
-  shr H,48
-  cmp H,(StrTag>>48)&65535
-  jne Ljit_stage
-  mov F,A
-  mov A,B
-  lea D,[G+8]
-  call Lstring_methods
-  leave
-1:
-  test A,A
-  jnz Ljit_stage
-  cmp C,ArrayCtor
-  je Ljit_empty
-  cmp C,ArrayMethods+2
-  jne Ljit_stage
-2:
-  // Generic receivers may need string flattening by the dispatcher.
-  mov B,ArrTag
-  xor B,[G+FRAME_THIS]
-  sub B,S
-  cmp B,SCRIPT_SIZE
-  jae Ljit_stage
-  mov F,A
-  mov A,[G+FRAME_THIS]
-  lea D,[G+8]
-  call Larray_methods
-  leave
-
-// BigInt(number) and BigInt(BigInt)
-Ljit_native_bigint:
-  mov A,[G-8]
-  cmp A,T
-  jae 1f
-  movq xmm0,A
-  cvttsd2si A,xmm0
-  cvtsi2sd xmm1,A
-  ucomisd xmm0,xmm1
-  jne Ljit_native_other
-  jp Ljit_native_other
-  mov E,A
-  sar E,63
-  mov C,E
-  call Lbigint_cell
-  leave
-1:
-  big_test A,D
-  jne Ljit_native_other
-  leave
-
-// Number(BigInt) of 64 bits with a sign
-Ljit_native_number:
-  mov A,[G-8]
-  cmp A,T
-  jb 1f
-  big_test A,D
-  jne Ljit_native_other
-  big_short E,F,A,Ljit_native_other
-  mov D,E
-  sar D,63
-  cmp D,F
-  jne Ljit_native_other
-  cvtsi2sd xmm0,E
-  movq A,xmm0
-1:
-  leave
-Ljit_native_other:
-  movsx T,word ptr [J]
-  lea G,[K+T*8]
-  mov eax,1
-  jmp Ljit_stage
-
-// BigInt.asIntN and BigInt.asUintN with 1 to 64 bits of a BigInt
-Ljit_native_bits:
-  mov E,C
-  mov A,[G-16]
-  big_test A,D
-  jne 1f
-  // Other values convert to INT64_MIN.
-  movq xmm0,[G-8]
-  cvttsd2si D,xmm0
-  cvtsi2sd xmm1,D
-  ucomisd xmm0,xmm1
-  jne 1f
-  jp 1f
-  dec D
-  cmp D,63
-  ja 1f
-  xor D,63
-  call Lbigint_wrap
-  leave
-1:
-  mov eax,2
-  jmp Ljit_stage
 
 // f.call(receiver, ...). Move the pair of the call down by one slot, over the
 // first argument. The slot below the pair is free. Call f from there.
@@ -543,64 +422,6 @@ Ljit_native_apply:
   jb Ljit_stage
   jmp Ljit_call_leaf
 
-// Math.min, max and imul of two numbers.
-Ljit_native_pair:
-  lea E,[C-BigIntN]
-  cmp E,BigUintN-BigIntN
-  jbe Ljit_native_bits
-  movq xmm0,[G-8]
-  movq xmm1,[G-16]
-  cmp T,[G-8]
-  jbe Ljit_stage
-  cmp T,[G-16]
-  jbe Ljit_stage
-  sub C,NativeRef
-  cmp C,Imul
-  je 3f
-  sub C,Min
-  cmp C,Max-Min
-  ja Ljit_stage
-  ucomisd xmm0,xmm1
-  jp 2f
-  je 4f
-  // C = 1 selects the larger number.
-  seta al
-  cmp al,wc
-  je 1f
-  movapd xmm0,xmm1
-1:
-  movq A,xmm0
-  leave
-2:
-  mov A,NaNValue
-  leave
-4:
-  // Equal numbers differ only in the sign of zero.
-  movq A,xmm0
-  movq B,xmm1
-  test C,C
-  jz 1f
-  and A,B
-  leave
-1:
-  or A,B
-  leave
-3:
-  cvttsd2si A,xmm0
-  cvttsd2si B,xmm1
-  mov T,0x8000000000000000
-  cmp A,T
-  je Ljit_native_wide
-  cmp B,T
-  je Ljit_native_wide
-  imul eax,esi
-  movsxd A,eax
-  to_double A
-  leave
-Ljit_native_wide:
-  mov A,2
-  jmp Ljit_stage
-
 // Additional numeric inputs may reside on different receivers.
 // A failed field guard feeds the normal numeric exit.
 Ljit_read_field:
@@ -725,12 +546,12 @@ Ljit_resolve:
   mov T,[SP]
   keep(F,G)
   mov F,T
+  mov D,ObjTag
+  or C,D
   call Lfield_other
   take(F,G)
   jne 6b
-  mov D,ObjTag
-  or C,D
-  interp_field 6b,1,6b
+  mov R,A
   jmp 4b
 
 // An ordinary local callee needs no separate dispatch environment.

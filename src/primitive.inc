@@ -1,4 +1,4 @@
-Lbigint_tag: .asciz "BigInt"
+  js_text Lbigint_tag,"BigInt"
 .p2align 2
 
 // Lazily create the intrinsic prototype for each primitive type.
@@ -224,7 +224,6 @@ Lbox_expand:
   keep(A,P)
   invoke(Llength_number_value)
   invoke(Lto_text)
-  invoke(Lpool_string)
   keep(A,R)
   mov A,P
   imm(B,1)

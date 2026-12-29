@@ -329,7 +329,7 @@
   jne 986f
   mov T,[K+FRAME_CONSTS]
   mov T,[T+CODE_HDR_DESC]
-  cmp qword ptr [T+FNDESC_STRICT],0
+  test qword ptr [T+FLAGS],STRICT_FN
   je 987f
 986:
 .endif
@@ -427,9 +427,7 @@ Linterp_op_GetArrayLength:
   sub T,S
   cmp T,SCRIPT_SIZE
   jae 1f
-  cmp qword ptr [C+24],0
-  jne Linterp_get_named
-  mov R,[C]
+  array_length R,C,T
   to_double R
   add J,IC_GET
   jmp Linterp_dispatch
@@ -758,8 +756,7 @@ Linterp_learn_nonobject:
   sub C,S
   cmp C,SCRIPT_SIZE
   jae Linterp_learn_primitive
-  cmp qword ptr [S+C+24],0
-  jne Linterp_get_named
+  mov D,[S+C+ARR_BACKING]
   movzx eax,word ptr [J+2]
   mov B,[K+FRAME_CONSTS]
   mov B,[B+A*8]
@@ -777,6 +774,8 @@ Linterp_learn_nonobject:
   mov word ptr [J-2],OP_GetArrayLength
   jmp Linterp_op_GetArrayLength
 2:
+  test D,D
+  jnz Linterp_get_named
   // Learn from this lookup. Alternating names can overwrite the
   // shared read cache between visits to the same bytecode.
   interp_reg B
@@ -787,12 +786,18 @@ Linterp_learn_nonobject:
   movzx eax,word ptr [J+2]
   mov B,[K+FRAME_CONSTS]
   mov B,[B+A*8]
-  cmp B,[S+READ_KEY]
+  untag_key B
+  lea C,[S+ARRAY_PROTO]
+  mov D,ObjTag
+  or D,C
+  call Lchain_place
   jne 4f
-  mov D,ArrTag
-  cmp D,[S+READ_OWNER]
-  jne 4f
-  mov D,[S+READ_SLOT]
+  test cl,PLACE_PROPERTY
+  jz 4f
+  test cl,PLACE_ACCESSOR
+  jnz 4f
+  and D,-8
+  sub D,PROP_VALUE
   mov dword ptr [J+4],IC_ARRAY_SLOT
 3:
   mov qword ptr [J+8],-1
@@ -955,9 +960,8 @@ Linterp_data:
 // Clobbers: H, T
 Linterp_super_site:
   mov H,[K+FRAME_CONSTS]
-  mov H,[H+CODE_HDR_DESC]
   movsx T,word ptr [J]
-  cmp T,[H+FNDESC_HOME]
+  cmp T,[H+CODE_HDR_HOME]
   ret
 Linterp_super_value:
   interp_reg C
@@ -1263,14 +1267,49 @@ Linterp_op_GetKeyed:
   jmp Linterp_dispatch
 1:
   interp_reg B
+  mov C,B
+  mov D,R
+  call Ltext_char
+  jc Linterp_result
   call Linterp_argument_value
   je Linterp_dispatch
   interp_view B,OP_GetTyped,4
   mov A,R
 Linterp_get:
-  mov C,At
-  call Lbinary
+  call Lkeyed_get
   jmp Linterp_result
+
+// Read a keyed property. An own field that a site has seen needs no frame.
+// In: A = key, B = receiver
+// Out: A = value
+// Clobbers: B-H, T, the XMM registers. Preserves: P, K, J, S, R
+Lkeyed_get:
+  mov C,At
+  mov D,StrTag
+  xor D,A
+  mov E,D
+  shr E,47
+  jnz Lbinary
+  mov E,ObjTag
+  xor E,B
+  mov F,E
+  sub F,S
+  cmp F,SCRIPT_SIZE
+  jae Lbinary
+  cmp qword ptr [S+MEMBER_TABLE],0
+  je Lbinary
+  mov G,[E+OBJ_KIND]
+  field_row F,D,G,T
+  cmp [F+FIELD_KEY],D
+  jne Lbinary
+  cmp [F+FIELD_LAYOUT],G
+  jne Lbinary
+  mov F,[F+FIELD_AT]
+  test F,F
+  jz Lbinary
+  and F,-8
+  mov A,[E+F]
+  ret
 // Find an arguments object that has no descriptors yet.
 // In: B = value
 // Out: ZF set and T = its address, or ZF clear
@@ -1489,6 +1528,28 @@ Linterp_add_field:
   mov [J-IC_SET+IC_ADD_ROOT],A
   mov A,[S+MEMBER_EPOCH]
   mov [J-IC_SET+IC_ADD_EPOCH],eax
+  // Let other sites use it too, see Ladd_other.
+  cmp qword ptr [S+MEMBER_TABLE],0
+  je Linterp_dispatch
+  mov G,F
+  movzx eax,word ptr [J-IC_SET+2]
+  mov F,[K+FRAME_CONSTS]
+  mov F,[F+A*8]
+  untag F
+  cmp F,[S+HEAP_START]
+  jae Linterp_dispatch
+  mov B,[C+PROTO]
+  add_row E,G,B
+  mov A,[E+ADD_KEY]
+  test A,A
+  jz 1f
+  cache_replace A,D
+1:
+  mov [E+ADD_KEY],F
+  mov [E+ADD_FROM],G
+  mov [E+ADD_PROTO],B
+  mov A,[J-IC_SET+IC_ADD_TO]
+  mov [E+ADD_TO],A
   jmp Linterp_dispatch
 
 Linterp_set_named:
@@ -1536,7 +1597,7 @@ Linterp_op_SetKeyed:
   je 1f
   mov B,[K+FRAME_CONSTS]
   mov B,[B+CODE_HDR_DESC]
-  cmp qword ptr [B+FNDESC_STRICT],0
+  test qword ptr [B+FLAGS],STRICT_FN
   je Linterp_dispatch
 1:
   sub J,4

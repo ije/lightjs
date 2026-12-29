@@ -57,6 +57,19 @@ Lparse_global_binding:
   imm(E,1)
   // Leave out the declarations of the script being compiled.
   ld(A,S,MODULE_BASE)
+  ld(D,S,COMPILE_LAZY)
+  jz(D,2f)
+  ld(A,S,NEXT_NAME)
+  ld(D,S,EVAL_BLOCK)
+  jnz(D,1f)
+  // Code of the main script survives reruns. Bind all original script slots,
+  // excluding globals added by host scripts during this run.
+  imm(E,0)
+  ld(D,S,SCRIPT_BINDINGS)
+  jz(D,1f)
+  mov A,D
+  jump 1f
+2:
   ld(C,S,MODULE_CURRENT)
   jnz(C,1f)
   ld(A,S,PRELUDE_END)
@@ -64,18 +77,6 @@ Lparse_global_binding:
   jz(C,1f)
   ld(A,S,NEXT_NAME)
   ld(D,C,-16)
-  cmp D,-5
-  ne 2f
-  // Lazy script code survives reruns. Bind all original script slots,
-  // excluding globals added by host scripts during this run.
-  ld(D,S,EVAL_BLOCK)
-  jnz(D,1f)
-  imm(E,0)
-  ld(D,S,SCRIPT_BINDINGS)
-  jz(D,1f)
-  mov A,D
-  jump 1f
-2:
   cmp D,-3
   ne 1f
   ld(A,C,-40)
@@ -232,16 +233,8 @@ Lparse_scope_resolve:
   bits(E,1)
   st16(e,A,AST_D)
 31:
-  // A body compiled by its first call has no binding for its own name.
-  ld32(e,B,VAR_KIND)
-  cmp E,VAR_SELF
-  ne 311f
-  imm(E,LAZY_NEVER)
-  st(E,D,FUNC_LAZY)
-311:
   cmp C,D
   eq 4f
-  invoke(Lparse_never_lazy)
   ld32(e,B,VAR_WHERE)
   cmp E,WHERE_GLOBAL
   eq 4f
@@ -285,27 +278,12 @@ Lparse_scope_unresolved:
   bic C,C,2
   st(C,A,AST_D)
 #endif
-  ld(C,S,EVAL_SITE)
-  jz(C,53f)
-  // Compiled alone, a declared function would bind its own name.
-  ld(D,A,AST_D)
-  untag D
-  mask(D,-8)
-  ld(E,A,AST_A)
-521:
-  jz(D,52f)
-  ld(F,D,FUNC_NAME)
-  cmp F,E
-  ne 522f
-  imm(F,LAZY_NEVER)
-  st(F,D,FUNC_LAZY)
-522:
-  ld(D,D,FUNC_PARENT)
-  jump 521b
-53:
   ld(C,S,PRELUDE_END)
+  ld(D,S,EVAL_SITE)
+  bits(C,D)
+  ld(D,S,COMPILE_LAZY)
+  bits(C,D)
   jz(C,4f)
-52:
   keep(A,G)
   ld(B,A,AST_A)
   invoke(Lparse_global_binding)
@@ -339,6 +317,14 @@ Lparse_scope_unresolved:
   plus(J,VAR_SIZE)
   jump 4f
 51:
+  ld(C,T,SCOPE_FN)
+  ld(D,H,SCOPE_FN)
+  cmp C,D
+  eq 52f
+  ld(D,S,PARSE_SKELETON)
+  jnz(D,52f)
+  invoke(Lskeleton_free)
+52:
   ld(B,H,SCOPE_REFS)
   st(B,A,AST_C)
   st(A,H,SCOPE_REFS)
@@ -392,20 +378,6 @@ Lparse_scope_clear_names:
 12:
   leave
 
-// Functions that use something outside them can't be compiled on their own.
-// In: C = innermost function, D = owner of what it uses or zero
-// Clobbers: C, E
-// Preserves: A, B, D, F, G, H, T, P, K, J, S, R
-Lparse_never_lazy:
-  cmp C,D
-  eq 1f
-  imm(E,LAZY_NEVER)
-  st(E,C,FUNC_LAZY)
-  ld(C,C,FUNC_PARENT)
-  jnz(C,Lparse_never_lazy)
-1:
-  ret
-
 // Function C or one inside it uses the context of function D around it.
 // Outer functions come first in the arena.
 // In: C = innermost function, D = owner of the context
@@ -429,21 +401,28 @@ Lparse_use_context:
 // Clobbers: B, C, D, E
 // Preserves: A, F, G, H, T, P, K, J, S, R
 Lparse_use_this:
+  imm(E,FUNC_FLAG_HAS_ARROW)
+// The same with E = FUNC_FLAG_HAS_ARROW and other flags for the function around
+// the arrow: FUNC_FLAG_SUPER_ARROW and FUNC_FLAG_TARGET.
+Lparse_use_outer:
   ld(D,S,PARSE_FN)
 1:
   ld(C,D,FUNC_FLAGS)
   mov B,C
   mask(B,FUNC_FLAG_ARROW)
   jz(B,2f)
+  ld32(b,D,FUNC_UP)
+  bits(B,E)
+  st32(b,D,FUNC_UP)
   ld(D,D,FUNC_PARENT)
   jump 1b
 2:
-  mov B,C
-  ld(C,S,PARSE_FN)
-  cmp C,D
+  ld(B,S,PARSE_FN)
+  cmp B,D
   eq 3f
-  bits(B,FUNC_FLAG_HAS_ARROW)
-  st(B,D,FUNC_FLAGS)
+  bits(C,E)
+  st(C,D,FUNC_FLAGS)
+  mov C,B
   jump Lparse_use_context
 3:
   ret
@@ -699,14 +678,20 @@ Lparse_eval_name:
   mask(G,F)
   // The index follows the entries.
   ld32(h,R,NAMES_COUNT)
-  shlq(H,2)
+  mov D,H
+  shlq(D,1)
+  plus(H,D)
+  shlq(H,1)
   plus(H,G)
   shlq(H,2)
   plus(H,R)
   ld32(d,H,NAMES_LIST)
   jz(D,8f)
   minus(D,1)
-  shlq(D,4)
+  mov B,D
+  shlq(D,1)
+  plus(D,B)
+  shlq(D,3)
   plus(D,R)
   plus(D,NAMES_LIST)
   keep(G,D)
@@ -729,8 +714,20 @@ Lparse_eval_name:
   st32(b,A,VAR_KIND)
   imm(B,-2)
   st32(b,A,VAR_INIT)
+  ld(B,S,COMPILE_LAZY)
+  jz(B,21f)
+  // The code was part of the text, so it knows more than an eval.
+  ld16(b,D,EVAL_NAME_WHERE)
+  shrq(B,4)
+  st32(b,A,VAR_KIND)
+  ld32(b,D,EVAL_NAME_HOME)
+  st32(b,A,VAR_HOME)
+  ld32(b,D,EVAL_NAME_INIT)
+  st32(b,A,VAR_INIT)
+21:
   ld32(c,D,EVAL_NAME_SLOT)
   ld16(b,D,EVAL_NAME_WHERE)
+  mask(B,15)
   st32(b,A,VAR_WHERE)
   cmp B,WHERE_GLOBAL
   eq 3f
@@ -920,6 +917,15 @@ Lparse_declare_owner:
   cmp B,TOK_FUNCTION
   ne 42f
   st32(b,D,VAR_KIND)
+  cmp C,SCOPE_SCRIPT
+  ne 42f
+  ld32(e,D,VAR_WHERE)
+  cmp E,WHERE_EVAL
+  ne 42f
+  // Unlike a var, a function replaces an accessor of the global object.
+  mov G,A
+  mov A,D
+  jump Lparse_declare_global
 42:
   mov A,D
   ret
@@ -1046,6 +1052,7 @@ Lparse_declare_new:
   st(E,D,FUNC_NLOCALS)
   ret
 6:
+Lparse_declare_global:
   // A script variable is a global slot. Describe it in the symbol table,
   // which the global object and later scripts read.
   imm(E,WHERE_GLOBAL)
@@ -1080,6 +1087,28 @@ Lparse_declare_new:
   st(E,A,VAR_SLOT)
   leave
 601:
+  cmp B,TOK_VAR
+  ne 602f
+  // A var keeps an accessor of the global object, so its name stays dynamic.
+  mov C,S
+  plus(C,GLOBAL_THIS)
+  ld(E,C,8)
+  cmp E,GlobalThis
+  eq 602f
+  keep(A,B)
+  keep(G,T)
+  ld(B,G,NAME_KEY)
+  invoke(Lscan_own)
+  take(G,T)
+  take(A,B)
+  jz(D,602f)
+  ld(E,D,24)
+  mask(E,ACCESSOR)
+  jz(E,602f)
+  imm(E,WHERE_EVAL)
+  st32(e,A,VAR_WHERE)
+  leave
+602:
 #ifdef __aarch64__
   take(R,x30)
 #else

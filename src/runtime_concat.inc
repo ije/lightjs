@@ -1,23 +1,3 @@
-// In: A = flat text, B = byte count
-// Out: flags = eq when the text has B bytes. Reads at most B + 1 bytes.
-// Clobbers: A, B, C, D, E, F, G, H, T
-// Preserves: P, K, J, S, R
-Lstring_has_length:
-  entry
-#ifndef __aarch64__
-  mov R,SP
-  and SP,-16
-#endif
-  keep(B,B)
-  plus(B,1)
-  system(strnlen)
-  take(B,C)
-  cmp A,B
-#ifndef __aarch64__
-  mov SP,R
-#endif
-  leave
-
 // Return the sign of B minus A in UTF-16 code unit order. WTF-8 byte
 // order agrees except for encoded NUL and supplementary characters
 // compared with code units from U+D800.
@@ -205,376 +185,276 @@ Lutf8_decode3:
   mask(C,63)
   bits(E,C)
   ret
+// Join two primitives.
+// In: B = left, A = right
+// Out: A = tagged string
+// Frame: branch here with an entry frame open. The exit restores R.
 Lconcat:
-  ld(C,S,HEAP)
-  keep(B,C)
+  keep(B,B)
   invoke(Lconcat_text)
-  mov R,A
-  ld(A,SP,0)
+  ld(B,SP,0)
+  st(A,SP,0)
+  mov A,B
   invoke(Lconcat_text)
-  ld(E,SP,8)
-  ld(F,S,HEAP)
-  keep(F,F)
+  take(B,C)
   invoke(Lconcat_pair)
-  // Both operands are primitives. Release the text of any number unless
-  // the result was placed after it.
-  take(F,G)
-  take(B,E)
-  ld(C,S,HEAP)
-  cmp C,F
-  ne 1f
-  st(E,S,HEAP)
-1:
   leave
-// Keep a rope. Convert any other primitive to text.
+// Convert a primitive to a string.
 Lconcat_text:
-  rope_test A,C
-  ne Lto_text
-  ret
-#ifdef __aarch64__
-// Copy LEN bytes and the terminator to C in blocks of 16.
-// Clobbers: B, C, SRC, v0
-.macro copy_blocks src,len
-  lsr B,\len,4
-991:
-  ldr q0,[\src],16
-  str q0,[C],16
-  subs B,B,1
-  b.HS 991b
-.endm
-#endif
-// Join A and R, each a rope or a flat string pointer. The caller releases
-// text from E to the heap top. A long result is a rope.
-Lconcat_pair:
-  entry
-#ifdef __aarch64__
-  // Copy two short strings straight into one cell. Leading low
-  // surrogates still need the boundary check in Lconcat_copy.
-  orr F,A,R
-  tbnz F,47,1f
-  and F,F,4095
-  cmp F,4080
-  hi 1f
-  ldrb wf,[R]
-  cmp F,237
-  eq 1f
-  ldr q0,[A]
-  ldr q1,[R]
-  cmeq v0.16b,v0.16b,0
-  cmeq v1.16b,v1.16b,0
-  shrn v0.8b,v0.8h,4
-  shrn v1.8b,v1.8h,4
-  fmov F,d0
-  fmov G,d1
-  cbz F,1f
-  cbz G,1f
-  rbit F,F
-  clz F,F
-  lsr F,F,2
-  mov B,32
-  bl Lreserve
-  ldr q0,[A]
-  ldr q1,[R]
-  str q0,[C]
-  str q1,[C,F]
-  mov A,C
-  b Lreturn_string
-1:
-  // Copy flat ASCII text by blocks. The node after a longer text takes
-  // what the last block writes past it.
-  ascii_text A,F,T,4f
-  ascii_text R,G,x17,4f
-  cbz F,4f
-  cbz G,4f
-  add D,F,G
-  cmp D,ROPE_MIN
-  hs 4f
-  cmp D,STR_NODE_MIN
-  hs 2f
-  mov B,32
-  reserve_cell 4f
-  mov E,C
-  sub sp,sp,64
-  mov C,sp
-  copy_blocks T,F
-  add C,sp,F
-  copy_blocks x17,G
-  ldp q0,q1,[sp],64
-  stp q0,q1,[E]
-  mov A,E
-  b Lreturn_string
-2:
-  mov H,D
-  add B,D,8
-  and B,B,-8
-  reserve_cell 4f
-  mov E,C
-  mov B,32
-  reserve_cell 4f
-  mov R,C
-  mov C,E
-  copy_blocks T,F
-  add C,E,F
-  copy_blocks x17,G
-  orr H,H,H,lsl 32
-  stp xzr,xzr,[R]
-  stp H,E,[R,16]
-  b Lbox_node
-4:
-  // Add up to 15 ASCII characters to either end of a long string.
-  eor F,A,R
-  tbz F,47,5f
-  ldr F,[S,HEAP]
-  cmp F,E
-  b.NE 5f
-  tst A,0x800000000000
-  csel x10,A,R,NE
-  csel T,R,A,NE
-  cset x11,EQ
-  and F,x10,0x7fffffffffff
-  ldr F,[F,16]
-  cmp wf,ROPE_MIN
-  b.LO 5f
-  and x16,T,4095
-  cmp x16,4080
-  b.HI 5f
-  ldr q0,[T]
-  cmeq v1.16b,v0.16b,0
-  cmlt v0.16b,v0.16b,0
-  shrn v1.8b,v1.8h,4
-  shrn v0.8b,v0.8h,4
-  fmov H,d1
-  fmov x16,d0
-  sub G,H,1
-  bic G,G,H
-  tst x16,G
-  rbit H,H
-  clz H,H
-  lsr G,H,2
-  sub H,G,1
-  ccmp H,15,2,EQ
-  b.HS 5f
-  add G,G,G,lsl 32
-  add F,F,G
-  tst wf,-POOL_LIMIT
-  b.NE 5f
-  // The text has no surrogate at its outer end.
-  mov x16,0x2000000000000000
-  lsl x16,x16,x11
-  bic F,F,x16
-  mov B,32
-  reserve_cell 5f
-  mov B,StrTag
-  orr T,T,B
-  orr x10,x10,B
-  cmp x11,0
-  csel A,x10,T,EQ
-  csel R,T,x10,EQ
-  stp A,R,[C]
-  stp F,xzr,[C,16]
-  mov F,B
-  b Lconcat_rope_tag
-5:
-#endif
-  // A shared Latin-1 suffix contributes one unit and one or two bytes.
-  // Keep the immutable prefix and its leading surrogate flags.
-  rope_test A,F
-  ne 1f
-  addr(B,Lbyte_strings)
-  mov F,R
-  minus(F,B)
-  cmp F,1024
-  hs 1f
-  mask(F,3)
-  jnz(F,1f)
-  mov B,A
-  rope_node B
-  ld(F,B,16)
-  ld32(d,B,16)
-  cmp D,ROPE_MIN
-  lo 1f
-  byte(g,R,0)
-  shrq(G,7)
-  plus(G,1)
-  plus(D,G)
-  imm(B,POOL_LIMIT)
-  cmp D,B
-  hs Lthrow_string_length
-  imm(B,0xdfffffffffffffff)
-  mask(F,B)
-  plus(F,G)
-  imm(B,0x100000000)
-  plus(F,B)
-  imm(B,32)
-  reserve_cell 1f
-  imm(B,StrTag)
-  bits(R,B)
-  st(A,C,0)
-  st(R,C,8)
-  st(F,C,16)
-  imm(D,0)
-  st(D,C,24)
-  mov F,B
-  jump Lconcat_rope_tag
-1:
-  keep(E,R)
-  keep(A,A)
-  invoke(Lrope_info)
-  keep(B,C)
-  ld(A,SP,40)
-  invoke(Lrope_info)
-  take(D,E)
-  take(A,F)
-  take(G,R)
-  mov F,D
-  low32 F
-  cmp F,0
-  eq Lconcat_empty_first
-  mov F,B
-  low32 F
-  cmp F,0
-  eq Lconcat_empty_second
-  plus(D,B)
-  mov F,D
-  low32 F
-  cmp F,ROPE_MIN
-  lo Lconcat_flat
-  imm(H,POOL_LIMIT)
-  cmp F,H
-  hs Lthrow_string_length
-  ld(F,S,HEAP)
-  ld(H,S,POOL_AT)
-  cmp F,H
-  lo Lconcat_flat
-  // Keep the flags at the ends. Note a high and a low surrogate meeting.
-  mov H,C
-  shrq(H,1)
-  mask(H,E)
-  shlq(H,2)
-  bits(H,E)
-  bits(H,C)
-  mask(H,4)
-  mask(E,2)
-  bits(H,E)
-  mask(C,1)
-  bits(H,C)
-  keep(F,G)
-  keep(H,T)
-  invoke(Lunits_of)
-  mov T,A
-  mov A,R
-  invoke(Lunits_of)
-  mov A,T
-  take(H,T)
-  take(F,G)
-  invoke(Lconcat_keep)
-  mov T,A
-  mov A,R
-  invoke(Lconcat_keep)
-  mov R,A
-  mov A,T
-  imm(C,32)
-  invoke(Lallocate_cell)
-  imm(F,StrTag)
-  bits(A,F)
-  bits(R,F)
-  st(A,C,0)
-  st(R,C,8)
-  shlq(H,61)
-  bits(D,H)
-  st(D,C,16)
-  imm(H,0)
-  st(H,C,24)
-Lconcat_rope_tag:
-  mov A,C
-  bits(A,F)
-#ifdef __aarch64__
-  orr A,A,0x800000000000
-#else
-  bts A,47
-#endif
-  leave
-// Move number text A out of the released scratch from G to F. If it cannot
-// move, raise the heap top so that the caller keeps the scratch.
-// Clobbers: C
-Lconcat_keep:
-  cmp A,G
-  lo 1f
-  cmp A,F
-  hs 1f
-  entry
-  invoke(Lpool_string)
-  ld(C,S,POOL_AT)
+  imm(C,StrTag)
   cmp A,C
-  lo 2f
-  ld(C,S,HEAP)
-  plus(C,8)
-  st(C,S,HEAP)
-2:
-  leave
-1:
+  lo 1f
+  imm(C,ArrTag)
+  cmp A,C
+  hs 1f
   ret
-Lconcat_empty_first:
-  rope_test R,F
-  ne Lconcat_flat
-  mov A,R
+1:
+  entry
+  invoke(Lto_text)
+  jump Lreturn_string
+
+#ifdef __aarch64__
+// Join two strings, or return the last result for them. Equal operands often come
+// again, and the lookup of a property is faster with the same string.
+// In: A = right, B = left, both tagged strings
+// Out: A = tagged string
+// Clobbers: B, C, D, E, F, G, H, T, x9-x17, vector registers
+// Preserves: P, K, J, S, R
+Lconcat_shared:
+  eor T,A,B,lsr 4
+  and T,T,31
+  mov G,CONCAT_CACHE
+  add G,G,S
+  add G,G,T,lsl 5
+  ldp F,H,[G]
+  cmp F,A
+  ccmp H,B,0,EQ
+  ne 1f
+  ldp F,H,[G,16]
+  ldr T,[S,MEMBER_EPOCH]
+  cmp H,T
+  ne 1f
+  mov A,F
+  ret
+1:
+  stp G,x30,[sp,-32]!
+  stp A,B,[sp,16]
+  mov C,A
+  mov A,B
+  mov B,C
+  bl Lconcat_pair
+  ldp B,C,[sp,16]
+  ldp G,x30,[sp],32
+  ldr H,[S,MEMBER_EPOCH]
+  stp B,C,[G]
+  stp A,H,[G,16]
+  ret
+#endif
+
+// Join two strings. A long result is a rope.
+// In: A = left, B = right, both tagged strings
+// Out: A = tagged string
+// Clobbers: B, C, D, E, F, G, H, T, vector registers
+// Preserves: P, K, J, S, R
+Lconcat_pair:
+#ifdef __aarch64__
+  // Short flat strings need no frame. Their raw addresses are in x9 and x10.
+  orr T,A,B
+  tbnz T,47,1f
+  and x9,A,0xffffffffffff
+  and x10,B,0xffffffffffff
+  ldur G,[x9,STR_COUNTS]
+  ldur H,[x10,STR_COUNTS]
+  cbz wg,1f
+  cbz wh,1f
+  add w11,wg,wh
+  cmp w11,ROPE_MIN
+  b.HS 1f
+  and T,H,G,lsl 1
+  tbnz T,62,1f
+  mov T,B
+  add w12,w11,STR_HEAD+1+7
+  and B,x12,-8
+  mov x12,32
+  cmp B,x12
+  csel B,B,x12,HS
+  reserve_cell 2f,,TEXT_TOP,TEXT_END
+  add C,C,STR_HEAD
+  join_counts E,G,H,F
+  stur E,[C,STR_COUNTS]
+  strb wzr,[C,x11]
+  mov x17,x30
+  mov A,x9
+  mov wd,wg
+  bl Lbytes_copy
+  mov T,C
+  add C,C,wg,uxtw
+  mov A,x10
+  mov wd,wh
+  bl Lbytes_copy
+  mov x30,x17
+  mov B,StrTag
+  orr A,T,B
+  ret
+2:
+  mov B,T
+1:
+#endif
+  entry
+  mov R,B
+Lconcat_again:
+  mov G,A
+  rope_node G
+  ld(G,G,STR_COUNTS)
+  forget_span G
+  mov H,R
+  rope_node H
+  ld(H,H,STR_COUNTS)
+  forget_span H
+  mov D,H
+  low32 D
+  jz(D,Lreturn_value)
+  mov C,G
+  low32 C
+  jz(C,7f)
+  plus(C,D)
+  imm(D,POOL_LIMIT)
+  cmp C,D
+  hs Lthrow_string_length
+  mov E,G
+  shrq(E,61)
+  mov F,H
+  shrq(F,62)
+  mask(E,F)
+  jnz(E,Lconcat_joint)
+  join_counts E,G,H,F
+  cmp C,ROPE_MIN
+  lo 2f
+  imm(C,STR_NODE)
+  invoke(Lallocate_cell)
+  plus(C,STR_HEAD)
+  st(E,C,STR_COUNTS)
+  st(A,C,STR_LEFT)
+  st(R,C,STR_RIGHT)
+  imm(D,0)
+  st(D,C,STR_DATA)
+  node_tag A
+  bits(A,C)
   leave
-Lconcat_empty_second:
-  rope_test A,F
-  eq 8f
-Lconcat_flat:
-  invoke(Lflatten)
-  untag A
-  mov T,A
+2:
+  invoke(Ltext_cell)
+  st(E,C,STR_COUNTS)
+  mov T,C
+  invoke(Ltext_span)
+  mov D,G
+  low32 D
+  invoke(Lbytes_copy)
   mov A,R
-  invoke(Lflatten)
-  untag A
-  mov R,A
+  invoke(Ltext_span)
+  low32 G
+  mov C,T
+  plus(C,G)
+  mov D,H
+  low32 D
+  invoke(Lbytes_copy)
   mov A,T
-  ld(B,S,CONCAT_TOP)
-  imm(C,SCRIPT_MAPPING)
-  plus(C,S)
-  mov D,B
-  invoke(Lconcat_copy)
-  invoke(Lconcat_bytes)
-  jump Lbox_result
-8:
+  jump Lreturn_string
+7:
+  mov A,R
   leave
+// A high surrogate meets a low one. Only a short end of a rope changes.
+Lconcat_joint:
+  mov E,A
+  if_rope E,1f
+  jump 2f
+1:
+  rope_node E
+  ld(D,E,STR_DATA)
+  jnz(D,2f)
+  ld(D,E,STR_RIGHT)
+  mov B,D
+  rope_node B
+  ld32(b,B,STR_COUNTS)
+  cmp B,ROPE_MIN
+  hs 2f
+  ld(A,E,STR_LEFT)
+  keep(A,A)
+  mov A,D
+  mov B,R
+  invoke(Lconcat_pair)
+  mov R,A
+  take(A,B)
+  jump Lconcat_again
+2:
+  // Join the pair between the rests of both texts.
+  keep(A,R)
+  invoke(Ltext_span)
+  low32 B
+  plus(A,B)
+  minus(A,3)
+  invoke(Ltext_decode)
+  mov G,E
+  mov A,R
+  invoke(Ltext_span)
+  invoke(Ltext_decode)
+  mov H,E
+  imm(C,4)
+  invoke(Ltext_cell)
+  keep(C,H)
+  mov D,C
+  mov R,C
+  plus(C,8)
+  mov A,G
+  invoke(Lencode_utf8)
+  ld(C,SP,0)
+  plus(C,8)
+  ld(A,SP,8)
+  invoke(Lencode_utf8)
+  imm(A,0)
+  put(a,D,0)
+  take(A,H)
+  invoke(Ltext_seal)
+  imm(B,StrTag)
+  bits(A,B)
+  keep(A,A)
+  ld(A,SP,16)
+  mov C,A
+  rope_node C
+  ld(C,C,STR_COUNTS)
+  shlq(C,3)
+  shrq(C,35)
+  minus(C,1)
+  imm(D,0)
+  invoke(Ltext_slice)
+  take(B,C)
+  invoke(Lconcat_pair)
+  st(A,SP,0)
+  ld(A,SP,8)
+  mov C,A
+  rope_node C
+  ld(C,C,STR_COUNTS)
+  shlq(C,3)
+  shrq(C,35)
+  imm(D,1)
+  invoke(Ltext_slice)
+  mov R,A
+  take(A,B)
+  jump Lconcat_again
+
+// Make a flat string of text in the scratch behind CONCAT_TOP.
+// In: B = text, D = its end behind the NUL
+// Out: A = tagged string
+// Clobbers: B, C, D, E, F, G, vector registers
+// Preserves: H, T, P, K, J, S, R
 Lconcat_result:
   entry
-  invoke(Lconcat_bytes)
-  jump Lbox_result
-// Return the owned bytes and their length including the terminator.
-Lconcat_bytes:
-  entry
-  ld(E,S,HEAP)
-  ld(F,S,POOL_AT)
-  cmp E,F
-  lo 1f
-  mov E,D
-  minus(E,B)
-  imm(F,POOL_LIMIT)
-  cmp E,F
-  hi 1f
   st(B,S,CONCAT_TOP)
-  keep(B,E)
-  mov R,E
-  mov B,E
-  cmp B,32
-  hs 2f
-  imm(B,32)
-2:
-  invoke(Lreserve)
-  mov A,C
-  take(B,C)
-  system(memcpy)
-  mov B,R
-  leave
-1:
-  st(D,S,CONCAT_TOP)
   mov A,B
   mov B,D
   minus(B,A)
+  minus(B,1)
+  invoke(Ltext_counts)
+  invoke(Lcopy_text)
   leave
 #ifdef __aarch64__
 // Copy into unused space below C. Stop at the first NUL in the last block.

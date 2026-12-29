@@ -1,8 +1,8 @@
 // Format a number with explicit digits. The magnitude rounds once, with ties
 // away from zero. Without digits, take the shortest decimal.
-Lfixed_key: .asciz "toFixed"
-Lprecision_key: .asciz "toPrecision"
-Lexponential_key: .asciz "toExponential"
+  js_text Lfixed_key,"toFixed"
+  js_text Lprecision_key,"toPrecision"
+  js_text Lexponential_key,"toExponential"
 .p2align 3
 Lfixed_limit: .quad 0x444b1ae4d6e2ef50
 

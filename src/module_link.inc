@@ -470,7 +470,7 @@ Lmodule_prepare:
   keep(C,C)
   ld(A,R,MODREC_HOST)
   ld(A,A,0)
-  invoke(Lhost_text)
+  invoke(Lcopy_cstring)
   take(C,D)
   addr(B,Limport_url_key)
   invoke(Ladd_property)
@@ -602,6 +602,6 @@ Lmodule_namespace:
   take(R,C)
   plus(SP,16)
   leave
-Lmodule_tag: .asciz "Module"
-Ldeferred_tag: .asciz "Deferred Module"
+  js_text Lmodule_tag,"Module"
+  js_text Ldeferred_tag,"Deferred Module"
 .p2align 2

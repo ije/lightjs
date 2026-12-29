@@ -51,7 +51,7 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 
 | Stage | Files and entry points |
 |---|---|
-| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. See `compile_lazy` and `compile_eval` for later compilations. |
+| Compile | `host.c` → `js_compile` → `compile` at `Lcompile_functions`. A nested function waits for its first call: `Lgen_lazy` writes a descriptor with the entry `Lcompile_lazy_entry`, and calls branch to `Lcompile_lazy`, which parses the function again between the scopes that `NAMES_*` and `ENCLOSING_*` describe. What only compiled functions need is in the header before their constants (`CODE_HDR_*`), so that the descriptor of a waiting function stays small. `skeleton` lists these functions, so that the parser skips those inside. `ljs_skeleton` gives this list to the host, and `ljs_eval_code` runs a text in place with it. Raise `SKELETON_VERSION` when a skeleton changes, also through the parser: `make api` fails then. See `compile_eval` for code of evals and hosts. |
 | Parse | `Lparse_program` in `parser_statements` calls `Llex_next` in `parser_lexer`. See `parser_scope` for names, `parser_control` and `parser_pattern` for statements, and `parser_module` for imports and exports. |
 | Emit | `Lgen_functions` in `gen_function` → `gen_statements` / `gen_expr`. `gen_control` handles finally and exception ranges. |
 | Run | `host.c` → `js_run` → `Linterp_main` in `interp`. `Linterp_caught` selects a handler. Both CPUs include `interp_{context,class,eval}.inc`. |
@@ -104,7 +104,7 @@ region checks, exits and representation choices.
   with loops can be inlined, and `Lflow_repeat` emits their back edges.
 - Both optimizers keep a BigInt that fits in registers as a word and make its cell when it
   leaves them. See `opt_bigint_forms` (ARM64) and `flow_bigint` (x64).
-- On x64, `Lfield_other` and `Ladd_other` share learned layouts between sites.
+- On x64, `Lfield_other` and `Ladd_other` read the shared caches of `object_cache` when a site misses.
 - `EVAL_CACHE` keeps the bytecode of recent texts of direct evals, indirect evals and `Function` (`Leval_row`).
 - A loop scope with captured variables has a flag in `SCOPE_CLEAN`. While no closure or direct eval can reach
   its cells, iterations share them. `Lgen_reach_cells` clears the flag and `Lgen_fresh_cells` tests it.
@@ -116,6 +116,18 @@ region checks, exits and representation choices.
 
 - Reads follow `runtime_index` → `object_lookup`. `Lfind_own` normalizes keys,
   `Lscan_own` searches one object and `Lfind_property` walks prototypes.
+- Sites share two caches. The rows of `Lshape_find` tell where a layout keeps a field (`FIELD_*`), and
+  `ADD_CACHE_OFFSET` has the next layout for an added one. Layouts and compiled names never move or die, so these
+  rows stay. `Lproperty_place` in `object_place` tells where a receiver gets a name from, also when no
+  object has it (`PLACE_*`). Such a row holds the first two words of each object up to the holder. What these
+  don't notice, like a deleted property, moves `PROPERTY_EPOCH`, but only if a row can depend on the object
+  (`Lplace_changed`). After a mark, `Lplace_forget` drops the rows with dead cells and keeps the others.
+  A row for a method gives its holder a descriptor list, as the optimizer inlines only methods with a descriptor.
+  `Lkeyed_get` reads the field rows for `o[k]`. On x64, `Lmethod_place` finds a method in one row.
+  `Lplace_read` serves other built-in lookups, like the methods of iterators.
+- The weak tables below `MEMBER_TABLE` start with few rows. A lookup that replaces a row of the same
+  epoch counts it (`cache_conflict`, `cache_replace`), and enough of them double the mask in the realm.
+  `ljs_gc` empties the tables (`collect` in `embed.c`).
 - Writes follow `runtime_store` → `object_store` / `object_define`.
   `PROP_*` stores properties. `DESC_*` in `object_descriptor` tracks changes.
   See `Lgrow_elements` for growth, `array_storage` for sparse storage and
@@ -134,10 +146,22 @@ region checks, exits and representation choices.
 - The cursor of a record that steps an array or typed array is a JS number, on both CPUs and in all tiers.
   `opt_iterate_arm64` lowers a step of a plain or typed array to a length, a comparison and an
   element. `opt_emit_table_arm64` has the steps of maps and sets.
-- `Literation_open` finds `@@iterator` and `next` through `Literation_recall` in `iteration_methods`, which
-  remembers them by layout and prototype. Closing finds `return` the same way.
-- Calls enter `Ldispatch` in `function_dispatch`. `native_call` and
-  `global_call` select a built-in by its immediate ID. See `builtin_table`.
+- `Literation_open` finds `@@iterator` and `next` through `Lplace_read`, the property cache. Closing finds
+  `return` the same way.
+- Calls enter `Ldispatch` in `function_dispatch`. `native_table` has the entry and flags of each
+  built-in by its immediate ID, and `Lnative_method` in `native_call` goes there. A direct entry
+  (`native_direct`) reads the arguments in the frame of the caller and runs no code of the
+  script. Add a row in the order of the IDs for a new one. `builtin_table` has the names.
+- Text is WTF-8. A flat string points to its text, with the bytes, UTF-16 units and edge flags in the word
+  before it (`STR_COUNTS` in `engine.h`). Equal counts mean ASCII. A string with bit 47 is a node: a rope, or
+  a part of another string (`STR_SPAN`) from `SPAN_MIN` bytes, whose text has no NUL at its end. A tagged string
+  always has counts. Tag names of tables and keys with `text_value` or `key_value`.
+- `text` has the shared routines: `Ltext_span` gives the text and counts of any string, `Ltext_seek` finds a unit
+  and `Ltext_unit` reads one. Weak rows (`text_row`) keep the last place in a text and marks of each 64th unit.
+  Lookups and reads earn credit in the row. They pay for the marks, and reads by index for the decoded units of
+  the whole text (`TEXT_UNITS`, one byte per unit if that is enough). All of this is weak. Machine code reads a unit
+  with `interp_char_code` on ARM64 and `Ltext_code` on x64. On ARM64 a `GetKeyed` that saw a string becomes
+  `GetText`. `LJS_TEXT_CHECK` checks the counts.
 - `gen_text` turns a sum with text into one `OP_Concat`, or `OP_Append` for a
   discarded `s += text`. `string_join` writes the operands to one cell or behind
   the open string (`APPEND_OPEN`). Any other read of the variable closes it
@@ -201,7 +225,8 @@ On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 syste
   without the data file, and tests of other languages fail.
 - `make fuzz` compares random programs with V8 in Node.js for `FUZZ_SECONDS` (30) in `FUZZ_JOBS` (4).
   It writes reduced failures to `build/fuzz`. Repeat one with `node tests/fuzz.mjs numbers:1234`.
-  Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code.
+  Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code, with
+  `FUZZ_REALM=1` it runs the programs in a new realm with their skeletons.
 - Run `make bench` before and after performance changes on the same CPU.
   After building, run the V8 subset with `node tests/bench.mjs v8-v7`.
 - Verify generated tables manually. Make does not rebuild them.

@@ -180,8 +180,10 @@ Lparse_call_node:
   cmp D,AST_FUNCTION
   ne 2f
   ld(C,C,AST_A)
-  imm(D,LAZY_NEVER)
-  st(D,C,FUNC_LAZY)
+  ld32(d,C,FUNC_AT)
+  imm(E,LAZY_NOW)
+  bits(D,E)
+  st32(d,C,FUNC_AT)
 2:
   // A direct eval needs the scope at run time.
   mov R,A
@@ -307,7 +309,8 @@ Lparse_new:
 2:
   bits(B,FUNC_FLAG_TARGET)
   st(B,A,FUNC_FLAGS)
-  invoke(Lparse_use_this)
+  imm(E,FUNC_FLAG_HAS_ARROW+FUNC_FLAG_TARGET)
+  invoke(Lparse_use_outer)
   imm(B,AST_NEW_TARGET)
   st32(b,R,AST_KIND)
   invoke(Llex_next)
@@ -373,10 +376,16 @@ Lparse_new:
 // is shared across evaluations. Substitutions keep their original types.
 Lparse_tagged:
   entry
-  // Functions of other evals with the same source need other site objects.
+  // The objects of the site stay for as long as the script, so the functions
+  // around it can't wait for a run.
   ld(C,S,PARSE_FN)
-  imm(D,0)
-  invoke(Lparse_never_lazy)
+1:
+  ld32(d,C,FUNC_AT)
+  imm(E,LAZY_NOW)
+  bits(D,E)
+  st32(d,C,FUNC_AT)
+  ld(C,C,FUNC_PARENT)
+  jnz(C,1b)
   parse_node AST_CALL,48
   st(R,A,AST_A)
   mov R,A
@@ -460,10 +469,6 @@ Lparse_with_refs:
   cmp E,D
   eq 2f
   invoke(Lparse_with_link)
-  keep(C,E)
-  mov C,E
-  invoke(Lparse_never_lazy)
-  take(C,E)
 2:
   ld(C,C,AST_C)
   jump 1b

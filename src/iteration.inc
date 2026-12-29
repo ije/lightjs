@@ -12,10 +12,10 @@ Literation_rethrow:
   take(A,B)
   jump Lraise
 
-Literation_async: .asciz "async"
-Literation_next_key: .asciz "next"
-Literation_done_key: .asciz "done"
-Literation_return_key: .asciz "return"
+  js_text Literation_async,"async"
+  js_text Literation_next_key,"next"
+  js_text Literation_done_key,"done"
+  js_text Literation_return_key,"return"
 .p2align 2
 
 // Read and write the cursor of a record of kind 0 or 4. Clobbers d0 or xmm0.
@@ -149,13 +149,19 @@ Literation_lookup:
   cmp C,D
   lo Lthrow_iteration
   literal Tag+IteratorSymbol
-  invoke(Literation_recall)
-  jnz(B,1f)
+  mov B,C
+  invoke(Lplace_read)
+  mov D,A
+  ne 3f
+  imm(E,Tag)
+  minus(D,E)
+  jnz(D,4f)
+3:
   literal Tag+IteratorSymbol
   mov B,A
   ld(A,R,16)
   invoke(Llookup_receiver)
-1:
+4:
   ld(C,R,24)
   cmp C,5
   ne 4f
@@ -431,13 +437,11 @@ Literation_dispatch:
 // Preserves: P, K, J, S, R
 Literation_member:
   entry
-  imm(B,StrTag)
-  bits(A,B)
-  mov R,A
-  invoke(Literation_recall)
-  jnz(B,1f)
-  mov A,R
   mov B,C
+  invoke(Lplace_read)
+  eq 1f
+  imm(C,StrTag)
+  bits(A,C)
   imm(C,At)
   invoke(Lbinary)
 1:
@@ -547,35 +551,44 @@ Literation_next:
   jump Literation_yield
 
 Literation_string:
-  ld(B,R,0)
-  byte(c,B,0)
+  ld(E,R,0)
+  byte(c,E,0)
   cmp C,0
   eq Literation_done
-  ld(A,S,HEAP)
-  mov D,A
-  mov E,S
-  plus(E,SCRIPT_SIZE)
+  // The lead byte tells the length. Units below 256 have shared strings.
+  mov A,C
+  imm(B,1)
+  cmp C,0x80
+  lo 1f
+  imm(B,2)
+  cmp C,0xc4
+  hs 2f
+  byte(d,E,1)
+  mask(A,3)
+  shlq(A,6)
+  mask(D,63)
+  bits(A,D)
 1:
-  cmp D,E
-  hs Lthrow_limit
-  put(c,D,0)
-  plus(D,1)
-  plus(B,1)
-  byte(c,B,0)
-  mov F,C
-  mask(F,192)
-  cmp F,128
-  eq 1b
-  cmp D,E
-  hs Lthrow_limit
-  imm(C,0)
-  put(c,D,0)
-  plus(D,1)
-  st(D,S,HEAP)
-  st(B,R,0)
-  invoke(Lpool_string)
+  plus(E,B)
+  st(E,R,0)
+  addr(B,Lbyte_strings)
+  shlq(A,CHAR_SHIFT)
+  plus(A,B)
   imm(B,StrTag)
   bits(A,B)
+  jump Literation_yield
+2:
+  cmp C,0xe0
+  lo 3f
+  imm(B,3)
+  cmp C,0xf0
+  lo 3f
+  imm(B,4)
+3:
+  mov A,E
+  plus(E,B)
+  st(E,R,0)
+  invoke(Ltext_piece)
   jump Literation_yield
 
 Literation_object:
@@ -822,6 +835,15 @@ Literation_return:
   eq 5f
   mov C,D
 5:
+  mov B,C
+  addr(A,Literation_return_key)
+  invoke(Lplace_read)
+  ne 6f
+  imm(D,Tag)
+  cmp A,D
+  eq 1f
+  jump 5f
+6:
   string_key Literation_return_key
   invoke(Lfind_property)
   cmp D,0

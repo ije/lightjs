@@ -313,7 +313,7 @@ Lopt_inline_scan:
   b.EQ 2f
   cmp w0,OP_NewTarget
   b.EQ 2f
-  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_NewObject,OP_InitField,OP_CloneArray,OP_CopyFields,OP_Concat,OP_Append
+  .irp op,OP_LdaOuter,OP_LdaContext,OP_NewContext,OP_ClosureIn,OP_LdaIn,OP_NewObject,OP_InitField,OP_CloneArray,OP_CopyFields,OP_GetText,OP_Concat,OP_Append
     cmp w0,\op
     b.EQ 2f
   .endr
@@ -860,6 +860,12 @@ Lopt_forward_receiver:
   ccmp \id,\tmp,4,NE
   mov \tmp,CollectionMethods+24   // Map.prototype.get
   ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+33   // WeakSet.prototype.has
+  ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+49   // WeakMap.prototype.has
+  ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+56   // WeakMap.prototype.get
+  ccmp \id,\tmp,4,NE
 .endm
 
 // Set EQ for the tests of one number that Lopt_number_test builds.
@@ -937,7 +943,7 @@ Lopt_native:
   b.EQ Lopt_lookup
   opt_number_test w4,w9
   b.EQ Lopt_native_target
-  sub w9,w4,StringMethods+2
+  sub w9,w4,StringMethods+STRING_METHOD_codePointAt
   cmp w9,1
   b.LS Lopt_text_native
   cmp w4,ArrayMethods+ARRAY_AT
@@ -990,14 +996,13 @@ Lopt_native_target:
   mov w2,0
   b 3f
 20:
-  cmp w4,StringMethods+3
+  cmp w4,StringMethods+STRING_METHOD_at
   b.HI 21f
   ldur w2,[x9,-8]
   cbz w2,Lopt_fail
-  b.EQ Lopt_text_at
   opt_mark x1,NODE_INDEX
-  cmp w4,StringMethods+2
-  b.NE 3f
+  cmp w4,StringMethods+STRING_METHOD_codePointAt
+  b.LO 3f
   orr x4,x4,TEXT_ELEMENT
   b 3f
 21:

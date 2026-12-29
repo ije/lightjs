@@ -475,7 +475,8 @@ Lflow_enter_getter:
   mov eax,FS_THIS
   test T,T
   jz 5f
-  cmp T,[D+FNDESC_HOME]
+  mov D,[D+FNDESC_CONSTS]
+  cmp T,[D+CODE_HDR_HOME]
   je 6f
 5:
   flow_slot 2

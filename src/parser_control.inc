@@ -323,11 +323,46 @@ Lparse_stmt_continue:
   jnz(A,3f)
   ld(A,S,TOK_VALUE)
   st(A,R,AST_A)
+  invoke(Lparse_jump_target)
   invoke(Llex_next)
+  jump 4f
 3:
+  invoke(Lparse_jump_target)
+4:
   invoke(Lparse_semicolon)
   mov A,R
   leave
+// In: R = AST_BREAK or AST_CONTINUE
+// Clobbers: A, B, C, D
+// Preserves: E, F, G, H, T, P, K, J, S, R
+Lparse_jump_target:
+  ld(B,S,PARSE_FN)
+  ld(A,R,AST_A)
+  ld32(c,R,AST_KIND)
+  minus(C,AST_BREAK)
+  jnz(A,2f)
+  ld32(d,B,FUNC_LOOP_DEPTH)
+  jnz(D,1f)
+  jnz(C,Lreject_continue)
+  ld32(d,B,FUNC_SWITCH_DEPTH)
+  jz(D,Lreject_break)
+1:
+  ret
+2:
+  ld(B,B,FUNC_LABELS)
+3:
+  jz(B,Lreject_label_undefined)
+  ld(D,B,AST_A)
+  cmp D,A
+  eq 4f
+  ld(B,B,AST_C)
+  jump 3b
+4:
+  jz(C,1b)
+  ld(B,B,AST_B)
+  cmp B,0
+  negv 1b
+  jump Lreject_continue_label
 Lparse_stmt_throw:
   cmp K,TOK_THROW
   ne Lparse_stmt_try
@@ -380,10 +415,14 @@ Lparse_stmt_try:
   st(A,C,SCOPE_HOISTED_TAIL)
   keep(C,C)
   invoke(Lparse_scope_close)
+  // The names of the block are not visible to functions in the pattern.
+  imm(A,SCOPE_BLOCK)
+  invoke(Lparse_scope_open)
   take(C,D)
-  imm(A,0)
-  st(A,C,SCOPE_REFS)
-  st(C,S,PARSE_SCOPE)
+  ld(B,C,SCOPE_VARS)
+  st(B,A,SCOPE_VARS)
+  ld(B,C,SCOPE_DECLS)
+  st(B,A,SCOPE_DECLS)
   jump 13f
 12:
   cmp K,TOK_NAME
@@ -468,6 +507,10 @@ Lparse_stmt_switch:
   imm(A,0)
   keep(A,A)
   keep(A,A)
+  ld(B,S,PARSE_FN)
+  ld32(a,B,FUNC_SWITCH_DEPTH)
+  plus(A,1)
+  st32(a,B,FUNC_SWITCH_DEPTH)
 2:
   cmp K,125
   eq 6f
@@ -520,6 +563,10 @@ Lparse_stmt_switch:
   jump 5b
 6:
   plus(SP,32)
+  ld(B,S,PARSE_FN)
+  ld32(a,B,FUNC_SWITCH_DEPTH)
+  minus(A,1)
+  st32(a,B,FUNC_SWITCH_DEPTH)
   ld(A,S,PARSE_SCOPE)
   ld(B,A,SCOPE_USING)
   jnz(B,Lcompile_reject)

@@ -25,27 +25,21 @@
 #endif
 #define MATCH_FIRST (MATCH_WINDOW/4+1) // failures before that search
 
-Lregexp_exec_key: .asciz "exec"
-Lregexp_test_key: .asciz "test"
-Lregexp_source_key: .asciz "source"
-Lregexp_flags_key: .asciz "flags"
-Lregexp_last_key: .asciz "lastIndex"
-Lregexp_index_key: .asciz "index"
-Lregexp_input_key: .asciz "input"
-Lregexp_groups_key: .asciz "groups"
-Lregexp_indices_key: .asciz "indices"
-Lregexp_empty: .asciz "(?:)"
-Lregexp_slash: .asciz "/"
-Lregexp_letters: .asciz "dgimsuvy"
+  js_text Lregexp_exec_key,"exec"
+  js_text Lregexp_test_key,"test"
+  js_text Lregexp_source_key,"source"
+  js_text Lregexp_flags_key,"flags"
+  js_text Lregexp_last_key,"lastIndex"
+  js_text Lregexp_index_key,"index"
+  js_text Lregexp_input_key,"input"
+  js_text Lregexp_groups_key,"groups"
+  js_text Lregexp_indices_key,"indices"
+  js_text Lregexp_empty,"(?:)"
+  js_text Lregexp_slash,"/"
+  js_text Lregexp_letters,"dgimsuvy"
 Lregexp_flag_names:
   .asciz "hasIndices"
-Lregexp_global_name: .asciz "global"
-Lregexp_icase_name: .asciz "ignoreCase"
-Lregexp_multiline_name: .asciz "multiline"
-Lregexp_dotall_name: .asciz "dotAll"
-Lregexp_unicode_name: .asciz "unicode"
-Lregexp_sets_name: .asciz "unicodeSets"
-Lregexp_sticky_name: .asciz "sticky"
+  .asciz "global","ignoreCase","multiline","dotAll","unicode","unicodeSets","sticky"
 .p2align 2
 
 .macro regexp_alloc dest,bytes,top,endreg
@@ -201,8 +195,8 @@ Lregexp_get_flags:
   keep(E,H)
   keep(G,R)
   mov C,R
-  imm(B,StrTag)
-  bits(B,G)
+  mov B,G
+  key_value B
   invoke(Lprimitive_get)
   invoke(Lis_truthy)
   take(G,R)
@@ -222,7 +216,9 @@ Lregexp_get_flags:
   leave
 
 Lregexp_flags_string:
-  regexp_alloc B,9,C,D
+  regexp_alloc B,24,C,D
+  plus(B,STR_HEAD)
+  clear_words B,3
   mov D,B
   addr(E,Lregexp_letters)
 1:
@@ -242,6 +238,11 @@ Lregexp_flags_string:
 3:
   imm(A,0)
   put(a,D,0)
+  minus(D,B)
+  mov A,D
+  shlq(A,32)
+  bits(A,D)
+  st(A,B,STR_COUNTS)
   imm(A,StrTag)
   bits(A,B)
   ret

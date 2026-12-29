@@ -234,8 +234,7 @@ Lscan_unsynced:
 975:
   ldr E,[S,MEMBER_TABLE]
   cbz E,\list
-  member_bucket F,G,B,C,xzr
-  sub F,F,0x80000
+  own_row F,B,C,G
   ldp G,H,[F]
   cmp G,B
   ccmp H,C,0,EQ
@@ -259,10 +258,10 @@ Lscan_unsynced:
   mov G,F
   shrq(G,12)
   xorq(F,G)
-  mask(F,4095)
+  and F,[S+CACHE_MASK]
   shlq(F,6)
   plus(F,E)
-  minus(F,0x80000)
+  minus(F,OWN_CACHE_OFFSET)
   cmp B,[F]
   ne \miss
   cmp C,[F+8]
@@ -287,9 +286,27 @@ Lscan_permanent:
   mov R,F
   invoke(Lscan_counted)
   jump Lscan_remember
+// The same for any object, without a walk along a list that needs an index.
+// Out: D = property, zero, or -1 for such a list
+Lscan_short:
+  scan_cached 1f,1f
+1:
+  ld(D,C,NONEXT)
+  cmp D,8
+  gev Lscan_fill
+  mov D,C
+  imm(E,64)
+1:
+  ld(D,D,PROP_NEXT)
+  jz(D,Lscan_fill)
+  minus(E,1)
+  jnz(E,1b)
+  imm(D,-1)
+  ret
 Lscan_prototype:
   scan_cached Lscan_linear,1f
 1:
+Lscan_fill:
   entry
   mov R,F
   invoke(Lscan_unsynced)
@@ -313,6 +330,7 @@ Lscan_remember:
   cmp B,E
   hs Lreturn_value
 3:
+  cache_conflict R,B,E,F
   ldr E,[C,OBJ_HEAD]
   ldr F,[S,MEMBER_EPOCH]
   stp B,C,[R]
@@ -339,6 +357,7 @@ Lscan_remember:
   cmp B,E
   hs Lreturn_value
 3:
+  cache_conflict R,B,E,F
   ld(E,C,OBJ_HEAD)
   ld(F,S,MEMBER_EPOCH)
   st(B,R,0)
@@ -754,6 +773,7 @@ Lhash_text:
   plus(H,1)
   jump 985b
 986:
+  low32 D
 #endif
 .endm
 
@@ -821,7 +841,7 @@ Lindex_slot:
 // Read a symbol of the object itself or from the shared cache.
 // In: A = key, B = receiver
 // Out: A = value and EQ, or NE
-// Clobbers: C, D, E, F, G, H, x9, x12-x17
+// Clobbers: C, D, E, F, G, H, x9-x17
 // Preserves: B, T, P, K, J, S, R. A on a miss.
 Lsymbol_get:
   eor C,B,OBJECT_TAG
@@ -844,14 +864,7 @@ Lsymbol_get:
   cmp A,A
   ret
 2:
-  mov x9,A
-  mov C,StrTag
-  orr A,A,C
-  member_load 1f
-  cmp A,A
-  ret
-1:
-  mov A,x9
+  b Lplace_load
 3:
   cmp S,0
   ret
@@ -886,7 +899,8 @@ Ltext_get:
   cmp D,5
   ne 9f
   and C,A,0x7fffffffffff
-  ldr C,[C,24]
+  ldp D,C,[C,STR_COUNTS]
+  tbnz D,63,8f
   cbz C,8f
 1:
   stp x30,B,[sp,-32]!

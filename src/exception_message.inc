@@ -85,9 +85,14 @@ Lthrow_syntax_error:
   jump Lcompile_syntax_error
 Lcall_overflow:
 Lthrow_stack:
+  // A helper of the compiler can fail too.
+  ld(A,S,ARENA)
+  jnz(A,Lcompile_deep)
   addr(P,Ltext_stack)
   jump Lraise_limit
 Lthrow_limit:
+  ld(A,S,ARENA)
+  jnz(A,Lcompile_limit)
   addr(P,Ltext_memory)
   jump Lraise_limit
 
@@ -256,7 +261,7 @@ Lsyntax_message:
 
 // Move a message from the stack to the heap.
 // In: B = text, C = its size with the NUL
-// Out: A = raw string
+// Out: A = the text of a new string
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lerror_copy:
@@ -269,16 +274,9 @@ Lerror_copy:
   leave
 2:
   entry
-  mov R,B
-  invoke(Lallocate_cell)
-  mov D,C
-1:
-  byte(a,R,0)
-  put(a,D,0)
-  plus(R,1)
-  plus(D,1)
-  jnz(A,1b)
-  mov A,C
+  mov A,B
+  invoke(Lcopy_cstring)
+  untag A
   leave
 
 // Print the source expression whose value a message is about, such as a.b in
@@ -366,7 +364,7 @@ Ltext_operand:
 Ltext_type:
   entry
   invoke(Ltype_index)
-  shlq(B,TYPE_NAME_SHIFT)
+  shlq(B,TEXT_ROW_SHIFT)
   addr(A,Ltype_names)
   plus(A,B)
   jump Ltext_last
@@ -625,12 +623,12 @@ Ltext_string:
 1:
   mov B,A
   rope_node B
-  ld32(c,B,16)
+  ld32(c,B,STR_COUNTS)
   cmp C,0x10000
   lo 2f
-  ld(C,B,0)
-  cmp C,0
-  gev 2f
+  ld(C,B,STR_DATA)
+  jnz(C,2f)
+  ld(C,B,STR_LEFT)
   mov A,C
   if_rope C,1b
 2:
@@ -731,8 +729,8 @@ Ltext_object:
   cmp A,B
   addr(B,Lerror_type)
   ne 41f
-  imm(A,StrTag)
-  bits(A,B)
+  mov A,B
+  key_value A
 41:
   invoke(Ltext_primitive)
   mov A,R
@@ -800,8 +798,7 @@ Ltext_find:
   imm(F,Tag)
   cmp B,F
   hs 2f
-  imm(F,StrTag)
-  bits(B,F)
+  key_value B
 2:
   invoke(Lfind_own)
   jnz(D,3f)

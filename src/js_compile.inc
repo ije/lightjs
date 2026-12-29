@@ -61,10 +61,6 @@ ext(js_compile):
   str A,[S,RT_ALLOC]
   adr A,Lopt_stub_replan
   str A,[S,RT_REPLAN]
-#ifdef YOUNG_BYTES
-  adr A,Lopt_stub_young_cell
-  str A,[S,RT_YOUNG]
-#endif
   adr A,Lopt_stub_grow
   str A,[S,RT_GROW]
   adr A,Larray_ints
@@ -136,9 +132,13 @@ Lcompile_modules:
   mov D,S
   plus(D,SCRIPT_SIZE)
   cmp R,D
-  hi Lthrow_limit
+  hs Lthrow_limit
   system(memcpy)
+  // The parser reads the token behind a waiting function.
+  imm(B,0)
+  put(b,R,0)
   mov A,R
+  plus(A,1)
 3:
   st(A,S,HEAP)
   mov B,S
@@ -150,7 +150,7 @@ Lcompile_modules:
   imm(B,SCRIPT_BYTES-POOL_SPACE-NAME_AREA_BYTES)
   cmp D,B
   hs Lthrow_limit
-  // The estimate for lazy code is several times too high. Leave half of the
+  // The estimate for waiting functions is too high. Leave half of the
   // space for the linear heap.
   plus(A,7)
   mask(A,-8)
@@ -165,6 +165,10 @@ Lcompile_modules:
   st(A,S,LAZY_START)
   st(A,S,LAZY_NEXT)
   plus(A,C)
+  // The pool and its tables start on a page.
+  imm(C,PAGE_MAX-1)
+  plus(A,C)
+  mask(A,-PAGE_MAX)
   st(A,S,LAZY_END)
 #ifdef __aarch64__
   str A,[S,NAME_AREA]

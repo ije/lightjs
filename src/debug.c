@@ -26,7 +26,8 @@ struct local { char *text; uint32_t hash, slot, kind; };
 struct names {
   struct names *parent;
   uint32_t count, up, mask, capacity;
-  struct { char *text; uint32_t slot; uint16_t kind, where; } list[];
+  void *function;
+  struct { char *text; uint32_t slot; uint16_t kind, where; uint32_t home, init; } list[];
 };
 
 struct object { uint32_t hops, slot; };
@@ -182,8 +183,6 @@ ENTRY void js_debug_source(ljs_script *s) {
   WORD(s, PARSE_WITH) = 0;
   if (!d || !*text) return;
   if (site) {
-    // A lazy function is part of a known text.
-    if ((intptr_t)WORD(site, -16) == -5) return;
     if ((intptr_t)WORD(site, -16) == -3 && d->name) name = d->name;
   } else if (module) name = ((const ljs_module *)WORD(module, 8))->name;
   else if (host && text != *(const char **)(host + HOST_PRELUDE)) name = (*(const ljs_module **)host)->name;
@@ -199,7 +198,7 @@ ENTRY void js_debug_source(ljs_script *s) {
     free(copy), free(whole);
     return;
   }
-  int main = (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
+  int main = !WORD(s, HEAP_START) && (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
   list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, NULL, 0, NULL};
   if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
 }
@@ -212,13 +211,6 @@ struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text) {
     if (text - (source->base ? source->base : WORD(s, SOURCE_COPY)) <= source->info.length) return source;
   }
   return NULL;
-}
-
-// Say if two functions of a realm have the same place in a script and its name.
-ENTRY size_t js_source_same(ljs_script *s, uintptr_t text, uintptr_t other) {
-  struct debug *d = debug_of(s);
-  struct source *a = d ? js_source_find(d, s, text) : NULL, *b = a ? js_source_find(d, s, other) : NULL;
-  return b && text - a->base == other - b->base && !strcmp(a->info.name, b->info.name);
 }
 
 // See Lgen_depth_fn. The target of eval declarations is not around the scopes

@@ -191,37 +191,6 @@ Lcompile_eval:
   // Function sources point into a copy in the compile heap.
   st(A,S,SOURCE)
   ld(B,S,EVAL_SITE)
-  ld(C,B,-16)
-  cmp C,-5
-  ne 21f
-  ld(C,B,-8)
-  ld(D,S,POOL_START)
-  cmp C,D
-  hs 20f
-  // Script code has a range reserved before the runtime pool.
-  ld(E,S,HEAP)
-  st(E,B,-48)
-  ld(D,S,LAZY_NEXT)
-  st(D,S,HEAP)
-  ld(D,S,LAZY_END)
-  st(D,S,COMPILE_HEAP_LIMIT)
-  imm(D,0)
-  st(D,S,EVAL_BLOCK)
-  // The script already owns the source through the closing brace.
-  ld(R,B,-24)
-  jump 22f
-20:
-  ld(R,B,-24)
-  mov A,R
-  plus(A,8)
-  mask(A,-8)
-  invoke(Lgen_heap)
-  ld(B,S,SOURCE)
-  st(A,S,SOURCE)
-  mov C,R
-  system(memcpy)
-  jump 22f
-21:
   system(strlen)
   mov R,A
   plus(A,8)
@@ -240,6 +209,16 @@ Lcompile_eval:
   bits(B,2)
   cmp B,-1
   ne 111f
+  ld(C,S,EVAL_SITE)
+  ld(D,C,-24)
+  ld(C,C,-16)
+  cmp C,-3
+  ne 110f
+  cmp D,SKELETON_ONLY
+  ls 110f
+  imm(A,0)
+  jump 111f
+110:
   ld(C,S,SOURCE)
   ld(D,S,POOL_START)
   minus(C,D)
@@ -282,57 +261,28 @@ Lcompile_eval:
   plus(C,1)
   system(memcpy)
 22:
-  ld(B,S,REALM_ROOT)
-  plus(B,CACHE_PAGE)
-  ld(A,B,ARENA_CACHE-CACHE_PAGE)
-  jz(A,23f)
-  imm(C,0)
-  st(C,B,ARENA_CACHE-CACHE_PAGE)
-  jump 24f
-23:
-  imm(A,ARENA_SIZE)
-  system(js_vm_arena)
-  jz(A,Lcompile_limit)
-24:
-  st(A,S,ARENA)
-  mov J,A
-  // Reserve one slot per two source bytes, plus keywords and short
-  // names. The table stays at most half full.
-  plus(R,256)
-  imm(B,512)
-  imm(A,NAME_SLOTS)
-1:
-  cmp B,R
-  hs 2f
-  shlq(B,1)
-  cmp B,A
-  lo 1b
-2:
-  invoke(Lcompile_arena_setup)
+  invoke(Lcompile_arena)
   mov A,S
   system(js_debug_source)
   ld(B,S,EVAL_SITE)
   ld(B,B,-16)
   cmp B,-3
   ne 11f
+  ld(B,S,EVAL_SITE)
+  ld(B,B,-24)
+  cmp B,SKELETON_ONLY
+  ls 23f
+  st(B,S,PARSE_SKELETON)
+23:
   ld(P,S,SOURCE)
   invoke(Lparse_program)
   jump 12f
 11:
-  cmp B,-5
-  ne 111f
-  ld(A,S,EVAL_BLOCK)
-  jz(A,Lcompile_lazy_body)
-  imm(A,0)
-  jump 112f
-111:
   invoke(Lcompile_eval_scopes)
-112:
   ld(P,S,SOURCE)
   invoke(Lcompile_eval_program)
 12:
   invoke(Lgen_functions)
-Lcompile_eval_recycle:
   mov A,S
   ld(B,S,ARENA)
   ld(C,S,ARENA_TOP)
@@ -366,14 +316,6 @@ Lcompile_eval_fail:
 1:
   ld(A,S,EVAL_SITE)
   ld(B,A,-16)
-  cmp B,-5
-  ne 11f
-  ld(C,A,-48)
-  jz(C,11f)
-  ld(D,S,HEAP)
-  st(D,S,LAZY_NEXT)
-  st(C,S,HEAP)
-11:
   cmp B,-3
   ne 12f
   ld(C,A,-40)
@@ -628,12 +570,9 @@ Lcompile_eval_program:
   invoke(Llex_next)
   ld(A,S,EVAL_SITE)
   ld(B,A,-16)
-  cmp B,-5
-  eq 161f
   cmp B,-2
   ne 16f
   // The whole source must be a single function expression.
-161:
   invoke(Lparse_primary)
   cmp K,TOK_EOF
   ne Lcompile_reject
@@ -644,14 +583,6 @@ Lcompile_eval_program:
   ld(B,B,FUNC_END)
   cmp B,P
   ne Lcompile_reject
-  ld(B,S,EVAL_SITE)
-  ld(B,B,-16)
-  cmp B,-5
-  ne 17f
-  // Generate only the actual function, not a script creating a closure.
-  ld(A,A,AST_A)
-  st(A,S,PARSE_FUNCTIONS)
-  imm(A,0)
   jump 17f
 16:
   imm(A,TOK_EOF)
@@ -677,5 +608,7 @@ Lcompile_eval_program:
   invoke(Lparse_scope_close)
   jump 1b
 2:
-  mov A,R
+  keep(R,R)
+  invoke(Lparse_cover_end)
+  take(A,R)
   leave

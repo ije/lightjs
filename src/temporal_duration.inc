@@ -1,5 +1,5 @@
-Ltemporal_relative_key: .asciz "relativeTo"
-Ltemporal_unit_key: .asciz "unit"
+  js_text Ltemporal_relative_key,"relativeTo"
+  js_text Ltemporal_unit_key,"unit"
 .p2align 2
 
 // Plain dates start at midnight. A time zone keeps the wall time and offset.

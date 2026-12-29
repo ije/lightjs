@@ -42,8 +42,10 @@ Linterp_super_store:
   bl Lsuper_set
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
-  ldr w9,[x9,FNDESC_STRICT]
-  tst D,x9
+  ldr x9,[x9,FLAGS]
+  tst x9,STRICT_FN
+  csel x9,D,xzr,NE
+  tst x9,1
   b.NE Lthrow_denied_super
   mov ACC,JS_TAG
   add PC,PC,IC_SETTER

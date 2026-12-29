@@ -1,5 +1,5 @@
-Lregexp_iter_tag: .asciz "RegExp String Iterator"
-Lregexp_sticky: .asciz "y"
+  js_text Lregexp_iter_tag,"RegExp String Iterator"
+  js_text Lregexp_sticky,"y"
 .p2align 2
 
 Lregexp_check_object:

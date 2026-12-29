@@ -401,17 +401,27 @@ Lhas_property_chain:
   jump Lreturn_false
 
 Lbuiltin_get:
-#ifdef __aarch64__
   // The caller has already ruled out own indices and length.
-  add D,S,ARRAY_PROTO
-  add E,S,STRING_PROTO
+  mov D,S
   cmp C,ArrayProto
-  csel D,D,E,EQ
-  builtin_slot B,1f
-  mov A,D
+  mov R,B
+  imm(B,ObjTag)
+  ne 1f
+  plus(D,ARRAY_PROTO-STRING_PROTO)
+1:
+  plus(D,STRING_PROTO)
+  bits(B,D)
+  keep(A,C)
+  mov A,R
+  invoke(Lplace_load)
+  eq 2f
+  take(A,C)
+  mov B,R
+  jump 1f
+2:
+  plus(SP,16)
   leave
 1:
-#endif
   keep(A,B)
   invoke(Lunary)
   mov C,A
@@ -484,7 +494,7 @@ Lbuiltin_proto:
   tagged A,3
   mov B,G
   invoke(Ladd_property)
-  invoke(Lskip_name)
+  plus(G,1<<TEXT_ROW_SHIFT)
   byte(e,G,0)
   cmp E,0
   ne 6b
