@@ -310,20 +310,11 @@ Lbuffer_target:
   keep(E,G)
   cmp G,0
   eq 1f
-  mov C,G
-  string_key Lproto_key
-  invoke(Llookup)
-  invoke(Lis_object)
-  hs 2f
-  ld(B,SP,8)
-  if_proxy B,D,H,3f
-  jump 4f
-3:
-  untag B
-  ld(D,B,56)
-  cmp D,0
-  eq Lthrow_revoked_target
-4:
+  tagged C,NativeRef
+  plus(C,E)
+  mov E,G
+  invoke(Ltarget_proto)
+  jnz(A,2f)
   ld(E,SP,0)
 1:
   mov A,E

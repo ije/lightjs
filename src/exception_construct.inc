@@ -441,6 +441,12 @@ Lconstruct_lazy:
   cmp D,0
   ne Lthrow_not_constructor
   jump 1f
+// Construct for any new.target.
+// In: A = argument count, B = last argument, followed by the constructor and a
+//     free word, E = new.target
+// Out: A = new object
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Lconstruct_target:
   entry
   mov R,A
@@ -449,79 +455,29 @@ Lconstruct_target:
   ld(C,R,0)
   imm(D,FnTag)
   cmp C,D
-  lo 1f
+  lo Lconstruct_native
   mov H,C
   untag H
   ld(H,H,8)
+  addr(D,Lrealm_descriptor)
+  cmp H,D
+  eq Lforeign_target
   ld(D,H,FLAGS)
   mask(D,BOUND)
   cmp D,0
   ne Lbound_construct
 1:
+  // The receiver keeps new.target in place of its kind. It has no prototype
+  // until a constructor needs it.
   keep(A,B)
-  keep(E,R)
+  keep(E,E)
   invoke(Lnew_object)
   st(A,R,8)
-  take(C,R)
-  untag A
-  st(C,A,8)
-  ld(D,R,0)
-  if_proxy D,E,H,4f
-  jump 5f
-4:
-  untag D
-  ld(D,D,48)
-  imm(H,FnTag)
-  cmp D,H
-  hs 2f
-5:
-  string_key Lproto_key
-  invoke(Llookup)
-  imm(B,ArrTag)
-  cmp A,B
-  hs 3f
-  invoke(Lcallable)
-  eq 3f
-  ld(B,R,8)
-  untag B
-  ld(B,B,8)
-  if_proxy B,D,H,4f
-  jump 5f
-4:
-  mov D,B
-  untag D
-  ld(D,D,56)
-  cmp D,0
-  eq Lthrow_revoked_target
-5:
-  imm(C,FnTag)
-  cmp B,C
-  lo 2f
-  untag B
-  mov C,B
-  minus(C,S)
-  cmp C,SCRIPT_SIZE
-  lo 2f
-  invoke(Lrealm_find)
-  cmp E,0
-  eq 2f
-  imm(A,ObjTag)
-  plus(A,E)
-  plus(A,OBJECT_PROTO)
-3:
-  ld(C,R,8)
-  untag C
-  st(A,C,PROTO)
-2:
+  take(E,F)
+  imm(D,0)
+  st(E,C,OBJ_KIND)
+  st(D,C,PROTO)
   take(A,B)
-  ld(C,R,0)
-  imm(D,FnTag)
-  cmp C,D
-  hs 1f
-  ld(A,R,8)
-  mov D,R
-  leave
-1:
   invoke(Linvoke_ctor)
   mov D,R
   leave

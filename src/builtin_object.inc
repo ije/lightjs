@@ -266,13 +266,19 @@ Lnative_globals:
   hi 1f
   literal Tag+NativeRef+Function
   st(A,C,PROTO)
-  ld(A,S,GENERATOR_FN_PROTO)
+  // Another realm can ask before this one has such a function.
+  keep(G,H)
+  keep(C,R)
   cmp R,GenFnCtor
-  eq 6f
-  ld(A,S,ASYNC_FN_PROTO)
-  cmp R,AsyncFnCtor
-  eq 6f
-  ld(A,S,ASYNC_GEN_FN_PROTO)
+  eq 2f
+  mov E,R
+  invoke(Lasync_fn_proto)
+  jump 3f
+2:
+  invoke(Lgenerator_fn_proto)
+3:
+  take(C,R)
+  take(G,H)
   jump 6f
 1:
   cmp R,DisposableCtor

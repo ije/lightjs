@@ -51,6 +51,28 @@ Ltyped_index:
 5:
   leave
 
+// The walk along the prototypes ends at a view for a numeric key. It also ends
+// there for any other key if the view has no prototype.
+// In: B = raw key or tagged symbol, E = raw view at the end of the walk
+// Out: D = index, negative if the key is not numeric
+// Clobbers: F, G, H, T
+// Preserves: A, B, C, E, P, K, J, S, R
+Ltyped_end:
+  entry
+  imm(D,-1)
+  imm(F,Tag)
+  cmp B,F
+  hs 1f
+  keep(B,C)
+  keep(E,E)
+  mov C,E
+  key_value B
+  invoke(Ltyped_index)
+  take(E,F)
+  take(B,C)
+1:
+  leave
+
 // A numeric index on a view cannot resolve to a prototype property.
 Ltyped_number:
   mov C,D

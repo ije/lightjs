@@ -248,16 +248,16 @@ Lreflect_set:
   ld(F,E,8)
   cmp F,TypedMarker
   ne 2f
+  invoke(Ltyped_end)
+  cmp D,0
+  negv 2f
   typed_immutable E,F
   ne Lreturn_false
+  mov C,E
   imm(F,ObjTag)
   bits(E,F)
   cmp E,R
   ne Lreturn_true
-  key_value B
-  mov C,R
-  invoke(Ltyped_index)
-  untag C
   invoke(Ltyped_write)
   jump Lreturn_true
 3:
@@ -526,63 +526,6 @@ Lnot_ctor:
   cmp S,0
   ret
 
-Lreflect_derived_proto:
-  entry
-  mov R,B
-  addr(A,Lproto_key)
-  imm(C,StrTag)
-  bits(A,C)
-  imm(C,At)
-  invoke(Lbinary)
-  invoke(Lis_object)
-  hs Lreturn_value
-  if_proxy R,D,H,1f
-  leave
-1:
-  untag R
-  ld(D,R,56)
-  cmp D,0
-  eq Lthrow_revoked_target
-  leave
-
-// These constructors read the prototype of new.target first. The methods that
-// fill a collection come from it. Construct like super() of a derived class.
-// In: A = argument count, B = last argument, C = constructor, E = new.target,
-//     R = constructor pair
-Lreflect_prototype:
-  cmp C,E
-  eq 2f
-  keep(A,B)
-  tagged D,NativeRef+PromiseCtor
-  cmp C,D
-  ne 1f
-  // Promise checks its executor before.
-  cmp A,0
-  eq 3f
-  ld(A,R,-16)
-  invoke(Lcallable)
-  ne 3f
-1:
-  ld(B,R,8)
-  invoke(Lreflect_derived_proto)
-  invoke(Lis_object)
-  lo 3f
-  keep(A,A)
-  invoke(Lnew_object)
-  take(D,E)
-  st(D,C,PROTO)
-  ld(E,R,8)
-  st(E,C,8)
-  st(A,R,8)
-  take(A,B)
-  invoke(Linvoke_ctor)
-  jump Lreflect_finish
-3:
-  take(A,B)
-2:
-  invoke(Lconstruct)
-  jump Lreflect_finish
-
 Lreflect_construct:
   invoke(Lrequire_ctor)
   cmp F,3
@@ -665,270 +608,239 @@ Lreflect_args:
   eq 5f
   ld(C,R,0)
   ld(E,R,8)
-  imm(D,FnTag)
-  cmp C,D
-  lo 3f
   cmp C,E
-  ne 31f
+  ne 6f
   // The same as new C(...list)
   imm(D,Tag)
   st(D,R,8)
   invoke(Lconstruct)
   jump Lreflect_finish
-31:
-  mov G,C
-  untag G
-  ld(G,G,8)
-  addr(H,Lrealm_descriptor)
-  cmp G,H
-  ne Lreflect_local
-3:
-  cmp E,D
-  lo Lreflect_local
-  mov D,E
-  untag D
-  minus(D,S)
-  cmp D,SCRIPT_SIZE
-  hs Lrealm_reflect
-Lreflect_local:
+6:
+  invoke(Lconstruct_target)
+  jump Lreflect_finish
+5:
+  invoke(Ldispatch)
+Lreflect_finish:
+  mov SP,R
+  plus(SP,48)
+  leave
+
+// The prototype of an object that a constructor makes for new.target.
+// In: C = constructor with the default prototype, E = new.target
+// Out: A = prototype, or 0 for the default of this realm; runs user code
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltarget_proto:
+  entry
+  mov R,C
+  keep(E,E)
+  mov C,E
+  string_key Lproto_key
+  invoke(Llookup)
+  invoke(Lis_object)
+  take(B,E)
+  hs 1f
+  invoke(Lfunction_realm)
+  imm(A,0)
+  cmp E,S
+  eq 1f
+  mov A,R
+  mov B,E
+  invoke(Lrealm_value)
+  mov C,A
+  string_key Lproto_key
+  invoke(Llookup)
+1:
+  leave
+
+.macro ctor_range first,last,where
+  cmp D,\first
+  lo 981f
+  cmp D,\last
+  ls \where
+981:
+.endm
+
+// Run a built-in constructor for new.target. Each reads the prototype of
+// new.target where the specification does, since a getter or a proxy shows it.
+// In: A = argument count, B = last argument, C = constructor, E = new.target,
+//     R = constructor pair, frame of Lconstruct_target
+// Out: A = new object
+Lconstruct_native:
+  st(E,R,8)
   imm(D,Tag)
   xorq(D,C)
+  cmp D,NativeRef+IteratorCtor
+  eq Lctor_iterator
+  cmp C,E
+  eq Lctor_same
+  cmp D,Object
+  eq Lctor_ordinary
+  cmp D,NativeRef+ProxyCtor
+  eq Lctor_same
+  cmp D,ArrayCtor
+  eq Lctor_receiver
+  cmp D,Error
+  eq Lctor_receiver
+  ctor_range TypeErr,UriErr,Lctor_receiver
+  ctor_range DisposableCtor,SuppressedCtor,Lctor_receiver
+  ctor_range WasmCompileError,WasmRuntimeError,Lctor_receiver
+  cmp D,NativeRef+WeakRefCtor
+  eq Lctor_late
+  ctor_range NativeRef+SetCtor,NativeRef+AggregateCtor,Lctor_receiver
+  cmp D,NativeRef+RegExpCtor
+  eq Lctor_regexp
+  ctor_range IntlLocale,IntlSegmenter,Lctor_first
+  cmp D,NativeRef+ViewMarker
+  eq Lctor_view
+  cmp D,NativeRef+BufferMarker
+  eq Lctor_buffer
+  cmp D,NativeRef+SharedMarker
+  eq Lctor_buffer
+  ctor_range NativeRef+Float16View,NativeRef+BufferMarker,Lctor_typed
   cmp D,NativeRef+Big
   eq Lthrow_not_constructor
   cmp D,NativeRef+SymbolFn
   eq Lthrow_not_constructor
-  cmp D,NativeRef+FinalCtor
-  eq 9f
-  cmp D,NativeRef+ShadowCtor
-  eq 9f
-  cmp D,WasmModule
-  lo 1f
-  cmp D,WasmRuntimeError
-  ls 9f
-1:
-  cmp D,GenFnCtor
-  lo 1f
-  cmp D,AsyncGenFnCtor
-  ls 9f
-1:
-  cmp D,DomException
-  eq 9f
-  cmp D,Error
-  eq Lreflect_prototype
-  cmp D,TypeErr
-  lo 1f
-  cmp D,UriErr
-  ls Lreflect_prototype
-1:
-  tagged D,DisposableCtor
-  cmp C,D
-  lo 1f
-  plus(D,SuppressedCtor-DisposableCtor)
-  cmp C,D
-  ls Lreflect_prototype
-1:
-  tagged D,NativeRef+DateCtor
-  cmp C,D
-  eq 9f
-  tagged D,NativeRef+Function
-  cmp C,D
-  eq 9f
-  tagged D,NativeRef+DateCtor
-  plus(D,RegExpCtor-DateCtor)
-  cmp C,D
-  ne 1f
-  cmp C,E
-  eq 9f
-  mov F,A
-  mov D,R
-  mov C,E
-  invoke(Lregexp_constructor)
-  jump Lreflect_finish
-9:
+  // These check or convert their arguments first.
+Lctor_late:
+  keep(C,E)
   invoke(Lconstruct)
-  jump 8f
-1:
-  tagged D,TmDate
-  cmp C,D
-  lo 1f
-  plus(D,IntlSegmenter-TmDate)
-  cmp C,D
-  hi 1f
-  tagged D,IntlLocale
-  cmp C,D
-  lo 2f
-  cmp C,E
-  eq 2f
-  // Read the new target's prototype before coercing constructor options.
+  take(C,E)
+  keep(A,A)
+  invoke(Ltarget_proto)
+  take(B,C)
+  jump Lctor_proto
+
+// These create the object first.
+Lctor_first:
   keep(A,B)
-  mov B,E
-  invoke(Lreflect_derived_proto)
-  mov E,A
-  ld(C,R,0)
-  take(A,B)
-  keep(E,R)
-  invoke(Lconstruct)
-  take(E,R)
-  keep(A,B)
-  mov A,E
-  invoke(Lis_object)
-  take(A,B)
-  lo Lreflect_finish
-  mov D,A
-  untag D
-  st(E,D,PROTO)
-  jump Lreflect_finish
-2:
-  invoke(Lconstruct)
-  jump 8f
-1:
-  tagged D,NativeRef+SetCtor
-  cmp C,D
-  lo 1f
-  plus(D,AggregateCtor-SetCtor)
-  cmp C,D
-  hi 1f
-  minus(D,AggregateCtor-WeakRefCtor)
-  cmp C,D
-  ne Lreflect_prototype
-  invoke(Lconstruct)
-  jump 8f
-1:
-  tagged D,NativeRef+ProxyCtor
-  cmp C,D
-  ne 1f
-  invoke(Lconstruct)
-  jump 6f
-1:
-  tagged D,NativeRef+SharedMarker
-  cmp C,D
-  eq 2f
-  plus(D,BufferMarker-SharedMarker)
-  cmp C,D
-  ne 3f
-2:
-  mov G,E
-  mov F,A
-  mov D,A
-  shlq(D,4)
-  plus(D,B)
-  tagged A,NativeRef
-  minus(C,A)
-  invoke(Ltyped_create_target)
-  jump Lreflect_finish
-3:
-  minus(D,BufferMarker-Float16View)
-  cmp C,D
-  lo 1f
-  plus(D,BufferMarker-Float16View)
-  cmp C,D
-  hi 1f
-  minus(D,BufferMarker-ViewMarker)
-  cmp C,D
-  eq 2f
-  cmp A,0
-  eq 2f
-  ld(D,R,-16)
-  imm(H,ArrTag)
-  cmp D,H
-  lo 2f
-  cmp C,E
-  eq 2f
-  keep(A,B)
-  mov C,E
-  string_key Lproto_key
-  invoke(Llookup)
+  invoke(Ltarget_proto)
   mov E,A
   take(A,B)
   keep(E,E)
   invoke(Lconstruct)
-  take(E,F)
-  keep(A,B)
-  mov A,E
-  invoke(Lis_object)
-  take(A,B)
-  lo Lreflect_finish
-  mov D,A
-  untag D
-  st(E,D,PROTO)
-  jump Lreflect_finish
-2:
-  invoke(Lconstruct)
-  jump 8f
+  mov B,A
+  take(A,C)
+// A = prototype or 0, B = object
+Lctor_proto:
+  jz(A,1f)
+  mov C,B
+  untag C
+  st(A,C,PROTO)
 1:
-  tagged D,NativeRef+IteratorCtor
-  cmp C,D
-  ne 1f
+  mov A,B
+  mov D,R
+  leave
+
+Lctor_same:
+  invoke(Lconstruct)
+  mov D,R
+  leave
+
+Lctor_iterator:
   cmp C,E
   eq Lthrow_abstract
-  jump 7f
-1:
-  imm(D,FnTag)
-  cmp C,D
-  hs 7f
-  tagged D,Object
-  cmp C,D
-  ne 5f
-  cmp C,E
-  eq 5f
-7:
-  invoke(Lconstruct_target)
-  jump 6f
-5:
-  invoke(Ldispatch)
-  ld(C,R,16)
-  cmp C,RefConstruct
-  ne 6f
-  ld(C,R,0)
-  imm(D,Tag)
-  xorq(C,D)
-  cmp C,ArrayCtor
-  eq 8f
-  cmp C,NativeRef+ToNumber
-  lo 6f
-  cmp C,NativeRef+ToBool
-  hi 6f
-  imm(C,Box)
-  invoke(Lunary)
-8:
-  ld(C,R,8)
-  ld(D,R,0)
-  cmp C,D
-  eq 6f
-  keep(A,R)
+  invoke(Ltarget_proto)
+  jnz(A,1f)
+  literal Tag+NativeRef+IteratorCtor
+  mov C,A
   string_key Lproto_key
   invoke(Llookup)
-  ld(C,R,8)
-  invoke(Lis_object)
-  hs 3f
-  if_proxy C,D,H,4f
-  jump 3f
-4:
-  untag C
-  ld(D,C,56)
-  cmp D,0
-  eq Lthrow_revoked_target
-3:
-  take(B,R)
-  mov C,B
-  imm(D,ErrorTag)
-  cmp C,D
-  hs 3f
-  keep(B,A)
-  invoke(Larray_backing)
-  take(B,A)
-3:
-  untag C
-  invoke(Lis_object)
-  lo 2f
-  st(A,C,PROTO)
-2:
-  ld(D,C,8)
-  cmp D,ViewMarker
+  jump 1f
+Lctor_ordinary:
+  invoke(Ltarget_proto)
+1:
+  keep(A,A)
+  invoke(Lnew_object)
+  mov B,A
+  take(A,C)
+  jump Lctor_proto
+
+// Methods that fill a collection come from the prototype. Construct like
+// super() of a derived class.
+Lctor_receiver:
+  cmp D,NativeRef+PromiseCtor
   ne 1f
+  // Promise checks its executor before.
+  cmp A,0
+  eq Lctor_same
+  keep(A,B)
+  ld(A,R,-16)
+  invoke(Lcallable)
+  take(A,B)
+  ne Lctor_same
+1:
+  keep(A,B)
+  invoke(Ltarget_proto)
+  jz(A,2f)
+  keep(A,A)
+  invoke(Lnew_object)
+  take(D,E)
+  st(D,C,PROTO)
+  ld(E,R,8)
+  st(E,C,OBJ_KIND)
+  st(A,R,8)
+  take(A,B)
+  invoke(Linvoke_ctor)
+  mov D,R
+  leave
+2:
+  take(A,B)
+  jump Lctor_same
+
+Lctor_regexp:
+  mov F,A
+  mov D,R
+  mov C,E
+  invoke(Lregexp_constructor)
+  mov D,R
+  leave
+
+Lctor_buffer:
+  mov G,E
+  mov F,A
+  mov C,D
+  minus(C,NativeRef)
+  mov D,R
+  invoke(Ltyped_create_target)
+  mov D,R
+  leave
+
+Lctor_typed:
+  jz(A,Lctor_first)
+  keep(A,B)
+  keep(C,E)
+  ld(A,R,-16)
+  invoke(Lis_object)
+  hs 1f
+  // A length is checked before.
+  invoke(Lbuffer_index)
+#ifdef __aarch64__
+  ucvtf d0,A
+#else
+  cvtsi2sd xmm0,A
+#endif
+  fpout(A)
+  st(A,R,-16)
+1:
+  take(C,E)
+  take(A,B)
+  jump Lctor_first
+
+Lctor_view:
+  keep(C,E)
+  invoke(Lconstruct)
+  take(C,E)
+  keep(A,A)
+  invoke(Ltarget_proto)
+  take(B,C)
+  // The getter can detach or shrink the buffer.
+  mov C,B
+  untag C
   byte(d,C,TYPED_BAD)
   cmp D,0
-  eq 1f
+  eq Lctor_proto
   ld(C,C,TYPED_BUFFER)
   untag C
   ld(D,C,TB_FLAGS)
@@ -936,10 +848,3 @@ Lreflect_local:
   cmp D,0
   ne Lthrow_detached
   jump Lthrow_view_bounds
-1:
-  mov A,B
-6:
-Lreflect_finish:
-  mov SP,R
-  plus(SP,48)
-  leave

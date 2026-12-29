@@ -318,18 +318,7 @@ Lset_property_receiver:
   ld(F,E,OBJ_KIND)
   cmp F,TypedMarker
   ne 2f
-  // The walk also ends here for any key if the view has no prototype.
-  imm(F,Tag)
-  cmp B,F
-  hs 2f
-  keep(B,C)
-  keep(E,E)
-  mov C,E
-  imm(F,StrTag)
-  bits(B,F)
-  invoke(Ltyped_index)
-  take(E,F)
-  take(B,C)
+  invoke(Ltyped_end)
   cmp D,0
   negv 2f
   typed_immutable E,F

@@ -208,6 +208,17 @@ export default function (r) {
       ['Promise', '1'], ['Error', 'text'], ['TypeError', 'text'], ['AggregateError', '[1], text'], ['RegExp', '"a", "g"'], ['Date', '5'], ['Uint8Array', '3'], ['Float64Array', '[1, 2]'], ['ArrayBuffer', '8'], ['Boolean', '1'], ['Number', 'text'], ['String', 'text']])
     return `tryIt(() => { const target = ${target}; let o; for (let i = 0; i < ${r.pick([1, 200])}; i++) o = Reflect.construct(${name}, [${list}], target); return [${[...classes, 'Base', 'Map', 'Set', 'Array', name].map(c => `Object.getPrototypeOf(o) === ${c}?.prototype`).join(', ')}, Object.prototype.toString.call(o)].join() });`
   }
+  // The order in which constructors read the prototype of new.target and their arguments
+  const order = () => {
+    const [name, list] = r.pick([['Object', ''], ['Array', '-1'], ['Array', '2'], ['Map', '1'], ['Map', '[]'], ['Set', '[1]'], ['Error', 'text'], ['Promise', '1'], ['Promise', '() => log("run")'], ['Date', 'text'], ['RegExp', '"("'],
+      ['String', 'text'], ['String', 'S'], ['Number', 'text'], ['Function', '"("'], ['ArrayBuffer', '-1'], ['DataView', '1'], ['WeakRef', '1'], ['Base', '1'], ['Uint8Array', '-1']])
+    const step = () => r.pick(['', '', 'log("before");', 'target.prototype;', 'proto = Set.prototype;'])
+    const wrap = c => r.any(() => c, () => `class extends ${c} {}`, () => `class extends ${c} { constructor(...a) { ${step()} super(...a); log("after") } }`,
+      () => `class extends ${c} { constructor(...a) { super(...(log("list"), a)) } }`, () => `${c}.bind(null)`, () => `new Proxy(${c}, ${r.pick(['{}', 'traps'])})`)
+    const made = `(${wrap(`(${wrap(name)})`)})`
+    return `tryIt(() => { let proto = {q: 1}, o; logged = 0; const target = new Proxy(function () {}, {get(t, k) { log(String(k)); return k === 'prototype' ? proto : t[k] }}), C = ${made};
+for (let i = 0; i < ${r.pick([1, 60])}; i++) { try { new C(${list}) } catch {} try { o = Reflect.construct(C, [${list}], target); log(Object.getPrototypeOf(o) === proto) } catch (e) { log(e instanceof Error ? e.constructor.name : 'thrown') } } });`
+  }
   const change = () => r.any(
     () => `tryIt(() => Object.setPrototypeOf(${r.pick(classes)}, ${r.pick([...classes, 'Base', 'Odd'])}));`,
     () => `tryIt(() => { ${r.pick(classes)}.prototype.${r.pick(['a', 'm'])} = ${r.pick(['1', 'function() { return 6 }'])} });`,
@@ -216,6 +227,8 @@ export default function (r) {
     () => `tryIt(() => Reflect.construct(${r.pick(classes)}, [], ${r.pick([...classes, 'Array'])}));`,
     () => native(),
     () => native(),
+    order,
+    order,
     () => `tryIt(() => ${r.pick(classes)}());`,
     () => `tryIt(() => ${r.pick(classes)}.prototype.m.call(${r.pick(['1', 'null', '{}', `new ${r.pick(classes)}`])}));`)
   const definitions = r.times(4, define)

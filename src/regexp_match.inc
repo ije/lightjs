@@ -94,8 +94,8 @@ Lrx_\name:
 #define REGEXP_RUNS 1024  // new code costs more, most of all under Rosetta
 #endif
 #endif
-#ifndef REGEXP_LONG
-#define REGEXP_LONG 2048
+#ifndef REGEXP_LONG_INPUT
+#define REGEXP_LONG_INPUT 8192
 #endif
 #define REGEXP_INTERPRET 0x40000000
 // Handlers receive their operand in B and the address after it in R.
@@ -231,7 +231,7 @@ Lregexp_restart:
   eq 6f
   shlq(B,6)
 6:
-  imm(A,REGEXP_LONG)
+  imm(A,REGEXP_LONG_INPUT)
   cmp B,A
   lo 4f
 5:

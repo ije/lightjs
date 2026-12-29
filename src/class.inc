@@ -810,6 +810,10 @@ Linvoke_ctor:
   imm(D,FnTag)
   cmp C,D
   hs 3f
+  ld(D,R,8)
+  untag D
+  ld(D,D,PROTO)
+  jz(D,Linvoke_target)
   tagged D,ArrayCtor
   cmp C,D
   ne 1f
@@ -866,19 +870,7 @@ Linvoke_ctor:
   ld(A,A,PROTO)
   jump Lcollection_create
 1:
-  tagged D,NativeRef+ToNumber
-  cmp C,D
-  lo 2f
-  plus(D,ToBool-ToNumber)
-  cmp C,D
-  hi 2f
-  invoke(Ldispatch)
-  imm(C,Box)
-  invoke(Lunary)
-  jump 1f
-2:
   invoke(Lconstruct)
-1:
   mov C,A
 Lderived_proto:
   ld(B,R,8)
@@ -891,6 +883,9 @@ Lderived_proto:
   mov D,C
   untag D
   ld(E,D,8)
+  addr(F,Lrealm_descriptor)
+  cmp E,F
+  eq Linvoke_target
   keep(A,B)
   ld(B,R,8)
   invoke(Ltarget_descriptor)
@@ -910,9 +905,38 @@ Lderived_proto:
   mask(G,F)
   cmp G,0
   ne Lthrow_constructor
+  ld(D,R,8)
+  untag D
+  ld(G,D,PROTO)
+  jnz(G,5f)
+  // A derived class leaves the prototype to its parent, a proxy to its target.
+  mask(F,DERIVED)
+  jnz(F,5f)
+  addr(G,Lproxy_marker)
+  cmp E,G
+  eq 5f
+  keep(A,B)
+  ld(E,D,OBJ_KIND)
+  tagged C,Object
+  invoke(Ltarget_proto)
+  jnz(A,6f)
+  root_proto A,C
+6:
+  ld(D,R,8)
+  untag D
+  st(A,D,PROTO)
+  take(A,B)
+5:
   invoke(Ldispatch_new)
   invoke(Lis_object)
   hs 1f
   ld(A,R,8)
 1:
+  leave
+// The constructor reads the prototype of new.target itself.
+Linvoke_target:
+  ld(E,R,8)
+  untag E
+  ld(E,E,OBJ_KIND)
+  invoke(Lconstruct_target)
   leave

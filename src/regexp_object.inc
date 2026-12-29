@@ -284,8 +284,9 @@ Lregexp_allocate_pattern:
   ls 1f
   keep(A,B)
   keep(D,R)
-  mov B,R
-  invoke(Lreflect_derived_proto)
+  tagged C,NativeRef+RegExpCtor
+  mov E,R
+  invoke(Ltarget_proto)
   mov R,A
   take(D,C)
   take(A,B)
@@ -304,9 +305,8 @@ Lregexp_allocate_pattern:
   invoke(Lregexp_compile)
 2:
   invoke(Lregexp_new)
-  imm(B,ArrTag)
-  cmp R,B
-  lo 1f
+  cmp R,1
+  ls 1f
   mov B,A
   untag B
   st(R,B,PROTO)

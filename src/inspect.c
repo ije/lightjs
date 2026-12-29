@@ -187,9 +187,9 @@ int js_signal_stack(void) {
   return 1;
 }
 #else
-// Compiled code can keep live data below sp, where a signal would overwrite it. Handle
-// signals of this thread on another stack, which lasts as long as the thread. The
-// host can have one already. This only helps handlers with SA_ONSTACK.
+// Handlers with SA_ONSTACK, like the one of the profiler, run on another stack, however
+// deep the script is. It lasts as long as the thread. The host can have one already.
+// Handlers without SA_ONSTACK are safe too, as no live data is below sp.
 #define SIGNAL_STACK 0x10000
 static pthread_key_t stack_key;
 static int stack_key_error;

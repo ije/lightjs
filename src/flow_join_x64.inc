@@ -219,8 +219,11 @@ Lflow_repeat:
   bsf D,H
   lea A,[H-1]
   and H,A
-  mov A,[R+FL_MAP]
-  movzx eax,word ptr [A+D*2]
+  // An unknown effect in the loop leaves the slot in its home.
+  mov A,D
+  push D
+  call Lflow_get
+  pop D
   bt [E+LB_XMMS],D
   jc 2f
   flow_value C,A
@@ -596,7 +599,11 @@ Lflow_entry_numbers:
   jne 9f
   cmp qword ptr [E+LB_MIXED],0
   jne 9f
-  mov H,1<<FS_ACC
+  // An unknown effect also names slots behind the frame.
+  mov C,[P+FNDESC_FRAME]
+  shr C,3
+  xor H,H
+  bts H,C
   dec H
   and H,[E+LB_WRITES]
   mov A,[R+FL_FRAME]

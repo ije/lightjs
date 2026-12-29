@@ -30,14 +30,12 @@ typedef struct ljs_shared ljs_shared;
 // of the memory first, so a smaller one can give LJS_LIMIT too.
 #define LJS_MAX_SOURCE (32 * 1024 * 1024)
 
-// Signals. Compiled code can keep live data below the stack pointer, where the
-// system puts the frame of a signal handler. So each handler that can run on a
-// thread while it compiles or runs scripts needs SA_ONSTACK in its sigaction, and the
-// thread needs a stack from sigaltstack. A handler without SA_ONSTACK can corrupt the script.
-// Block its signal in these threads if you can't change it. A thread that has no
-// such stack when it first calls the engine gets one of 64 KB until it ends. The engine keeps a
-// stack that the host has set before. It does not change any handlers of the host.
-// Handlers must not call this API.
+// Signals. A handler of the host can run on a thread while it compiles or runs scripts. It
+// needs no SA_ONSTACK, because the engine keeps no live data below the stack pointer, and
+// it has at least 64 KB of stack there. With SA_ONSTACK it runs on the stack from sigaltstack.
+// A thread that has no such stack when it first calls the engine gets one of 64 KB until
+// it ends. The engine keeps a stack that the host has set before. It does not change any
+// handlers of the host. Handlers must not call this API.
 
 typedef struct {
   // A loader may return a named record with NULL source for an opaque

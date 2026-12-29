@@ -41,6 +41,7 @@ export default function (r) {
       () => `[...${t}.${r.pick(['keys', 'values', 'entries'])}()]`,
       () => `{ let k = []; for (const x of ${t}) { k.push(x); if (k.length === 2) ${resize()} } return k }`,
       () => `new ${r.pick(all)}Array(${t})`, () => `Object.keys(${t})`, () => `Reflect.set(${t}, ${index()}, ${x()})`,
+      () => `store(${t}, ${r.pick(["'zz'", "'01'", "'1'", "'9'", "'-0'", "'1.5'", "'NaN'", "'length'", 'Symbol.iterator'])}, ${x()}, v => ${r.pick(['v', 'v', 'v', '{}', '[]', 'Object.create(v)', 'Object.setPrototypeOf(new v.constructor(2), null)', '1'])})`,
       () => `Object.defineProperty(${t}, ${index()}, {value: ${x()}, ${r.pick(['', 'writable: true, configurable: true, enumerable: true', 'writable: false'])}}) && 1`,
       () => `new ${types[0]}Array(B.slice(${8 * r.int(4)}, ${8 * r.int(9)}))`,
       () => { const y = r.pick(types.filter(y => y !== 'Uint8Clamped')); return `{ const d = new DataView(B, ${r.int(9)}); d.set${y}(${r.int(9)}, ${number(y[0] === 'B')}, ${r.chance(0.5)}); return [d.get${r.pick(types.filter(y => y !== 'Uint8Clamped'))}(${r.int(12)}, ${r.chance(0.5)}), B.byteLength] }` },
@@ -69,6 +70,13 @@ const count = v => { let t = 0; for (let i = 0; i < n; i++) t += v.length; retur
 const all = () => { out.push(get(length), get(offset), get(v => v.byteLength), get(v => v.byteOffset)); for (const f of data ? [read, write] : [count]) try { out.push(f(v)) } catch (e) { out.push(e.name) } };
 all(); all(); end(b); all(); all();
 return out;
+}
+// Store under any key of a view that can lack a prototype.
+function store(view, k, x, make) {
+const v = view.slice(0, 4), receiver = make(v), out = [];
+Object.setPrototypeOf(v, ${r.pick(['null', 'null', '{__proto__: null}', 'Object.prototype'])});
+for (let i = 0; i < ${r.pick([1, 300])}; i++) out[i & 1] = Reflect.set(v, k, x, receiver);
+return [out, ...[v, receiver].map(o => [Reflect.ownKeys(Object(o)).map(String), typeof o[k], o[k] === x])];
 }
 function test(f) { let v; try { v = f() } catch (e) { v = e.name } show(v) }
 ${lines.join('\n')}

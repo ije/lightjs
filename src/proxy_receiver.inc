@@ -120,12 +120,6 @@ Lproxy_function:
   invoke(Ldispatch)
   jump Ldispatch_done
 2:
-  imm(C,FnTag)
-  cmp E,C
-  hs 2f
-  invoke(Linvoke_ctor)
-  jump Ldispatch_done
-2:
   ld(D,R,8)
   ld(E,D,8)
   untag E

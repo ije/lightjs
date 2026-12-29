@@ -226,101 +226,62 @@ Lforeign_construct:
   mov D,R
   leave
 
-// A primitive newTarget.prototype selects the constructor's default
-// intrinsic in the realm of newTarget, even through bound functions.
-Lrealm_reflect:
-  keep(A,B)
-  mov C,E
-  string_key Lproto_key
-  invoke(Llookup)
-  invoke(Lis_object)
-  hs 4f
-  ld(B,R,8)
+// A built-in constructor of another realm runs there, also for new.target.
+// In: A = argument count, B = last argument, C = constructor, E = new.target,
+//     R = constructor pair, frame of Lconstruct_target
+Lforeign_target:
+  mov D,C
+  untag D
+  mov F,D
+  minus(F,S)
+  cmp F,SCRIPT_SIZE
+  hs 1f
+  ld(C,D,32)
+  st(C,R,0)
+  jump Lconstruct_native
 1:
+  st(E,R,8)
+  mov D,R
+  imm(H,3)
+  invoke(Lrealm_invoke)
+  mov D,R
+  leave
+
+// Find the realm of a function through proxies and bound functions.
+// In: B = constructor
+// Out: E = its realm; throws for a revoked proxy
+// Clobbers: B, C, D, F
+// Preserves: A, G, H, T, P, K, J, S, R
+Lfunction_realm:
+  entry
+  mov E,S
+1:
+  // A built-in function belongs to the realm of the object that refers to it.
   imm(C,FnTag)
   cmp B,C
-  lo 4f
+  lo 3f
   untag B
+  invoke(Lrealm_find)
   ld(C,B,8)
-  addr(E,Lproxy_marker)
-  cmp C,E
+  addr(D,Lproxy_marker)
+  cmp C,D
   ne 2f
-  ld(E,B,56)
-  cmp E,0
-  eq Lthrow_realm
+  ld(D,B,56)
+  cmp D,0
+  eq Lthrow_revoked_target
   ld(B,B,48)
   jump 1b
 2:
   ld(D,C,FLAGS)
   mask(D,BOUND)
-  cmp D,0
-  eq 3f
+  jz(D,3f)
   ld(B,C,64)
   jump 1b
 3:
-  mov C,B
-  minus(C,S)
-  cmp C,SCRIPT_SIZE
-  lo 4f
-  ld(A,R,0)
-  imm(C,FnTag)
-  cmp A,C
-  lo 5f
-  untag A
-  ld(A,A,32)
-  tagged C,NativeRef+Function
-  cmp A,C
-  eq 3f
-  tagged C,GenFnCtor
-  cmp A,C
-  lo 5f
-  plus(C,AsyncGenFnCtor-GenFnCtor)
-  cmp A,C
-  hi 5f
-3:
-  // Function code and its own prototype belong to the active constructor.
-  // Only the function object's parent follows the new target.
-  keep(B,A)
-  ld(A,SP,16)
-  ld(B,SP,24)
-  invoke(Lconstruct)
-  take(B,C)
-  st(A,SP,0)
-  mov A,C
-  invoke(Lrealm_value)
-  mov C,A
-  string_key Lproto_key
-  invoke(Llookup)
-  take(B,C)
-  mov C,B
-  untag C
-  st(A,C,PROTO)
-  mov A,B
-  jump Lreflect_finish
-5:
-  tagged C,NativeRef+IteratorCtor
-  cmp A,C
-  ne 5f
-  invoke(Lrealm_value)
-  mov C,A
-  string_key Lproto_key
-  invoke(Llookup)
-  st(A,SP,0)
-  invoke(Lnew_object)
-  take(B,D)
-  st(B,C,PROTO)
-  jump Lreflect_finish
-5:
-  invoke(Lrealm_value)
-  st(A,R,0)
-  take(A,B)
-  invoke(Lconstruct)
-  jump Lreflect_finish
+  jnz(E,4f)
+  mov E,S
 4:
-  take(A,B)
-  ld(C,R,0)
-  ld(E,R,8)
-  jump Lreflect_local
+  leave
 
 // Switch both native and generated code to the callee's realm. Nest the
 // foreign handler under a bridge so exceptions return to the caller's stack.
@@ -381,6 +342,12 @@ Lrealm_invoke:
   cmp H,2
   ne 6f
   invoke(Ldispatch_new)
+  jump Lrealm_return
+6:
+  cmp H,3
+  ne 6f
+  ld(E,R,8)
+  invoke(Lconstruct_target)
   jump Lrealm_return
 6:
   cmp C,Object

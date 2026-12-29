@@ -312,6 +312,10 @@ Lasync_function:
   mov A,R
   leave
 
+// In: E = AsyncFnCtor or AsyncGenFnCtor
+// Out: A = prototype of its functions in this realm
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
 Lasync_fn_proto:
   ld(A,S,ASYNC_FN_PROTO)
   cmp E,AsyncFnCtor
@@ -324,6 +328,10 @@ Lasync_fn_proto:
 2:
   entry
   mov R,E
+  cmp R,AsyncGenFnCtor
+  ne 3f
+  invoke(Lasync_gen_proto)
+3:
   invoke(Lnew_object)
   keep(A,R)
   mov D,S
@@ -371,12 +379,9 @@ Lasync_fn_proto:
   take(A,R)
   leave
 
-Lasync_gen_function:
+// Create %AsyncGeneratorFunction.prototype.prototype%.
+Lasync_gen_proto:
   entry
-  mov R,A
-  ld(A,S,ASYNC_GEN_PROTO)
-  cmp A,0
-  ne 1f
   invoke(Lnew_object)
   literal Tag+IteratorSymbol+4
   mov B,A
@@ -408,7 +413,11 @@ Lasync_gen_function:
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)
-1:
+  leave
+
+Lasync_gen_function:
+  entry
+  mov R,A
   imm(E,AsyncGenFnCtor)
   invoke(Lasync_fn_proto)
   mov B,R

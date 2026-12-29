@@ -211,6 +211,16 @@ hot = false;
 go(${long ? 2 : r.pick([20, 500])});
 }`
   }
+  // Loops with numbers in most slots, which optimized code keeps in registers
+  const sums = () => {
+    const step = () => r.pick(['s++;', 's += 2;', 's += i;', 't += 0.5;', 't = s;', 's = t + 1;', 'u = i;', 's += o[k];', 'if (s & 1) t++;', 's |= 1;'])
+    const inner = () => `for (const k in o) { ${r.times(1 + r.int(3), step).join(' ')} }`
+    return `{
+let o;
+const sum = n => { let s = 0, t = 1, u = 2; for (let i = 0; i < n; i++) { ${r.times(1 + r.int(2), inner).join(' ')} ${step().replace('o[k]', 'n')} } return [s, t, u]; };
+for (o of [{a: 1, b: 2, c: 3}, ${r.pick(objects.slice(0, 7).filter(o => o !== "'xy'"))}]) for (const n of [5, ${r.pick([200, 700])}, 3000]) show(sum(n));
+}`
+  }
   return `let hot = false, log = [], calls = [];
 const S = Symbol('s'), last = {}, q = {x: 1, y: 2};
 const fail = () => { throw new RangeError };
@@ -240,6 +250,6 @@ hot = true;
 run(${r.pick([20, 100])});
 hot = false;
 run(${r.pick([20, 300])});
-${r.pick([methods, arrays, arrays, lists, lists, helpers, helpers, () => ''])()}
+${r.pick([methods, arrays, arrays, lists, lists, helpers, helpers, sums, sums, () => ''])()}
 `
 }

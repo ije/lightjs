@@ -631,6 +631,12 @@ Lfuse_super:
   keep(P,K)
   ld(P,R,FU_PARENT)
   ld(P,P,8)
+  ld(A,P,FLAGS)
+  imm32 B,FUSED_TARGET
+  mask(A,B)
+  jz(A,1f)
+  st(A,R,FU_TARGET)
+1:
   // Parameters that stay in place have to survive the initializers.
   ld(B,P,FNDESC_FRAME)
   shrq(B,3)
@@ -1541,6 +1547,8 @@ Lfuse_own_plain:
   mov B,G
   mask(B,FT_USER)
   jz(B,9f)
+  // It also runs before anything reads the prototype of another new.target.
+  st(B,R,FU_TARGET)
   // It could also change the iteration of arrays after the test.
   ld(B,R,FU_SPREAD)
   jnz(B,Lfuse_fail)

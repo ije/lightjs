@@ -3,10 +3,12 @@
   js_text Lgenerator_throw_key,"throw"
 .p2align 2
 
-Lgenerator_function:
+// Out: A = %GeneratorFunction.prototype% of this realm
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgenerator_fn_proto:
   entry
-  mov R,A
-  ld(A,S,GENERATOR_PROTO)
+  ld(A,S,GENERATOR_FN_PROTO)
   cmp A,0
   ne 1f
   invoke(Lnew_object)
@@ -56,10 +58,16 @@ Lgenerator_function:
   invoke(Ladd_property)
   imm(E,CONFIG)
   st(E,D,24)
+  ld(A,S,GENERATOR_FN_PROTO)
 1:
+  leave
+
+Lgenerator_function:
+  entry
+  mov R,A
+  invoke(Lgenerator_fn_proto)
   mov C,R
   untag C
-  ld(A,S,GENERATOR_FN_PROTO)
   st(A,C,PROTO)
   invoke(Lnew_object)
   ld(B,S,GENERATOR_PROTO)

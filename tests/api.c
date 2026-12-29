@@ -1949,6 +1949,17 @@ static void created_realms(void) {
   ljs_gc(s);
   CHECK(ref && eval(s, "host()", NULL) == LJS_HOST && !ljs_resume(s, &(ljs_value){.type = LJS_REF, .length = ref}, &out) && out.type == LJS_OBJECT);
   ljs_free(s);
+  // Without an own prototype, new.target gives the one of its realm, also behind proxies and bound functions.
+  s = start_group("0", "globalThis");
+  CHECK(!eval(s, "{ let r = createRealm(), bad = [], proto = Object.getPrototypeOf;"
+    " for (const wrap of ['f', 'new Proxy(f, {})', 'f.bind()', 'new Proxy(f.bind(), {})']) for (const name of ['Object', 'Array', 'Map', 'Error', 'RegExp', 'Date', 'Promise', 'Function']) {"
+    "  const f = r.evalScript('(function() {})'); f.prototype = 1; const target = eval(wrap), expect = r.evalScript(name).prototype, list = name === 'Promise' ? [() => {}] : [];"
+    "  if (proto(Reflect.construct(globalThis[name], list, target)) !== expect) bad.push(name + wrap);"
+    "  const C = eval(wrap.replaceAll('f', '(r.evalScript(name))')); C.prototype = expect; class X extends C {} X.prototype.x = 1;"
+    "  if (new X(...list).x !== 1 || proto(new C(...list)) !== expect) bad.push('class ' + name + wrap) }"
+    " const { proxy, revoke } = Proxy.revocable(function() {}, { get(t, k) { revoke(); return 1 } });"
+    " try { Reflect.construct(Map, [], proxy); bad.push('revoked') } catch (e) { if (!(e instanceof TypeError)) bad.push('error') } bad.join() }", &out) && out.type == LJS_STRING && !out.length);
+  ljs_free(s);
   // A setup that throws leaves nothing behind.
   s = start_group("0", "var big = new Array(1e5).fill(0).map((_, i) => ({i})); throw 1");
   for (int i = 0; i < 2; i++) {
@@ -2022,27 +2033,37 @@ static void source_places(void) {
 static volatile sig_atomic_t signals;
 
 static void count_signal(int signal) {
-  char frame[4096];
+  char frame[0xc000];
   memset(frame, signal, sizeof frame);
   signals += ((volatile char *)frame)[signals % sizeof frame] == signal;
 }
 
-// Handlers with SA_ONSTACK do not touch the stack of a script.
-static void signal_handlers(void) {
-  struct sigaction action = {.sa_handler = count_signal, .sa_flags = SA_ONSTACK | SA_RESTART}, before;
+// Handlers do not change the data of a script, also on its own stack.
+static void handle_signals(int flags) {
+  struct sigaction action = {.sa_handler = count_signal, .sa_flags = flags | SA_RESTART}, before;
+  signals = 0;
   CHECK(!sigaction(SIGALRM, &action, &before));
   struct itimerval timer = {{0, 200}, {0, 200}};
   CHECK(!setitimer(ITIMER_REAL, &timer, NULL));
   ljs_value out;
   ljs_script *s = start("function work(n) { let bad = 0; for (let k = 0; k < n; k++) { let a = []; for (let i = 0; i < 200; i++) a.push({x: i, s: 'k' + i});"
     " if (JSON.parse(JSON.stringify(a)).length !== 200) bad++; a.sort((p, q) => q.x - p.x); if (a[0].x !== 199) bad++;"
-    " if (a.map(o => o.s).join().replace(/k(\\d)/g, '$1').length !== 689) bad++ } return bad }");
+    " if (a.map(o => o.s).join().replace(/k(\\d)/g, '$1').length !== 689) bad++ } return bad }"
+    "function deep(n) { try { return deep(n + 1) } catch { } try { eval('['.repeat(1e5)) } catch { return n > 1000 } }");
   double begin = now();
-  while (now() - begin < 500) CHECK(!ljs_call(s, "work", &NUMBER(20), 1, &out) && is_number(out, 0));
+  while (now() - begin < 500) {
+    CHECK(!ljs_call(s, "work", &NUMBER(20), 1, &out) && is_number(out, 0));
+    CHECK(!ljs_call(s, "deep", &NUMBER(0), 1, &out) && out.type == LJS_BOOLEAN && out.number);
+  }
   timer = (struct itimerval){0};
   CHECK(!setitimer(ITIMER_REAL, &timer, NULL) && signals > 10);
   CHECK(!sigaction(SIGALRM, &before, NULL));
   ljs_free(s);
+}
+
+static void signal_handlers(void) {
+  handle_signals(SA_ONSTACK);
+  handle_signals(0);
 }
 #endif
 

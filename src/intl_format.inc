@@ -65,8 +65,13 @@ Lintl_format_new:
   untag A
   take(P,R)
   keep(A,R)
-  cmp R,IntlList
-  ne 1f
+  // Only the older classes convert primitive options.
+  .irp class,IntlList,IntlDisplay,IntlDuration,IntlSegmenter
+    cmp R,\class
+    eq 2f
+  .endr
+  jump 1f
+2:
   imm(B,Tag)
   cmp P,B
   eq 1f
@@ -75,7 +80,7 @@ Lintl_format_new:
   hs 1f
   mov A,P
   invoke(Lcallable)
-  ne Lthrow_intl_callback
+  ne Lthrow_intl_options
 1:
   mov C,R
   invoke(Lintl_alloc)
@@ -104,9 +109,19 @@ Lintl_format_new:
   shrq(D,16)
   mask(D,65535)
   mov B,D
-  minus(B,INTL_units)
   plus(D,R)
   st(A,D,0)
+  // The type of display names has no default.
+  cmp B,INTL_type
+  ne 3f
+  ld(D,R,8)
+  cmp D,IntlDisplay
+  ne 3f
+  imm(D,Tag)
+  cmp A,D
+  eq Lthrow_display_type
+3:
+  minus(B,INTL_units)
   ld(A,R,8)
   cmp A,IntlDuration
   ne 2f
@@ -141,9 +156,6 @@ Lintl_format_new:
   cmp B,IntlDisplay
   ne Lintl_initialized
   ld(A,R,INTL_type)
-  imm(B,Tag)
-  cmp A,B
-  eq Lthrow_display_type
   untag A
   byte(b,A,0)
   cmp B,108

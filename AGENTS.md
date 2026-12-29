@@ -169,8 +169,9 @@ region checks, exits and representation choices.
 - `scanner` reads the literals that `parser_lexer` hands over: separators, radix
   prefixes, doubles and BigInts. `number` parses runtime strings.
 - `regexp_program` compiles a pattern to a linear program that `regexp_match` interprets and `regexp_jit`
-  compiles. After `MATCH_WINDOW` failures, `regexp_memo` restarts an attempt in a copy of the program
-  that enters each state only once.
+  compiles. An attempt whose failures reach twice the bytes of the input that is left restarts in a copy of the
+  program that enters each state only once (`regexp_memo`), and goes back if that does not pay. `Lregexp_tired`
+  decides this after each `MATCH_WINDOW` failures.
 - GC allocates in `gc_allocate`. Marking follows `gc_mark` (roots) →
   `gc_drain` (references) → `gc_sweep` (reuse). `gc_trim` gives pages back
   after a spike and while the event loop is idle.
