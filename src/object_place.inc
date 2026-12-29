@@ -166,7 +166,15 @@ Lplace_own:
   cmp B,E
   hs 9f
   invoke(Lshape_slot)
-  jump 9f
+  jz(D,9f)
+  // The optimizers only inline a method with a descriptor, which tells them
+  // about a new value.
+  ld(E,D,0)
+  imm(F,FnTag)
+  cmp E,F
+  lo 9f
+  invoke(Lshape_expand)
+  jump 3f
 1:
   // The instances of a class name their constructor.
   imm(A,(FnTag>>48)&65535)
