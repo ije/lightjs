@@ -426,7 +426,22 @@ Ljit_get_element:
   ret
 1:
   call Linterp_argument_value
+  jne 2f
+  ret
+2:
+  mov T,R
+  shr T,48
+  cmp T,(StrTag>>48)&65535
   jne Ljit_step
+  push R
+  lea T,[J+2]
+  mov [S+INTERP_PC],T
+  movsx T,word ptr [J+2]
+  mov B,[K+T*8]
+  mov A,R
+  call Lkeyed_get
+  mov R,A
+  add SP,8
   ret
 
 // Reads of saved arguments. Out: R = result.

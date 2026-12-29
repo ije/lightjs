@@ -246,31 +246,6 @@ Linline_expand:
   take(A,B)
   leave
 
-// Set ROW to the row of raw KEY and LAYOUT. The table exists.
-.macro field_row row,key,layout,tmp
-#ifdef __aarch64__
-  eor \row,\key,\layout,lsr 3
-  eor \row,\row,\row,lsr 12
-  ldr \tmp,[S,CACHE_MASK]
-  and \row,\row,\tmp
-  ldr \tmp,[S,MEMBER_TABLE]
-  add \row,\tmp,\row,lsl 5
-#else
-  mov \row,\layout
-  shrq(\row,3)
-  xorq(\row,\key)
-  mov \tmp,\row
-  shrq(\tmp,12)
-  xorq(\row,\tmp)
-  ld(\tmp,S,CACHE_MASK)
-  mask(\row,\tmp)
-  shlq(\row,5)
-  ld(\tmp,S,MEMBER_TABLE)
-  plus(\row,\tmp)
-#endif
-  minus(\row,SHAPE_CACHE_OFFSET)
-.endm
-
 // Find a field of a layout.
 // In: B = raw key, D = kind word of an object with a layout
 // Out: D = address of the key in the layout or zero, E = FIELD_AT

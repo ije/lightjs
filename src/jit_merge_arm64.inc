@@ -279,6 +279,16 @@ Ljit_merge_slot:
   bic w15,w15,SLOT_FLAG_PLAIN
   cmp w0,0
   csel w8,w8,wzr,EQ
+  // A number on entry does not tell what other writes of the loop leave.
+  ldr x1,[sp,32]
+  ldrb w1,[x1,x9]
+  tbnz w1,4,81f
+  cbz w0,82f
+  and w1,w1,3
+  cmp w1,1
+  b.NE 82f
+81:
+  mov w16,0
 82:
   str w15,[x11,SLOT_FLAGS]
   cbz w8,83f

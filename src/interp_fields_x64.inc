@@ -1164,9 +1164,40 @@ Linterp_op_GetKeyed:
   interp_view B,OP_GetTyped,4
   mov A,R
 Linterp_get:
-  mov C,At
-  call Lbinary
+  call Lkeyed_get
   jmp Linterp_result
+
+// Read a keyed property. An own field that a site has seen needs no frame.
+// In: A = key, B = receiver
+// Out: A = value
+// Clobbers: B-H, T, the XMM registers. Preserves: P, K, J, S, R
+Lkeyed_get:
+  mov C,At
+  mov D,StrTag
+  xor D,A
+  mov E,D
+  shr E,47
+  jnz Lbinary
+  mov E,ObjTag
+  xor E,B
+  mov F,E
+  sub F,S
+  cmp F,SCRIPT_SIZE
+  jae Lbinary
+  cmp qword ptr [S+MEMBER_TABLE],0
+  je Lbinary
+  mov G,[E+OBJ_KIND]
+  field_row F,D,G,T
+  cmp [F+FIELD_KEY],D
+  jne Lbinary
+  cmp [F+FIELD_LAYOUT],G
+  jne Lbinary
+  mov F,[F+FIELD_AT]
+  test F,F
+  jz Lbinary
+  and F,-8
+  mov A,[E+F]
+  ret
 // Find an arguments object that has no descriptors yet.
 // In: B = value
 // Out: ZF set and T = its address, or ZF clear

@@ -387,10 +387,9 @@ Ljit_keyed_runtime:
   ldr x0,[CTX,JIT_NREGS]
   mov w1,0
   bl Ljit_argslot
-  mov w1,2
-  mov x2,At
+  mov w1,16
+  adr x2,Lkeyed_get
   bl Ljit_imm
-  jit_emit ldr x16,[x22,BINARY]
   jit_emit blr x16
   bl Ljit_restore
   mov w1,w24

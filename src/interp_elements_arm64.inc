@@ -62,10 +62,40 @@ Linterp_get_keyed:
 1:
   mov x0,ACC
 2:
-  mov x2,At
-  bl Lbinary
+  bl Lkeyed_get
   mov ACC,x0
   interp_next
+
+// Read a keyed property. An own field that a site has seen needs no frame.
+// In: A = key, B = receiver
+// Out: A = value
+// Clobbers: B, C, D, E, F, G, H, T, x9-x17, the FP registers. Preserves: P, K, J, S, R
+Lkeyed_get:
+  mov x2,At
+  mov x9,StrTag
+  eor x9,x0,x9
+  lsr x10,x9,47
+  cbnz x10,Lbinary
+  eor x10,x1,OBJECT_TAG
+  sub x11,x10,S
+  cmp x11,SCRIPT_SIZE
+  b.HS Lbinary
+  ldr x12,[S,MEMBER_TABLE]
+  cbz x12,Lbinary
+  ldr x12,[x10,OBJ_KIND]
+  field_row x11,x9,x12,x13
+  ldp x13,x14,[x11,FIELD_KEY]
+  cmp x13,x9
+  ccmp x14,x12,0,EQ
+  b.NE Lbinary
+  ldr x11,[x11,FIELD_AT]
+  cbz x11,Lbinary
+  tbnz x11,0,1f
+  ldr x10,[x10,OBJ_HEADER]
+1:
+  and x11,x11,-8
+  ldr x0,[x10,x11]
+  ret
 // Array elements for optimized code. A miss has no effect.
 .macro dense_index receiver,key,miss,other
   fmov d31,\key

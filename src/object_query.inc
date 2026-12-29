@@ -6,6 +6,63 @@
 // Clobbers: B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lfor_in_next:
+#ifdef __aarch64__
+  // The next own key of a layout, see Lfor_next_key
+  ldp x9,x10,[x0]
+  ldp x11,x12,[x0,16]
+  cmp x9,x10
+  ccmp x11,x12,0,NE
+  b.NE 1f
+  and x12,x11,0xffffffffffff
+  ldr x13,[x12,OBJ_KIND]
+  lsr x14,x13,48
+  compare_shape x14
+  b.NE 1f
+  and x13,x13,0xffffffffffff
+  ldr x14,[x13]
+  shape_keys x13,x14
+  sub x15,x9,x13
+  sub x15,x15,8
+  cmp x15,x14
+  b.HS 1f
+  ldr x10,[x9],8
+  cmp x10,JS_TAG
+  b.HS 1f
+  str x9,[x0]
+  mov x0,StrTag
+  orr x0,x0,x10
+  ret
+1:
+#else
+  mov B,[A]
+  cmp B,[A+8]
+  je 1f
+  mov C,[A+16]
+  cmp C,[A+24]
+  jne 1f
+  untag C
+  mov D,[C+OBJ_KIND]
+  mov E,D
+  shr E,48
+  cmp E,SHAPE_KIND
+  jne 1f
+  untag D
+  mov E,B
+  sub E,D
+  sub E,8
+  cmp E,[D]
+  jae 1f
+  mov D,[B]
+  mov E,Tag
+  cmp D,E
+  jae 1f
+  add B,8
+  mov [A],B
+  mov A,StrTag
+  or A,D
+  ret
+1:
+#endif
   entry
   mov R,A
 Lfor_next_key:
