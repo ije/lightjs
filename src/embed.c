@@ -110,6 +110,7 @@ ROUTINE(drain);
 ROUTINE(event);
 ROUTINE(module);
 ROUTINE(collect);
+ROUTINE(slack);
 ROUTINE(cancel);
 ROUTINE(install);
 #define ENGINE(s, name, a, b) js_engine(s, js_op_##name, a, b, 0)
@@ -919,7 +920,7 @@ int js_host_poll(ljs_script *s, const char **result, size_t mode) {
 double ljs_next_event(ljs_script *s) {
   if (!s || s != ROOT(s)) return INFINITY;
   if (WORD(s, JOBS_HEAD)) return 0;
-  double due = js_threads_due(s);
+  double due = fmin(js_threads_due(s), js_idle_due(s));
   if (WORD(s, TIMERS_TAIL)) due = fmin(due, *(double *)(WORD(WORD(s, TIMERS_HEAD), 16) + TIMER_DUE));
   return fmax(0, due - js_monotonic_now());
 }
@@ -1156,6 +1157,26 @@ void ljs_gc(ljs_script *s) {
   for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT))
     if (WORD(r, POOL_START)) transfer(s, &(struct command){.body = collect, .script = r, .quiet = 1});
   js_release_arenas(s);
+}
+
+static ENGINE_ABI long slack(ljs_script *s, void *data) {
+  (void)data;
+  ENGINE(s, slack, 0, 0);
+  return LJS_OK;
+}
+
+int ljs_slack(ljs_script *s) {
+  if (!ready(s)) return 0;
+  int marked = 0;
+  for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT)) {
+    size_t used = WORD(r, POOL_USED);
+    // Threads that mark a copy need no stop until they are done.
+    if (WORD(r, HEAP_COPY) ? __atomic_load_n(&WORD(r, GC_COPY_AT), __ATOMIC_RELAXED) != 1
+                           : used < GC_SLACK_LEAST || used < (WORD(r, POOL_LIVE) + WORD(r, POOL_CHARGED)) / 2) continue;
+    transfer(s, &(struct command){.body = slack, .script = r, .quiet = 1});
+    marked = 1;
+  }
+  return marked;
 }
 
 void ljs_charge(ljs_script *s, ptrdiff_t bytes) {

@@ -404,6 +404,10 @@ wasm_entry js_op_collect
   st(A,S,POOL_KEEP)
   jump Lcollect
 
+// Mark the pool of S as a full budget does.
+wasm_entry js_op_slack
+  jump Lpool_collect
+
 // A = first address of a released realm, D = its bytes. Drop its timers and
 // charge the memory, which only a collection frees.
 wasm_entry js_op_cancel

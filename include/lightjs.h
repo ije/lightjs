@@ -309,7 +309,9 @@ int ljs_drain(ljs_script *script, ljs_value *out);
 
 // Milliseconds until ljs_poll has work for a started main script: 0 for now and
 // INFINITY without timers, timeouts, jobs and events. Then it has work again only
-// after an entry, a collection or a wake.
+// after an entry, a collection or a wake. A script that left garbage or free pages
+// and then stays idle for a second is work too: ljs_poll collects and gives the
+// free memory back to the system.
 double ljs_next_event(ljs_script *script);
 // Call WAKE when another thread adds an event, by Atomics.notify, ljs_resolve or
 // ljs_reject. It runs on that thread under a lock, so it must not use this API.
@@ -326,6 +328,12 @@ ljs_script *ljs_new_realm(ljs_script *script, const char *prelude);
 // Collect garbage in all realms, while idle or while a host call waits. The
 // current arguments and *out stay valid.
 void ljs_gc(ljs_script *script);
+// Tell the engine that a stop of some milliseconds hurts nobody now: a frame was just
+// shown, or the loop is about to wait. It then collects in the realms that opened
+// enough memory since their last collection, so that fewer collections fall into a
+// task. Costs a few compares if none is due. Same states as ljs_gc. Returns 1 if
+// it collected.
+int ljs_slack(ljs_script *script);
 // Objects of this realm hold BYTES more of host memory. The next collection starts
 // sooner, as if the script had allocated them. Give the same bytes back as a negative
 // number once the host freed them, so that they no longer count as live.

@@ -2602,6 +2602,32 @@ static void charges(void) {
   ljs_free(s);
 }
 
+// A host says where a collection hurts nobody, and its loop gives the free pages back a second later.
+static void slack(void) {
+  ljs_script *s = start(
+    "var keep = [], refs = [], log = ''; const registry = new FinalizationRegistry(x => log = x);\n"
+    "for (let i = 0; i < 400000; i++) keep.push({i, o: {i}});\n"
+    "function churn() { let k; for (let i = 0; i < 100000; i++) k = {a: i, b: [i]}; registry.register({}, 'x'); refs = [new WeakRef({w: 7}), new WeakRef(keep[9])]; return k.a }\n"
+    "function test() { let bad = 0; for (let i = 0; i < 400000; i++) if (keep[i].o.i !== i) bad++; return [bad, !refs[0].deref(), refs[1].deref().i, log].join() }");
+  ljs_value out;
+  ljs_gc(s);
+  size_t live = ljs_heap_bytes(s), calls = 0, turns = 0;
+  CHECK(!ljs_slack(s) && !ljs_call(s, "churn", NULL, 0, NULL) && !ljs_slack(s));
+  while (ljs_heap_bytes(s) < live + live / 2 + 0x100000 && ++calls < 8) CHECK(!ljs_call(s, "churn", NULL, 0, NULL));
+  if (getenv("SLACK_TRACE")) printf("live %zu now %zu calls %zu\n", live, ljs_heap_bytes(s), calls);
+  // The check build marks during the calls and leaves nothing for the host.
+  if (ljs_heap_bytes(s) < live + live / 2) ljs_gc(s);
+  else CHECK(ljs_slack(s) && ljs_heap_bytes(s) < live + 0x800000 && !ljs_slack(s));
+  for (double due; isfinite(due = ljs_next_event(s)); turns++) {
+    CHECK(due <= 1000 && turns < 100);
+    if (due) usleep(due * 1000);
+    else CHECK(ljs_poll(s, NULL) >= 0);
+  }
+  if (getenv("SLACK_TRACE")) printf("turns %zu\n", turns);
+  CHECK(!ljs_call(s, "test", NULL, 0, &out) && is_text(out, "0,true,9,x"));
+  ljs_free(s);
+}
+
 // A cell must not get the rest of a longer one that a bin of another size borrowed.
 static void mixed_sizes(void) {
   ljs_value out;
@@ -2788,7 +2814,7 @@ int main(int argc, char **argv) {
     {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm}, {"tables", tables}, {"full code", full_code},
-    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},
+    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"slack", slack}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},
 #ifndef _WIN32
     {"signals", signals},
 #endif

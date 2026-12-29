@@ -416,7 +416,13 @@ static double idle_time(ljs_script *s, double now) {
   return used + empty < GC_IDLE_LEAST || used + empty < live / 8 ? INFINITY : *since + GC_IDLE_MS;
 }
 
-// Wait for a host completion, async notification or the next JS timer.
+// When the loop of a host has to call ljs_poll for that collection, or INFINITY.
+double js_idle_due(ljs_script *s) {
+  return idle_time(s, js_monotonic_now());
+}
+
+// Wait for a host completion, async notification or the next JS timer. A poll also collects
+// for a script that waits for nothing.
 ENGINE_ABI int js_thread_event(ljs_script *s, uint64_t *target, double deadline) {
   size_t *slot = (void *)((char *)s + RUN_MODE);
   size_t mode = *slot;
@@ -425,10 +431,11 @@ ENGINE_ABI int js_thread_event(ljs_script *s, uint64_t *target, double deadline)
   if (mode == RUN_YIELD && isfinite(deadline)) return EVENT_PENDING;
   struct threads *g = js_threads(s, 0);
   if (!g) {
-    if (!isfinite(deadline)) return 0;
+    if (!isfinite(deadline) && mode != RUN_POLL) return 0;
     for (double now; deadline > (now = js_monotonic_now()); ) {
       double idle = idle_time(s, now);
       if (idle <= now) return EVENT_IDLE;
+      if (!isfinite(deadline)) return 0;
       if (mode >= RUN_POLL) return EVENT_PENDING;
       suspend(NULL, fmin(deadline, idle));
     }
@@ -504,11 +511,11 @@ ENGINE_ABI int js_thread_event(ljs_script *s, uint64_t *target, double deadline)
       status = EVENT_TIMER;
       break;
     }
-    if (s != g->main || !g->requests.count) {
+    double idle = idle_time(s, now);
+    if ((idle > now || mode != RUN_POLL) && (s != g->main || !g->requests.count)) {
       if (!pending) break;
       if (!isfinite(until) && s == g->main && !g->workers) break;
     }
-    double idle = idle_time(s, now);
     if (idle <= now) {
       status = EVENT_IDLE;
       break;

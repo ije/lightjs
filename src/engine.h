@@ -54,6 +54,9 @@
 #define GC_IDLE_MS 1000
 #define GC_IDLE_BYTES 0x100000
 #define GC_IDLE_LEAST 0x200000
+// Where the host has time for a mark (ljs_slack), one is worth it once the script opened half of the
+// live bytes, and at least GC_SLACK_LEAST.
+#define GC_SLACK_LEAST 0x800000
 // Functions of eval code wait for their first call once the pool has this size.
 #if defined(__aarch64__) && defined(__ASSEMBLER__)
 #define SCRIPT_SIZE x24
