@@ -314,7 +314,7 @@ Lyoung_fix:
 1:
   ldr P,[A]
   cmp P,x17
-  b.EQ Lyoung_open
+  b.EQ 3f
   ldp B,K,[P]
   sub K,K,P
   and K,K,-256
@@ -326,3 +326,9 @@ Lyoung_fix:
   str B,[A]
   add K,K,P
   b Lyoung_cell
+3:
+  // Pinned cells keep this span. The next one makes the pool larger, so it counts.
+  ldr A,[S,POOL_USED]
+  add A,A,YOUNG_BYTES
+  str A,[S,POOL_USED]
+  b Lyoung_open
