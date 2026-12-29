@@ -19,7 +19,7 @@ Lpage_class:
 .p2align 2
 
 // In: B = size in bytes, D = KIND_*
-// Out: C = cell, clear unless it has no references
+// Out: C = cell, clear unless its kind is a leaf
 // Clobbers: B, D, x15 to x17 on ARM64
 // Preserves: A, E, F, G, H, T, P, K, J, S, R
 Lreserve:
@@ -346,11 +346,37 @@ Lallocate_text:
 // Allocate C bytes for a runtime record and return them in C. The macro allocate passes
 // the kind. Every other register is kept.
 // In: C = size in bytes, x17 or [S,POOL_KIND] = kind
-// Out: C = cell, clear unless it has no references
+// Out: C = cell, clear unless its kind is a leaf
 // Clobbers: x15 to x17 on ARM64
 // Preserves: A, B, D, E, F, G, H, T, P, K, J, S, R
 Lallocate_cell:
 #ifdef __aarch64__
+  ldr x15,[S,HEAP]
+  ldr x16,[S,POOL_AT]
+  cmp x15,x16
+  b.LO 1f
+  mov x16,SMALL_MIN
+  add C,C,7
+  and C,C,-8
+  cmp C,x16
+  csel C,C,x16,HS
+  cmp C,SMALL_MAX
+  b.HI 1f
+  // The slow path needs C and x17, so compute the bin again for the store.
+  lsr x16,x17,8
+  add x16,x16,C,lsl 2
+  add x16,x16,S
+  ldp x15,x16,[x16]
+  sub x16,x16,x15
+  cmp x16,C
+  b.LO 1f
+  lsr x16,x17,8
+  add x16,x16,C,lsl 2
+  add x17,x15,C
+  mov C,x15
+  str x17,[S,x16]
+  ret
+1:
   stp B,D,[sp,-32]!
   str x30,[sp,16]
   mov D,x17

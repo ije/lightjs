@@ -42,10 +42,9 @@ Lbinary:
   ldur F,[E,STR_COUNTS]
   tst F,0xfffffff0
   ne 5f
-  ldr q0,[E]
   mov T,B
-  mov B,40
-  reserve_cell 6f,KIND_LEAF,1
+  reserve_text 1
+  ldr q0,[E]
   mov T,F
   mov R,J
   add C,C,STR_HEAD
@@ -65,8 +64,6 @@ Lbinary:
   mov J,R
   mov A,F
   b Lreturn_string
-6:
-  mov B,T
 5:
 #endif
   imm(C,JOIN_NEW)

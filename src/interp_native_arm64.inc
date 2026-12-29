@@ -461,8 +461,7 @@ Linterp_from_chars:
   mov H,sp
   sub E,D,H
   orr E,E,x10,lsl 32
-  mov B,40
-  reserve_cell 2f,KIND_LEAF
+  reserve_text
   ldp q0,q1,[sp],32
   str E,[C],STR_HEAD
   stp q0,q1,[C]

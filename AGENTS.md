@@ -53,7 +53,7 @@ Find a definition directly with `rg -n '^Lcompile_script:' src`.
 | Debugger | `Lparse_site` adds a record before each statement of debug code and codegen emits `OP_Debug` for it. `interp_debug.inc` calls `debug.c`, which has the sources, frames, breakpoints and steps. `embed.c` suspends the script (`js_host_pause`). Debug code has no lazy functions. Its variables stay in registers, and all in scope are live at `OP_Debug`. The JIT compiles `OP_Debug` to a check of `DEBUG_ARMED`, which leaves to the interpreter while the debugger can stop (`js_host_arm`). |
 | Stacks of errors | `Lgen_place` writes a table of source places behind the bytecode. A new error saves pairs of a function and a pc (`Lerror_frame` in `stack`, `js_stack_capture` in `stack.c`). `js_stack_place` resolves them when something reads the stack. Machine code logs its places at compile time (`Ljit_place`, `Lfuse_position`). `js_vm_places` in `host.c` packs them, and `js_vm_locate` finds the functions of a return address. |
 | Messages of errors | `exception_text` has the texts. A site branches to `Lthrow_NAME`, or `Lreject_NAME` in the parser, and the return address of that stub selects the text. `exception_message` prints it without calling user code. `js_stack_subject` in `stack.c` finds the source expression. |
-| Profiles and heap snapshots | `inspect.c`. A thread stops the script thread and walks its frames with `js_walk`. A snapshot walks the tags of the pool after a collection. |
+| Profiles and heap snapshots | `inspect.c`. A thread stops the script thread and walks its frames with `js_walk`. A snapshot walks the cells of the pool after a collection. |
 | JIT | `jit` generates baseline code. `opt` builds SSA, optimizes and emits code. `host.c` publishes it in `js_vm_publish` and reclaims it in `vm_sweep`. |
 
 `engine.h` defines AST nodes (`AST_*`), opcodes (`OP_*`), caches (`IC_*`) and frames
@@ -140,9 +140,21 @@ region checks, exits and representation choices.
   (`TOK_SEAL`). `runtime_concat` makes ropes.
 - `scanner` reads the literals that `parser_lexer` hands over: separators, radix
   prefixes, doubles and BigInts. `number` parses runtime strings.
-- GC allocates in `gc_allocate`. Marking follows `gc_mark` (roots) →
-  `gc_drain` (references) → `gc_sweep` (reuse). `gc_trim` gives pages back
-  after a spike and while the event loop is idle.
+- The pool has 16 KB pages. A page has cells of one size, up to `SMALL_MAX` also of one kind (`KIND_*`
+  in `engine.h`). Longer cells up to `WIDE_MAX` keep a kind each, and larger ones get pages of their own.
+  `struct page` and `struct row` in `pages.h` have what is known about a page: two bitmaps say which
+  cells are in use and which ones the mark reached. The cells have no header.
+- Each site names the size and the kind of its cell (`allocate`, `reserve`, `reserve_cell`). The kind
+  selects the bin that has the free run in use. `Lreserve` goes on with the next run of the page and calls
+  `js_page_open` for another page. Cells of a leaf kind are not scanned, and new
+  ones hold old data. A cell
+  that can change its use is `KIND_UNKNOWN`.
+- `pages.c` handles whole pages: open, close, sweep and return them. What happens for each cell is in
+  assembly. Marking follows `gc_mark` (roots) → `gc_drain` (references) → `js_page_sweep`. `mark_cell` in
+  `gc_cells` finds the cell of an address, also from the inside. `gc_trim` gives pages back while the
+  event loop is idle.
+- `make CHECK=1` builds an engine that collects often and breaks dead cells, in `build/<arm64|x64>-check`.
+  Run `test262` and `fuzz` with `CHECK=1` after a change of the collector or of a cell.
 - On macOS arm64, `gc_copy_arm64` marks a copy-on-write copy of the pool in
   other threads while the script runs, if that costs little (`copy_pays` in
   `host.c`). Otherwise the script stops for the mark.

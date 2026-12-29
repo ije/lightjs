@@ -81,13 +81,23 @@ static size_t find_pages(ljs_script *s, size_t count) {
   return first;
 }
 
-// Take these pages. Their contents are clear afterwards.
-static char *take_pages(ljs_script *s, size_t first, size_t count) {
+// New cells without references can hold old data. In others it would keep garbage alive.
+static void clear(void *start, size_t bytes, int kind) {
+  int dirty = kind >> KIND_LEAF_BIT & 1;
+#ifdef LJS_CHECK_HEAP
+  memset(start, dirty ? 0xdb : 0, bytes);
+#else
+  if (!dirty) memset(start, 0, bytes);
+#endif
+}
+
+// Take these pages for cells of KIND.
+static char *take_pages(ljs_script *s, size_t first, size_t count, int kind) {
   struct row *rows = pool_rows(s);
   char *start = (char *)BASE(s) + (first << PAGE_BITS);
   for (size_t i = 0; i < count; i++) {
     struct page *p = page_at(rows, first + i);
-    if (p->dirty) memset(start + (i << PAGE_BITS), 0, PAGE_BYTES);
+    if (p->dirty) clear(start + (i << PAGE_BITS), PAGE_BYTES, kind);
     *p = (struct page){0};
     // The kinds of a mixed page can still be there.
     rows[first + i] = (struct row){0};
@@ -96,8 +106,8 @@ static char *take_pages(ljs_script *s, size_t first, size_t count) {
   return start;
 }
 
-// Link the free cells of page I and clear them.
-static void open_page(ljs_script *s, struct bin *b, size_t i, int clear) {
+// Link the free cells of page I and clear them if the page is OLD.
+static void open_page(ljs_script *s, struct bin *b, size_t i, int old) {
   struct row *rows = pool_rows(s);
   size_t words = page_at(rows, i)->words, cells = PAGE_WORDS / words, opened = 0;
   uint64_t *start = (uint64_t *)(BASE(s) + (i << PAGE_BITS)), *last = NULL;
@@ -117,7 +127,7 @@ static void open_page(ljs_script *s, struct bin *b, size_t i, int clear) {
       if (length && run + length == cell) length += n;
       else run = cell, length = n, opened++;
       uint64_t *p = start + run * words;
-      if (clear) memset(start + cell * words, 0, n * words * 8);
+      if (old) clear(start + cell * words, n * words * 8, page_at(rows, i)->kind);
       if (run == cell) {
         if (last) *last |= (uintptr_t)p;
         else b->next = (uintptr_t)p;
@@ -156,7 +166,7 @@ PAGE_CALL size_t js_page_open(ljs_script *s, size_t bytes, size_t kind) {
   size_t first = find_pages(s, count);
   if (first == POOL_PAGES) return 2;
   if (FULL(s)) return 0;
-  char *start = take_pages(s, first, count);
+  char *start = take_pages(s, first, count, b && words * 8 > SMALL_MAX ? 0 : kind);
   if (count == 1) POOL_WORD(s, POOL_HOLE) = first + 1;
   struct page *p = page_at(rows, first);
   if (b) {
@@ -197,7 +207,7 @@ PAGE_CALL size_t js_page_resize(ljs_script *s, uintptr_t cell, size_t bytes) {
     if (to > POOL_PAGES - (GC_RECLAIM >> PAGE_BITS) || FULL(s)) return 0;
     for (size_t k = from; k < to && k < used; k++)
       if (*(uint64_t *)page_at(rows, k)) return 0;
-    take_pages(s, from, to - from);
+    take_pages(s, from, to - from, p->kind);
     for (size_t k = from; k < to; k++) *page_at(rows, k) = (struct page){.state = STATE_TAIL, .link = i};
   }
   for (size_t k = to; k < from; k++) *page_at(rows, k) = (struct page){.dirty = 1};

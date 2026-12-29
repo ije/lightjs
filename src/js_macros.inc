@@ -545,6 +545,22 @@
 #endif
 .endm
 
+#ifdef __aarch64__
+// Allocate a text of 40 bytes without a frame. A shorter one would leave this bin empty.
+// Out: C = cell
+// Clobbers: B, D, x15 to x17
+.macro reserve_text closed=0
+  mov B,40
+  reserve_cell 991f,KIND_LEAF,\closed
+  b 992f
+991:
+  stp x30,xzr,[sp,-16]!
+  reserve KIND_LEAF
+  ldr x30,[sp],16
+992:
+.endm
+#endif
+
 // Allocate B bytes for a cell of KIND, see Lreserve.
 .macro reserve kind
 #ifdef __aarch64__
