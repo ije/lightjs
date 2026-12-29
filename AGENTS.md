@@ -146,12 +146,12 @@ region checks, exits and representation choices.
   cells are in use and which ones the mark reached. The cells have no header.
 - Each site names the size and the kind of its cell (`allocate`, `reserve`, `reserve_cell`). The kind
   selects the bin that has the free run in use. `Lreserve` goes on with the next run of the page and calls
-  `js_page_open` for another page. Cells of a leaf kind are not scanned, and new
-  ones hold old data. A cell
+  `js_page_open` for another page. Cells of a leaf kind are not scanned, and new ones hold old data. A cell
   that can change its use is `KIND_UNKNOWN`.
 - `pages.c` handles whole pages: open, close, sweep and return them. What happens for each cell is in
   assembly. Marking follows `gc_mark` (roots) → `gc_drain` (references) → `js_page_sweep`. `mark_cell` in
-  `gc_cells` finds the cell of an address, also from the inside. `gc_trim` gives pages back while the
+  `gc_cells` finds the cell of an address, also from the inside. Weak containers get a record (`POOL_WAIT`) only for
+  what can still die, and `Lpool_marked` visits just those. `gc_trim` gives pages back while the
   event loop is idle.
 - `make CHECK=1` builds an engine that collects often and breaks dead cells, in `build/<arm64|x64>-check`.
   Run `test262` and `fuzz` with `CHECK=1` after a change of the collector or of a cell.
