@@ -149,7 +149,41 @@ Linterp_set_record:
   b.NE 5f
   and x4,x16,-8
   sub x4,x4,PROP_VALUE
-  tbnz x16,0,4b
+  tbz x16,0,5f
+  // The site keeps a setter of the direct prototype for Linterp_cached_setter.
+  eor x10,x2,OBJECT_TAG
+  ldr x9,[x10]
+  ldp x12,x13,[x10,8]
+  lsr x11,x12,48
+  sub x11,x11,SHAPE_KIND
+  cmp x11,OUTLINE_KIND-SHAPE_KIND
+  ccmp x9,0,0,LS
+  b.NE 4b
+  eor x10,x13,OBJECT_TAG
+  sub x9,x10,S
+  cmp x9,x24
+  b.HS 4b
+  ldr x9,[x10,8]
+  cbnz x9,4b
+  stp x0,x1,[sp,-64]!
+  stp x2,x4,[sp,16]
+  stp x12,x13,[sp,32]
+  str x30,[sp,48]
+  mov x2,x10
+  untag_key x1
+  bl Lscan_prototype
+  mov x9,x3
+  ldr x30,[sp,48]
+  ldp x12,x13,[sp,32]
+  ldp x2,x4,[sp,16]
+  ldp x0,x1,[sp],64
+  cmp x9,x4
+  b.NE 4b
+  ldr w14,[S,MEMBER_EPOCH]
+  str w14,[PC,4]
+  stp x12,x13,[PC,8]
+  str x4,[PC,24]
+  b 4b
 5:
   eor x10,x2,OBJECT_TAG
   ldr x12,[x10,8]
