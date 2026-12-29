@@ -110,6 +110,8 @@ region checks, exits and representation choices.
   object has it (`PLACE_*`). Such a row holds the first two words of each object up to the holder. What these
   don't notice, like a deleted property, moves `PROPERTY_EPOCH`, but only if a row can depend on the object
   (`Lplace_changed`). After a mark, `Lplace_forget` drops the rows with dead cells and keeps the others.
+  A row for a method gives its holder a descriptor list, as the optimizer inlines only methods with a descriptor.
+  `Lkeyed_get` reads the field rows for `o[k]`.
 - The weak tables below `MEMBER_TABLE` start with few rows. A lookup that replaces a row of the same
   epoch counts it (`cache_conflict`, `cache_replace`), and enough of them double the mask in the realm.
   `ljs_gc` empties the tables (`collect` in `embed.c`).
