@@ -167,7 +167,7 @@ ENTRY void js_debug_source(ljs_script *s) {
     return;
   }
   int main = !WORD(s, HEAP_START) && (uintptr_t)text - (uintptr_t)s >= SCRIPT_BYTES;
-  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0, NULL};
+  list[d->source_count++] = (struct source){{copy, whole, strlen(text), s}, main ? 0 : (uintptr_t)text, NULL, 0, NULL, NULL};
   if (debug) __atomic_or_fetch(&d->active, FRESH, __ATOMIC_RELAXED);
 }
 
@@ -176,11 +176,12 @@ struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text) {
   for (size_t i = d->source_count; i--; ) {
     struct source *source = d->sources + i;
     if (source->info.realm != s) continue;  // S can be a freed realm of a profile
-    if (text - (source->base ? source->base : WORD(s, SOURCE_COPY)) <= source->info.length) return source;
+    if (text - source_base(source) <= source->info.length) return source;
   }
   return NULL;
 }
 
+// The place that the debugger API gives: lines end with LF and columns count bytes.
 void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column) {
   const char *start = text, *end = text + offset;
   *line = 1;

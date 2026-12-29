@@ -172,13 +172,25 @@ static int constructs(const struct pair *caller) {
   return op == OP_New || op == OP_SpreadNew || calls_super(caller);
 }
 
+// Count UTF-16 units.
+static uint32_t count_units(const char *p, const char *end) {
+  uint32_t units = 0;
+  for (; p < end; p++) units += (*p & 0xc0) != 0x80 ? 1 + ((*p & 0xf8) == 0xf0) : 0;
+  return units;
+}
+
 static void index_lines(struct source *source, const char *text) {
   uint32_t count = 1, i = 0;
+  size_t blocks = source->info.length / SOURCE_BLOCK + 1;
   const char *end = text + source->info.length;
   for (const char *p = text; p < end; p++) count += *p == '\n' || (*p == '\r' && p[1] != '\n');
-  source->lines = malloc(count * sizeof *source->lines);
+  source->lines = malloc((count + blocks) * sizeof *source->lines);
   if (!source->lines) return;
   source->line_count = count;
+  source->units = source->lines + count;
+  source->units[0] = 0;
+  for (size_t b = 1; b < blocks; b++)
+    source->units[b] = source->units[b - 1] + count_units(text + (b - 1) * SOURCE_BLOCK, text + b * SOURCE_BLOCK);
   source->lines[i++] = 0;
   for (const char *p = text; p < end; p++)
     if (*p == '\n' || (*p == '\r' && p[1] != '\n')) source->lines[i++] = p + 1 - text;
@@ -191,33 +203,39 @@ static void index_lines(struct source *source, const char *text) {
   }
 }
 
-// Count UTF-16 units from 1.
-static uint32_t columns(const char *p, const char *end) {
-  uint32_t column = 1;
-  for (; p < end; p++) column += (*p & 0xc0) != 0x80 ? 1 + ((*p & 0xf8) == 0xf0) : 0;
-  return column;
+static uint32_t units_before(const struct source *source, const char *base, size_t offset) {
+  size_t block = offset / SOURCE_BLOCK;
+  return source->units[block] + count_units(base + block * SOURCE_BLOCK, base + offset);
 }
 
-static void find(ljs_script *s, const char *text, struct place *place) {
-  struct debug *d = debug_of(s);
-  struct source *source = d ? js_source_find(d, s, (uintptr_t)text) : NULL;
-  if (!source) return;
-  const char *base = (const char *)(source->base ? source->base : WORD(s, SOURCE_COPY));
-  size_t offset = text - base;
+// The line of an offset in a source of a live realm, and its column in UTF-16 units. Both start
+// at 1. A line ends with LF, CR or both. Errors and profiles count this way.
+int js_source_place(struct source *source, size_t offset, uint32_t *line, uint32_t *column) {
+  const char *base = (const char *)source_base(source);
   if (!source->lines) index_lines(source, base);
-  // Strings of a script can have lines like a sourceURL comment, so the name of the host comes first.
-  if (*source->info.name) place->file = source->info.name;
-  else if (source->url && *source->url) place->file = source->url;
-  else if (source->base) place->flags |= EVAL;
-  if (!source->lines) return;
+  if (!source->lines) return 0;
   uint32_t low = 0, high = source->line_count;
   while (high - low > 1) {
     uint32_t middle = (low + high) / 2;
     if (source->lines[middle] <= offset) low = middle;
     else high = middle;
   }
-  place->line = low + 1;
-  place->column = columns(base + source->lines[low], text);
+  *line = low + 1;
+  *column = units_before(source, base, offset) - units_before(source, base, source->lines[low]) + 1;
+  return 1;
+}
+
+static void find(ljs_script *s, const char *text, struct place *place) {
+  struct debug *d = debug_of(s);
+  struct source *source = d ? js_source_find(d, s, (uintptr_t)text) : NULL;
+  if (!source) return;
+  uint32_t line, column;
+  int found = js_source_place(source, (uintptr_t)text - source_base(source), &line, &column);
+  // Strings of a script can have lines like a sourceURL comment, so the name of the host comes first.
+  if (*source->info.name) place->file = source->info.name;
+  else if (source->url && *source->url) place->file = source->url;
+  else if (source->base) place->flags |= EVAL;
+  if (found) place->line = line, place->column = column;
 }
 
 // The realm that owns a descriptor
@@ -264,7 +282,7 @@ ENTRY long js_stack_syntax(ljs_script *s, struct place *place) {
     place->line = 1;
     for (const char *p = text; p < at; p++)
       if (*p == '\n' || (*p == '\r' && p[1] != '\n')) place->line++, text = p + 1;
-    place->column = columns(text, at);
+    place->column = count_units(text, at) + 1;
   }
   place->column |= place->line << 32;
   return place->line != 0;
@@ -496,7 +514,7 @@ ENTRY size_t js_stack_subject(ljs_script *s, uintptr_t sp, char *out, size_t siz
   const char *text = (start >= StrTag ? POINTER(start) : (char *)WORD(realm, SOURCE_COPY) + start), *p = text + offset, *last = NULL;
   struct source *source = d ? js_source_find(d, realm, (uintptr_t)p) : NULL;
   if (!source) return 0;
-  text = (const char *)(source->base ? source->base : WORD(realm, SOURCE_COPY));
+  text = (const char *)source_base(source);
   struct printer printer = {out, out + size};
   const char *word = p;
   while (is_word(*word)) word++;

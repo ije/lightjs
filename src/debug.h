@@ -25,8 +25,11 @@ struct source {
   uintptr_t base;
   uint32_t *lines;  // offsets where lines start, from the first error
   uint32_t line_count;
+  uint32_t *units;  // UTF-16 units before each block of SOURCE_BLOCK bytes, behind the lines
   char *url;  // of a sourceURL comment, found with the lines
 };
+
+#define SOURCE_BLOCK 4096
 
 struct names;
 
@@ -67,6 +70,11 @@ struct pair {
   uintptr_t function, pc;
 };
 
+// Where the realm has the text of a source
+static inline uintptr_t source_base(const struct source *source) {
+  return source->base ? source->base : WORD(source->info.realm, SOURCE_COPY);
+}
+
 static inline struct debug *debug_of(ljs_script *s) {
   return (struct debug *)WORD(ROOT(s), DEBUG_ROOT);
 }
@@ -83,6 +91,7 @@ int js_walk_valid(struct walk *w);
 void js_walk_next(struct walk *w);
 struct source *js_source_find(struct debug *d, ljs_script *s, uintptr_t text);
 size_t js_frame_pairs(const struct walk *w, struct pair *out, size_t limit, int *machine);
+int js_source_place(struct source *source, size_t offset, uint32_t *line, uint32_t *column);
 void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column);
 void js_profile_free(ljs_script *s);
 

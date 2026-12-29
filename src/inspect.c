@@ -427,10 +427,7 @@ char *ljs_profile_stop(ljs_script *s, size_t *length) {
     struct source *source = f ? js_source_find(debug_of(s), f->realm, f->text) : NULL;
     const char *url = source ? source->info.name : "";
     uint32_t line = 0, column = 0;
-    if (source) {
-      const char *base = (const char *)(source->base ? source->base : WORD(f->realm, SOURCE_COPY));
-      js_line(base, (const char *)f->text - base, &line, &column);
-    }
+    if (source) js_source_place(source, f->text - source_base(source), &line, &column);
     put(&o, ",\"scriptId\":\"");
     put_number(&o, source ? source - debug_of(s)->sources + 1 : 0, '"');
     put(&o, ",\"url\":");

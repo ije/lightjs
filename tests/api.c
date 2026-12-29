@@ -986,6 +986,8 @@ static void stacks(void) {
 
   // The text, its limit and the errors of the engine
   CHECK(!eval(s, "function f() { return new RangeError('m') }\nf().stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at test:2:1"));
+  // A lone CR ends a line, and columns count UTF-16 units.
+  CHECK(!eval(s, "0\r/* \xc3\xa9\xf0\x9f\x98\x80 */ f().stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at test:2:11"));
   CHECK(!eval(s, "Error.stackTraceLimit = 1; f().stack.split('\\n').length", &out) && is_number(out, 2));
   CHECK(!eval(s, "Error.stackTraceLimit = 0; const none = f().stack; Error.stackTraceLimit = 10; none", &out) && is_text(out, "RangeError: m"));
   CHECK(!eval(s, "eval('f()').stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at eval (<anonymous>:1:1)\n    at test:1:1"));
@@ -2481,7 +2483,7 @@ static void mixed_sizes(void) {
 static void profiler(void) {
   static const char code[] =
     "function slow() { const end = Date.now() + 60; let n = 0; while (Date.now() < end) n++; return n }\n"
-    "  function outer() { slow(); slow(); return 1 }\n";
+    "\r/* \xc3\xa9\xf0\x9f\x98\x80 */ function outer() { slow(); slow(); return 1 }\n";
   size_t length;
   ljs_value out;
   ljs_script *s = start("");
@@ -2508,7 +2510,7 @@ static void profiler(void) {
   char *text = ljs_profile_stop(s, &length);
   CHECK(!ljs_profile_stop(s, NULL));
   ljs_script *r = reading("profile", text, length);
-  CHECK(!eval(r, "hits['slow a \"b\".js:0:0'] > 10 && hits['(idle) :-1:-1'] > 2 && 'outer a \"b\".js:1:2' in hits && "
+  CHECK(!eval(r, "hits['slow a \"b\".js:0:0'] > 10 && hits['(idle) :-1:-1'] > 2 && 'outer a \"b\".js:2:10' in hits && "
     "nodes.find(n => n.callFrame.functionName === 'outer').children.length === 1", &out) && out.type == LJS_BOOLEAN && out.number);
   ljs_free(r);
   // A realm can go away during a profile.
