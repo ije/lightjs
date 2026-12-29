@@ -13,23 +13,23 @@
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
 #define POOL_SMALL_MAX 256 // longer cells have their own runs
-// Mark after opening four times the live size since the last mark, but at
-// most half the live size plus GC_GROWTH and at least GC_MAX_BUDGET. If this
-// gives GC_MAX_BUDGET, a quick mark can lower it to what the script allocates
-// in 1 << GC_MUTATOR_SHIFT times the time of that mark, or to GC_MIN_BUDGET.
+// Mark again after the script opened what it allocates in GC_SHARE times the time
+// of the last mark. This is at least a quarter of the live size plus GC_MIN_BUDGET
+// and at most half of it plus GC_GROWTH, but never more than four times the live
+// size. The least and the most are not below GC_MIN_BUDGET and GC_MAX_BUDGET.
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool. The sweep takes it back once it is free.
-#define GC_MUTATOR_SHIFT 6
+#define GC_SHARE 48
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
 #define GC_PROBE_BYTES 0x800000
 #define GC_PROBE_CELLS 0x4000
-#define GC_PARALLEL 0x4000000 // share the mark of a pool from this size
+#define GC_PARALLEL 0x4000000 // share the mark of a pool from this size, or a quarter of it live
 #define GC_RECLAIM 0x800000
 // macOS on ARM64: mark a copy of the pool in other threads from this live size (gc_copy_arm64.inc).
 #define GC_COPY 0x10000000

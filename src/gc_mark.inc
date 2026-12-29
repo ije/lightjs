@@ -1076,9 +1076,9 @@ Lpool_mark:
   invoke(Lwasm_roots)
 #if POOL_WORKERS
   // Share the first full pool too. Later marks use the previous live size.
-  ldr A,[S,POOL_BUDGET]
+  ldr A,[S,POOL_LIVE]
   mov B,GC_PARALLEL
-  cmp A,B
+  cmp A,B,lsr 2
   b.HI 7f
   ldr A,[S,POOL_STATE]
   cbnz A,1f
@@ -1395,64 +1395,20 @@ Lview_buffers:
   take(E,F)
   take(C,D)
 6:
-  // C and E stay in use. J is the most that the budget can be. Later A is
-  // what the time of this mark asks for.
+  // C and E stay in use.
   mov P,J
   st(J,S,POOL_LIVE)
-  mov A,J
-  shrq(A,1)
-  imm(B,GC_GROWTH)
-  plus(A,B)
-  shlq(J,2)
-  cmp J,A
-  ls 3f
-  mov J,A
-3:
-  keep(C,D)
+  keep(C,E)
   mark_ticks A
-  take(C,D)
-  ld(B,S,GC_CLOCK)
+  ld(C,S,GC_CLOCK)
   st(A,S,GC_CLOCK)
-  minus(A,B)
-  // A large heap would save little for its longer marks.
-  imm(B,GC_MAX_BUDGET)
-  cmp J,B
-  hi 4f
-  mov J,B
-  ld(B,S,GC_TICKS)
-  ld(D,S,GC_OPENED)
-#ifdef __aarch64__
-  ucvtf d0,A
-  ucvtf d1,D
-  ucvtf d2,B
-  fmul d0,d0,d1
-  fdiv d0,d0,d2
-  // This saturates.
-  fcvtzu A,d0
-  mov B,1<<40
-  cmp A,B
-  csel A,A,B,LO
-#else
-  cvtsi2sd xmm0,A
-  cvtsi2sd xmm1,D
-  cvtsi2sd xmm2,B
-  mulsd xmm0,xmm1
-  divsd xmm0,xmm2
-  mov B,1<<40
-  cvtsi2sd xmm1,B
-  minsd xmm0,xmm1
-  cvttsd2si A,xmm0
-#endif
-  shlq(A,GC_MUTATOR_SHIFT)
-  imm(B,GC_MIN_BUDGET)
-  cmp A,B
-  hs 3f
-  mov A,B
-3:
-  cmp J,A
-  ls 4f
+  minus(A,C)
+  mov C,A
+  mov B,J
+  mov A,S
+  system(js_gc_budget)
   mov J,A
-4:
+  take(C,E)
   st(J,S,POOL_BUDGET)
 #if POOL_COPY
   keep(C,E)
