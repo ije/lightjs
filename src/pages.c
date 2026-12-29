@@ -389,20 +389,6 @@ PAGE_CALL size_t js_page_sweep(ljs_script *s) {
   return live;
 }
 
-// Clear the marks of a mark that ends early. Out: bytes that it reached
-PAGE_CALL size_t js_page_unmark(ljs_script *s) {
-  struct row *rows = pool_rows(s);
-  size_t live = 0;
-  for (size_t i = 0, count = page_count(s); i < count; i++) {
-    struct page *p = page_at(rows, i);
-    for (size_t w = 0, cells = p->state & STATE_LARGE ? 1 : p->words ? PAGE_WORDS / p->words : 0; w * 64 < cells; w++) {
-      live += __builtin_popcountll(rows[i].words[w].mark) * cell_words(p) * 8;
-      rows[i].words[w].mark = 0;
-    }
-  }
-  return live;
-}
-
 // Forget the pool of an earlier run.
 PAGE_CALL void js_page_reset(ljs_script *s) {
   memset(bins(s), 0, BIN_COUNT * sizeof(struct bin));

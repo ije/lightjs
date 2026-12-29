@@ -273,19 +273,6 @@ Lpool_refill:
   take(A,E)
   leave
 3:
-  // Mark a new pool early only if that is cheap.
-  ld(A,S,POOL_STATE)
-  jnz(A,31f)
-  ld(A,S,POOL_BUDGET)
-  imm(B,GC_MIN_BUDGET)
-  cmp A,B
-  ne 31f
-  invoke(Lpool_probe)
-  jnz(A,31f)
-  imm(A,GC_FIRST_BUDGET)
-  st(A,S,POOL_BUDGET)
-  jump Lpool_refill
-31:
   invoke(Lpool_collect)
   jump Lpool_refill
 4:

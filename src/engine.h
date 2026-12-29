@@ -17,18 +17,13 @@
 // 1/2^GC_LIVE_SHIFT. This is at most four times the live size, but at least GC_MIN_BUDGET.
 // The scattered survivors keep about as much free space in their pages, so this also decides
 // the size of the pool.
-// The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
-// reaches everything. Mark a full pool for each request that does
-// not fit. Fail if the mark gives no room for it, or if two marks in a row
+// Mark a full pool for each request that does not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool.
 #define GC_LIVE_SHIFT 1
-#define GC_MIN_BUDGET 0x1800000
-#define GC_FIRST_BUDGET 0x2000000
+#define GC_MIN_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
-#define GC_PROBE_BYTES 0x800000
-#define GC_PROBE_CELLS 0x4000
 #ifdef LJS_CHECK_HEAP
 #define GC_PARALLEL 0x100000
 #else

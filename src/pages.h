@@ -125,7 +125,6 @@ ENGINE_ABI size_t js_page_open(ljs_script *s, size_t bytes, size_t kind);
 ENGINE_ABI size_t js_page_resize(ljs_script *s, uintptr_t cell, size_t bytes);
 ENGINE_ABI void js_page_close(ljs_script *s);
 ENGINE_ABI size_t js_page_sweep(ljs_script *s);
-ENGINE_ABI size_t js_page_unmark(ljs_script *s);
 ENGINE_ABI void js_page_reset(ljs_script *s);
 ENGINE_ABI void js_page_trim(ljs_script *s, size_t keep);
 #endif
