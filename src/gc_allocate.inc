@@ -5,13 +5,13 @@
 .p2align 1
 wasm_entry js_page_words
 Lpage_words:
-.irp words,22,24,28,32,36,40,48,56,64,73,85,93,102,113,128,146,170,204,256,341,512
+.irp words,22,24,28,32,36,40,48,56,64,73,85,97,113,128,157,186,227,256,341,409,512,682,1024
   .short \words
 .endr
 Lpage_class:
 .set Lpage_word,0
 .set Lpage_next,0
-.irp words,22,24,28,32,36,40,48,56,64,73,85,93,102,113,128,146,170,204,256,341,512
+.irp words,22,24,28,32,36,40,48,56,64,73,85,97,113,128,157,186,227,256,341,409,512,682,1024
   .fill \words+1-Lpage_word,1,Lpage_next
   .set Lpage_word,\words+1
   .set Lpage_next,Lpage_next+1
@@ -274,6 +274,7 @@ Lpool_refill:
   take(A,E)
   leave
 3:
+#if GC_FIRST_BUDGET > GC_MIN_BUDGET
   // Mark a new pool early only if that is cheap.
   ld(A,S,POOL_STATE)
   jnz(A,31f)
@@ -287,6 +288,7 @@ Lpool_refill:
   st(A,S,POOL_BUDGET)
   jump Lpool_refill
 31:
+#endif
   invoke(Lpool_collect)
   jump Lpool_refill
 4:

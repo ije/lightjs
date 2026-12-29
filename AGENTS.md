@@ -140,7 +140,7 @@ region checks, exits and representation choices.
   (`TOK_SEAL`). `runtime_concat` makes ropes.
 - `scanner` reads the literals that `parser_lexer` hands over: separators, radix
   prefixes, doubles and BigInts. `number` parses runtime strings.
-- The pool has pages of PAGE_BYTES (8 KB). A page has cells of one size, up to `SMALL_MAX` also of one kind (`KIND_*`
+- The pool has 16 KB pages. A page has cells of one size, up to `SMALL_MAX` also of one kind (`KIND_*`
   in `engine.h`). Longer cells up to `WIDE_MAX` keep a kind each, and larger ones get pages of their own.
   `struct page` and `struct row` in `pages.h` have what is known about a page: two bitmaps say which
   cells are in use and which ones the mark reached. The cells have no header.

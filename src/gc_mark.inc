@@ -948,13 +948,11 @@ Lview_buffers:
   str P,[x9,FULL_LIVE-CACHE_PAGE]
 #endif
   mark_ticks A
-  ld(C,S,GC_CLOCK)
   st(A,S,GC_CLOCK)
-  minus(A,C)
-  mov C,A
-  mov B,P
-  mov A,S
-  system(js_gc_budget)
+  mov A,P
+  shrq(A,GC_LIVE_SHIFT)
+  imm(B,GC_MIN_BUDGET)
+  plus(A,B)
   st(A,S,POOL_BUDGET)
 #if POOL_COPY
   mov A,S

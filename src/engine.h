@@ -7,23 +7,22 @@
 #define POOL_SPACE 0x67000000
 #define POOL_BYTES 0x49000000
 // The pool has pages of cells with one size and one kind each. See pages.c.
-#define PAGE_BITS 13
-#define PAGE_BYTES 0x2000
-#define PAGE_WORDS 1024
+#define PAGE_BITS 14
+#define PAGE_BYTES 0x4000
+#define PAGE_WORDS 2048
 #define POOL_PAGES (POOL_BYTES >> PAGE_BITS)
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
-// Mark again after the script opened what it allocates in GC_SHARE times the time
-// of the last mark. This is at least a quarter of the live size plus GC_MIN_BUDGET
-// and at most half of it plus GC_GROWTH, but never more than four times the live
-// size. The least and the most are not below GC_MIN_BUDGET and GC_MAX_BUDGET.
+// Mark again after the script opened cells of GC_MIN_BUDGET bytes and of a part of the live
+// ones: 1/2^GC_LIVE_SHIFT. The scattered survivors keep about as much free space in their
+// pages, so this also decides the size of the pool.
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool.
-#define GC_SHARE 48
-#define GC_MIN_BUDGET 0x1800000
+#define GC_LIVE_SHIFT 2
+#define GC_MIN_BUDGET 0x2000000
 #define GC_FIRST_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
@@ -49,10 +48,12 @@
 #define COPY_ROOTS 40   // from, to and step of each range, then their number
 #define COPY_CODE 56    // word and slot of machine code that keeps the word, then their number
 #define COPY_WEAK 72    // weak containers whose entries were traced
-// Collect while the event loop waits, after a second with less allocation
-// than GC_IDLE_BYTES.
+// Collect while the event loop waits, after a second with less allocation than GC_IDLE_BYTES.
+// The cells opened since the last mark and the free pages that still have memory must be
+// GC_IDLE_LEAST bytes and an eighth of the live ones.
 #define GC_IDLE_MS 1000
 #define GC_IDLE_BYTES 0x100000
+#define GC_IDLE_LEAST 0x200000
 // Functions of eval code wait for their first call once the pool has this size.
 #if defined(__aarch64__) && defined(__ASSEMBLER__)
 #define SCRIPT_SIZE x24
@@ -333,10 +334,10 @@
 // of page 0. A row has a pair of words for each 64 cells: a bit for each cell that is in
 // use, and one for each that the mark reached. A row of POOL_WAITS has the cells for which
 // weak map entries wait. Then come the mark stacks.
-#define POOL_ROWS 0x250000  // at least 16 * POOL_PAGES
-#define ROW_SHIFT 6
+#define POOL_ROWS 0x130000  // at least 16 * POOL_PAGES
+#define ROW_SHIFT 7
 #define POOL_WAITS (POOL_ROWS + (POOL_PAGES << ROW_SHIFT))
-#define WAIT_SHIFT 5
+#define WAIT_SHIFT 6
 #define POOL_STACK (POOL_WAITS + (POOL_PAGES << WAIT_SHIFT))
 // A word for each cell, or a record for each weak entry of 56 bytes (POOL_WAIT).
 #define STACK_BYTES (POOL_PAGES * (PAGE_BYTES / 56 * 16))
@@ -350,7 +351,7 @@
 #define STATE_LARGE 2    // one cell in one or more pages
 #define STATE_TAIL 4     // continues a large cell
 #define STATE_WAITING 8  // the row of POOL_WAITS is in use
-#define ROW_KINDS 16  // behind the words of 64 cells
+#define ROW_KINDS 32
 #if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
 #error Mark queue overlaps member caches
 #endif
@@ -408,7 +409,9 @@
 #define POOL_IDLE -1
 #define IDLE_SINCE 0x2d38
 #define IDLE_USED 0x2d40
-// Bytes opened since the last mark, the
+// Bytes of the free pages that still have memory.
+#define POOL_EMPTY 0x2d48
+// Bytes of the cells opened since the last mark, the
 // threshold for the next mark and what a full pool did last: one of the
 // values below or, after a RangeError, the stack pointer of the request.
 #define POOL_USED 0x2d58
@@ -683,12 +686,12 @@
 #define BIN_END     8
 #define BIN_NEXT    16
 #define BIN_PAGES   24  // 32 bits: page + 1, linked by PAGE_LINK
-#define BIN_BATCH   28  // 32 bits: pages to open next time
+#define BIN_OPEN    28  // 32 bits: page + 1 of the runs
 #define SMALL_MIN   32
 #define SMALL_MAX   160
 #define SMALL_SIZES ((SMALL_MAX - SMALL_MIN) / 8 + 1)
-#define WIDE_CLASSES 21
-#define WIDE_MAX    0x1000  // longer cells have pages of their own
+#define WIDE_CLASSES 23
+#define WIDE_MAX    0x2000  // longer cells have pages of their own
 #define KINDS       11
 #define BIN_COUNT   (KINDS * SMALL_SIZES + WIDE_CLASSES)
 // Kinds of cells. Bits 8 and up of a kind plus four times the size in bytes give the bin of

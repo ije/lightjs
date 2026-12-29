@@ -1416,17 +1416,6 @@ REALM_CALL void js_cache_site(ljs_script *s, uintptr_t at) {
 }
 #endif
 
-// See GC_SHARE. PAUSE is the time of the mark that found LIVE bytes.
-REALM_CALL size_t js_gc_budget(ljs_script *s, size_t live, uint64_t pause) {
-  size_t low = live / 4 + GC_MIN_BUDGET, high = live / 2 + GC_GROWTH;
-  if (low > live * 4) low = live * 4;
-  if (high > live * 4) high = live * 4;
-  if (low < GC_MIN_BUDGET) low = GC_MIN_BUDGET;
-  if (high < GC_MAX_BUDGET) high = GC_MAX_BUDGET;
-  double work = (double)REALM_WORD(s, GC_OPENED) * pause / (REALM_WORD(s, GC_TICKS) + 1) * GC_SHARE;
-  return work < low ? low : work < high ? (size_t)work : high;
-}
-
 #if POOL_COPY
 // A copy-on-write copy of all realms of a group, which other threads mark for one
 // of them. The assembly in gc_copy_arm64.inc uses the first fields.
@@ -1609,10 +1598,8 @@ REALM_CALL int js_copy_ready(ljs_script *s) {
 REALM_CALL void js_copy_plan(ljs_script *s) {
   size_t at = 0;
   if (copy_pays(s, REALM_WORD(s, GC_TICKS))) {
-    size_t live = REALM_WORD(s, POOL_LIVE), budget = REALM_WORD(s, POOL_BUDGET), opened = REALM_WORD(s, GC_COPY_OPENED);
-    size_t rest = REALM_WORD(s, POOL_FRESH) - REALM_WORD(s, POOL_START) - live, most = POOL_BYTES - 8 * GC_RECLAIM - live;
-    at = rest > budget ? rest : budget;
-    if (at > most) at = most;
+    size_t budget = REALM_WORD(s, POOL_BUDGET), opened = REALM_WORD(s, GC_COPY_OPENED), most = POOL_BYTES - 8 * GC_RECLAIM - REALM_WORD(s, POOL_LIVE);
+    at = budget < most ? budget : most;
     opened += opened / 4 + 2 * GC_RECLAIM;
     at = at > opened + budget / 2 ? at - opened : budget / 2;
   }
