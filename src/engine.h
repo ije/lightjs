@@ -699,6 +699,7 @@
 #define CELL_KIND(n) ((BINS + (n) * SMALL_SIZES * BIN_BYTES - SMALL_MIN * 4) << 8 | (n))
 #define KIND_LEAF_BIT 7
 #define KIND_WEAK_BIT 6
+#define KIND_BIN 5          // in requests of machine code, see Lopt_stub_alloc
 #define KIND_UNKNOWN CELL_KIND(0)   // can change its use
 #define KIND_OBJECT  CELL_KIND(1)   // also arrays, with elements behind the header
 #define KIND_STORAGE CELL_KIND(2)   // elements, value vectors and property records

@@ -223,7 +223,7 @@ Linterp_jit_new:
 // Reserve a small inline buffer for the first appends to new Array().
 Linterp_empty_array:
   mov B,64
-  reserve_cell 2f,KIND_OBJECT
+  reserve_cell 2f,KIND_OBJECT,0,64
 1:
   mov D,4
   add E,C,32

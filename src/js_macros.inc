@@ -511,7 +511,7 @@
 // Out: C = cell
 // Clobbers: D, x16 on ARM64
 // Preserves: B and all others
-.macro reserve_cell slow,kind,closed=0
+.macro reserve_cell slow,kind,closed=0,size=0
 #ifdef __aarch64__
 .if \closed
   ldr D,[S,HEAP]
@@ -519,6 +519,14 @@
   cmp D,x16
   b.LO \slow
 .endif
+.if \size
+  ldr C,[S,(\kind>>8)+4*\size]
+  ldr D,[S,(\kind>>8)+4*\size+BIN_END]
+  add x16,C,\size
+  cmp x16,D
+  b.HI \slow
+  str x16,[S,(\kind>>8)+4*\size]
+.else
   cmp B,SMALL_MAX
   b.HI \slow
   add D,S,B,lsl 2
@@ -529,6 +537,7 @@
   b.LO \slow
   add x16,C,B
   str x16,[D,\kind>>8]
+.endif
 #else
 .if \closed
   mov D,[S+HEAP]
@@ -551,7 +560,7 @@
 // Clobbers: B, D, x15 to x17
 .macro reserve_text closed=0
   mov B,40
-  reserve_cell 991f,KIND_LEAF,\closed
+  reserve_cell 991f,KIND_LEAF,\closed,40
   b 992f
 991:
   stp x30,xzr,[sp,-16]!

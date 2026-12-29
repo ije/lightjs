@@ -7,9 +7,9 @@ Ljit_bump:
   cmp x9,SMALL_MAX
   b.HI 1f
   // The bin is at four times the size from the start of its kind.
-  lsr x3,x17,8
-  add x3,x3,x9,lsl 2
-  lsr x3,x3,3
+  add w4,w4,w9,lsl 10
+  lsr w3,w4,11
+  orr w4,w4,1<<KIND_BIN
   jit_ins ldr x16,[x22]
   orr w0,w0,w3,lsl 10
   str w0,[J],4

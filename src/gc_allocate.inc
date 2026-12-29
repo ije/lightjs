@@ -37,11 +37,10 @@ Lreserve:
   lsr x17,D,8
   add x17,x17,B,lsl 2
   add x17,x17,S
-  ldp C,x16,[x17]
-  sub x16,x16,C
-  cmp x16,B
-  b.LO Lreserve_step
+  ldp C,x15,[x17]
   add x16,C,B
+  cmp x16,x15
+  b.HI Lreserve_step
   str x16,[x17]
   ret
 Lreserve_step:

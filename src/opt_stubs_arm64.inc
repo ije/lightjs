@@ -147,35 +147,32 @@ Lopt_stub_is_array:
 Lopt_stub_grow:
   mov x17,1
   b Lopt_stub_spill
-// Allocate x16 bytes for a cell of kind x17 in machine code.
+// Allocate x16 bytes for a cell of kind x17 in machine code. If the cell has a small bin,
+// bits 8 and up of x17 are the bin instead (KIND_BIN).
 // Out: x16 = cell
 // Clobbers: x17, x30
 Lopt_stub_alloc:
-  cmp x16,SMALL_MAX
-  b.HI 1f
+  tbz x17,KIND_BIN,1f
   // Go on with the next free run of the bin, as Lreserve_step does.
-  stp x0,x1,[sp,-32]!
-  str x30,[sp,16]
-  lsr x30,x17,8
-  add x30,x30,x16,lsl 2
-  add x30,x30,x22
+  stp x0,x30,[sp,-16]!
+  add x30,x22,x17,lsr 8
   ldr x0,[x30,BIN_NEXT]
   cbz x0,2f
   ldr x17,[x0]
   str xzr,[x0]
-  lsr x1,x17,48
+  add x16,x0,x16
+  str x16,[x30]
+  lsr x16,x17,48
+  add x16,x0,x16,lsl 3
   and x17,x17,0xffffffffffff
-  add x1,x0,x1,lsl 3
-  str x17,[x30,BIN_NEXT]
-  add x17,x0,x16
-  stp x17,x1,[x30]
+  stp x16,x17,[x30,BIN_END]
   mov x16,x0
-  ldr x30,[sp,16]
-  ldp x0,x1,[sp],32
+  ldp x0,x30,[sp],16
   ret
 2:
-  ldr x30,[sp,16]
-  ldp x0,x1,[sp],32
+  ldp x0,x30,[sp],16
+  and x17,x17,~(1<<KIND_BIN)
+  sub x17,x17,x16,lsl 10
 1:
   lsl x17,x17,4
 Lopt_stub_spill:
