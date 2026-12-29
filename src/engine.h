@@ -1053,6 +1053,7 @@
 #define WASM_SCRATCH 0x800000
 #define MaxFuncs 0x100000    // above any function index
 #define WASM_CODE_SIZE 0x4000000
+#define WASM_CODE_SLACK 0x1000  // more than an emitter writes between two checks of WritableEnd
 #define WASM_POOL 64
 #define TypePool 112
 #define ElementPool 288

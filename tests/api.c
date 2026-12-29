@@ -1816,6 +1816,29 @@ static void wasm(void) {
   ljs_free(s);
 }
 
+// Calls that fill the space for machine code. Its end falls at another place of
+// a call for each PAD.
+static void full_code(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "let leb = n => { let a = []; do { a.push(n & 127 | (n > 127 ? 128 : 0)); n >>>= 7 } while (n); return a }, section = (id, a) => [id, ...leb(a.length), ...a];\n"
+    "let types = Array(6).fill([127, 125]).flat(), values = Array(6).fill([65, 0, 67, 0, 0, 0, 0]).flat(), one = [...values, 65, 0, 17, 0, 0, ...Array(24).fill(26)];\n"
+    "function build(calls, pad, bodies) {\n"
+    "  let head = [0, 97, 115, 109, 1, 0, 0, 0, ...section(1, [1, 96, 0, 12, ...types]), ...section(3, [bodies, ...Array(bodies).fill(0)]), ...section(4, [1, 112, 0, 1])];\n"
+    "  let start = [1, ...leb(5000), 127, ...Array(pad).fill([32, 0, 69, 26]).flat()], end = [...values, 11], size = start.length + calls * one.length + end.length;\n"
+    "  let body = [...leb(size), ...start], length = body.length + calls * one.length + end.length; head.push(10, ...leb(1 + bodies * length), bodies);\n"
+    "  let code = new Uint8Array(head.length + bodies * length), at = head.length + body.length; code.set(head); code.set(body, head.length); code.set(one, at);\n"
+    "  for (let n = one.length, all = calls * n; n < all; n *= 2) code.copyWithin(at + n, at, at + Math.min(n, all - n));\n"
+    "  code.set(end, at + calls * one.length); for (let i = 1; i < bodies; i++) code.copyWithin(head.length + i * length, head.length, head.length + length); return code }\n"
+    "function full(...a) { try { new WebAssembly.Module(build(...a)); return 'fits' } catch (e) { return e.name } }");
+  CHECK(!eval(s, "full(1000, 0, 2)", &out) && is_text(out, "fits"));
+  for (int pad = 0; pad < 64; pad += 5) {
+    ljs_value n[] = {NUMBER(100000), NUMBER(pad), NUMBER(3)};
+    CHECK(!ljs_call(s, "full", n, 3, &out) && is_text(out, "CompileError"));
+  }
+  ljs_free(s);
+}
+
 static void realms(void) {
   ljs_value out;
   ljs_script *s = start("var who = 'main'; function f() { return host(who) }");
@@ -2531,7 +2554,7 @@ int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
-    {"wasm", wasm},
+    {"wasm", wasm}, {"full code", full_code},
     {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);

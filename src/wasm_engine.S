@@ -67,7 +67,7 @@ wasm_entry js_wasm_parse
   st(A,J,TypeRoot)
   st(D,J,Options)
   ld(A,J,Pool)
-  imm(E,WASM_CODE_SIZE-256)
+  imm(E,WASM_CODE_SIZE-WASM_CODE_SLACK)
   plus(A,E)
   st(A,J,WritableEnd)
   mov P,B
