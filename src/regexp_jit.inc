@@ -36,9 +36,19 @@
 #define RXJ_ARENA 168
 #define RXJ_ARENA_SIZE 176
 #define RXJ_RANGES 184  // units above ASCII, first and last
+// A scan passes the units in its ranges, or those outside of them. A range has a
+// first unit and the distance of the last one. The first range fills the rest.
+#define SCAN_RANGES 6
+#define SCAN_FLIP 24    // 0 passes the units outside of the ranges, else -1
+#define SCAN_COUNT 28   // number of ranges
+#define SCAN_SIZE 32
+#define SCAN_FEW 3      // ranges for the shorter loop
+#define SCAN_ASCII 1    // results of Lrxj_scan_set
+#define SCAN_WIDE 2
 #define RXJ_SITES (RXJ_RANGES+RXJ_WIDE_MAX*16)
 #define RXJ_WIDE_MAX 9
-#define RXJ_SET (RXJ_SITES+RXJ_WIDE_MAX*8)
+#define RXJ_SCAN (RXJ_SITES+RXJ_WIDE_MAX*8)  // units that a scan passes
+#define RXJ_SET (RXJ_SCAN+SCAN_SIZE)
 #define RXJ_MAX_TABLES 128
 #define RXJ_LOCALS 0x5000  // the state above and the sets in the tables
 .if RXJ_SET+RXJ_MAX_TABLES*8*16 > RXJ_LOCALS
@@ -61,6 +71,7 @@
 #define SHAPE_TABLE 1
 #define SHAPE_ANY 2
 #define SHAPE_NONE 3
+#define RXJ_SCALAR 16  // units of a run before vectors pay off
 #define RXC_ALWAYS 16
 #define RXC_NEVER 17
 // Registers and conditions of the machine code.
@@ -82,7 +93,6 @@
 #define RXC_LO 3
 #define RXC_HI 8
 #define RXC_LS 9
-#define RXJ_SCALAR 16  // units of a run before vectors pay off
 #else
 #define RR_A 0
 #define RR_B 6
@@ -1851,10 +1861,7 @@ Lrxj_none_next:
   cmp A,-2
   ne 5f
   // Skip units that cannot start a match.
-#ifdef __aarch64__
-  imm(B,RXJ_SCALAR)
-  invoke(Lrxo_run)
-#endif
+  invoke(Lrxo_near)
   rxj_check_end
   imm(C,RXC_HS)
   invoke(Lrxj_start_if)
@@ -1870,25 +1877,43 @@ Lrxj_none_next:
   invoke(Lrxj_start_if)
   keep(J,J)
   rxj_move 2
-#ifdef __aarch64__
   rxj_out cmp,RR_P,RR_G
-#else
-  rxj_check_end
-#endif
   imm(C,RXC_LO)
   ld(B,SP,32)
   invoke(Lrxj_back)
-#ifdef __aarch64__
   // The search is faster if the next start is far away.
-  invoke(Lrxj_search_on)
-#else
-  imm(C,RXC_ALWAYS)
-  invoke(Lrxj_start_if)
+  invoke(Lrxj_start_set)
+#ifdef __aarch64__
+  // The search tests any set of ASCII units, but others only in blocks.
+  ldr B,[K,REGEXP_OTHERS]
+  cmp B,0
+  ccmp A,SCAN_WIDE,0,NE
+  csel A,A,xzr,EQ
 #endif
+  keep(A,B)
+  jnz(A,1f)
+  invoke(Lrxj_search_on)
+  jump 2f
+1:
+  rxj_rare RXC_ALWAYS,start_scan
+2:
   // Test the other units here and go back.
-  ld(A,SP,16)
+  ld(A,SP,32)
   mov B,J
   invoke(Lrxo_patch)
+  take(A,B)
+  cmp A,SCAN_WIDE
+  ne 3f
+  invoke(Lrxj_first_node)
+  jz(B,3f)
+  imm(D,1)
+  addr(E,Lrxj_start_scan)
+  invoke(Lrxj_wide)
+  imm(C,RXC_ALWAYS)
+  invoke(Lrxj_start_if)
+  plus(SP,48)
+  jump Lrxj_work
+3:
   ld(B,K,REGEXP_OTHERS)
   invoke(Lrxo_block)
   invoke(Lrxj_start_if)
@@ -1930,6 +1955,68 @@ Lrxj_lost:
   imm(C,0)
   invoke(Lrxo_return)
   jump Lrxj_work
+// Scan for the next unit that can start a match. The end can start an empty one.
+Lrxj_start_scan:
+  invoke(Lrxj_start_set)
+  imm(B,0x7fffffff)
+  invoke(Lrxo_limit)
+  invoke(Lrxj_scan)
+  imm(C,RXC_ALWAYS)
+  invoke(Lrxj_start_if)
+  jump Lrxj_work
+// Describe the units that cannot start a match for a scan.
+// In: P = second instruction. Out: A as from Lrxj_scan_set
+// Clobbers: B-H, T
+Lrxj_start_set:
+  entry
+  imm(B,0)
+  imm(E,1)
+  ld(A,K,REGEXP_OTHERS)
+  jz(A,1f)
+  invoke(Lrxj_first_node)
+  imm(E,1)
+  jnz(B,1f)
+  imm(E,0)
+1:
+  ld(C,K,56)
+  ld(D,K,64)
+  imm(A,-1)
+  xorq(C,A)
+  xorq(D,A)
+  invoke(Lrxj_scan_set)
+  leave
+// In: P = second instruction
+// Out: B = character node that every match starts with, or 0
+// Clobbers: A, C, D
+Lrxj_first_node:
+  mov D,P
+1:
+  ld(A,D,0)
+  ld(B,D,8)
+  addr(C,Lrx_class)
+  cmp A,C
+  eq 3f
+  addr(C,Lrx_greedy)
+  cmp A,C
+  eq 2f
+  addr(C,Lrx_lazy)
+  cmp A,C
+  eq 2f
+  plus(D,16)
+  addr(C,Lrx_open)
+  cmp A,C
+  eq 1b
+  addr(C,Lrx_room)
+  cmp A,C
+  eq 1b
+  imm(B,0)
+  ret
+2:
+  ld(A,D,32)
+  jnz(A,3f)
+  imm(B,0)
+3:
+  ret
 // Go to the next start that the search finds.
 Lrxj_search_on:
   entry
@@ -1963,23 +2050,20 @@ Lrxj_greedy:
   cmp B,A
   ne Lrxj_reject
 1:
-#ifdef __aarch64__
   cmp B,RXJ_SCALAR
   ls 1f
-  mov B,RXJ_SCALAR
-1:
+#ifndef __aarch64__
+  invoke(Lrxj_run_set)
+  ld(B,P,24)
+  jz(A,1f)
 #endif
+  imm(B,RXJ_SCALAR)
+1:
   invoke(Lrxo_run)
   rxj_entry 0,P
   keep(J,J)
   rxj_out cmp,RR_P,RR_G
-#ifdef __aarch64__
   rxj_rare RXC_HS,greedy_long
-#else
-  mov B,P
-  plus(B,16)
-  rxj_to RXC_HS,0,B
-#endif
   imm(C,0)
   invoke(Lrxo_load)
   rxj_move 2
@@ -2206,9 +2290,20 @@ Lrxj_greedy_over:
   rxj_move -2
 Lrxj_greedy_other:
   // Finish the run here if ranges describe the other members. State 1 of P
-  // is the end of this loop and state 1 of P + 16 the test.
+  // is the end of this loop and state 1 of P + 16 the test. A long run without
+  // a limit goes on with a scan, and then at state 1 of P + 64.
+  invoke(Lrxj_wide_run)
+  jz(A,1f)
+  invoke(Lrxo_near)
+  // The runs of a negated class are often long.
+  ld(A,R,RXJ_OTHERS)
+  jz(A,2f)
+  rxj_rare RXC_ALWAYS,greedy_scan
+  jump 2f
+1:
   ld(B,P,24)
   invoke(Lrxo_limit)
+2:
   mov B,P
   plus(B,16)
   rxj_entry 1,B
@@ -2221,7 +2316,16 @@ Lrxj_greedy_other:
   keep(J,J)
   rxj_move 2
   rxj_out cmp,RR_P,RR_G
+  invoke(Lrxj_wide_run)
+  jz(A,1f)
+  rxj_rare RXC_HS,greedy_scan
+  jump 2f
+1:
   rxj_to RXC_HS,1,P
+2:
+  mov B,P
+  plus(B,64)
+  rxj_entry 1,B
   imm(C,0)
   invoke(Lrxo_load)
   imm(A,1)
@@ -2258,27 +2362,259 @@ Lrxj_greedy_call:
   plus(P,48)
   rxj_to RXC_ALWAYS,1,P
   jump Lrxj_work
-#ifdef __aarch64__
+Lrxj_greedy_scan:
+  imm(B,0x7fffffff)
+  invoke(Lrxo_limit)
+  invoke(Lrxj_run_set)
+  invoke(Lrxj_scan)
+  rxj_out cmp,RR_P,RR_G
+  mov B,P
+  plus(B,64)
+  rxj_to RXC_LO,1,B
+  rxj_to RXC_ALWAYS,1,P
+  jump Lrxj_work
 Lrxj_greedy_long:
   ld(B,P,24)
   cmp B,RXJ_SCALAR
   ls 1f
+#ifndef __aarch64__
+  invoke(Lrxj_run_set)
+  jz(A,1f)
+  ld(B,P,24)
+#endif
   invoke(Lrxo_limit)
   rxj_out cmp,RR_P,RR_G
   mov B,P
   plus(B,16)
   rxj_to RXC_HS,0,B
+#ifdef __aarch64__
   rxj_call long,P
+#else
+  invoke(Lrxj_scan)
+#endif
   rxj_out cmp,RR_P,RR_G
   rxj_to RXC_LO,0,P
 1:
   plus(P,16)
   rxj_to RXC_ALWAYS,0,P
   jump Lrxj_work
-#endif
+
+// Out: A = nonzero if a scan passes the members of the run at P above ASCII
+//   and the run has no limit
+// Clobbers: B-H, T
+Lrxj_wide_run:
+  ld(B,P,24)
+  imm(A,0x7fffffff)
+  xorq(B,A)
+  imm(A,0)
+  jnz(B,1f)
+  entry
+  invoke(Lrxj_run_set)
+  shrq(A,1)
+  leave
+1:
+  ret
+// Describe the members of the run at P for a scan. Out: A as below
+Lrxj_run_set:
+  ld(B,P,-8)
+  ld(C,P,0)
+  ld(D,P,8)
+  imm(E,0)
+
+// Describe the units that a scan passes. It can stop at one of them.
+// In: C, D = bitmap of the ASCII units, B = character node or 0 for one without
+//   members above ASCII, E = 0 to pass its members, 1 to pass others
+// Out: A = SCAN_WIDE, SCAN_ASCII without the units above ASCII, or 0 if there
+//   are too many ranges or none
+// Clobbers: B-H, T. Preserves: P, K, J, S, R
+Lrxj_scan_set:
+  entry
+  keep(C,D)
+  keep(E,E)
+  imm(A,0)
+  st(A,R,RXJ_WIDE)
+  st(A,R,RXJ_OTHERS)
+  st32(a,R,RXJ_SCAN+SCAN_COUNT)
+  imm(G,0)
+  jz(B,1f)
+  invoke(Lrxj_wide_ranges)
+  jz(A,5f)
+1:
+  ld(C,SP,16)
+  ld(D,SP,24)
+  ld(E,SP,0)
+  ld(A,R,RXJ_OTHERS)
+  xorq(E,A)
+  mov H,G
+  imm(G,-1)
+  jz(E,2f)
+  // Scan for the listed units. Leave surrogates of Unicode mode to the test.
+  xorq(C,G)
+  xorq(D,G)
+  imm(G,0)
+  jz(H,2f)
+  keep(C,D)
+  imm(A,0xd800)
+  imm(B,0xdfff)
+  invoke(Lrxj_scan_add)
+  take(C,D)
+  imm(H,0)
+2:
+  st32(g,R,RXJ_SCAN+SCAN_FLIP)
+  invoke(Lrxj_scan_bits)
+  imm(E,0)
+3:
+  ld(A,R,RXJ_WIDE)
+  cmp E,A
+  hs 4f
+  mov F,E
+  shlq(F,4)
+  plus(F,R)
+  ld(A,F,RXJ_RANGES)
+  ld(B,F,RXJ_RANGES+8)
+  plus(E,1)
+  jz(H,31f)
+  imm(C,0xdfff)
+  cmp A,C
+  hi 31f
+  imm(C,0xd800)
+  cmp B,C
+  hs 5f
+31:
+  invoke(Lrxj_scan_add)
+  jump 3b
+4:
+  imm(G,SCAN_WIDE)
+  ld32(a,R,RXJ_SCAN+SCAN_COUNT)
+  cmp A,SCAN_RANGES
+  hi 5f
+  jnz(A,7f)
+  ld32(b,R,RXJ_SCAN+SCAN_FLIP)
+  jnz(B,5f)
+  // Nothing stops the scan.
+  imm(B,-1)
+  st32(b,R,RXJ_SCAN+SCAN_FLIP)
+  imm(A,0)
+  imm(B,0xffff)
+  invoke(Lrxj_scan_add)
+  jump 7f
+5:
+  // Pass only the ASCII units.
+  imm(A,0)
+  st32(a,R,RXJ_SCAN+SCAN_COUNT)
+  imm(A,-1)
+  st32(a,R,RXJ_SCAN+SCAN_FLIP)
+  ld(C,SP,16)
+  ld(D,SP,24)
+  invoke(Lrxj_scan_bits)
+  imm(G,0)
+  ld32(a,R,RXJ_SCAN+SCAN_COUNT)
+  jz(A,9f)
+  cmp A,SCAN_RANGES
+  hi 9f
+  imm(G,SCAN_ASCII)
+7:
+  // Fill the other ranges.
+  ld32(a,R,RXJ_SCAN)
+8:
+  ld32(c,R,RXJ_SCAN+SCAN_COUNT)
+  mov D,C
+  imm(F,SCAN_RANGES)
+81:
+  cmp D,F
+  hs 9f
+  mov E,D
+  shlq(E,2)
+  plus(E,R)
+  st32(a,E,RXJ_SCAN)
+  plus(D,1)
+  jump 81b
+9:
+  mov A,G
+  plus(SP,32)
+  leave
+// Add the units from A to B to the scan. Clobbers: A-C, T
+Lrxj_scan_add:
+  minus(B,A)
+  shlq(B,16)
+  bits(B,A)
+  ld32(c,R,RXJ_SCAN+SCAN_COUNT)
+  mov T,C
+  plus(C,1)
+  st32(c,R,RXJ_SCAN+SCAN_COUNT)
+  cmp T,SCAN_RANGES
+  hs 1f
+  shlq(T,2)
+  plus(T,R)
+  st32(b,T,RXJ_SCAN)
+1:
+  ret
+// Add the ranges of the ASCII bitmap in C and D. Clobbers: A-F, T
+Lrxj_scan_bits:
+  entry
+  imm(E,0)
+1:
+  // F is the first unit of a range.
+  invoke(Lrxj_scan_bit)
+  jz(A,3f)
+  mov F,E
+2:
+  plus(E,1)
+  cmp E,128
+  hs 21f
+  invoke(Lrxj_scan_bit)
+  jnz(A,2b)
+21:
+  keep(C,D)
+  mov A,F
+  mov B,E
+  minus(B,1)
+  invoke(Lrxj_scan_add)
+  take(C,D)
+3:
+  plus(E,1)
+  cmp E,128
+  lo 1b
+  leave
+// Take the lowest bit of the bitmap in C and D to A. Clobbers: B
+Lrxj_scan_bit:
+  mov A,C
+  mask(A,1)
+  shrq(C,1)
+  mov B,D
+  shlq(B,63)
+  bits(C,B)
+  shrq(D,1)
+  ret
+// Emit a scan from the input to the limit G for the units described last. It
+// stops at the first other unit, or a few units before the limit.
+Lrxj_scan:
+  entry
+  invoke(Lrxo_data)
+  keep(J,J)
+  addr(A,Lrx_native_scan)
+  invoke(Lrxo_invoke)
+  imm(C,RXC_ALWAYS)
+  invoke(Lrxo_branch)
+  ld(A,SP,0)
+  st(J,SP,0)
+  mov B,J
+  invoke(Lrxo_patch)
+  ld(A,R,RXJ_SCAN)
+  ld(B,R,RXJ_SCAN+8)
+  ld(C,R,RXJ_SCAN+16)
+  ld(D,R,RXJ_SCAN+24)
+  st(A,J,0)
+  st(B,J,8)
+  st(C,J,16)
+  st(D,J,24)
+  plus(J,SCAN_SIZE)
+  rxj_here
+  leave
 
 // Test register A, which is not ASCII, for the character node B. Members
-// fall through. Others fail if E is zero and go to state 1 of P otherwise.
+// fall through. Others fail if E is zero. Otherwise E is state 1 of P or a rare
+// path.
 // D is the rare path that takes over at a surrogate in Unicode mode.
 // Out: A = 0 without code if ranges cannot describe the node
 Lrxj_wide:
@@ -2377,8 +2713,11 @@ Lrxj_wide:
 Lrxj_wide_no:
   cmp E,0
   eq Lrxj_fail_if
-  imm(A,1)
+  mov A,E
   mov B,P
+  cmp E,1
+  eq Lrxj_to
+  minus(B,16)
   jump Lrxj_to
 
 // Collect the units above ASCII that the character node B matches.
@@ -2581,6 +2920,10 @@ Lrxj_lazy:
 1:
   plus(P,48)
   rxj_entry 1,P
+  invoke(Lrxj_lazy_set)
+  jz(A,1f)
+  invoke(Lrxo_near)
+1:
   keep(J,J)
   addr(A,Lrxj_lazy_wide)
   invoke(Lrxj_follow)
@@ -2617,9 +2960,20 @@ Lrxj_lazy:
   xorq(C,1)
   invoke(Lrxj_fail_if)
   rxj_move 2
-  ld(B,SP,0)
+  invoke(Lrxj_lazy_set)
   imm(C,RXC_ALWAYS)
+  jz(A,1f)
+  rxj_out cmp,RR_P,RR_G
+  imm(C,RXC_LO)
+1:
+  keep(C,C)
+  ld(B,SP,16)
   invoke(Lrxj_back)
+  take(C,D)
+  cmp C,RXC_ALWAYS
+  eq 2f
+  invoke(Lrxj_lazy_scan)
+  rxj_to RXC_ALWAYS,1,P
 2:
   plus(SP,16)
   rxj_entry 0,P
@@ -2684,6 +3038,36 @@ Lrxj_least_slow:
   rxj_fail RXC_EQ
   rxj_to RXC_ALWAYS,0,P
   jump Lrxj_work
+Lrxj_lazy_scan:
+  entry
+  imm(B,0x7fffffff)
+  invoke(Lrxo_limit)
+  invoke(Lrxj_scan)
+  leave
+// Describe the members of a lazy run that cannot follow it for a scan.
+// In: P = set of what can follow. Out: A as from Lrxj_scan_set, or 0 for a run
+//   with a limit
+// Clobbers: B-H, T
+Lrxj_lazy_set:
+  rxj_lazy_limit -32,1f
+  imm(A,0)
+  ret
+1:
+  imm(A,-1)
+  ld(C,P,0)
+  ld(D,P,8)
+  xorq(C,A)
+  xorq(D,A)
+  ld(A,P,-48)
+  ld(B,P,-40)
+  mask(C,A)
+  mask(D,B)
+  imm(B,0)
+  imm(E,0)
+  ld(A,P,32)
+  jnz(A,Lrxj_scan_set)
+  ld(B,P,-56)
+  jump Lrxj_scan_set
 // Test the block of a unit that is not ASCII.
 Lrxj_lazy_wide:
   ld(B,P,32)
@@ -2691,8 +3075,40 @@ Lrxj_lazy_wide:
   imm(A,0)
   mov B,P
   invoke(Lrxj_to)
-  rxj_lazy_limit -32,1f
+  rxj_lazy_limit -32,3f
   jump 2f
+3:
+  invoke(Lrxj_lazy_set)
+  cmp A,SCAN_WIDE
+  ne 1f
+  // The unit cannot follow. A single one between ASCII is not worth a scan.
+  imm(A,RR_T)
+  imm(B,RR_P)
+  imm(C,2)
+  invoke(Lrxo_add)
+  rxj_out cmp,RR_T,RR_R
+  imm(C,RXC_HS)
+  invoke(Lrxj_lazy_one)
+  imm(C,2)
+  invoke(Lrxo_load)
+  rxj_out compare,RR_A,128
+  imm(C,RXC_LO)
+  invoke(Lrxj_lazy_one)
+  // Go to the first unit that stops the run or can follow it, and test it again.
+  invoke(Lrxj_lazy_scan)
+  rxj_check_end
+  rxj_to RXC_HS,1,P
+  imm(C,0)
+  invoke(Lrxo_load)
+  rxj_out compare,RR_A,128
+  rxj_to RXC_LO,1,P
+  jump 1f
+// Take one more character on the condition C.
+Lrxj_lazy_one:
+  addr(A,Lrxj_lazy_retry)
+  mov B,P
+  minus(B,16)
+  jump Lrxj_to
 // Take one more character.
 Lrxj_lazy_retry:
   rxj_lazy_limit -32,1f
@@ -2824,3 +3240,124 @@ Lrx_native_long:
   regexp_class_run P,G,B,0,1
   ret
 #endif
+
+// Add the units of a range to those found. x64 has the range N of the set in
+// two registers from xmm4 on, ARM64 in v16 and v22 and the following ones.
+.macro scan_range first,distance
+#ifdef __aarch64__
+  sub v2.8h,v0.8h,v\first\().8h
+  sub v3.8h,v1.8h,v\first\().8h
+  cmhs v2.8h,v\distance\().8h,v2.8h
+  cmhs v3.8h,v\distance\().8h,v3.8h
+  orr v4.16b,v4.16b,v2.16b
+  orr v5.16b,v5.16b,v3.16b
+#else
+  movdqa xmm1,xmm0
+  psubw xmm1,xmm\first
+  psubusw xmm1,xmm\distance
+  pcmpeqw xmm1,xmm3
+  por xmm2,xmm1
+#endif
+.endm
+.macro scan_load index,first,distance
+#ifdef __aarch64__
+  ld1r {v\first\().8h},[B],2
+  ld1r {v\distance\().8h},[B],2
+#else
+  movd xmm\first,[B+4*\index]
+  pshuflw xmm\distance,xmm\first,0x55
+  pshuflw xmm\first,xmm\first,0
+  punpcklqdq xmm\first,xmm\first
+  punpcklqdq xmm\distance,xmm\distance
+#endif
+.endm
+// Go to the next block while all units pass.
+.macro scan_blocks all
+1:
+#ifdef __aarch64__
+  sub A,G,P
+  cmp A,32
+  lo 3f
+  ldp q0,q1,[P]
+  movi v4.16b,0
+  movi v5.16b,0
+  scan_range 16,22
+  scan_range 17,23
+  scan_range 18,24
+.if \all
+  scan_range 19,25
+  scan_range 20,26
+  scan_range 21,27
+.endif
+  uzp1 v4.16b,v4.16b,v5.16b
+  eor v4.16b,v4.16b,v6.16b
+  shrn v4.8b,v4.8h,4
+  fmov A,d4
+  cbnz A,2f
+  add P,P,32
+  b 1b
+2:
+  rbit A,A
+  clz A,A
+  lsr A,A,2
+  add P,P,A,lsl 1
+#else
+  lea A,[P+16]
+  cmp A,G
+  ja 3f
+  movdqu xmm0,[P]
+  pxor xmm2,xmm2
+  scan_range 4,10
+  scan_range 5,11
+  scan_range 6,12
+.if \all
+  scan_range 7,13
+  scan_range 8,14
+  scan_range 9,15
+.endif
+  pmovmskb eax,xmm2
+  xor eax,edx
+  jnz 2f
+  add P,16
+  jmp 1b
+2:
+  bsf eax,eax
+  add P,A
+#endif
+3:
+  ret
+.endm
+
+// Pass units in blocks.
+// In: P = input, G = end, B = units that pass, see SCAN_RANGES
+// Out: P = first other unit, or a place with less than a block before the end
+// Clobbers: A, B, C, v0-v6, v16-v27 or xmm0-xmm15. Preserves: D-H, T, K, J, S, R
+Lrx_native_scan:
+  ld32(a,B,SCAN_FLIP)
+  ld32(c,B,SCAN_COUNT)
+#ifdef __aarch64__
+  dup v6.4s,wa
+  scan_load 0,16,22
+  scan_load 1,17,23
+  scan_load 2,18,24
+  scan_load 3,19,25
+  scan_load 4,20,26
+  scan_load 5,21,27
+#else
+  pxor xmm3,xmm3
+  scan_load 0,4,10
+  scan_load 1,5,11
+  scan_load 2,6,12
+  scan_load 3,7,13
+  scan_load 4,8,14
+  scan_load 5,9,15
+#endif
+  cmp C,SCAN_FEW
+#ifndef __aarch64__
+  // The flip for the mask of a block
+  movzx edx,ax
+#endif
+  hi 5f
+  scan_blocks 0
+5:
+  scan_blocks 1

@@ -566,6 +566,7 @@ Lregexp_starts_left:
   ld1r {v2.8h},[x11]
   sub x11,x11,x10
   ld1r {v7.8h},[x11]
+  .p2align 5
 3:
   sub E,B,D
   cmp E,32

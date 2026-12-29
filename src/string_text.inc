@@ -375,8 +375,8 @@ Lbytes_equal:
   cmp D,0
   ret
 
-// Set F to the places in the block at A with the first and the second byte, or
-// the first one twice if H is 0: four bits for each on ARM64, else one.
+// Set F to the places in the block at A with both bytes of the needle: four bits
+// for each on ARM64, else one.
 .macro find_block
 #ifdef __aarch64__
   ldr q0,[A]
@@ -396,11 +396,94 @@ Lbytes_equal:
 #endif
 .endm
 
-// Find bytes. Test the first two in blocks and switch to a rolling hash when
-// most of the time goes to false candidates.
+// How common a byte is in text, which only decides the speed of a search
+Lbyte_ranks:
+  .byte 10,10,10,10,10,10,10,10,10,120,180,10,10,120,10,10
+  .byte 10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10
+  .byte 255,100,155,100,100,100,100,155,140,140,100,100,170,140,170,140
+  .byte 140,130,130,130,130,130,130,130,130,130,140,140,140,140,140,100
+  .byte 100,120,120,120,120,120,120,120,120,120,120,120,120,120,120,120
+  .byte 120,120,120,120,120,120,120,120,120,120,120,100,100,100,100,140
+  .byte 100,238,175,204,215,250,195,188,225,234,90,150,214,200,232,236
+  .byte 186,80,228,230,240,205,160,190,100,187,85,100,100,100,100,100
+  .byte 170,170,170,170,170,170,170,170,170,170,170,170,170,170,170,170
+  .byte 170,170,170,170,170,170,170,170,170,170,170,170,170,170,170,170
+  .byte 170,170,170,170,170,170,170,170,170,170,170,170,170,170,170,170
+  .byte 170,170,170,170,170,170,170,170,170,170,170,170,170,170,170,170
+  .byte 220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220
+  .byte 220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220
+  .byte 225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225
+  .byte 200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200
+
+// Set v2 to the byte in D and v3 to the byte in E, sixteen times each.
+.macro find_bytes
+#ifdef __aarch64__
+  dup v2.16b,wd
+  dup v3.16b,we
+#else
+  movd xmm2,ecx
+  punpcklbw xmm2,xmm2
+  pshuflw xmm2,xmm2,0
+  punpcklqdq xmm2,xmm2
+  movd xmm3,r8d
+  punpcklbw xmm3,xmm3
+  pshuflw xmm3,xmm3,0
+  punpcklqdq xmm3,xmm3
+#endif
+.endm
+// Go on to the next block at A with candidates and set F to them. J is the last
+// place for one. Go to LAST for a block that goes over the end of the text and also
+// of its page, which DISTANCE, the largest H, decides. Clobbers: E, G, and D on x64
+.macro find_scan distance,last,missing
+961:
+  cmp A,J
+  hi \missing
+  mov G,J
+  minus(G,A)
+  cmp G,15
+  lo 962f
+  find_block
+  jnz(F,963f)
+  plus(A,16)
+  jump 961b
+962:
+  mov F,A
+  mask(F,4095)
+  cmp F,4080-\distance
+  hi \last
+  find_block
+  // Drop the places behind the last one.
+#ifdef __aarch64__
+  mov E,-16
+  lsl G,G,2
+  lsl E,E,G
+  bics F,F,E
+#else
+  mov ecx,r10d
+  mov E,-2
+  shl E,cl
+  not E
+  and F,E
+#endif
+  eq \missing
+963:
+.endm
+
+// Add the cost of a false candidate to T: each word compared costs as much as a
+// few bytes of a scan.
+.macro find_cost
+  plus(T,G)
+  plus(T,8)
+.endm
+
+// Find bytes. Test the first two bytes of the needle in blocks. When some time went
+// to false candidates, go on with Lfind_rarely.
 // In: A = text, D = its end, B = needle, C = its size, at least 1
 // Out: A = first match or 0
-// Clobbers: B-H, T. Preserves: P, K, J, S, R
+// Clobbers: B-H, T, v0-v3. Preserves: P, K, J, S, R
+#define FIND_CHOICES 32 // bytes of the needle to choose rare ones from
+#define FIND_FIRST 64   // cost of false candidates before the choice of rare bytes
+#define FIND_BUDGET 512 // the same before the hash, plus twice the size of the scanned text
 Lbytes_find:
   entry
   keep(P,K)
@@ -418,54 +501,9 @@ Lbytes_find:
   plus(E,H)
   byte(d,B,0)
   byte(e,E,0)
-#ifdef __aarch64__
-  dup v2.16b,wd
-  dup v3.16b,we
-#else
-  movd xmm2,ecx
-  punpcklbw xmm2,xmm2
-  pshuflw xmm2,xmm2,0
-  punpcklqdq xmm2,xmm2
-  movd xmm3,r8d
-  punpcklbw xmm3,xmm3
-  pshuflw xmm3,xmm3,0
-  punpcklqdq xmm3,xmm3
-#endif
-  // J is the last place for a match.
-Lfind_scan:
-  cmp A,J
-  hi Lfind_missing
-  mov G,J
-  minus(G,A)
-  cmp G,15
-  lo 3f
-1:
-  find_block
-  jnz(F,2f)
-  plus(A,16)
-  jump Lfind_scan
-3:
-  // The block goes over the end of the text. It must stay in the page.
-  mov F,A
-  mask(F,4095)
-  cmp F,4079
-  hi 31f
-  find_block
-  // Drop the places behind the last one.
-#ifdef __aarch64__
-  mov E,-16
-  lsl G,G,2
-  lsl E,E,G
-  bics F,F,E
-#else
-  mov ecx,r10d
-  mov E,-2
-  shl E,cl
-  not E
-  and F,E
-#endif
-  eq Lfind_missing
+  find_bytes
 2:
+  find_scan 1,4f,Lfind_missing
 #ifdef __aarch64__
   rbit F,F
   clz F,F
@@ -477,42 +515,95 @@ Lfind_scan:
   // The block has compared the first two bytes.
   cmp C,2
   ls Lfind_done
-  jump 4f
-31:
-  // The last places
-  byte(d,B,0)
-32:
-  byte(e,A,0)
-  cmp D,E
-  eq 4f
+  mov R,A
+  invoke(Lfind_equal)
+  eq Lfind_done
+  find_cost
   plus(A,1)
-  cmp A,J
-  ls 32b
-  jump Lfind_missing
+  cmp T,FIND_FIRST
+  ls 2b
+  jump Lfind_rarely
 4:
-  imm(G,0)
-41:
-  mov F,A
-  plus(F,G)
-  byte(d,F,0)
-  mov F,B
-  plus(F,G)
-  byte(e,F,0)
-  plus(G,1)
-  cmp D,E
-  ne 5f
-  cmp G,C
-  lo 41b
-  jump Lfind_done
-5:
-  plus(T,G)
-  plus(A,1)
-  mov F,A
+  // The last places
+  mov R,A
+  jump Lfind_last
+
+// Go on with two bytes that are rare in most texts and handle all candidates of a
+// block together. Switch to a rolling hash when most of the time goes to these.
+// In: A = next place, J = last place, P = start of the text, B and C = needle,
+//   the frame of Lbytes_find
+Lfind_rarely:
+  invoke(Lfind_rare)
+  keep(G,G)
+  imm(T,0)
+  // A and J are the next and the last place for the first of these bytes.
+  plus(A,G)
+  plus(J,G)
+  mov E,B
+  plus(E,G)
+  byte(d,E,0)
+  plus(E,H)
+  byte(e,E,0)
+  find_bytes
+1:
+  find_scan FIND_CHOICES,4f,8f
+  // K has one bit for each candidate in the block at A.
+  mov K,F
+#ifdef __aarch64__
+  and K,K,0x1111111111111111
+#endif
+2:
+#ifdef __aarch64__
+  rbit R,K
+  clz R,R
+  add R,A,R,lsr 2
+#else
+  bsf R,K
+  add R,A
+#endif
+  ld(F,SP,0)
+  minus(R,F)
+  mov F,K
+  minus(F,1)
+  mask(K,F)
+  invoke(Lfind_equal)
+  eq 7f
+  find_cost
+  mov F,R
   minus(F,P)
-  shlq(F,2)
-  plus(F,4096)
+  shlq(F,1)
+  plus(F,FIND_BUDGET)
   cmp T,F
-  ls Lfind_scan
+  hi 5f
+  jnz(K,2b)
+  plus(A,16)
+  jump 1b
+4:
+  // The last places
+  take(F,G)
+  mov R,A
+  minus(R,F)
+  minus(J,F)
+Lfind_last:
+  invoke(Lfind_equal)
+  eq 6f
+  plus(R,1)
+  cmp R,J
+  ls Lfind_last
+  jump Lfind_missing
+7:
+  plus(SP,16)
+6:
+  mov A,R
+  jump Lfind_done
+8:
+  plus(SP,16)
+  jump Lfind_missing
+5:
+  take(F,G)
+  minus(J,F)
+  mov A,R
+  plus(A,1)
   cmp A,J
   hi Lfind_missing
   // D and E hash the needle and the text, F is the factor of a leaving byte.
@@ -565,6 +656,109 @@ Lfind_done:
   take(J,B)
   take(P,K)
   leave
+
+// Choose two bytes of a needle that are rare in most texts.
+// In: B = needle, C = its size, at least 2
+// Out: G = offset of one, H = distance of the other one behind it
+// Clobbers: D, E, F, R. Preserves: A-C, T, P, K, J, S
+Lfind_rare:
+  entry
+  keep(A,B)
+  keep(J,K)
+  addr(K,Lbyte_ranks)
+  mov J,C
+  cmp J,FIND_CHOICES
+  ls 1f
+  imm(J,FIND_CHOICES)
+1:
+  // The ranks of the rarest byte at G and of the second one at H
+  imm(G,0)
+  imm(H,0)
+  imm(D,256)
+  imm(E,256)
+  imm(R,0)
+2:
+  mov A,B
+  plus(A,R)
+  byte(a,A,0)
+  plus(A,K)
+  byte(f,A,0)
+  cmp F,D
+  hs 3f
+  mov H,G
+  mov E,D
+  mov G,R
+  mov D,F
+  jump 4f
+3:
+  cmp F,E
+  hs 4f
+  mov H,R
+  mov E,F
+4:
+  plus(R,1)
+  cmp R,J
+  lo 2b
+  minus(H,G)
+  cmp H,0
+  gev 5f
+  plus(G,H)
+  imm(D,0)
+  minus(D,H)
+  mov H,D
+5:
+  take(J,K)
+  take(A,B)
+  leave
+
+// Compare a candidate in words.
+// In: R = candidate, B = needle, C = its size, at least 1
+// Out: flags = eq if all bytes are the same, G = offset of the first other word
+// Clobbers: D, E, F. Preserves: A-C, H, T, P, K, J, S, R, v2, v3
+Lfind_equal:
+  imm(G,0)
+  mov F,C
+  minus(F,8)
+  cmp F,0
+  negv 3f
+1:
+  // The last word overlaps the one before.
+  cmp G,F
+  hs 2f
+  mov D,R
+  plus(D,G)
+  ld(D,D,0)
+  mov E,B
+  plus(E,G)
+  ld(E,E,0)
+  plus(G,8)
+  cmp D,E
+  eq 1b
+  ret
+2:
+  mov D,R
+  plus(D,F)
+  ld(D,D,0)
+  mov E,B
+  plus(E,F)
+  ld(E,E,0)
+  cmp D,E
+  ret
+3:
+  mov D,R
+  plus(D,G)
+  byte(d,D,0)
+  mov E,B
+  plus(E,G)
+  byte(e,E,0)
+  cmp D,E
+  ne 4f
+  plus(G,1)
+  cmp G,C
+  lo 3b
+  cmp D,D
+4:
+  ret
 
 // Check for lone surrogates: 0xed followed by at least 0xa0.
 Lstring_well:

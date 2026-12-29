@@ -514,24 +514,7 @@ Ljit_char_code:
   bl Ljit_allocg
   mov w24,w0
   ldr x0,[sp,8]
-  bl Ljit_xsrc
-  cmn x0,1
-  b.EQ 1f
-  mov w1,17
-  bl Ljit_iemit
-  mov w3,w0
-  mov w2,0
-  mov w1,17
-  jit_rrr mov w0,w0
-  b 2f
-1:
-  ldr x0,[sp,8]
-  bl Ljit_freg
-  mov w2,w0
-  jit_ins fcvtzs x17,d0
-  orr w0,w0,w2,lsl 5
-  str w0,[J],4
-2:
+  bl Ljit_text_index
   ldr w3,[sp,24]
   mov w1,16
   mov w2,0
@@ -555,9 +538,7 @@ Ljit_char_code:
   b.EQ 3f
   cmp w9,StringMethods+STRING_METHOD_codePointAt
   b.NE 23f
-  jit_high_surrogate
-  mov w0,0
-  bl Ljit_guard
+  bl Ljit_code_point
 23:
   mov w1,w24
   mov w2,0
@@ -565,6 +546,54 @@ Ljit_char_code:
   jit_rrr mov w0,w0
   bl Ljit_def_i
   ldr x30,[sp],48
+  ret
+// Join a high surrogate in w16 with the next unit.
+// In: the frame of Ljit_char_code
+Ljit_code_point:
+  str x30,[sp,-16]!
+  jit_high_surrogate
+  str J,[sp,8]
+  jit_emit b.NE .
+  jit_emit stp x30,x16,[sp,-16]!
+  ldr x0,[sp,24]
+  bl Ljit_text_index
+  ldr w3,[sp,40]
+  mov w1,16
+  mov w2,0
+  jit_rrr mov x0,x0
+  mov w1,30
+  adr x2,Linterp_pair_stub
+  bl Ljit_imm
+  jit_emit blr x30
+  jit_emit ldr x30,[sp],16
+  mov w0,2
+  bl Ljit_guard
+  ldr x0,[sp,8]
+  bl Ljit_patch
+  ldr x30,[sp],16
+  ret
+// Load the index in the stack slot x0 into x17.
+Ljit_text_index:
+  stp x30,x0,[sp,-16]!
+  bl Ljit_xsrc
+  cmn x0,1
+  b.EQ 1f
+  mov w1,17
+  bl Ljit_iemit
+  mov w3,w0
+  mov w2,0
+  mov w1,17
+  jit_rrr mov w0,w0
+  b 2f
+1:
+  ldr x0,[sp,8]
+  bl Ljit_freg
+  mov w2,w0
+  jit_ins fcvtzs x17,d0
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+2:
+  ldr x30,[sp],16
   ret
 Ljit_from_char:
   bl Ljit_allocg

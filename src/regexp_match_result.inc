@@ -1,3 +1,18 @@
+// Branch if the place REG of the input is inside of a pair. Clobbers: E, H
+.macro range_splits reg,label
+  read16(e,\reg)
+  shrq(E,10)
+  cmp E,55
+  ne 981f
+  mov H,\reg
+  minus(H,2)
+  read16(e,H)
+  shrq(E,10)
+  cmp E,54
+  eq \label
+981:
+.endm
+
 Lregexp_set_last:
   ld(B,K,16)
   imm(C,REGEXP_G+REGEXP_Y)
@@ -12,6 +27,394 @@ Lregexp_set_last:
   st(A,B,16)
 1:
   ret
+
+// Branch if a part of an input is empty, or short and far from the last one.
+// Encoding it again costs less than the way to its text.
+// In: A = first unit, B = number of units, K = match frame
+// Out: F = distance of the first unit from the start in bytes, D = REGEXP_PART
+//   before this part
+// Clobbers: E, G, H
+#define PIECE_FAR 3     // binary logarithm of the units to skip for each one
+.macro part_far label
+  ld(E,K,0)
+  ld(H,K,40)
+#ifdef __aarch64__
+  sub F,A,E
+  add G,F,B,lsl 1
+#else
+  mov F,A
+  sub F,E
+  lea G,[F+B*2]
+#endif
+  ld(D,H,REGEXP_PART)
+  st(G,H,REGEXP_PART)
+#ifdef __aarch64__
+  distance wd
+#else
+  distance ecx
+#endif
+  shrq(E,PIECE_FAR+1)
+  plus(E,1)
+  cmp E,B
+  hs \label
+.endm
+// Set E to the distance between the low halves of LEFT and F. Clobbers: G on x64
+.macro distance left
+#ifdef __aarch64__
+  subs we,\left,wf
+  cneg we,we,MI
+#else
+  mov r8d,\left
+  sub r8d,r9d
+  mov r10d,r8d
+  sar r10d,31
+  xor r8d,r10d
+  sub r8d,r10d
+#endif
+.endm
+
+// Get the string of a part of the input from the text of the subject.
+// In: A = first unit, B = number of units, K = match frame
+// Out: A = tagged string
+// Clobbers: B-H, x16, vector registers. Preserves: T, P, K, J, S, R
+Lregexp_piece:
+  part_far 1f
+  entry
+  keep(A,B)
+  invoke(Lregexp_range)
+  jz(A,2f)
+  plus(SP,16)
+  jump Ltext_sliced
+2:
+  take(A,B)
+  invoke(Lstring_text)
+  leave
+1:
+  jump Lstring_text
+
+// Find the text of a part of the input. The row of the text keeps the end of
+// the last part, since the next one is often close to it.
+// In: A = first unit, B = number of units, at least 1, K = match frame, D and F
+//   from part_far
+// Out: A = text, B = its counts, or A = 0 if the part starts or ends inside of
+//   a pair, or if the way to it does not pay yet
+// Clobbers: C-H, x16, vector registers. Preserves: T, P, K, J, S, R
+#define PIECE_NEAR 512  // units to count from the last place
+#define PIECE_PAYS 4    // binary logarithm of the units of a way that each part pays for
+#define PIECE_ENOUGH 64 // parts that pay for any way
+Lregexp_range:
+  shrq(F,1)
+  ld(C,K,48)
+  untag C
+  ld(E,C,STR_COUNTS)
+  text_wide E,G,1f
+  mov A,C
+  plus(A,F)
+  mov C,B
+  shlq(C,32)
+  bits(B,C)
+  ret
+1:
+  imm(H,0)
+  text_units G,E
+  cmp G,STRING_CURSOR_MIN
+  lo 13f
+  text_row H,C,G
+#ifdef __aarch64__
+  ldr we,[H,8]
+  distance we
+#else
+  distance [H+8]
+#endif
+  // The start of the text can be closer.
+  mov G,E
+  cmp F,G
+  hs 12f
+  mov G,F
+12:
+  mov E,G
+  shrq(E,PIECE_FAR)
+  cmp E,B
+  lo 13f
+  // The row lost its place, or it is behind a gap. Count the parts that follow
+  // each other closely until they pay for the way there.
+  shrq(D,32)
+  plus(D,1)
+  cmp D,PIECE_ENOUGH
+  hs 13f
+  shrq(G,PIECE_PAYS)
+  cmp G,D
+  ls 13f
+  ld(G,K,40)
+  ld(E,G,REGEXP_PART)
+  low32 E
+  shlq(D,32)
+  bits(E,D)
+  st(E,G,REGEXP_PART)
+  imm(A,0)
+  ret
+13:
+  entry
+  mov R,H
+  range_splits A,9f
+  mov G,B
+  shlq(G,1)
+  plus(G,A)
+  range_splits G,9f
+  mov B,G
+  keep(A,B)
+  keep(F,T)
+  imm(H,0)
+  jz(R,2f)
+  ld(H,R,8)
+2:
+  // G = bytes and H = units before the last place
+  mov G,H
+  shrq(G,32)
+  low32 H
+  mov E,F
+  minus(E,H)
+  cmp E,0
+  gev 21f
+  mov E,H
+  minus(E,F)
+  cmp F,E
+  hs 21f
+  imm(G,0)
+  imm(H,0)
+  mov E,F
+21:
+  cmp E,PIECE_NEAR
+  hs 5f
+  ld(B,K,0)
+  shlq(H,1)
+  plus(B,H)
+  cmp A,B
+  hs 3f
+  invoke(Lunits_bytes)
+  minus(G,C)
+  jump 4f
+3:
+  mov E,A
+  mov A,B
+  mov B,E
+  invoke(Lunits_bytes)
+  plus(G,C)
+4:
+  ld(A,SP,16)
+  ld(B,SP,24)
+  invoke(Lunits_bytes)
+  take(F,T)
+  take(A,B)
+  minus(B,A)
+  shrq(B,1)
+  // C = bytes and B = units of the part, G = bytes and F = units before it
+  ld(A,K,48)
+  untag A
+  jz(R,6f)
+  plus(F,B)
+  ld(D,A,STR_COUNTS)
+  text_units E,D
+  // An append can change the character at the end of the text.
+  cmp F,E
+  hs 6f
+  mov E,G
+  plus(E,C)
+  shlq(E,32)
+  bits(F,E)
+  st(F,R,8)
+6:
+  plus(A,G)
+  shlq(B,32)
+  bits(B,C)
+  invoke(Lstring_edges)
+  shlq(C,61)
+  bits(B,C)
+  leave
+5:
+  mov A,C
+  ld(B,C,STR_COUNTS)
+  mov D,F
+  invoke(Ltext_seek)
+  ld(C,K,48)
+  untag C
+  mov G,A
+  minus(G,C)
+  jump 4b
+9:
+  imm(A,0)
+  leave
+8:
+  imm(A,0)
+  ret
+
+// Classify the eight units at A, which also looks at the unit behind them. A unit
+// has one more byte above ASCII and for NUL, two from U+0800. A pair has four bytes,
+// two less than its halves.
+// In: the constants of Lunits_bytes
+// Out: on ARM64 the additional bytes of each unit in v2, on x64 two less these in xmm3
+.macro units_block
+#ifdef __aarch64__
+  ldr q0,[A]
+  ldur q1,[A,2]
+  sub v2.8h,v0.8h,v4.8h
+  cmhi v2.8h,v2.8h,v5.8h
+  cmhs v3.8h,v0.8h,v6.8h
+  add v2.8h,v2.8h,v3.8h
+  ushr v0.8h,v0.8h,10
+  ushr v1.8h,v1.8h,10
+  movi v3.8h,54
+  cmeq v0.8h,v0.8h,v3.8h
+  movi v3.8h,55
+  cmeq v1.8h,v1.8h,v3.8h
+  and v0.16b,v0.16b,v1.16b
+  sub v2.8h,v2.8h,v0.8h
+  sub v2.8h,v2.8h,v0.8h
+  neg v2.8h,v2.8h
+#else
+  movdqu xmm0,[A]
+  movdqu xmm1,[A+2]
+  movdqa xmm2,xmm0
+  paddw xmm2,xmm4
+  psubusw xmm2,xmm5
+  pxor xmm3,xmm3
+  pcmpeqw xmm2,xmm3
+  movdqa xmm3,xmm0
+  psubusw xmm3,xmm6
+  psrlw xmm0,10
+  psrlw xmm1,10
+  pcmpeqw xmm3,[rip+Lunits_zero]
+  paddw xmm2,xmm3
+  pcmpeqw xmm0,[rip+Lunits_high]
+  pcmpeqw xmm1,[rip+Lunits_low]
+  pand xmm0,xmm1
+  paddw xmm2,xmm0
+  paddw xmm2,xmm0
+  pxor xmm3,xmm3
+  psubw xmm3,xmm2
+#endif
+.endm
+
+// Count the bytes of units as text.
+// In: A = first unit, B = their end. No pair is only partly between them.
+// Out: C = bytes
+// Clobbers: A, D, E, F, v0-v7. Preserves: B, G, H, T, P, K, J, S, R
+Lunits_bytes:
+  mov C,B
+  minus(C,A)
+  shrq(C,1)
+#ifdef __aarch64__
+  movi v4.8h,1
+  movi v5.8h,126
+  movi v6.8h,8,lsl 8
+#else
+  pcmpeqw xmm4,xmm4
+  movdqa xmm5,xmm4
+  psrlw xmm5,9
+  paddw xmm5,xmm4
+  movdqa xmm6,xmm4
+  psrlw xmm6,5
+#endif
+  // Each block also looks at the unit behind it.
+  mov D,A
+  plus(D,18)
+  cmp D,B
+  hi 3f
+#ifdef __aarch64__
+  movi v7.4s,0
+1:
+  units_block
+  add A,A,16
+  sadalp v7.4s,v2.8h
+  add D,A,18
+  cmp D,B
+  ls 1b
+  addv s0,v7.4s
+  smov D,v0.s[0]
+  add C,C,D
+#else
+  pxor xmm7,xmm7
+1:
+  units_block
+  add A,16
+  pxor xmm2,xmm2
+  psadbw xmm3,xmm2
+  paddq xmm7,xmm3
+  add C,16
+  lea D,[A+18]
+  cmp D,B
+  jbe 1b
+  pshufd xmm0,xmm7,0x4e
+  paddq xmm0,xmm7
+  movq D,xmm0
+  sub C,D
+#endif
+3:
+  mov D,B
+  minus(D,A)
+  cmp D,0
+  eq 5f
+  // Take only the first of eight units from the sum, if they are in one page.
+  mov E,A
+  mask(E,4095)
+  cmp E,4096-18
+  hi 4f
+  units_block
+#ifdef __aarch64__
+  xtn v2.8b,v2.8h
+  fmov E,d2
+  mov F,64
+  sub F,F,D,lsl 2
+  lsl E,E,F
+  mov F,0x0101010101010101
+  mul E,E,F
+  add C,C,E,lsr 56
+#else
+  packuswb xmm3,xmm3
+  movq E,xmm3
+  add C,D
+  shl D,2
+  neg D
+  add D,64
+  shl E,cl
+  mov F,0x0101010101010101
+  imul E,F
+  shr E,56
+  sub C,E
+#endif
+  ret
+4:
+  read16(d,A)
+  plus(A,2)
+  mov E,D
+  minus(E,1)
+  cmp E,127
+  lo 41f
+  plus(C,1)
+  cmp D,2048
+  lo 41f
+  plus(C,1)
+  shrq(D,10)
+  cmp D,54
+  ne 41f
+  cmp A,B
+  hs 5f
+  read16(e,A)
+  shrq(E,10)
+  cmp E,55
+  ne 41f
+  minus(C,2)
+41:
+  cmp A,B
+  lo 4b
+5:
+  ret
+#ifndef __aarch64__
+  .p2align 4
+Lunits_zero: .fill 8,2,0
+Lunits_high: .fill 8,2,54
+Lunits_low: .fill 8,2,55
+#endif
 
 Lregexp_collect:
   ld(A,R,8)
@@ -39,7 +442,7 @@ Lregexp_collect:
   b 3f
 1:
 #endif
-  invoke(Lstring_text)
+  invoke(Lregexp_piece)
 3:
   ld(B,R,8)
   // Append in place while the plain array has room.
@@ -244,7 +647,7 @@ Lregexp_slow_spans:
 4:
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_text)
+  invoke(Lregexp_piece)
   jump 3f
 2:
   ld(C,K,0)
@@ -439,7 +842,7 @@ Lregexp_split_part:
   mov C,B
   mov B,A
   mov A,C
-  invoke(Lstring_text)
+  invoke(Lregexp_piece)
   invoke(Lregexp_split_push)
   cmp A,0
   eq Lregexp_split_done
@@ -462,7 +865,7 @@ Lregexp_split_part:
 2:
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_text)
+  invoke(Lregexp_piece)
 3:
   invoke(Lregexp_split_push)
   take(E,R)
@@ -475,7 +878,7 @@ Lregexp_split_end:
   ld(B,K,8)
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_text)
+  invoke(Lregexp_piece)
   invoke(Lregexp_split_push)
 Lregexp_split_done:
   ld(A,R,8)

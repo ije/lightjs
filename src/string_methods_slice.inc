@@ -155,6 +155,23 @@ Lstring_text:
   plus(D,1)
   jump 5f
 4:
+  cmp E,2047
+  hs 41f
+  // Two bytes
+  mov E,D
+  plus(E,1)
+  cmp E,C
+  hs Lthrow_limit
+  mov E,A
+  shrq(E,6)
+  bits(E,192)
+  put(e,D,0)
+  mask(A,63)
+  bits(A,128)
+  put(a,D,1)
+  plus(D,2)
+  jump 5f
+41:
   invoke(Lencode_utf8)
 5:
   plus(F,2)

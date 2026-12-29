@@ -421,11 +421,22 @@ Lrxo_call:
   mov A,RR_B
   call Lrxo_imm
   pop B
+1:
   mov A,RR_T
   call Lrxo_imm
   rxo_code
   call rdi
   test eax,eax
+  rxo_end
+  ret
+// The same with register B as it is.
+Lrxo_invoke:
+  mov B,A
+  jmp 1b
+// Load the address of data that follows. Patch it like a branch.
+Lrxo_data:
+  rxo_code
+  lea rsi,[rip]
   rxo_end
   ret
 
@@ -477,6 +488,15 @@ Lrxo_limit:
   mov B,RR_D
   call Lrxo_add
   rxo_code
+  cmp G,R
+  cmova G,R
+  rxo_end
+  ret
+
+// Set the limit G to a few units behind the input.
+Lrxo_near:
+  rxo_code
+  lea G,[P+RXJ_SCALAR*2]
   cmp G,R
   cmova G,R
   rxo_end

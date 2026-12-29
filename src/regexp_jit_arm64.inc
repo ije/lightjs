@@ -353,11 +353,21 @@ Lrxo_call:
   mov A,RR_B
   bl Lrxo_imm
   take(B,A)
+1:
   mov A,16
   bl Lrxo_imm
   output blr x16
   output cmp A,0
   leave
+// The same with register B as it is.
+Lrxo_invoke:
+  entry
+  mov B,A
+  b 1b
+// Load the address of data that follows. Patch it like a branch.
+Lrxo_data:
+  output adr x1,.
+  ret
 
 // Slot B keeps the stack pointer.
 Lrxo_save_sp:
@@ -406,6 +416,13 @@ Lrxo_limit:
   output cmp G,R
   output csel G,G,R,LO
   leave
+
+// Set the limit G to a few units behind the input.
+Lrxo_near:
+  output add G,P,RXJ_SCALAR*2
+  output cmp G,R
+  output csel G,G,R,LO
+  ret
 
 // Compare the word bits of the units around the input. They differ at a
 // boundary. The described set has the word characters.

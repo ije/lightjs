@@ -209,6 +209,19 @@ Linterp_pair_code:
 9:
   ret
 
+// The same for baseline code, which has the surrogate at the stack pointer + 8.
+// Preserves: all registers but x16, x17 and x30
+Linterp_pair_stub:
+  stp x12,x13,[sp,-48]!
+  stp x14,x15,[sp,16]
+  str x30,[sp,32]
+  ldr x15,[sp,56]
+  bl Linterp_pair_code
+  ldr x30,[sp,32]
+  ldp x14,x15,[sp,16]
+  ldp x12,x13,[sp],48
+  ret
+
 // Read a unit of a rope, or of text that is not decoded. This can allocate.
 // In: x16 = tagged string, x17 = index
 // Out: w16 = unit and LO, or HS and x16 unchanged if there is none
@@ -245,7 +258,23 @@ Linterp_string_char:
   lsr x15,x10,10
   cmp x15,0xd800>>10
   b.NE Linterp_native_result
-  b 1f
+  ldr x16,[x11,FRAME_THIS]
+  ldur d0,[x11,-8]
+  fcvtzs x17,d0
+  add x17,x17,1
+  mov w15,w10
+  interp_char_code x16,x17,w10,x12,x13,w13,x14,1f
+  b.HS Linterp_native_result
+  lsr w12,w10,10
+  cmp w12,0xdc00>>10
+  b.NE Linterp_native_result
+  and w10,w10,1023
+  add w10,w10,0x10000
+  and w15,w15,1023
+  add w10,w10,w15,lsl 10
+  ucvtf d0,w10
+  fmov A,d0
+  b Linterp_native_result
 Linterp_from_char:
   fmov d0,A
 #ifdef __ARM_FEATURE_JCVT

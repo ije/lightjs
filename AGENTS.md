@@ -172,6 +172,8 @@ region checks, exits and representation choices.
   compiles. An attempt whose failures reach twice the bytes of the input that is left restarts in a copy of the
   program that enters each state only once (`regexp_memo`), and goes back if that does not pay. `Lregexp_tired`
   decides this after each `MATCH_WINDOW` failures.
+- `Lrx_native_scan` in `regexp_jit` tests blocks of units against the ranges of a class (`RXJ_SCAN`), for the start of
+  a match and for greedy and lazy runs. `Lregexp_piece` cuts captures and matches from the text of the subject.
 - GC allocates in `gc_allocate`. Marking follows `gc_mark` (roots) →
   `gc_drain` (references) → `gc_sweep` (reuse). `gc_trim` gives pages back
   after a spike and while the event loop is idle.

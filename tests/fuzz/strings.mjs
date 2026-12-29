@@ -31,6 +31,7 @@ export default function (r) {
     () => `seek(${text()}, ${1 + r.int(9999)});`,
     () => `walk(${text()}, ${JSON.stringify(r.pick(pieces))}, ${1 + r.int(5)});`,
     () => `parts(${text()}, ${r.pick([1, 2, 9, 17, 33])}, ${r.int(9999)});`,
+    () => `needles(${JSON.stringify(r.pick(['ab', 'abc', 'ACGT', 'the ', 'aé', 'дом ', '😀a\ud83d']))}, ${r.pick([15, 16, 17, 31, 32, 33, 64, 600, 4100])}, ${r.pick([1, 2, 3, 4, 7, 8, 9, 16, 17, 30])}, ${1 + r.int(9999)});`,
     () => `grow(${text()}, ${r.pick([3, 9, 40])});`,
     () => `t = s.${r.pick(['padStart', 'padEnd'])}(u.length + ${r.int(40)}, ${text()}); show(t.length, t.slice(-20), t.slice(0, 20)); old.push(t);`,
     () => `t = s.split(${JSON.stringify(r.pick([...pieces, '', 'qq', 'q😀']))}, ${r.pick([0, 1, 2, 5, 60, -1])}); show(t.length, t.slice(0, 9), t.at(-1));`,
@@ -101,6 +102,19 @@ const list = text.split(key, limit);
 let sum = 0;
 for (const part of list) { sum = (sum * 31 + part.length) % 1000003; for (let i = 0; i < part.length; i += 7) sum = (sum * 31 + part.charCodeAt(i)) % 1000003 }
 show('parts', list.length, sum, list.at(-1)?.slice(-9));
+}
+}
+// Search needles with many false candidates in flat text, a part of a text and a rope.
+function needles(letters, size, length, x) {
+const next = n => { x = x * 48271 % 2147483647; return x % n }, word = n => { let t = ''; while (t.length < n) t += letters[next(letters.length)]; return t };
+const text = word(size), keys = [text.slice(-length), text.slice(0, length), word(length), text.slice(-length - 1, -1) + 'z', letters[0].repeat(length)];
+for (const t of [text, ('--' + text + letters.repeat(9)).slice(2, 2 + size), text.slice(0, size >> 1) + text.slice(size >> 1)]) for (const key of keys) {
+let h = 0;
+const add = v => { h = h * 31 + v | 0 };
+for (let i = 0, k = 0; k < 50 && (i = t.indexOf(key, i)) >= 0; k++, i++) add(i);
+for (let i = 0; i < 40; i++) { const at = next(size + 3); add(+t.startsWith(key, at)); add(+t.endsWith(key, at)); add(t.codePointAt(at) ?? -1) }
+add(t.lastIndexOf(key)); add(+t.includes(key)); add(+t.startsWith(key)); add(+t.endsWith(key)); add(t.split(key).length); add(t.replaceAll(key, 'é').length);
+show('needles', h);
 }
 }
 // Read a text that grows between the reads.

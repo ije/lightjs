@@ -512,7 +512,7 @@ Lregexp_replacer:
   keep(E,R)
   minus(B,A)
   shrq(B,1)
-  invoke(Lstring_text)
+  invoke(Lregexp_piece)
   take(E,R)
 3:
   keep(A,A)
@@ -777,7 +777,66 @@ Lregexp_join_slice:
   imm(E,0)
   put(e,G,0)
 5:
+  // Copy the text of a longer piece there. A replacement with a custom exec
+  // has no match frame.
+  ld(C,R,24)
+  cmp C,RegExpReplace
+  eq 61f
+  ld(C,R,0)
+  shrq(C,48)
+  imm(D,0xfffa)
+  cmp C,D
+  ne 7f
+  part_far 61f
+  keep(A,B)
+  invoke(Lregexp_range)
+  jz(A,6f)
+  // A leading low surrogate can meet a high one.
+  mov E,B
+  shrq(E,62)
+  jnz(E,6f)
+  mov H,B
+  low32 H
+  ld(D,S,CONCAT_TOP)
+  imm(C,SCRIPT_MAPPING)
+  plus(C,S)
+  minus(C,64)
+  mov E,D
+  plus(E,H)
+  cmp E,C
+  hi 6f
+  plus(SP,16)
+  ld(C,R,8)
+  untag C
+  addr(E,Lempty)
+  cmp C,E
+  mov C,D
+  eq 51f
+  minus(C,1)
+51:
+  mov G,D
+  mov D,H
+  plus(H,C)
+  invoke(Lbytes_copy)
+  imm(E,0)
+  put(e,H,0)
+  plus(H,1)
+  st(H,S,CONCAT_TOP)
+  cmp C,G
+  ne 52f
+  imm(A,StrTag)
+  bits(A,C)
+  st(A,R,8)
+52:
+  leave
+6:
+  take(A,B)
+61:
   invoke(Lstring_text)
+  jump 8f
+7:
+  invoke(Lregexp_piece)
+8:
   invoke(Lregexp_join_piece)
   leave
 1:

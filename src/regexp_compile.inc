@@ -28,7 +28,9 @@
 #define REGEXP_OTHERS 144 // blocks above ASCII that belong to the bitmap at 56
 #define REGEXP_LITERAL 152 // last units of the required literal, up to four
 #define REGEXP_FOLLOW 160 // set if the bitmap has the units behind the literal
-#define REGEXP_HEADER 168
+#define REGEXP_PART 168 // 32 bits each: end of the last part of an input that became a string, in
+                        // bytes, and what the parts behind it paid for the next way, see part_far
+#define REGEXP_HEADER 176
 #define REGEXP_FORMS 8 // more than the characters of one case class
 #define REGEXP_TAIL_BYTES 2048 // decoded input that a replacement refers to
 // Only appear inside sets.
@@ -82,6 +84,7 @@ Lregexp_compile:
   st(C,K,REGEXP_TAIL)
   st(C,K,REGEXP_OTHERS)
   st(C,K,REGEXP_FOLLOW)
+  st(C,K,REGEXP_PART)
   st(B,K,48)
   untag B
 1:

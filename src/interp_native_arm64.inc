@@ -356,9 +356,13 @@ Linterp_string_method:
   cmp x13,STRING_METHOD_at
   b.LS Linterp_string_char
   mov x16,0x7fffffff
-  cmp x13,10 // startsWith
-  b.NE Linterp_string_search
-  // Compare the first bytes of flat text with a short ASCII prefix.
+  sub x14,x13,10 // startsWith, endsWith
+  cmp x14,1
+  b.HI Linterp_string_search
+// Compare a part of flat text with a short ASCII text.
+// In: x10 = argc, x11 = callee frame, x13 = 10 or 11, x16 = position if there is one
+Linterp_string_part:
+  mov x12,x16
   ldur T,[x11,-8]
   ldr A,[x11,FRAME_THIS]
   mov x16,StrTag
@@ -369,16 +373,34 @@ Linterp_string_method:
   cmp x16,A,lsr 48
   b.NE Linterp_call_slow
   ascii_text T,F,E,Linterp_call_slow
-  cmp F,16
+  sub x16,F,1
+  cmp x16,15
   b.HS Linterp_call_slow
   and B,A,0x7fffffffffff
-  ldur wh,[B,STR_COUNTS]
-  cmp H,F
-  b.LO Linterp_call_slow
+  ldur x15,[B,STR_COUNTS]
+  mov wh,w15
   tbz A,47,2f
   ldr B,[B,STR_DATA]
   cbz B,Linterp_call_slow
 2:
+  // H is the offset of the last place where it fits.
+  add A,JS_TAG,2
+  subs H,H,F
+  b.LO Linterp_native_result
+  cmp x13,11
+  csel H,H,xzr,EQ
+  cmp x10,1
+  b.EQ 5f
+  // A position is an offset only in ASCII text.
+  text_units x16,x15
+  cmp x16,w15,uxtw
+  b.NE Linterp_call_slow
+  mov H,x12
+  add x16,x12,F
+  cmp x16,w15,uxtw
+  b.HI Linterp_native_result
+5:
+  add B,B,H
   and x16,B,4095
   cmp x16,4080
   b.HI Linterp_call_slow
@@ -406,6 +428,9 @@ Linterp_string_method:
   ldur d0,[x11,-16]
   fcvtzu w16,d0
   ucvtf d1,w16
+  fcmp d0,d1
+  ccmp x13,10,0,EQ
+  b.EQ Linterp_string_part
   fcmp d0,d1
   b.EQ Linterp_string_search
   b Linterp_call_slow

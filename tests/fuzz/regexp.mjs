@@ -110,6 +110,26 @@ function tried(r) {
   return [r.pick(['', '', '^', '(?<=b)']) + loop + between + need, r.pick(['', 'g', 'i', 'u', 'iu', 'y', 's', 'gv']), texts]
 }
 
+// Loops and searches over runs around the size of a block. The first units compile the pattern.
+function scan(r) {
+  const [set, units, others] = r.pick([['[а-яё]', 'мирё', ' aЖ'], ['[^а-я,]', 'ab Ж中', 'я,'], ['[^"\\\\]', 'a щ中', '"\\'], ['.', 'ab щ中😀', '\n\u2028'], ['[^]', 'aщ\n', 'xя'],
+    ['\\w', 'aZ_9', ' -щ'], ['\\s', ' \n\u3000', 'aщ'], ['\\S', 'aщ中', ' \u2003'], ['[\\w.\\-]', 'a.-Z', ' щ'], ['[\\u4e00-\\u9fff]', '中文字', 'a，'], ['[^,]', 'aщ\ud83d', ','],
+    ['[ёю]', 'ёю', 'еяaю'], ['[éa-c]', 'éabc', 'dè'], ['[^\\x00-\\x7f]', 'щ中é', 'a\0'], ['[0-9A-Fa-f_щ]', '09aF_щ', 'gш'], ['\\p{L}', 'aщ中', ' 1'], ['[^\ud83d]', 'a\ude00щ', '\ud83d'], ['[\\ud800-\\udfff]', '\ud83d\ude00', 'aщ']])
+  const unit = r.pick([...others]), next = r.pick([...others, ...units])
+  const quote = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+  const loop = set + r.pick(['*', '+', '*?', '+?', '{17,}', '{2,}?', '{0,20}', '{16,40}'])
+  const source = r.any(() => set, () => loop, () => `(${loop})`, () => loop + quote(next), () => loop + quote(unit) + quote(next), () => quote(unit) + loop + quote(next),
+    () => `(${quote(unit)}${loop})(${quote(next)}|${set})?`, () => loop + '$', () => `(?<=${quote(unit)})${loop}`, () => `${set}{1,2}?${loop}${quote(unit)}`)
+  const run = (text) => {
+    const letters = r.chance(0.3) ? [r.pick([...text])] : [...text]
+    return r.times(r.pick([1, 2, 7, 8, 9, 14, 15, 16, 17, 31, 32, 33, 34, 48, 49, 64, 65, 100]), () => r.pick(letters)).join('')
+  }
+  const texts = r.times(4, () => r.times(1 + r.int(5), () => run(units) + r.pick([unit, next, unit + next, r.pick([...others]), '']) + (r.chance(0.2) ? run(others) : '')).join(''))
+  texts.push((units.repeat(40) + others).repeat(50).slice(0, 2100) + r.pick(texts))
+  texts.push(...r.times(2, () => (r.chance(0.5) ? units : others).repeat(400).slice(0, 400) + r.pick(texts)))
+  return [source, r.pick(set.startsWith('\\p') ? ['u', 'gu', 'iu', 'yu'] : ['', '', 'g', 'g', 'i', 's', 'u', 'gu', 'y', 'v']), texts]
+}
+
 export default function (r) {
   const one = () => r.pick(atoms) + r.pick(repeats)
   const part = () => r.any(one, one, one,
@@ -134,7 +154,15 @@ export default function (r) {
     return `check(${JSON.stringify(source)}, ${JSON.stringify(flags)}, ${JSON.stringify(texts)});`
   }))
   lines.push(...r.times(4, (i) => `check(${(i < 2 ? nested : tried)(r).map((part) => JSON.stringify(part)).join(', ')});`))
-  return `function check(source, flags, texts) {
+  lines.push(...r.times(4, () => `forms(${scan(r).map((part) => JSON.stringify(part)).join(', ')});`))
+  return `function forms(source, flags, texts) {
+check(source, flags, texts.flatMap((s, i) => { const k = (s.length >> 1) + i; return [s, ('ab' + s + 'щd').slice(2, -2), s.slice(0, k) + s.slice(k)] }));
+if (!/[uv]/.test(flags)) for (const s of texts) show(s.match(new RegExp(source, flags)), s.replace(new RegExp(source, 'g' + flags.replace('g', '')), '[$&$1]'));
+const own = new RegExp(source, flags);
+own.exec = function (s) { return RegExp.prototype.exec.call(this, s) };
+if (!/[uv]/.test(flags)) for (const s of texts) { own.lastIndex = 0; show(s.replace(own, '[$&$1]'), s.replace(own, (m) => m.length)); }
+}
+function check(source, flags, texts) {
 let e;
 try { e = new RegExp(source, flags) } catch (error) { show(source, flags, error.name); return }
 for (let s of texts) {

@@ -1256,7 +1256,7 @@ Lflow_run_char:
   mov ecx,eax
   shr ecx,10
   cmp ecx,0xd800>>10
-  je 4f
+  je 5f
 1:
   cvtsi2sd xmm0,eax
   movq D,xmm0
@@ -1272,6 +1272,37 @@ Lflow_run_char:
   movq C,xmm14
   movq D,xmm0
   push T
+  jmp 2f
+5:
+  // Join a high surrogate with the next unit.
+  push T
+  push A
+  movq C,xmm14
+  movq D,xmm0
+  push C
+  push D
+  mov T,0x3ff0000000000000
+  movq xmm14,T
+  addsd xmm14,xmm0
+  movq D,xmm14
+  call Ltext_code
+  pop D
+  pop C
+  pop T
+  jnc 2f
+  pop D
+  mov ecx,eax
+  shr ecx,10
+  cmp ecx,0xdc00>>10
+  je 6f
+  mov eax,edi
+  jmp 1b
+6:
+  and eax,1023
+  and edi,1023
+  shl edi,10
+  lea eax,[rax+rdi+0x10000]
+  jmp 1b
 2:
   pop A
   flow_save
