@@ -951,8 +951,19 @@ Lview_buffers:
   st(A,S,GC_CLOCK)
   mov A,P
   shrq(A,GC_LIVE_SHIFT)
-  imm(B,GC_MIN_BUDGET)
+  imm(B,GC_GROWTH)
   plus(A,B)
+  mov B,P
+  shlq(B,2)
+  cmp A,B
+  ls 1f
+  mov A,B
+1:
+  imm(B,GC_MIN_BUDGET)
+  cmp A,B
+  hs 1f
+  mov A,B
+1:
   st(A,S,POOL_BUDGET)
 #if POOL_COPY
   mov A,S

@@ -13,16 +13,17 @@
 #define POOL_PAGES (POOL_BYTES >> PAGE_BITS)
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
-// Mark again after the script opened cells of GC_MIN_BUDGET bytes and of a part of the live
-// ones: 1/2^GC_LIVE_SHIFT. The scattered survivors keep about as much free space in their
-// pages, so this also decides the size of the pool.
+// Mark again after the script opened cells of GC_GROWTH bytes and of a part of the live ones:
+// 1/2^GC_LIVE_SHIFT. This is at most four times the live size, but at least GC_MIN_BUDGET.
+// The scattered survivors keep about as much free space in their pages, so this also decides
+// the size of the pool.
 // The first mark waits for GC_FIRST_BUDGET unless a probe within its limits
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool.
-#define GC_LIVE_SHIFT 2
-#define GC_MIN_BUDGET 0x2000000
+#define GC_LIVE_SHIFT 1
+#define GC_MIN_BUDGET 0x1800000
 #define GC_FIRST_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000

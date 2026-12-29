@@ -148,6 +148,9 @@ region checks, exits and representation choices.
   selects the bin that has the free run in use. `Lreserve` goes on with the next run of the page and calls
   `js_page_open` for another page. Cells of a leaf kind are not scanned, and new ones hold old data. A cell
   that can change its use is `KIND_UNKNOWN`.
+- A bin with few cells takes parts of a shared page (`share_run`), so a small realm needs few pages.
+- The next mark depends on the bytes of the cells opened since the last one (`POOL_USED`, `GC_GROWTH`), also in
+  pages with memory. The free space that survivors leave in their pages is about as large.
 - `pages.c` handles whole pages: open, close, sweep and return them. What happens for each cell is in
   assembly. Marking follows `gc_mark` (roots) → `gc_drain` (references) → `js_page_sweep`. `mark_cell` in
   `gc_cells` finds the cell of an address, also from the inside. Weak containers get a record (`POOL_WAIT`) only for

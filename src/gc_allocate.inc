@@ -273,7 +273,6 @@ Lpool_refill:
   take(A,E)
   leave
 3:
-#if GC_FIRST_BUDGET > GC_MIN_BUDGET
   // Mark a new pool early only if that is cheap.
   ld(A,S,POOL_STATE)
   jnz(A,31f)
@@ -287,7 +286,6 @@ Lpool_refill:
   st(A,S,POOL_BUDGET)
   jump Lpool_refill
 31:
-#endif
   invoke(Lpool_collect)
   jump Lpool_refill
 4:
