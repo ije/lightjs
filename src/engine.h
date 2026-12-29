@@ -636,12 +636,12 @@
 #define GROUP_LIVE       (CACHE_PAGE + 0xf58)  // POOL_LIVE after the last collection that marked other realms too
 #define NAMES_INDEXED    (CACHE_PAGE + 0xf98)  // records in the index
 #define STAGED_NAMES     (CACHE_PAGE + 0xfa0)  // end of the names of a host script that is being checked
-#define REALM_STATE      (CACHE_PAGE + 0xfa8)  // zero, or one of these for a shadow realm
+#define REALM_STATE      (CACHE_PAGE + 0xfa8)  // one of these for a realm that a script made or the host freed, else zero
 #define REALM_LIVE       1
 #define REALM_WAITING    2        // the current mark has not reached it
 #define REALM_LINK       (CACHE_PAGE + 0xfb0)  // next realm that the mark reached
 #define REALM_TRACER     (CACHE_PAGE + 0xfb8)  // root realm: struct realm_trace, kept between marks
-// A new shadow realm counts as this many bytes opened in its creator's pool.
+// A new realm of a script counts as this many bytes opened in its creator's pool.
 #define REALM_CHARGE     0x100000
 #define ARENA_CACHE      (CACHE_PAGE + 0xfc0)  // root realm: one idle eval workspace
 #define ARENA_SIZE       0x40000000

@@ -1859,6 +1859,15 @@ static void realms(void) {
   ljs_gc(s);
   CHECK(!eval(s, "who", &out) && is_text(out, "main"));
   ljs_free(s);
+
+  // The script drops its realms, but something still refers into the first one.
+  CHECK(!ljs_compile(&s, "var kept; function make(n) { for (let i = 0; i < n; i++) { let r = createRealm(); r.eval('var o = {n: 1}, f = () => ++o.n'); kept = kept || r.eval('f') } }", NULL));
+  ljs_set_realm_host(s, "globalThis");
+  CHECK(!ljs_start(s, NULL) && !eval(s, "make(200)", &out));
+  ljs_gc(s);
+  CHECK(ljs_heap_bytes(s) < 1 << 20);
+  CHECK(!eval(s, "kept() + kept()", &out) && is_number(out, 5));
+  ljs_free(s);
 }
 
 // What a function from new Function taught the realm stays when the function dies.

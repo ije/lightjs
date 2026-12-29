@@ -1361,7 +1361,7 @@ static void free_code(ljs_script *s) {
 #define REALM_SPAN SCRIPT_MAPPING
 #define REALM_GIBS 4  // a realm reaches into this many GiB at most
 
-// A major mark does not scan the shadow realms up front. It scans one when it
+// A major mark does not scan the realms with a REALM_STATE up front. It scans one when it
 // finds a word that points into it, and frees the ones that it never reached.
 struct realm_trace {
   uintptr_t low, high;
@@ -1959,7 +1959,7 @@ REALM_CALL void js_refs_free(ljs_script *s, void *found) {
 
 static void free_script(ljs_script *s);
 
-// Start to look for dead shadow realms in the major mark of S.
+// Start to look for dead realms in the major mark of S.
 REALM_CALL void js_realm_begin(ljs_script *s, const char *sp, const char *top) {
   ljs_script *root = (void *)REALM_WORD(s, REALM_ROOT);
   struct realm_trace *t = (void *)REALM_WORD(root, REALM_TRACER);
@@ -1988,7 +1988,7 @@ REALM_CALL void js_realm_words(ljs_script *s, const char *p, const char *end) {
   realm_words((void *)REALM_WORD(s, REALM_TRACE), p, end, 8);
 }
 
-// Return the next shadow realm that the mark must scan, or NULL.
+// Return the next realm that the mark must scan, or NULL.
 REALM_CALL ljs_script *js_realm_next(ljs_script *s) {
   struct realm_trace *t = (void *)REALM_WORD(s, REALM_TRACE);
   if (!t->found) realm_blocks(t, s);
@@ -2000,7 +2000,7 @@ REALM_CALL ljs_script *js_realm_next(ljs_script *s) {
   return r;
 }
 
-// Free the shadow realms that still wait. Return the charge of the others.
+// Free the realms that still wait. Return the charge of the others.
 REALM_CALL size_t js_realm_end(ljs_script *s) {
   struct realm_trace *t = (void *)REALM_WORD(s, REALM_TRACE);
   REALM_WORD(s, REALM_TRACE) = 0;
@@ -2082,7 +2082,7 @@ void ljs_free(ljs_script *s) {
   ljs_script *root = (void *)REALM_WORD(s, REALM_ROOT);
   if (root == s) free_script(s);
   else if (realm_tracer(root)) {
-    // From now on it is collected like a shadow realm.
+    // From now on it is collected like a realm that a script made.
     REALM_WORD(s, HOST_HELD) = 0;
     free((void *)REALM_WORD(s, HOST_REFS));
     REALM_WORD(s, HOST_REFS) = 0;
@@ -2475,11 +2475,11 @@ ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
 ENGINE_ABI ljs_script *js_new_realm(ljs_script *s, int shadow) {
   ljs_script *owner = *(ljs_script **)((char *)s + REALM_ROOT);
   const char *setup = *(const char **)((char *)s + REALM_SETUP);
-  if (shadow && !realm_tracer(owner)) return NULL;
+  if (!realm_tracer(owner)) return NULL;
   ljs_script *child = js_make_realm(s, shadow ? "" : setup, shadow);
   if (!child) return NULL;
-  if (shadow) *(size_t *)((char *)child + REALM_STATE) = REALM_LIVE;
-  else ljs_set_realm_host(child, setup);
+  *(size_t *)((char *)child + REALM_STATE) = REALM_LIVE;
+  if (!shadow) ljs_set_realm_host(child, setup);
   return js_run(child, NULL) ? NULL : child;
 }
 
