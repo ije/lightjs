@@ -210,6 +210,14 @@ Linterp_shape_offset:
 // From machine code: x0 = receiver, x1 = the operands of the instruction.
 Linterp_jit_get:
   ldurh w9,[x1,-2]
+  // The site has seen more layouts than when this code was made.
+  cmp w9,OP_GetNamedMega
+  b.NE 4f
+  ldrh w9,[x1,2]
+  ldr x10,[K,FRAME_CONSTS]
+  add x1,x10,x9,lsl 3
+  b Linterp_get_mega
+4:
   // The compiled owner can be older than the interpreter's current slot.
   cmp w9,OP_GetNamedSame
   b.NE 2f
