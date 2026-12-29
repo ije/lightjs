@@ -766,6 +766,14 @@ Ljson_not_plain:
 
 // Check the keys of shape B. A key that starts with a digit can be an index.
 Ljson_learn_shape:
+  mov E,S
+  plus(E,CACHE_PAGE)
+  ld(E,E,JSON_LAYOUT-CACHE_PAGE)
+  cmp E,B
+  ne 1f
+  st(B,D,JS_SHAPES)
+  jump 4b
+1:
   entry
   mov R,D
   invoke(Ljson_rows)
@@ -802,6 +810,12 @@ Ljson_learn_shape:
   lo 1b
   bits(H,B)
   st(H,R,JS_SHAPES)
+  cmp H,B
+  ne 4f
+  mov E,S
+  plus(E,CACHE_PAGE)
+  st(B,E,JSON_LAYOUT-CACHE_PAGE)
+4:
 #ifdef __aarch64__
   take(R,x30)
 #else
@@ -912,11 +926,16 @@ Ljson_write:
   entry
   invoke(Ljson_plain)
   jump Ljson_write_framed
+// The same for a value that is no string, object or function.
+Ljson_primitive:
+  entry
+  jump Ljson_write_value
 // The same with B from Ljson_plain.
 Ljson_write_kind:
   entry
 Ljson_write_framed:
   check_stack
+Ljson_write_value:
   json_room_kept A,B
   imm(C,Tag)
   mov D,A
@@ -1296,10 +1315,21 @@ Ljson_item_ready:
   ld(B,R,ITEM_NEXT)
   cmp B,-1
   eq 3f
+  jz(B,4f)
   invoke(Ljson_write_kind)
   jump Ljson_item
 3:
   invoke(Ljson_write)
+  jump Ljson_item
+4:
+  // A primitive value. Mostly it is a string or a number.
+  imm(C,StrTag)
+  cmp A,C
+  lo 5f
+  invoke(Ljson_quote)
+  jump Ljson_item
+5:
+  invoke(Ljson_primitive)
   jump Ljson_item
 // The key E of the layout is hidden or has attributes. The setter of an
 // accessor is not enumerable.

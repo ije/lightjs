@@ -22,12 +22,15 @@ function accessors(r) {
   const set = () => r.pick(['this.v = v', 'this.w = v', 'this.v = v; hits++', 'if (v & 1) return; this.v = v', 'i = v', `if (v === ${step >> 1}) throw new RangeError('set'); this.v = v`, 'this.v = v * 0.5'])
   const pair = () => r.pick([`get x() { ${get()} }, set x(v) { ${set()} }`, `get x() { ${get()} }, set x(v) { ${set()} }`, `get x() { ${get()} }`, `set x(v) { ${set()} }`])
   const hidden = () => r.pick(['', ', writable: true', ', writable: true, configurable: true', ', enumerable: true'])
+  // The accessors of a class have no i of their own.
+  const shared = () => pair().replace(/},/, '}').replace(/return i\b|\bi = v/g, 'return 5')
   const layout = () => r.any(
     () => `{v: i, w: 1, ${pair()}}`, () => `{w: 2, ${pair()}, v: i}`, () => `{${pair()}, a: 1, v: i, w: 3}`,
     () => `{v: i, x: 1, w: 4}`,
     () => `Object.freeze({v: i, w: 5, ${pair()}})`,
     () => `new K${r.int(4)}(i)`,
     () => `new ${r.pick(['L0', 'L1', 'M', 'M', 'N'])}(i)`,
+    () => `new M${r.int(4)}(i)`,
     () => `Object.defineProperty({v: i, w: 6}, 'x', {${pair()}, configurable: true})`)
   const change = () => r.any(
     () => `Object.defineProperty(o, 'x', {${pair()}, configurable: true})`,
@@ -38,7 +41,10 @@ function accessors(r) {
     () => `Object.defineProperty(${r.pick(['L0', 'L1', 'M', 'N'])}.prototype, 'x', {${pair()}, configurable: true})`,
     () => `Object.defineProperty(${r.pick(['L0', 'M', 'N'])}.prototype, 'x', {value: 8${r.pick(['', ', writable: true'])}, configurable: true})`,
     () => `delete ${r.pick(['L0', 'M', 'N'])}.prototype.x`, () => `Object.freeze(${r.pick(['L0', 'M', 'N'])}.prototype)`,
-    () => `Object.setPrototypeOf(M.prototype, ${r.pick(['L1', 'N'])}.prototype)`)
+    () => `Object.setPrototypeOf(M.prototype, ${r.pick(['L1', 'N'])}.prototype)`,
+    () => `Object.defineProperty(${r.pick(['L0', 'L1', 'M0', 'M2', 'M3'])}.prototype, 'x', {${pair()}, configurable: true})`,
+    () => `Object.setPrototypeOf(M${2 + r.int(2)}.prototype, {${pair()}})`, () => `delete M${r.int(4)}.prototype.x`,
+    () => `M${r.int(4)}.prototype.other = 1`)
   const use = r.pick(['s = s + o.x | 0', 's += o.x', 's = s + (o.x | 0) + (o.v | 0) | 0', 'o.x = j', 'o.x = j; s = s + (o.v | 0) | 0', 'o.x = j; s = s + (o.x | 0) | 0', 'o.x += 1', 't = o.x = j; s += t', 's += o.x; s += o.w', 'if (j & 1) o.x = j; else s = s + (o.x | 0) | 0',
     // Setters that call others, and objects that inherit one or get the property
     'o.x = j; o.x = o.w', 'for (let k = 0; k < 2; k++) o.x = k', 'const n = new N(j); n.x = j; s = s + (n.x | 0) + (n.v | 0) | 0', 'const n = new M(j); n.x = o.x = j; s = s + (n.v | 0) | 0',
@@ -49,16 +55,24 @@ class K0 { constructor(i) { this.v = i; this.w = 1; Object.defineProperty(this, 
 class K1 { constructor(i) { this.w = i; Object.defineProperty(this, 'x', {${pair()}, enumerable: true}); this.v = i } }
 class K2 { constructor(i) { this.a = 1; Object.defineProperty(this, 'x', {value: i${hidden()}}); this.v = i } }
 class K3 { constructor(i) { this.v = i; Object.defineProperty(this, 'x', {value: 2${hidden()}}); this.w = 3 } }
-class L0 { constructor(i) { this.v = i; this.w = 1 } ${pair().replace(/},/, '}').replace(/return i\b|\bi = v/g, 'return 3')} }
-class L1 { constructor(i) { this.a = 1; this.v = i; this.w = 1 } ${pair().replace(/},/, '}').replace(/return i\b|\bi = v/g, 'return 4')} }
+class L0 { constructor(i) { this.v = i; this.w = 1 } ${shared()} }
+class L1 { constructor(i) { this.a = 1; this.v = i; this.w = 1 } ${shared()} }
+class M0 { constructor(i) { this.w = 2; this.v = i } ${shared()} }
+class M1 extends M0 { constructor(i) { super(i); this.b = 1 } }
+class M2 extends L0 { constructor(i) { super(i); this.c = 1; if (i & 1) this.d = 2 } }
+class M3 extends M0 { constructor(i) { super(i); this.e = 1 } ${shared()} }
 class M extends L0 { constructor(i) { super(i); this.m = i } }
 class N { constructor(i) { this.v = i; this.w = 2 } }
-const make = [${r.times(r.pick([1, 2, 3, 4, 8]), () => `i => (${layout()})`).join(', ')}];
+const make = [${r.times(r.pick([1, 2, 3, 4, 5, 7, 8]), () => `i => (${layout()})`).join(', ')}];
 const os = Array.from({length: ${size}}, (_, i) => make[i % make.length](i));
 const loop = ${r.pick(['m => { "use strict"; ', 'm => { '])}let s = 0, t = 0; for (let j = 0; j < m; j++) { const o = os[j % os.length]; ${use}; } return s };
-const run = m => { try { show(loop(m)) } catch (e) { show(e.name) } show(JSON.stringify(os), hits) };
-run(${step}); run(${step});
+const names = () => show(os.map(o => { const d = Object.getOwnPropertyDescriptor(o, 'x'); return d && [d.get, d.set].map(f => f && [f.name, f.length, Reflect.ownKeys(f)]) }));
+// The functions on the stack of an error that an accessor or its caller throws.
+const frames = e => String(e.stack).split('\\n').map(l => /(\\w+)$/.exec(l.split(' (')[0].replace(/ \\[as .*/, ''))?.[1]).filter(f => f === 'x' || f === 'loop' || f === 'run');
+const run = m => { try { show(loop(m)) } catch (e) { show(e.name, frames(e)) } show(JSON.stringify(os), hits) };
+${r.pick(['', 'names();\n'])}run(${step}); run(${step});
 ${r.times(4, () => `for (let j = ${r.int(3)}; j < os.length; j += ${r.pick([1, 1, 3, 9])}) try { const o = os[j]; ${change()} } catch (e) { show(e.name) }\nrun(${r.pick([1, 30])}); run(${step});`).join('\n')}
+names();
 `
 }
 

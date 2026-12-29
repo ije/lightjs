@@ -39,6 +39,11 @@ Lopt_accessor:
   mov x0,BCP
 // The same for the GetNamed at x0.
 Lopt_accessor_at:
+  ldur x1,[x0,2+WAYS_GET]
+  cbz x1,3f
+  mov x0,x1
+  b Lopt_any_way
+3:
   stp x0,x30,[sp,-16]!
   bl Lopt_own_accessor
   cmp x0,0
@@ -79,6 +84,16 @@ Lopt_setter:
 Lopt_setter_at:
   stp x0,x1,[sp,-32]!
   str x30,[sp,16]
+  ldur x5,[x0,2+WAYS_SET]
+  cbz x5,3f
+  mov x0,x5
+  bl Lopt_any_way
+  mov x5,x0
+  ldr x30,[sp,16]
+  ldp x0,x1,[sp],32
+  cbz x5,9f
+  b 2f
+3:
   bl Lopt_own_accessor
   mov x5,x0
   ldr x30,[sp,16]
@@ -127,9 +142,24 @@ Lopt_setter_at:
   mov x0,0
   ret
 
+// Test if a setter has one ordinary parameter. Clobbers: x0, x1 and flags
+.macro opt_plain_setter desc,miss
+  ldr x0,[\desc,FNDESC_NPARAMS]
+  cmp x0,1
+  b.NE \miss
+  ldr x0,[\desc,FNDESC_CODE]
+  ldrh w0,[x0]
+  cmp w0,OP_SaveArgs
+  mov w1,OP_RestArgs
+  ccmp w0,w1,4,NE
+  b.EQ \miss
+.endm
+
 // In: BCP = SetNamed, w24 = id of the value, x0 = result of Lopt_setter
 Lopt_set_accessor:
   cbz x24,Lopt_fail
+  ldur x9,[BCP,2+WAYS_SET]
+  cbnz x9,Lopt_ways
   ldur x1,[BCP,26]
   mov x11,x0
   cbz x1,1f
@@ -137,19 +167,13 @@ Lopt_set_accessor:
   bl Lopt_function_target
   cbz x11,Lopt_invoke
 1:
-  ldr x0,[x11,FNDESC_NPARAMS]
-  cmp x0,1
-  b.NE Lopt_invoke
-  ldr x0,[x11,FNDESC_CODE]
-  ldrh w0,[x0]
-  cmp w0,OP_SaveArgs
-  mov w1,OP_RestArgs
-  ccmp w0,w1,4,NE
-  b.EQ Lopt_invoke
+  opt_plain_setter x11,Lopt_invoke
   b Lopt_inline_accessor
 
 // In: BCP = GetNamed, x0 = result of Lopt_accessor
 Lopt_get_accessor:
+  ldur x9,[BCP,2+WAYS_GET]
+  cbnz x9,Lopt_ways
   ldur x1,[BCP,26]
   mov x11,x0
   cbz x1,Lopt_inline_accessor
@@ -281,10 +305,33 @@ Lopt_own_lookup:
   ldp x30,x4,[sp],16
   ret
 
+// The fields of a getter and a setter have different names.
+// In: x0 = id of the load of the function, BCP = GetNamed or SetNamed
+// Clobbers: x1-x3 and flags
+Lopt_accessor_name:
+  ldrh w1,[BCP]
+  cmp w1,OP_SetNamed
+  mov x1,ACCESS_GETTER_NAME
+  mov x2,ACCESS_SETTER_NAME
+  csel x1,x2,x1,EQ
+  add x2,CTX,OPT_KEYS
+  ldr x3,[x2,x0,lsl 3]
+  orr x3,x3,x1
+  str x3,[x2,x0,lsl 3]
+  ret
+
 // The body can run in place: look up the function first. Lopt_next goes on at
 // Lopt_accessor_found.
 // In: x4 = descriptor, x14 = OPT_MUTABLE, x16 and w17 = loop in the body
 Lopt_find_accessor:
+  ldr x9,[CTX,OPT_MCALL]
+  cbz x9,1f
+  ldp x0,x1,[x9,ARM_SITE]
+  ldr x2,[CTX,OPT_DEPTH]
+  cmp x0,BCP
+  ccmp x1,x2,0,EQ
+  b.EQ Lopt_way_body
+1:
   mov x10,BCP
   ldur x0,[BCP,26]
   cbz x0,3f
@@ -334,16 +381,8 @@ Lopt_accessor_found:
   ldr BCP,[x9,ACCESS_SITE]
   cmp w10,OP_GetNamedOwn
   b.NE 2f
-  // The fields of a getter and a setter have different names.
-  ldrh w0,[BCP]
-  cmp w0,OP_SetNamed
-  mov x0,ACCESS_GETTER_NAME
-  mov x1,ACCESS_SETTER_NAME
-  csel x0,x1,x0,EQ
-  add x1,CTX,OPT_KEYS
-  ldr x2,[x1,x24,lsl 3]
-  orr x2,x2,x0
-  str x2,[x1,x24,lsl 3]
+  mov x0,x24
+  bl Lopt_accessor_name
 2:
   ldp x4,x16,[x9,ACCESS_DESC]
   ldr x17,[x9,ACCESS_JUMPS]

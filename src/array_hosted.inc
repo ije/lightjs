@@ -1,11 +1,6 @@
 // Hot calls of the common callback methods continue in JS. Each callback gets
 // its own copy, so the compiler sees one target and can inline it.
 // In:  R = frame of the method, before its first element
-#define HOSTED_ROWS 32    // see HOSTED_ROW_KEY
-#define HOSTED_ROW_KEY  0     // descriptor of the callback + method
-#define HOSTED_ROW_COPY 8     // function or count
-#define HOSTED_ROW_USED 16    // nonzero after a call since the last mark
-#define HOSTED_ROW_SHIFT 5    // log2 of the bytes of a row
 #define HOSTED_SORT 8     // index of sort in Lhosted_offsets
 #define HOSTED_HELPERS 3  // functions inside sort
 #define HOSTED_WORK 8192  // elements that one compilation costs

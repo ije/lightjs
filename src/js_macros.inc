@@ -508,11 +508,11 @@
   plus(\dst,ARR_HEADER)
 .endm
 
-// FLAGS stores the index of the first default plus one, when present.
+// FLAGS stores the index of the first default plus one up to HOSTED_SHIFT, when present.
 .macro formal_length dst,src
   ld(\dst,\src,FLAGS)
-  shlq(\dst,2)
-  shrq(\dst,LENGTH_SHIFT+2)
+  shlq(\dst,64-HOSTED_SHIFT)
+  shrq(\dst,64-HOSTED_SHIFT+LENGTH_SHIFT)
   cmp \dst,0
   eq 981f
   minus(\dst,1)

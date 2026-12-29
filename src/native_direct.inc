@@ -157,6 +157,40 @@ Ldirect_is_array:
   eq Ldirect_true
   jump Ldirect_false
 
+// Object.getOwnPropertyDescriptor of an object with a layout
+Ldirect_descriptor:
+  direct_count 2
+  direct_argument C,0
+  direct_argument B,1
+  mov D,B
+  shrq(D,48)
+  imm(E,StrTag>>48&65535)
+  cmp D,E
+  ne Ldirect_slow
+  if_rope B,Ldirect_slow
+  imm(D,ObjTag)
+  mov F,C
+  xorq(F,D)
+  mov D,F
+  minus(D,S)
+  cmp D,SCRIPT_SIZE
+  hs Ldirect_slow
+  ld(D,F,OBJ_KIND)
+  mov E,D
+  shrq(E,48)
+  fold_attributes E
+  compare_shape E
+  ne Ldirect_slow
+#ifdef __aarch64__
+  interp_save
+#endif
+  invoke(1f)
+  jump Ldirect_done
+1:
+  entry
+  imm(R,Descriptor)
+  jump Lattr_own
+
 // WeakRef.prototype.deref
 Ldirect_deref:
   direct_this A

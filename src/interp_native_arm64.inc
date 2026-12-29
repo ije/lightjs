@@ -121,6 +121,102 @@ Linterp_call_generic:
   cmp \reg,JS_TAG
   b.HS Linterp_call_slow
 .endm
+// Call the copy that Lhosted_function has made of a callback method in the
+// frame of the call. It needs a dense array and only a callback, or also the
+// first value of reduce.
+// In: C = id, x10 = argc, x11 = callee frame
+Linterp_hosted:
+  sub x15,C,ARRAY_METHOD_map
+  cmp C,ARRAY_METHOD_reduceRight
+  cset x9,HI
+  sub x15,x15,x9
+  cmp C,ARRAY_METHOD_reduce
+  cset x9,EQ
+  add x9,x9,1
+  cmp x10,x9
+  b.NE Linterp_call_slow
+  ldr w9,[S,DEBUG_ARMED]
+  cbnz w9,Linterp_call_slow
+  ldr x9,[x11,FRAME_THIS]
+  eor x9,x9,ARRAY_TAG
+  sub x12,x9,S
+  cmp x12,x24
+  b.HS Linterp_call_slow
+  ldr x12,[x9,ARR_BACKING]
+  ldr x13,[S,INDEXED_PROTO]
+  orr x12,x12,x13
+  cbnz x12,Linterp_call_slow
+  ldur x12,[x11,-8]
+  eor x12,x12,FUNCTION_TAG
+  sub x13,x12,S
+  cmp x13,x24
+  b.HS Linterp_call_slow
+  // See Lhosted_function for the rows.
+  ldr x17,[x12,8]
+  add x17,x17,x15
+  ldr x16,[S,HOSTED_METHODS]
+  cbz x16,Linterp_call_slow
+  add x13,x17,x17,lsr 8
+  and x13,x13,HOSTED_ROWS-1
+  add x16,x16,x13,lsl HOSTED_ROW_SHIFT
+  ldp x13,x12,[x16]
+  cmp x13,x17
+  ccmp x12,FUNCTION_TAG,0,EQ
+  b.LO Linterp_call_slow
+  eor x13,x12,FUNCTION_TAG
+  ldr x14,[x13,8]
+  ldr x17,[x14,ENTRY_PC]
+  adr x15,Linterp_enter
+  cmp x17,x15
+  b.NE Linterp_call_slow
+  str S,[x16,HOSTED_ROW_USED]
+  // The other arguments can lie below the frame of the caller.
+  sub x15,x11,32
+  mov x16,sp
+  cmp x15,x16
+  csel x15,x15,x16,LO
+  mov sp,x15
+  cmp C,ARRAY_METHOD_filter
+  b.LS 2f
+  cmp C,ARRAY_METHOD_reduce
+  b.NE 1f
+  stur xzr,[x11,-24]
+  mov x10,3
+1:
+  str x12,[x11,FRAME_CALLEE]
+  b Linterp_call
+2:
+  // The result of map has holes, and that of filter is empty with some room.
+  ldr A,[x9,ARR_LENGTH]
+  mov x15,HOSTED_ROOM
+  ccmp A,x15,0,EQ
+  csel A,x15,A,HI
+  interp_save
+  stp x11,x12,[sp,-16]!
+  str A,[sp,-16]!
+  bl Larray_default_species
+  ldr A,[sp],16
+  cbz D,3f
+  bl Larray_new
+  ldp x11,x12,[sp],16
+  stur A,[x11,-16]
+  ldr C,[x11,FRAME_CALLEE]
+  sub C,C,JS_TAG
+  cmp C,ARRAY_METHOD_filter
+  b.NE 4f
+  eor A,A,ARRAY_TAG
+  str xzr,[A,ARR_LENGTH]
+4:
+  mov x10,2
+  eor x13,x12,FUNCTION_TAG
+  ldr x14,[x13,8]
+  b 1b
+3:
+  ldp x11,x12,[sp],16
+  mov x10,1
+  ldr C,[x11,FRAME_CALLEE]
+  sub C,C,JS_TAG
+  b Linterp_call_slow
 Linterp_apply:
   cmp x10,2
   b.EQ Linterp_forward_native

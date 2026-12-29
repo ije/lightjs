@@ -26,7 +26,11 @@
   \row ARRAY_METHOD_at,ARRAY_METHOD_at,Lnative_array_method,0,Linterp_array_at,Ldirect_slow
   \row ArrayMethods+10,ArrayMethods+10,Lnative_array_method
   \row ArrayMethods+11,ArrayMethods+11,Lnative_array_method,0,Linterp_array_one,Ldirect_array_one
-  \row ArrayMethods+12,StringMethods-1,Lnative_array_method
+  \row ArrayMethods+12,ArrayMethods+12,Lnative_array_method
+  \row ARRAY_METHOD_map,ARRAY_METHOD_reduce,Lnative_array_method,0,Linterp_hosted,Ldirect_slow
+  \row ARRAY_METHOD_reduceRight,ARRAY_METHOD_reduceRight,Lnative_array_method
+  \row ARRAY_METHOD_find,ARRAY_METHOD_findIndex,Lnative_array_method,0,Linterp_hosted,Ldirect_slow
+  \row ARRAY_METHOD_findLast,StringMethods-1,Lnative_array_method
   \row StringMethods,StringMethods,Lnative_string_method,KEEP_THIS,Linterp_string_method,Ldirect_slow
   \row StringMethods+1,StringMethods+1,Lnative_string_method,KEEP_THIS,Linterp_string_method,Ldirect_char_code
   \row StringMethods+2,StringMethods+15,Lnative_string_method,KEEP_THIS,Linterp_string_method,Ldirect_slow
@@ -108,7 +112,7 @@
   \row NativeRef+OwnNames,NativeRef+OwnSymbols,Lnative_object_unary
   \row NativeRef+Create,NativeRef+Create,Lnative_create
   \row NativeRef+SetProto,NativeRef+SetProto,Lnative_set_proto
-  \row NativeRef+Descriptor,NativeRef+Descriptor,Lnative_own_query
+  \row NativeRef+Descriptor,NativeRef+Descriptor,Lnative_own_query,0,Ldirect_descriptor
   \row NativeRef+HasOwn,NativeRef+HasOwn,Lnative_own_query,0,Linterp_object_has_own,Ldirect_has_own
   \row NativeRef+DefineMany,NativeRef+DefineMany,Lnative_define_many
   \row NativeRef+IsInteger,NativeRef+IsInteger,Lnative_integer,0,Linterp_is_integer,Ldirect_slow

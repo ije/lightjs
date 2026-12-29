@@ -228,7 +228,9 @@ Lopt_check_dynamic:
   bl Ljit_patch
   str xzr,[CTX,OPT_NEXTCASE]
   ldr x0,[CTX,OPT_RECV]
+  cbz x0,11f
   bl Ljit_patch
+11:
   ldr w8,[CTX,OPT_RAW]
   b Lopt_check_proto_cases
 1:
@@ -480,6 +482,8 @@ Lopt_check_proto_cases:
 81:
   add x2,CTX,OPT_KEYS
   ldr x2,[x2,BCP,lsl 3]
+  // The prototype does not matter for an accessor of the object itself.
+  cbz x2,5f
   bl Lopt_shape_reg
   ldrb w0,[STA,NODE_FLAGS]
   tbnz w0,6,3f
@@ -493,6 +497,12 @@ Lopt_check_proto_cases:
   opt_ins ccmp x14,x0,0,EQ
   orr w0,w0,w1,lsl 16
   str w0,[J],4
+  opt_guard NE
+  b 4f
+5:
+  str x2,[CTX,OPT_RECV]
+  ldrb w0,[STA,NODE_FLAGS]
+  tbz w0,6,4f
   opt_guard NE
 4:
   cmp w24,15

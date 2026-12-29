@@ -1,6 +1,6 @@
 // Recheck the shape, link and descriptor lifetime of a cached setter.
 // In: PC = operands, x2 = receiver
-// Out: x11 = setter and HS, or LO. Clobbers: x9, x10, x13-x16
+// Out: x11 = setter and HS, or LO. Clobbers: x9, x10, x12-x16
 Linterp_cached_setter:
   ldurh w9,[PC,-2]
   cmp w9,OP_SetNamed
@@ -9,6 +9,8 @@ Linterp_cached_setter:
   sub x9,x10,S
   cmp x9,x24
   b.HS 1f
+  ldr x15,[PC,WAYS_SET]
+  cbnz x15,4f
   ldp x9,x11,[PC,8]
   lsr x13,x9,48
   compare_shape x13
@@ -48,6 +50,9 @@ Linterp_cached_setter:
 3:
   cmp x11,FUNCTION_TAG
   ret
+4:
+  ldr x12,[x10,OBJ_KIND]
+  b Linterp_set_way
 1:
   tst xzr,xzr
   ret
@@ -61,9 +66,10 @@ Linterp_jit_set:
 // In: x0 = value, x2 = receiver, x11 = setter. PC and x30 are saved.
 Linterp_jit_setter:
   // Call the setter on this stack, with the frame of the caller extended.
+  // js_frame_pairs reads the old end of that frame at the new one.
   ldr x9,[K,FRAME_SP]
-  stp x0,x9,[sp,-16]!
   stp P,ACC,[sp,-16]!
+  stp x9,x0,[sp,-16]!
   mov x9,sp
   sub sp,sp,96
   str x9,[K,FRAME_SP]
@@ -74,8 +80,8 @@ Linterp_jit_setter:
   str x0,[x11,-8]
   mov x10,1
   bl Linterp_jit_call
+  ldp x9,x0,[sp],16
   ldp P,ACC,[sp],16
-  ldp x0,x9,[sp],16
   str x9,[K,FRAME_SP]
   ldp PC,x30,[sp],16
   ret
@@ -157,6 +163,18 @@ Linterp_set_record:
   mov w15,1
   ret
 3:
+  ldurh w11,[PC,-2]
+  cmp w11,OP_SetNamed
+  b.NE 32f
+  ldr x15,[PC,WAYS_SET]
+  cbz x15,32f
+  str x30,[sp,-16]!
+  bl Linterp_set_way
+  ldr x30,[sp],16
+  mov w15,1
+  b.LO 32f
+  ret
+32:
   if_attributes x12,x11,Linterp_own_setter
 Linterp_set_other:
   cmp x12,RegExpCtor
@@ -187,16 +205,9 @@ Linterp_set_other:
   tbz x16,0,5f
   and x4,x16,-8
   sub x4,x4,PROP_VALUE
-  // Keep a cached setter. A site with several layouts would only replace it.
   // The other forms cache fields.
   ldurh w9,[PC,-2]
   cmp w9,OP_SetNamed
-  b.NE 4b
-  ldr w9,[PC,4]
-  ldr x10,[S,MEMBER_EPOCH]
-  ldr x12,[PC,8]
-  cmp x9,x10
-  ccmp x12,0,4,EQ
   b.NE 4b
   stp x4,x30,[sp,-16]!
   bl Linterp_record_accessor
@@ -421,8 +432,8 @@ Linterp_set_learn_attribute:
   tbz x9,1,Linterp_set_learn_done
   b Linterp_set_learn_own
 
-// Look for a setter of the object itself. A SetNamed that caches nothing else
-// keeps the kind of the last object and the offset, like Linterp_own_getter.
+// Look for a setter of the object itself. A SetNamed keeps its place like
+// Linterp_own_getter.
 // In: as Linterp_set_learn, x10 = raw object with attributes, x12 = its kind
 // Out: x11 = setter and w15 = 1 if there is one
 Linterp_own_setter:
@@ -451,25 +462,25 @@ Linterp_own_setter:
   cbz x3,Linterp_set_other
   tbz T,0,Linterp_set_other
   ldr x11,[x3,8]!
+  cmp x11,FUNCTION_TAG
+  b.LO Linterp_set_other
   ldurh w9,[PC,-2]
-  ldr x14,[PC,24]
   cmp w9,OP_SetNamed
-  ccmp x14,0,0,EQ
   b.NE 3f
-  ldr x13,[x10,OBJ_HEADER]
-  tst x12,1<<OUTLINE_KIND_BIT
-  csel x13,x10,x13,EQ
-  sub x13,x3,x13
-  stp x12,x13,[PC,8]
-  own_accessor_code x13,x11,x9,x14
-  str w13,[PC,4]
+  stp x30,x10,[sp,-32]!
+  str x12,[sp,16]
+  mov x13,x12
+  add x17,PC,WAYS_SET
+  bl Linterp_learn_own
+  ldr x12,[sp,16]
+  ldp x30,x10,[sp],32
 3:
   cmp x11,FUNCTION_TAG
   b.LO Linterp_set_other
   mov w15,1
   ret
 
-// Cache the setter that an object with a shape inherits.
+// Cache the setter that an object with a shape inherits, unless the site has it.
 // In:  PC = operands of SetNamed, x1 = tagged key, x2 = tagged receiver
 // Clobbers: x3-x17 and flags. Preserves: x0-x2
 Linterp_record_accessor:
@@ -481,13 +492,53 @@ Linterp_record_accessor:
   sub x10,x10,SHAPE_KIND
   cmp x10,OUTLINE_KIND-SHAPE_KIND
   b.HI 1f
+  ldr x15,[PC,WAYS_SET]
+  cbnz x15,2f
+  ldp x9,x10,[PC,WAY_KIND]
+  ldr w11,[PC,WAY_EPOCH]
+  ldr w14,[S,MEMBER_EPOCH]
+  cmp w11,w14
+  b.NE 3f
+  cmp x9,x12
+  ccmp x10,x13,0,EQ
+  b.EQ 1f
+  way_layout x9,x10
+  b.HI 3f
+  add x17,PC,WAYS_SET
+  bl Linterp_start_ways
+  cbz x15,1f
+2:
+  mov x11,x15
+  find_way x15,x12,x13,w9,x14,x16
+  b.NE 21f
+  ldr w9,[x15,WAY_EPOCH]
+  ldr w14,[S,MEMBER_EPOCH]
+  cmp w9,w14
+  b.EQ 1f
+  b 3f
+21:
+  mov x15,x11
+  bl Linterp_spare_way
+  cbz x15,1f
+  ldr w9,[x11,WAYS_MISSES]
+  cmp w9,WAYS_ATTEMPTS
+  b.HS 1f
+  add w9,w9,1
+  str w9,[x11,WAYS_MISSES]
+3:
   and x1,x1,0xffffffffffff
   bl Linterp_inherited_accessor
   cbz x3,1f
+  add x17,PC,WAYS_SET
+  bl Linterp_new_way
+  cbz x10,1f
   ldr w14,[S,MEMBER_EPOCH]
-  str w14,[PC,4]
-  stp x12,x13,[PC,8]
-  str x3,[PC,24]
+  str w14,[x10,WAY_EPOCH]
+  stp x12,x13,[x10,WAY_KIND]
+  str x3,[x10,WAY_CELL]
+  ldr x15,[PC,WAYS_SET]
+  cbz x15,1f
+  str wzr,[x15,WAYS_MISSES]
 1:
   ldp x1,x2,[sp,16]
   ldp x30,x0,[sp],32

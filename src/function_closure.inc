@@ -230,6 +230,23 @@ Lclosure_expand:
   st(G,R,PROP_NEXT)
   take(G,H)
   take(C,A)
+  ld(D,C,8)
+  ld(D,D,FLAGS)
+  shrq(D,GETTER_SHIFT)
+  mask(D,3)
+  jz(D,2f)
+  // Lkey_name has left the name of the accessor to this place.
+  keep(C,G)
+  keep(H,H)
+  imm(R,OwnGet-1)
+  plus(R,D)
+  mov A,C
+  ld(B,A,8)
+  ld(B,B,FN_NAME)
+  invoke(Lname_closure)
+  take(H,E)
+  take(C,G)
+2:
   take(A,B)
   leave
 
@@ -246,6 +263,36 @@ Lkey_name:
   cmp A,C
   lo Lthrow_value_callback
   untag A
+  // An accessor with the name in its descriptor gets the prefix when a
+  // program asks for its properties.
+  imm(D,1<<GETTER_SHIFT)
+  cmp R,OwnGet
+  eq 1f
+  cmp R,OwnSet
+  ne 2f
+  imm(D,1<<SETTER_SHIFT)
+1:
+  ld(E,A,OBJ_HEAD)
+  addr(F,Lclosure_lazy)
+  cmp E,F
+  ne 2f
+  ld(E,A,8)
+  ld(F,E,FN_NAME)
+  cmp F,B
+  ne 2f
+  ld(F,E,FLAGS)
+  bits(F,D)
+  st(F,E,FLAGS)
+  leave
+2:
+  invoke(Lname_closure)
+  leave
+
+// In: A = raw closure, B = raw key or symbol, R = operation
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lname_closure:
+  entry
   mov C,A
   invoke(Lclosure_expand)
   mov A,C

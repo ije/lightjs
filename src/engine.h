@@ -647,7 +647,8 @@
 #define DESCRIBED_CACHE  (RESULT_CACHE + 32)   // ARM64: layouts of property descriptors, see Ldescribe_learn
 #define DESCRIBED_KIND   0       // OBJ_KIND for data, zero or 1 if there is none
 #define DESCRIBED_PAIR   8       // the same for an accessor
-#define RUN_CACHES_END   (DESCRIBED_CACHE + 16)
+#define JSON_LAYOUT      (DESCRIBED_CACHE + 16)  // kind of the last layout without toJSON and indexes, see Ljson_learn_shape
+#define RUN_CACHES_END   (JSON_LAYOUT + 8)
 #define CACHE_SITES      (CACHE_PAGE + 0xf60)  // x64: struct cache_sites, or zero
 #define GC_SWEEP_AT      (CACHE_PAGE + 0xf68)  // POOL_USED at which to sweep the next part ahead
 #define GC_SWEEP_STEP    (CACHE_PAGE + 0xf70)  // bytes between two parts, or zero
@@ -927,6 +928,9 @@
 #define HOSTED_METHOD (1 << HOSTED_SHIFT) // array method in JS, its second parameter is the result
 #define SCRIPT_SHIFT 41 // code outside of functions
 #define FIELD_SHIFT 42  // initializers of a class
+#define GETTER_SHIFT 43 // closures have the name "get " and FN_NAME
+#define SETTER_SHIFT 44
+#define PREFIX_FLAGS ((1 << GETTER_SHIFT) + (1 << SETTER_SHIFT))
 #define FIELD_RECORD 40
 #define ASYNC_GEN 131072
 #define ASYNC_BODY 65536
@@ -1496,6 +1500,7 @@ _\name:
 #define JIT_BACKOFF       6        // the exits before new code double this many times at most
 #define ACCESSOR_HOME     2       // like ACCESSOR_ONE for a read of super
 #define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
+#define ACCESSOR_WAYS     3       // the site has a record instead, see interp_ways_arm64
 #define IC_CHAIN_GUARDS   48      // objects below the owner that a chain record can guard
 #define IC_CHAIN_SHORT    6       // guards that most records have room for
 #define IC_CHAIN_MEDIUM   16      // and most of the others
@@ -2583,6 +2588,13 @@ _\name:
 #define OwnProto 571
 #define ArrayProto 568
 #define StringProto 569
+// Copies of array methods for callbacks, see array_hosted.
+#define HOSTED_ROWS 32    // see HOSTED_ROW_KEY
+#define HOSTED_ROW_KEY  0     // descriptor of the callback + method
+#define HOSTED_ROW_COPY 8     // function or count
+#define HOSTED_ROW_USED 16    // nonzero after a call since the last mark
+#define HOSTED_ROW_SHIFT 5    // log2 of the bytes of a row
+#define HOSTED_ROOM 16        // ARM64: most elements that an empty result has room for
 #define ArrayMethods 640
 #define StringMethods 704
 #define STRING_METHOD_charAt 0

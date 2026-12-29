@@ -328,6 +328,7 @@ Linterp_get_teach:
   ret
 
 #include "interp_invalidate_arm64.inc"
+#include "interp_ways_arm64.inc"
 #include "interp_get_learn_arm64.inc"
 #include "interp_get_shared_arm64.inc"
 

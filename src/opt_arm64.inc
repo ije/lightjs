@@ -206,6 +206,19 @@
 #define OPT_MAX_SITES 6
 #define OPT_RETURNS  0x3340  // result phi for each of six inline depths
 
+// The record of a call or accessor with an arm per receiver. Calls have the
+// fields up to ARM_CALLEE.
+#define ARM_SITE      0     // address of the instruction and its inline depth
+#define ARM_CASE      16    // place in OPT_CASES and the start of that list
+#define ARM_SELECT    32
+#define ARM_RECEIVER  40
+#define ARM_SNAPSHOT  48
+#define ARM_CALLEE    56    // ids of the function and the receiver
+#define ARM_VALUE     68    // id of the value to store, the first argument
+#define ARM_GUARD     72    // id of the case node
+#define ARM_WAY       80    // case with the function
+#define ARM_BYTES     96
+
 // A snapshot is an arena offset. Header: resume position, entry count.
 // The preceding word bounds the stores visible at this checkpoint.
 // Each entry: slot (u16), kind (u16), payload (u32). Unchanged homes are

@@ -176,9 +176,9 @@ Lgen_function_metadata:
   jz(B,5f)
   bits(A,RETURNS_CALL)
 5:
-  // Lhosted_function marks its closures before their first call.
+  // Lhosted_function and Lkey_name mark closures before their first call.
   ld(B,R,FLAGS)
-  imm(D,HOSTED_METHOD)
+  imm(D,HOSTED_METHOD+PREFIX_FLAGS)
   mask(B,D)
   bits(A,B)
   st(A,R,FLAGS)

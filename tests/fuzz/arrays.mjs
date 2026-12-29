@@ -1,6 +1,22 @@
 // Dense, sparse and frozen arrays with holes, accessors and odd prototypes.
 const values = ['1', '2.5', '-0', '0', 'NaN', 'undefined', 'null', '"s"', '"long".repeat(20)', '7n', 'true', '-1', '1e10', 'O']
 
+function callbacks(r, value) {
+  const act = () => r.pick(['', '', 'b.length = 2;', 'if (b.length < 12) b.push(i);', 'delete b[i + 1];', `b[i + 1] = ${value()};`, 'if (i === 2) throw new RangeError();', 'Object.freeze(b);', 'if (i < 1 && deep < 3) { deep++; try { n += use([i, 7]).length } finally { deep-- } }'])
+  const result = () => r.pick(['v', 'i', 'v > 2', 'i & 1', '[v]', 'n', 'b.length', 'undefined'])
+  const act1 = act()
+  const call = r.any(
+    ...['map', 'filter', 'some', 'every', 'forEach', 'find', 'findIndex'].map(name => () => `x.${name}(${r.pick(['(v, i, b) => { n++; ', 'function (v, i, b) { n += this === undefined ? 1 : 2; ', "function (v, i, b) { 'use strict'; n += arguments.length; "])}${act1} return ${result()} }${r.pick(['', '', '', ', x'])})`),
+    () => `x.reduce((p, v, i, b) => { n++; ${act1} return p + ${result()} }${r.pick(['', ', 0', ", ''"])})`)
+  const make = r.pick(['[1, 2, 3, 4, 5]', '[1.5, i, 2]', '[1, , 3, , 5]', "['a', i, null, {}]", '[]', 'Array.from({length: 30}, (_, k) => k * i)', 'Object.assign([1, 2], {k: 3})'])
+  const change = r.pick(['x.constructor = {[Symbol.species]: function (n) { this.n = n }}', 'Object.setPrototypeOf(x, {__proto__: Array.prototype, 1: 5})', 'x[3000] = 1', 'x.name = 1', 'x = {length: 2, 0: 4, 1: 5, __proto__: Array.prototype}', 'x = new Proxy(x, {})', 'Object.defineProperty(x, 1, {get() { return n }, configurable: true})', 'x = Object.freeze(x)', 'x.length = 0'])
+  return `{
+let n = 0, deep = 0;
+const use = x => { const t = ${call}; return Array.isArray(t) || typeof t === 'string' ? t : [t] };
+for (let i = 0; i < ${r.pick([40, 600, 3000])}; i++) { let x = ${make}, t; if (i % ${r.pick([7, 97, 599])} === 6) { ${change} } try { t = use(x) } catch (e) { t = e.name } if (i % 99 < 2) show(t, x, n) }
+}`
+}
+
 export default function (r) {
   const value = () => r.pick(values)
   const index = () => r.pick([0, 1, 2, 3, 5, 8, 20, 100, 3000, 40000, -1, -3])
@@ -27,6 +43,9 @@ const take = [() => p.pop(), () => p.shift(), () => p.splice(${index()}, ${r.int
 for (let i = 0; i < 400; i++) { if (i % ${r.pick([1, 7, 50])} === 0) pack(); const x = take[${r.pick(['0', 'i & 1', '(i * 7 + 3) % 8', 'i % 4', '(i >> 5) & 7'])}](); if (i % 57 === 0) show(x, p.length, p.slice(0, 5), p.slice(-3)) }
 ${r.pick(['', 'Object.freeze(p); take[0]();', 'Object.seal(p); take[1]();', 'p.length = 3; p[5] = 1;'])} show(p.length, p.slice(0, 20), p.at(-1), 3 in p);
 }` : ';',
+    // Calls with a new callback each time run a copy of the method. Then the array, its
+    // prototype or the species changes, also in the middle of a call.
+    () => r.chance(0.3) ? callbacks(r, value) : ';',
     () => `delete a[${at()}];`,
     () => `a.length = ${r.pick([0, 2, 10, 200, 50000])};`,
     () => `show(a.splice(${index()}, ${r.int(5)}, ${value()}).length);`,

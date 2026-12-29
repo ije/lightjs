@@ -43,8 +43,9 @@
 // Call the getter that a GetNamed has cached. Its operands hold the epoch,
 // the kind and prototype of receivers without own strings, the
 // accessor and a chain record whose slot is the getter. After the kind
-// ACCESSOR_ONE the next word is the only receiver, as in GetNamedOne. More
-// layouts at the site find their accessor in the member cache.
+// ACCESSOR_ONE the next word is the only receiver, as in GetNamedOne. A site
+// with several layouts has a record instead, see interp_ways_arm64. What that
+// lacks is in the member cache.
 // In: x0 = receiver, PC = operands
 // The length of an arguments object without descriptors needs no cache.
 // Out: EQ with x0 = value; can run user code. NE keeps x0 on a miss.
@@ -65,7 +66,9 @@ Linterp_get_accessor:
 Linterp_cached_getter:
   ldurh w9,[PC,-2]
   cmp w9,OP_GetNamed
-  b.NE 9f
+  b.NE Linterp_place_getter
+  ldr x15,[PC,WAYS_GET]
+  cbnz x15,Linterp_get_way
   ldr w15,[PC,4]
   ldr x16,[S,MEMBER_EPOCH]
   cmp x15,x16
@@ -95,13 +98,15 @@ Linterp_cached_getter:
   cmp x14,x9
   ccmp x16,x12,0,EQ
   ccmp x13,0,0,EQ
-  b.NE 9f
+  b.NE Linterp_second_getter
   b 2f
 1:
   cmp x0,x12
-  b.NE 9f
+  b.NE Linterp_place_getter
 2:
   ldr x12,[PC,32]
+// In: x0 = object of the lookup, x11 = descriptor, x12 = chain record
+Linterp_check_getter:
   ldr x13,[x12,8]
   cbz x13,4f
   add x12,x12,16
@@ -111,7 +116,7 @@ Linterp_cached_getter:
   ldp x9,x10,[x14]
   cmp x9,x15
   ccmp x10,x16,0,EQ
-  b.NE 9f
+  b.NE Linterp_place_getter
   subs x13,x13,1
   b.NE 3b
 4:
@@ -172,7 +177,7 @@ Linterp_call_function:
   ldr x30,[sp],16
   cmp x0,x0
   ret
-9:
+Linterp_place_getter:
   ldrh w10,[PC,2]
   ldr x11,[K,FRAME_CONSTS]
   ldr x1,[x11,x10,lsl 3]
@@ -188,40 +193,38 @@ Linterp_call_function:
   cmp sp,0
   ret
 
-// The offset of the code of function \fn in the script, for the optimizer.
-// \dst = 0 if it can go or isn't bytecode. Clobbers: flags
-.macro own_accessor_code dst,fn,t1,t2
-  mov \dst,0
-  eor \t1,\fn,FUNCTION_TAG
-  sub \t2,\t1,S
-  cmp \t2,x24
-  b.HS 977f
-  ldr \t1,[\t1,8]
-  ldr \t2,[S,POOL_START]
-  cmp \t1,\t2
-  b.HS 977f
-  ldr \t2,[\t1,ENTRY_PC]
-  adr \dst,Linterp_enter
-  cmp \t2,\dst
-  sub \dst,\t1,S
-  csel \dst,\dst,xzr,EQ
-977:
-.endm
+// The object has another layout than the first ones at the site.
+// In: x0 = receiver, x9 = kind of the site, x13 = own properties, x14 = kind
+Linterp_second_getter:
+  cbnz x13,Linterp_place_getter
+  way_layout x9,x10
+  b.HI Linterp_place_getter
+  way_layout x14,x10
+  b.HI Linterp_place_getter
+  stp x30,x14,[sp,-16]!
+  add x17,PC,WAYS_GET
+  bl Linterp_start_ways
+  ldp x30,x9,[sp],16
+  mov x17,x15
+  cbnz x15,Linterp_inherited_way
+  b Linterp_place_getter
 
-// A GetNamed that caches no accessor of a prototype keeps the kind of the last
-// object, the offset of the getter in it or in its vector, and its code in the
-// place of the epoch.
+// A GetNamed that has seen getters of one layout keeps its kind, the offset of
+// the getter in the object or in its vector, and its code in the place of the
+// epoch.
 // In: x0 = object with attributes, x10 = its address, x13 = its kind,
 //     PC = operands
 // Out: as Linterp_get_accessor
 Linterp_own_getter:
   ldurh w9,[PC,-2]
+  cmp w9,OP_GetNamed
+  b.NE Linterp_find_getter
+  ldr x15,[PC,WAYS_GET]
+  cbnz x15,Linterp_get_way
   ldp x11,x12,[PC,8]
   ldr x14,[PC,24]
   cmp x11,x13
-  mov w11,OP_GetNamed
-  ccmp w9,w11,0,EQ
-  b.NE 1f
+  b.NE Linterp_find_getter
   cbnz x14,Linterp_cached_getter
   ldr x11,[x10,OBJ_HEADER]
   tst x13,1<<OUTLINE_KIND_BIT
@@ -234,7 +237,8 @@ Linterp_own_getter:
   own_accessor_code x9,x11,x10,x14
   str w9,[PC,4]
   b Linterp_call_function
-1:
+// The same without a matching case.
+Linterp_find_getter:
   stp x30,x0,[sp,-32]!
   stp x10,x13,[sp,16]
   ldrh w9,[PC,2]
@@ -245,30 +249,28 @@ Linterp_own_getter:
   bl Lattr_slot
   ldp x10,x13,[sp,16]
   ldp x30,x0,[sp],32
-  cbz D,Linterp_cached_getter
-  super_site x9,x11
-  b.EQ 8b
   ldurh w9,[PC,-2]
+  cbz D,4f
+  super_site x14,x11
+  b.EQ 8b
   tbz T,0,3f
   ldr x11,[D]
   mov x12,x0
   cmp w9,OP_GetNamed
   b.NE Linterp_call_function
-  // The getter of a single object can go.
-  ldr x9,[PC,24]
-  ldr x14,[PC,8]
-  cmp x9,0
-  ccmp x14,ACCESSOR_ONE,4,NE
-  b.NE Linterp_call_function
-  str xzr,[PC,24]
-  tbz x13,OUTLINE_KIND_BIT,2f
-  ldr x10,[x10,OBJ_HEADER]
-2:
-  sub D,D,x10
-  stp x13,D,[PC,8]
-  own_accessor_code x9,x11,x10,x14
-  str w9,[PC,4]
+  add x17,PC,WAYS_GET
+  str x30,[sp,-16]!
+  bl Linterp_learn_own
+  ldr x30,[sp],16
+  mov x12,x0
   b Linterp_call_function
+4:
+  cmp w9,OP_GetNamed
+  b.NE Linterp_place_getter
+  ldr x17,[PC,WAYS_GET]
+  cbz x17,Linterp_cached_getter
+  mov x9,x13
+  b Linterp_inherited_way
 3:
   // The shared entries have only ordinary fields.
   cmp w9,OP_GetNamedMega
@@ -1089,18 +1091,28 @@ Linterp_get_learn_accessor:
   b.NE Linterp_get_learn_done
   add x10,sp,LEARN_ACCESSOR
   stp x12,x13,[x10]
+  stp x9,x11,[sp,32]
   str x16,[sp,88]
+  add x17,PC,WAYS_GET
+  bl Linterp_new_way
+  cbz x10,Linterp_get_learn_done
+  str x10,[sp,64]
+  mov x13,x10
+  ldp x10,x11,[sp,32]
+  ldr x16,[sp,88]
   add x16,x16,16
-  mov x10,x9
-  mov x13,PC
   bl Linterp_fill_chain
+  ldr x10,[sp,64]
   ldr w14,[S,MEMBER_EPOCH]
-  str w14,[PC,4]
+  str w14,[x10,WAY_EPOCH]
   add x16,sp,LEARN_ACCESSOR
   ldp x12,x13,[x16]
   ldr x16,[sp,88]
-  stp x12,x13,[PC,8]
-  str x16,[PC,24]
+  stp x12,x13,[x10,WAY_KIND]
+  str x16,[x10,WAY_CELL]
+  ldr x15,[PC,WAYS_GET]
+  cbz x15,Linterp_get_learn_done
+  str wzr,[x15,WAYS_MISSES]
   b Linterp_get_learn_done
 3:
   cbnz x13,Linterp_get_learn_done

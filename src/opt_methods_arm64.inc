@@ -86,6 +86,9 @@ Lopt_method_arm:
   sub x0,BCP,x0
   str x0,[CTX,JIT_POS]
 9:
+  ldrh w0,[BCP]
+  cmp w0,OP_Call
+  b.NE Lopt_way_arm
   ldr x4,[x9,16]
   ldr x4,[x4]
   ldrh w0,[x4]
@@ -136,6 +139,8 @@ Lopt_method_arm:
   b Lopt_inline
 
 Lopt_method_end:
+  ldr x1,[x9,ARM_SELECT]
+  cbz x1,Lopt_only_way
   ldp x3,x4,[x9,16]
   cmp x3,x4
   sub x3,x3,8
@@ -152,7 +157,7 @@ Lopt_method_end:
   mov w0,SSAOP_JOIN
   neg x4,x24
   bl Lopt_input
-  b Lopt_next
+  b Lopt_way_result
 
 // A read before the fork survives both arms of a pure conditional.
 Lopt_before_join:
