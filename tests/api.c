@@ -1869,10 +1869,10 @@ static void source_places(void) {
   for (size_t i = 0; i < 4; i++) {
     char *source = malloc(200000), *p = source + sprintf(source, "/* */\n\r\n\r '");
     int count = 0;
-    while (p - source < 100000) p = stpcpy(p, units[i]), count += i == 3 ? 2 : 1;
+    while (p - source < 100000) p += strlen(strcpy(p, units[i])), count += i == 3 ? 2 : 1;
     int first = sprintf(p, "'; var one = new Error('1');");
     p += first;
-    while (p - source < 180000) p = stpcpy(p, units[i][0] == 'a' ? " " : ";"), first++;
+    while (p - source < 180000) *p++ = units[i][0] == 'a' ? ' ' : ';', first++;
     sprintf(p, "var two = new Error('2'); 0");
     CHECK(!eval(s, source, NULL) && !eval(s, "/test:4:/.test(one.stack) && [column(one), column(two)]", &out) && out.type == LJS_ARRAY);
     const ljs_value *v = (const void *)out.data;
