@@ -31,7 +31,7 @@ Linterp_get_shared:
   lsr x10,x0,48
   mov w11,ObjTag>>48&65535
   cmp w10,w11
-  b.EQ 8f
+  b.EQ 5f
   ldrh w12,[PC,2]
   ldr x11,[K,FRAME_CONSTS]
   ldr x1,[x11,x12,lsl 3]
@@ -99,6 +99,25 @@ Linterp_get_shared:
   cmp x16,0
   csel x0,x0,x1,EQ
   ret
+5:
+  // A site keeps its dictionary while other ones pass. It would learn a new
+  // one on each read otherwise.
+  cmp w9,OP_GetNamedSame
+  b.NE 8f
+  ldr w11,[PC,4]
+  ldr x12,[PC,8]
+  ldr w14,[S,MEMBER_EPOCH]
+  eor x9,x0,OBJECT_TAG
+  ldr x9,[x9,OBJ_KIND]
+  cmp x9,0
+  ccmp x12,0,0,EQ
+  ccmp w11,w14,0,EQ
+  b.NE 9f
+  ldrh w12,[PC,2]
+  ldr x11,[K,FRAME_CONSTS]
+  ldr x1,[x11,x12,lsl 3]
+  untag_key x1
+  b Linterp_inherited
 8:
   cmp sp,0
 9:
