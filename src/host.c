@@ -13,6 +13,9 @@
 #include <time.h>
 #include <stdint.h>
 #include <stddef.h>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 #ifdef _WIN32
 #include "win32.h"
 #else
@@ -25,9 +28,6 @@
 #include <signal.h>
 #include <sys/auxv.h>
 #include <asm/hwcap.h>
-#endif
-#ifdef __aarch64__
-#include <arm_neon.h>
 #endif
 #if defined(__APPLE__) && defined(__aarch64__)
 #include <dispatch/dispatch.h>
