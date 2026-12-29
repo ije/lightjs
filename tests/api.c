@@ -1,5 +1,9 @@
 // Tests of the host API for long-lived scripts.
 #include "intl.h"
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#undef TRUE
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -48,6 +52,17 @@ static ljs_script *start(const char *source) {
 
 static int eval(ljs_script *s, const char *source, ljs_value *out) {
   return ljs_eval(s, "test", source, strlen(source), out);
+}
+
+// The bytes in use of malloc, or zero if the system does not tell.
+static size_t allocated(void) {
+#ifdef __APPLE__
+  malloc_statistics_t all;
+  malloc_zone_statistics(NULL, &all);
+  return all.size_in_use;
+#else
+  return 0;
+#endif
 }
 
 static double now(void) {
@@ -1699,6 +1714,14 @@ static void debugger(void) {
   ljs_pause(s);
   CHECK(ljs_call(s, "spin", NULL, 0, &out) == LJS_PAUSED);
   ljs_interrupt(s);
+  // An evaluation that the interrupt refuses keeps no memory.
+  size_t before = 0;
+  for (int i = 0; i < 20000; i++) {
+    CHECK(look(s, 0, "1", &out) == LJS_INTERRUPTED);
+    ljs_interrupt(s);
+    if (i == 100) before = allocated();
+  }
+  CHECK(allocated() < before + 100000);
   CHECK(ljs_continue(s, 0, &out) == LJS_INTERRUPTED && !eval(s, "1", &out));
 
   // The prelude of a realm does not stop, but its functions do.

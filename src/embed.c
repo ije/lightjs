@@ -818,6 +818,7 @@ static int transfer(ljs_script *s, const struct command *c) {
     if (!h->top) __atomic_store_n(&h->state, ACTIVE, __ATOMIC_SEQ_CST);
     else if (c && stopped(s)) {
       if (c->args) give_back(s, c->args, c->length, 0);
+      if (c->record) free((char *)c->record - SITE_HEAD);
       return LJS_INTERRUPTED;
     }
   }
