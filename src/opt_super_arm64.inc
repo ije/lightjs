@@ -162,7 +162,9 @@ Lopt_super_new:
   tst x0,DEFAULT_CTOR
   b.EQ Lopt_fail
 2:
+  str x4,[sp,-16]!
   bl Lopt_checkpoint
+  ldr x4,[sp],16
   mov x14,1
   b Lopt_inline_body
 // As at Lopt_new_receiver

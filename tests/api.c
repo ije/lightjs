@@ -766,6 +766,13 @@ static void inlining(void) {
     "function reads(n) { const o = new A; let bad = 0; for (let i = 0; i < n; i++) if (o.read() !== -58) bad++; return bad }");
   CHECK(!eval(s, "stores(20000)", &out) && is_text(out, "40001 1543053824"));
   CHECK(!eval(s, "reads(20000)", &out) && is_number(out, 0));
+  // Each constructor runs the one of its parent in place, after an effect in the arguments.
+  CHECK(!eval(s, "function chain(argument) { return (0, eval)(`let q = {v: 0}, h = x => { q.v = x; return x };"
+    "  class A { constructor(a) { this.a = a } } class B extends A { constructor(a, b) { super(${argument}); this.b = b } }"
+    "  class C extends B { constructor(a, b) { super(${argument}, b); this.c = 1 } } class D extends C { constructor(a, b) { super(${argument}, b); this.d = 2 } }"
+    "  function run(n) { let sum = 0; for (let i = 0; i < n; i++) { q.v = 0; const o = new D(i, 1); sum += o.a + o.b + o.c + o.d + q.v } return sum }"
+    "  let all = []; for (let i = 0; i < 30; i++) all.push(run(3000)); [...new Set(all)].join()`) }"
+    "[chain('q.v = a'), chain('h(a)'), chain('q.v += a'), chain('a')].join()", &out) && is_text(out, "9009000,9009000,36000000,4510500"));
   ljs_free(s);
 }
 

@@ -142,6 +142,8 @@ Lopt_frame_live:
 // failing instruction separate from the place where execution resumes.
 // Reuse OPT_RESTART until the builder clears it (e.g. after a store).
 // A completed call needs a new snapshot at its continuation.
+// Out: OPT_SNAPSHOT = OPT_RESTART = state for the next node
+// Clobbers: x0-x7 and flags. Preserves: all others
 Lopt_checkpoint:
   ldr x0,[CTX,OPT_DEFER]
   cbnz x0,Lopt_checkpoint_deferred
