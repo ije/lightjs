@@ -247,9 +247,6 @@
 #define REGEXP_LONG_END 0x2230
 #define REGEXP_LONG_USED 0x2238
 #define REGEXP_SHORT_BYTES 0x2000
-// Weak pairs of pooled text and its hash as a collection key.
-#define TEXT_HASHES 0x2240
-#define TEXT_HASH_COUNT 64
 // Eight layouts without conversion methods of their own: kind, prototype,
 // epoch and the descriptors of the default valueOf and toString, or zero.
 #define TEXT_LAYOUTS 0x2640
@@ -306,6 +303,10 @@
 #define STRING_CURSOR_BITS 9
 #define STRING_CURSOR_OFFSET (REGEXP_MEMBER_OFFSET + 0x4000)
 #define STRING_CURSOR_MIN 32
+// Weak rows of text that is a key of collections: its address, then its hash and the
+// low half of REGEXP_EPOCH.
+#define TEXT_HASH_COUNT 1024
+#define TEXT_HASH_OFFSET (STRING_CURSOR_OFFSET + 0x4000)
 // Marks have the place of each 64th unit: their number, then the bytes before the
 // character with the unit, shifted by one, and 1 if it is the second half of a pair.
 #define MARK_SHIFT 6
@@ -324,7 +325,7 @@
 #else
 #define POOL_COPY 0
 #endif
-#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - STRING_CURSOR_OFFSET
+#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28

@@ -725,6 +725,7 @@ Lhash_text:
   plus(H,1)
   jump 985b
 986:
+  low32 D
 #endif
 .endm
 

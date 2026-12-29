@@ -807,15 +807,6 @@
   .irp row,0,16,32,48
     st(C,S,SCAN_TIMES+\row)
   .endr
-  imm(A,TEXT_HASHES)
-  plus(A,S)
-  imm(B,TEXT_HASH_COUNT)
-990:
-  st(C,A,0)
-  plus(A,16)
-  minus(B,1)
-  cmp B,0
-  ne 990b
 .endm
 
 // Reset the linear heap to REG unless REG points into the pool.

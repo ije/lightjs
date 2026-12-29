@@ -553,7 +553,7 @@ static ENGINE_ABI long collect(ljs_script *s, void *data) {
   char *table = (char *)WORD(s, MEMBER_TABLE);
   if (!table || host_of(s)->top) return LJS_OK;
   // The collection ended the epochs of the weak tables. Only the hints stay.
-  js_release_pages(s, table - STRING_CURSOR_OFFSET, table - SHAPE_HINT_OFFSET);
+  js_release_pages(s, table - TEXT_HASH_OFFSET, table - SHAPE_HINT_OFFSET);
   js_release_pages(s, table - OWN_CACHE_OFFSET, table + CACHE_MAX * 64);
   WORD(s, CACHE_MASK) = CACHE_ROWS - 1;
   WORD(s, REGEXP_MASK) = REGEXP_ROWS - 1;

@@ -1304,11 +1304,16 @@ Lflow_run_hash:
   shr esi,3
   and esi,TEXT_HASH_COUNT-1
   shl esi,4
-  lea B,[S+B+TEXT_HASHES]
-  mov D,[B+8]
-  cmp H,[B]
-  je 9f
+  add B,[S+MEMBER_TABLE]
+  sub B,TEXT_HASH_OFFSET
   mov T,H
+  cmp H,[B]
+  jne 3f
+  mov ecx,[B+8]
+  mov eax,[B+12]
+  cmp eax,[S+REGEXP_EPOCH]
+  je 9f
+3:
   xor D,D
 1:
   movzx eax,byte ptr [H]
@@ -1319,6 +1324,7 @@ Lflow_run_hash:
   inc H
   jmp 1b
 2:
+  low32 D
   // Only sealed text of the pool keeps its contents.
   mov A,[SP+24]
   cmp A,[S+APPEND_OPEN]
@@ -1328,7 +1334,9 @@ Lflow_run_hash:
   cmp T,[S+POOL_START]
   jb 9f
   mov [B],T
-  mov [B+8],D
+  mov [B+8],ecx
+  mov eax,[S+REGEXP_EPOCH]
+  mov [B+12],eax
 9:
   pop B
   pop H
