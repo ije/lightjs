@@ -127,9 +127,19 @@ Literation_lookup:
   cmp C,D
   lo Lthrow_iteration
   literal Tag+IteratorSymbol
+  mov B,C
+  invoke(Lplace_read)
+  mov D,A
+  ne 3f
+  imm(E,Tag)
+  minus(D,E)
+  jnz(D,4f)
+3:
+  literal Tag+IteratorSymbol
   mov B,A
   ld(A,R,16)
   invoke(Llookup_receiver)
+4:
   ld(C,R,24)
   cmp C,5
   ne 4f
@@ -670,6 +680,15 @@ Literation_return:
   eq 5f
   mov C,D
 5:
+  mov B,C
+  addr(A,Literation_return_key)
+  invoke(Lplace_read)
+  ne 6f
+  imm(D,Tag)
+  cmp A,D
+  eq 1f
+  jump 5f
+6:
   string_key Literation_return_key
   invoke(Lfind_property)
   cmp D,0

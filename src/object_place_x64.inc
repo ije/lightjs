@@ -74,7 +74,10 @@ Lproperty_place:
   jb 4f
   mov F,Tag
   cmp D,F
-  jb Lplace_unknown
+  jae 4f
+  lea F,[rip+Lcollection_next]
+  cmp D,F
+  jne Lplace_unknown
 4:
   push C
   call Lplace_own

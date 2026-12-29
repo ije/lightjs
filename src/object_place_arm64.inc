@@ -69,7 +69,12 @@ Lproperty_place:
   cmp x17,INLINE_BASE
   ccmp x17,JS_TAG,2,HS
   b.HS 4f
-  b Lplace_unknown
+  far_addr x12,Lcollection_next
+  cmp x17,x12
+  b.NE Lplace_unknown
+  ldr x11,[x9,OBJ_HEAD]
+  cbz x11,Lchain_place
+  b 4f
 31:
   // A dictionary. Try its last two properties and the row of its list.
   ldr x11,[x9,OBJ_HEAD]

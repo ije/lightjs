@@ -203,6 +203,9 @@ Lplace_own:
   minus(E,SetCtor)
   cmp E,PromiseCtor-SetCtor
   ls 3f
+  native_address E,Lcollection_next
+  cmp G,E
+  eq 3f
 .irp kind,ArrayProto,StringProto,FnPrototype
   imm(E,\kind)
   cmp G,E
