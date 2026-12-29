@@ -190,6 +190,8 @@ static size_t open_bin(ljs_script *s, struct bin *b, size_t words, size_t kind) 
 // Give a bin up to BYTES of the free run of FROM, but at least one of its cells.
 // Out: 0 if FROM has none
 static int share_run(ljs_script *s, struct bin *b, struct bin *from, size_t bytes) {
+  // What FROM got from another bin is the rest of a cell that is in use.
+  if (!from->open || page_at(pool_rows(s), from->open - 1)->bin != from - bins(s)) return 0;
   if (from->cursor == from->end) {
     if (!from->next) return 0;
     uint64_t *run = (uint64_t *)from->next, head = *run;

@@ -2231,6 +2231,26 @@ static void *sampled(void *data) {
   return data;
 }
 
+// A cell must not get the rest of a longer one that a bin of another size borrowed.
+static void mixed_sizes(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "function garbage() { let k; for (let i = 0; i < 700000; i++) k = {a: i, b: [i]}; return k }"
+    "function round(r) { let bad = 0; const kept = []; garbage();"
+    "  for (let n = 24; n < 1000; n += 7) kept.push([new Array(n).fill(0).map((_, i) => ({v: i * r})), 'x'.repeat(n * 3 + r) + r, n]);"
+    "  for (let j = 0; j < 3; j++) { const e = [];"
+    "    for (let n = 20; n < 900; n += 11) { const a = Array.from({length: n}, (_, i) => [i, j]); e.push([a, ('ab' + j).repeat(n), n]) }"
+    "    garbage();"
+    "    for (const [a, t, n] of e) if (t !== ('ab' + j).repeat(n) || a.some((v, i) => !Array.isArray(v) || v[0] !== i || v[1] !== j)) bad++ }"
+    "  for (const [a, t, n] of kept) if (t !== 'x'.repeat(n * 3 + r) + r || a.some((v, i) => v?.v !== i * r)) bad++;"
+    "  return bad }");
+  for (int i = 0; i < 12; i++) {
+    ljs_value r = NUMBER(i);
+    CHECK(!ljs_call(s, "round", &r, 1, &out) && is_number(out, 0));
+  }
+  ljs_free(s);
+}
+
 static void profiler(void) {
   static const char code[] =
     "function slow() { const end = Date.now() + 60; let n = 0; while (Date.now() < end) n++; return n }\n"
@@ -2366,7 +2386,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {
