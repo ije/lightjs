@@ -531,6 +531,9 @@ Ljit_main:
 2:
   // Handlers enter with BCP at the operands and JIT_POS at the opcode
   // offset. They emit through J. Lop_length skips the operands on return.
+  bl Ljit_checked_op
+  cbnz x0,3f
+  ldurh w12,[BCP,-2]
   adr x9,Ljit_handlers
   ldrsw x10,[x9,x12,lsl 2]
   cbz x10,Ljit_fail
@@ -804,6 +807,7 @@ Ljit_alloc:
 #include "jit_slots_arm64.inc"
 #include "jit_numeric_arm64.inc"
 #include "jit_compare_arm64.inc"
+#include "jit_checked_arm64.inc"
 #include "jit_unary_arm64.inc"
 #include "jit_control_arm64.inc"
 #include "jit_arguments_arm64.inc"

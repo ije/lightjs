@@ -407,7 +407,10 @@ Ljit_binary_check_add:
   jit_ins b.NE .
 3:
   bl Ljit_bcold
+// x16 in the code has the result here. The cold path calls the runtime.
+// In: a frame of 32 bytes: x30, the position after the cold path
 31:
+Ljit_binary_cold:
   bl Ljit_here
   str x0,[sp,8]
   bl Ljit_cold_begin

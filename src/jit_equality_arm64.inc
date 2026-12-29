@@ -20,6 +20,10 @@ Ljit_null_tags:
 Ljit_equal_any:
   str x30,[sp,-112]!
   ldurh w9,[BCP,-2]
+  // The checked baseline has the same form for the other opcodes.
+  add w10,w9,OP_TestEqAny-OP_TestEq
+  cmp w9,OP_TestEqAny
+  csel w9,w10,w9,LO
   str x9,[sp,8]
   // undefined, null, true or false on one side.
   ldr x0,[CTX,JIT_NREGS]

@@ -438,6 +438,29 @@ Linterp_dec_slow:
   bl Lunary
   mov ACC,A
   interp_next
+// The unary operators for machine code, also Inc and Dec.
+// In: A = value, C = operator
+// Out: A = result
+// Clobbers: like Lunary
+Linterp_jit_unary:
+  cmp C,Inc
+  mov w9,Dec
+  ccmp w2,w9,4,NE
+  b.NE Lunary
+  stp x30,C,[sp,-16]!
+  mov C,ToNumeric
+  bl Lunary
+  ldp x30,x2,[sp],16
+  cmp A,JS_TAG
+  b.HS Lunary
+  fmov d0,A
+  fmov d1,1.0
+  cmp C,Inc
+  fadd d2,d0,d1
+  fsub d3,d0,d1
+  fcsel d0,d2,d3,EQ
+  fmov A,d0
+  ret
 Linterp_not_slow:
   mov A,ACC
   bl Lis_truthy
