@@ -14,19 +14,6 @@ Lpool_sweep:
   imm(J,0)
   imm(D,32)
 #ifdef __aarch64__
-#ifdef YOUNG_BYTES
-  mov x16,0
-  b 1f
-Lyoung_sweep:
-  entry
-  mov P,E
-  add T,E,D,lsr 3
-  add x16,C,D
-  mov R,C
-  ldr J,[S,POOL_FREE]
-  mov D,32
-1:
-#endif
   // Compact each block of mark bits to a mask. Only live boundaries
   // matter. Everything between them is a single free run.
   movi v3.16b,128
@@ -157,9 +144,6 @@ Lpool_chunk:
 6:
   cmp P,T
   hs 6f
-#ifdef YOUNG_BYTES
-  cbnz x16,Lpool_chunk
-#endif
   cmp J,0
   eq Lpool_chunk
   st(P,S,POOL_SWEEP)
@@ -170,10 +154,6 @@ Lpool_chunk:
   imm(A,0)
   st(A,S,POOL_SWEEP)
   ld(F,S,POOL_FRESH)
-#ifdef YOUNG_BYTES
-  cmp x16,0
-  csel F,x16,F,NE
-#endif
   // Take the reserve of a full pool back once it is free.
   ld(A,S,POOL_MARK)
   cmp F,A
@@ -194,7 +174,3 @@ Lpool_chunk:
 7:
   st(J,S,POOL_FREE)
   leave
-
-#ifdef YOUNG_BYTES
-#include "gc_young_arm64.inc"
-#endif

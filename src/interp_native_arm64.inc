@@ -624,9 +624,6 @@ Linterp_splice:
   ldp x17,x30,[sp],16
 4:
   str x13,[x12]
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
   ldr x12,[x12,16]
   add x15,x12,x15,lsl 3
   sub x10,x10,2

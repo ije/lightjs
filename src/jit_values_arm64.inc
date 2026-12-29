@@ -16,12 +16,6 @@ Ljit_heap_offset:
   orr w0,w0,w3,lsl 10
 Ljit_heap_store:
   str w0,[J],4
-#ifdef YOUNG_BYTES
-  ldr x7,[CTX,JIT_YOUNG]
-  cbz x7,1f
-  jit_emit str xzr,[x22,YOUNG_CLEAN]
-1:
-#endif
   ret
 Ljit_heap_init:
 Ljit_putm:

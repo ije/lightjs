@@ -307,11 +307,6 @@ pool_scan copy,8,0,x17
 #ifdef __aarch64__
   clear_instance_runs
 #endif
-#ifdef YOUNG_BYTES
-  st(A,S,YOUNG_START)
-  st(A,S,YOUNG_TOP)
-  st(A,S,YOUNG_END)
-#endif
 .endm
 
 // Branch if the current mark has not reached the shadow realm REG.

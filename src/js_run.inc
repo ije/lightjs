@@ -52,11 +52,6 @@ Lrun_script:
   st(A,S,POOL_FRESH)
 #ifdef __aarch64__
   clear_instance_runs
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_START]
-  str xzr,[S,YOUNG_TOP]
-  str xzr,[S,YOUNG_END]
-#endif
   str xzr,[S,POOL_SWEEP]
   str xzr,[S,POOL_GAP]
   str xzr,[S,POOL_SMALL]

@@ -1,10 +1,5 @@
 // Runtime calls made by machine code with live registers. x17 selects the operation.
 
-#ifdef YOUNG_BYTES
-Lopt_stub_young_cell:
-  mov x17,2
-  b Lopt_stub_spill
-#endif
 // x12 is the callee and x13 is the plan. Return EQ on success.
 Lopt_stub_replan:
   mov x17,4
@@ -208,16 +203,7 @@ Lopt_stub_spill:
   bl Linterp_validate_this
   b 3f
 6:
-#ifdef YOUNG_BYTES
-  tbz x17,1,4f
-  tbnz x17,0,5f
-  mov B,x16
-  bl Lyoung_reserve
-  b 3f
-4:
-#else
   tbnz x17,1,5f
-#endif
   cbnz x17,2f
   ldr C,[S,HEAP]
   add C,C,7

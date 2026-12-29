@@ -7,9 +7,6 @@
 #define POOL_SPACE 0x67000000
 #define POOL_BYTES 0x49000000
 #define POOL_TAGS (POOL_BYTES / 8)
-#if defined(__aarch64__) && !defined(LJS_VM_NOYOUNG)
-#define YOUNG_BYTES      0x800000  // pool span for JIT object cells only
-#endif
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
 #define POOL_SMALL_MAX 256 // longer cells have their own runs
@@ -1457,15 +1454,7 @@ _\name:
 #define RT_GROW           0x1928  // grow a plain dense array in optimized code
 #define RT_INTS           0x1930
 #define RT_DOUBLES        0x1938
-#ifdef YOUNG_BYTES
-#define RT_YOUNG          0x1940
-#define YOUNG_START       0x1948
-#define YOUNG_TOP         0x1950
-#define YOUNG_END         0x1958
-#define YOUNG_CLEAN       0x1960
-#else
 #define JIT_TAGS          0x1940  // x64: tags of objects, arrays and functions, see jit_x64.inc
-#endif
 #define RT_REPLAN         0x1968  // recheck a constructor after a collection
 #define PARSE_ARROWS      0x1970  // a byte for each source position, 1 where an arrow starts, or 0 before the first
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0

@@ -975,10 +975,6 @@ ljs_ref ljs_hold(ljs_script *s, const ljs_value *value) {
     index = r->free - 1;
     r->free = r->slots[index].next;
     *((uint64_t *)WORD(POINTER(WORD(s, HOST_HELD)), ARR_ELEMENTS) + index) = v;
-#ifdef __aarch64__
-    // This store has no barrier, so the next young collection scans the old pool.
-    WORD(s, YOUNG_CLEAN) = 0;
-#endif
   } else {
     if (!r || r->count == r->capacity) {
       uint32_t capacity = r ? r->capacity * 2 : 16;

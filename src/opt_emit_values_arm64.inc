@@ -137,20 +137,6 @@ Lopt_write_value:
 41:
   opt_ins str d0,[x0]
 42:
-#ifdef YOUNG_BYTES
-  // No intervening allocation could have promoted this receiver.
-  cmp w28,SSAOP_INIT
-  b.NE 43f
-  ldr w4,[STA,NODE_A]
-  ldr w5,[CTX,JIT_YOUNG]
-  cmp w4,w5
-  b.NE 43f
-  str x3,[sp,-16]!
-  bl Ljit_heap_init
-  ldr x3,[sp],16
-  b Lopt_write_fact
-43:
-#endif
   str x3,[sp,-16]!
   bl Ljit_heap_offset
   ldr x3,[sp],16

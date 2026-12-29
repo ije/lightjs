@@ -68,8 +68,6 @@
 Lplace_fill:
   entry
   keep(P,K)
-  keep(J,J)
-  imm(J,0)
   mov P,T
   ld(E,P,PLACE_KEY)
   jz(E,1f)
@@ -87,16 +85,6 @@ Lplace_fill:
   imm(D,PLACE_NONE)
   cmp R,PLACE_LIMIT*PLACE_GUARD
   hs 3f
-#ifdef YOUNG_BYTES
-  // The young collector moves its objects, so their rows are never valid.
-  ldr E,[S,YOUNG_START]
-  and F,C,0xffffffffffff
-  sub E,F,E
-  cmp E,YOUNG_BYTES
-  hs 2f
-  orr J,J,1
-2:
-#endif
   mov K,C
   invoke(Lplace_own)
   mov C,K
@@ -135,9 +123,7 @@ Lplace_fill:
   imm(E,0)
   st32(e,P,PLACE_LAYOUT)
   ld(E,S,PROPERTY_EPOCH)
-  minus(E,J)
   st32(e,P,PLACE_EPOCH)
-  take(J,E)
   take(P,K)
   leave
 

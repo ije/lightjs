@@ -61,10 +61,6 @@ ext(js_compile):
   str A,[S,RT_ALLOC]
   adr A,Lopt_stub_replan
   str A,[S,RT_REPLAN]
-#ifdef YOUNG_BYTES
-  adr A,Lopt_stub_young_cell
-  str A,[S,RT_YOUNG]
-#endif
   adr A,Lopt_stub_grow
   str A,[S,RT_GROW]
   adr A,Larray_ints

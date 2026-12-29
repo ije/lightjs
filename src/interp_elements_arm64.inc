@@ -371,9 +371,6 @@ Linterp_static_set:
   ccmp x17,WRITABLE,0,LO
   b.NE 1f
   str x14,[x16,PROP_VALUE]
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
 1:
   ret
 // In: x12 = key, x13 = receiver, x14 = value
@@ -408,9 +405,6 @@ Linterp_dense_set:
 1:
   str x14,[x16,x17,lsl 3]
 2:
-#ifdef YOUNG_BYTES
-  str xzr,[S,YOUNG_CLEAN]
-#endif
   b Linterp_dense_hit
 3:
   // Append into spare capacity.

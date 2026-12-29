@@ -272,16 +272,6 @@ Lopt_allocate:
   add x9,x9,x10
   // x30 can hold a live SSA value. The refill also preserves x12.
   opt_emit mov x12,x30
-#ifdef YOUNG_BYTES
-  ldr x0,[CTX,JIT_YOUNG]
-  cbz x0,3f
-  ldr x0,[CTX,JIT_MODE]
-  cbnz x0,3f
-  str BCP,[CTX,JIT_YOUNG]
-  bl Ljit_bump_shape
-  b 4f
-3:
-#endif
   cbz x10,31f
   bl Ljit_bump_pair
   b 4f

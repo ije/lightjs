@@ -1,21 +1,21 @@
 // x9 bytes, rounded to a whole cell. Both tiers use x16 for the raw
 // result. The refill helper keeps all live values visible to the GC.
-.macro jit_bump top,end,refill,pair=0
+.macro jit_bump pair=0
   cmp x9,1008
   b.HI Ljit_fail
-  jit_emit ldr x16,[x22,\top]
-  jit_emit ldr x17,[x22,\end]
+  jit_emit ldr x16,[x22,POOL_TOP]
+  jit_emit ldr x17,[x22,POOL_END]
   jit_ins add x30,x16,0
   orr w0,w0,w9,lsl 10
   str w0,[J],4
   jit_emit cmp x30,x17
 .if \pair
   jit_emit b.HI .+12
-  jit_emit str x30,[x22,\top]
+  jit_emit str x30,[x22,POOL_TOP]
   jit_emit b .+16
 .else
   jit_emit b.HI .+28
-  jit_emit str x30,[x22,\top]
+  jit_emit str x30,[x22,POOL_TOP]
   jit_emit ldr x17,[x22,POOL_TAG_BASE]
   jit_emit add x17,x17,x16,lsr 3
   jit_ins movz w30,0
@@ -27,7 +27,7 @@
   jit_ins movz x16,0
   orr w0,w0,w9,lsl 5
   str w0,[J],4
-  jit_emit ldr x17,[x22,\refill]
+  jit_emit ldr x17,[x22,RT_ALLOC]
   jit_emit blr x17
 .if \pair
   // The refill returns one reservation. Give each half its own GC tag.
@@ -42,13 +42,9 @@
   ret
 .endm
 Ljit_bump_pair:
-  jit_bump POOL_TOP,POOL_END,RT_ALLOC,1
-#ifdef YOUNG_BYTES
-Ljit_bump_shape:
-  jit_bump YOUNG_TOP,YOUNG_END,RT_YOUNG
-#endif
+  jit_bump 1
 Ljit_bump:
-  jit_bump POOL_TOP,POOL_END,RT_ALLOC
+  jit_bump
 
 // A new closure lists one shared entry instead of its first properties.
 Ljit_op_LocalClosure:
