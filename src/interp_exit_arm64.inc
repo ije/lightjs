@@ -373,7 +373,7 @@ Linterp_exit_any:
   tbnz w10,30,9f
   add w10,w10,1
   str w10,[x9,FNDESC_DEOPTS]
-  and w10,w10,0x7fffffff
+  and w10,w10,FN_NO_OPT-1
   // Wait for more feedback before rebuilding a large function.
   mov w13,JIT_DEOPTS
   ldr x14,[x9,FNDESC_CODE]

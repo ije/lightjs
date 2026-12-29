@@ -1439,6 +1439,7 @@ _\name:
 #define JIT_ENTRIES       7       // places in the baseline where whole optimized functions can leave
 #define JIT_DEOPTS        4       // exits that taught something before the baseline gets checked code
 #define FN_CHECKED        0x40000000 // in FNDESC_DEOPTS: the baseline checks all guesses and leaves at none
+#define FN_NO_OPT         0x20000000 // the optimizer has no code for the whole function with this feedback
 #define OPT_TRIES         10      // optimized code of a function that can fail before only the baseline is left
 #define OPT_BACKOFF       6       // the wait before the next try doubles this many times at most
 #define LOOP_HOISTS       6       // builds of a loop whose guards fail before it
@@ -1951,7 +1952,7 @@ _\name:
 #endif
 #define FNDESC_CODE_END  120
 #define FNDESC_CODE      128  // bytecode
-#define FNDESC_DEOPTS    136  // 32 bits: exits from its machine code, and FN_CHECKED on ARM64
+#define FNDESC_DEOPTS    136  // 32 bits: exits from its machine code, and FN_* flags on ARM64
 #define FNDESC_RECOMPILES 140 // 32 bits: failed optimized code
 #ifdef __aarch64__
 #define FNDESC_SIZE      144

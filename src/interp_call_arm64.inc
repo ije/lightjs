@@ -223,6 +223,11 @@ Linterp_tier:
   cmp w11,w13
   csel w11,w11,w13,LO
   add w11,w11,OPT_CALL_MINIMUM
+  // Another baseline is no reason to repeat an attempt that failed.
+  ldr w12,[x10,FNDESC_DEOPTS]
+  mov w13,0x7fffffff
+  tst w12,FN_NO_OPT
+  csel w11,w11,w13,EQ
   str w11,[x10,FNDESC_COUNTER]
   br x0
 3:
@@ -360,6 +365,13 @@ Linterp_opt_tier:
 21:
   br x0
 3:
+  add x9,x12,FNDESC_JIT-FNDESC_COUNTER
+  cmp x9,x15
+  b.NE 31f
+  ldr w9,[x15,FNDESC_DEOPTS-FNDESC_JIT]
+  orr w9,w9,FN_NO_OPT
+  str w9,[x15,FNDESC_DEOPTS-FNDESC_JIT]
+31:
   mov w10,0x7fffffff
   str w10,[x12]
   ldr x9,[x15]
