@@ -132,8 +132,8 @@ Lmark_odd:
 #else
 // Mark the live cell with the byte at G of the pool, see the version for ARM64.
 // Out: G = its word for the mark stack
-// Clobbers: H, T, P, R
-.macro mark_cell skip,dead,odd
+// Clobbers: H, T, P, BITS
+.macro mark_cell skip,dead,odd,bits=R
   mov T,G
   shr T,PAGE_BITS
   mov P,T
@@ -150,17 +150,17 @@ Lmark_odd:
   shl H,4
   add H,E
   add H,T
-  mov R,[H]
-  bt R,G
+  mov \bits,[H]
+  bt \bits,G
   jnc \dead
-  mov R,[H+8]
-  bts R,G
+  mov \bits,[H+8]
+  bts \bits,G
   jc \skip
-  mov [H+8],R
+  mov [H+8],\bits
   bt P,PAGE_KIND+KIND_LEAF_BIT
   jc \skip
-  mov R,P
-  shr R,PAGE_KIND+KIND_WEAK_BIT
+  mov \bits,P
+  shr \bits,PAGE_KIND+KIND_WEAK_BIT
   jnz \odd
   shr P,PAGE_CELL_WORDS
   movzx dp,xp
@@ -169,6 +169,21 @@ Lmark_odd:
   add G,T
   shl P,CELL_BITS
   or G,P
+.endm
+
+// The other cases of mark_cell for a caller that needs R.
+.macro mark_rest skip,done,dead,odd
+\dead:
+  push R
+  call Lmark_dead
+  jmp 1f
+\odd:
+  push R
+  call Lmark_odd
+1:
+  pop R
+  jnz(G,\done)
+  jmp \skip
 .endm
 
 // In: G, H, T, P of mark_cell

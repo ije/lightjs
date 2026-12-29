@@ -100,7 +100,11 @@ Lrun_script:
   st(A,S,POOL_AT)
   mark_ticks A
   st(A,S,GC_CLOCK)
+#if GC_FIRST_BUDGET > GC_MIN_BUDGET
   imm(A,GC_MIN_BUDGET)
+#else
+  imm(A,GC_FIRST_BUDGET)
+#endif
   st(A,S,POOL_BUDGET)
   imm(A,0)
   st(A,S,POOL_USED)

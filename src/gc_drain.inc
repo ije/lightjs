@@ -120,6 +120,34 @@ Lpool_drain_ready\name:
   cmp A,B
   je Lpool_drain_next\name
 41:
+  // Trace field pairs together, as above.
+  lea G,[A+16]
+  cmp G,B
+  jne 43f
+  mov G,[A+8]
+  shl G,17
+  shr G,17
+  sub G,C
+  cmp G,D
+  jae 42f
+  mark_cell 42f,45f,46f,K
+44:
+  mov [F],G
+  add F,8
+  and G,(1<<CELL_BITS)-1
+  prefetcht0 [C+G*8]
+42:
+  mov G,[A]
+  shl G,17
+  shr G,17
+  sub G,C
+  cmp G,D
+  jae Lpool_drain_next\name
+  mark_cell Lpool_drain_next\name,47f,48f,K
+  jmp Lpool_drain_ready\name
+  mark_rest 42b,44b,45,46
+  mark_rest Lpool_drain_next\name,Lpool_drain_ready\name,47,48
+43:
   call Lpool_words
   jmp Lpool_drain_next\name
 #endif
