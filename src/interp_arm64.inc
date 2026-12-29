@@ -197,6 +197,8 @@ Linterp_invoke:
   mov x10,sp
   str x10,[S,HANDLER]
   sub x17,sp,80
+  sub x10,x17,x15
+  mov sp,x10
   ldr x14,[x9,FNDESC_NPARAMS]
   ldr x16,[x9,FNDESC_CONSTS]
   stp x12,x13,[x17,FRAME_CONTEXT]
@@ -221,9 +223,7 @@ Linterp_invoke:
   add A,A,1
   b 2b
 2:
-  sub x10,x17,x15
   str x10,[x17,FRAME_SP]
-  mov sp,x10
   mov K,x17
   str K,[S,INTERP_TOP]
   mov x14,x9
@@ -247,13 +247,14 @@ Linterp_leave:
 // exception. Look for a try range around the pc of each frame of this
 // entry, innermost first. The innermost pc is INTERP_PC, saved before the
 // call that threw. A caller's pc is its callee's return pc.
+// In: A = thrown value, T = status, D = the record, which stays in HANDLER.
+//     sp is below the frames.
 wasm_entry js_op_caught
 Linterp_caught:
-  sub sp,sp,48
+  ldp K,R,[D,16]
+  ldp P,J,[D,32]
   ldr w9,[S,INTERRUPT]
   cbnz w9,Linterp_caught_rethrow
-  mov x9,sp
-  str x9,[S,HANDLER]
   ldr x11,[S,INTERP_TOP]
   ldr x12,[S,INTERP_PC]
   mov C,0
@@ -316,6 +317,7 @@ Linterp_caught_caller:
   b Linterp_caught_frame
 Linterp_caught_rethrow:
   // No catch here. Pass the original host status in x8 to the next entry.
+  mov sp,D
   ldp x10,x9,[sp],16
   str x10,[S,HANDLER]
   add sp,sp,32

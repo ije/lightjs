@@ -99,8 +99,8 @@ Ljit_stage_slots:
 6:
   call Lconstruct
 7:
-  mov SP,[K+FRAME_SP]
-  sub SP,16
+  mov D,[K+FRAME_SP]
+  lea SP,[D-16]
   pop R
   ret
 

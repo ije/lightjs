@@ -134,6 +134,12 @@ Linterp_call_adjust:
   // Missing arguments are undefined.
   cmp x10,x16
   b.HS 2f
+  sub x0,x11,x16,lsl 3
+  and x0,x0,-16
+  mov x1,sp
+  cmp x0,x1
+  csel x0,x0,x1,LO
+  mov sp,x0
   sub x0,x11,x10,lsl 3
 1:
   str JS_TAG,[x0,-8]!

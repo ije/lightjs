@@ -139,14 +139,16 @@ Linterp_op_TDZ:
 #define FLOW_PC 16
 
 // A runtime helper or nested call unwound to the saved exception record.
+// In: A = thrown value, T = status, D = the record, which stays in HANDLER.
+//     SP is below the frame.
 wasm_entry js_op_caught
 Linterp_caught:
-  sub SP,48
+  mov R,[D+24]
+  mov P,[D+32]
   interrupted Linterp_caught_rethrow
-  mov [S+HANDLER],SP
   // The record is above its frame. INTERP_TOP can be a function that the
   // object tier runs in place.
-  lea K,[SP-80]
+  lea K,[D-80]
   mov J,[S+INTERP_PC]
   mov H,[K+FRAME_CONSTS]
   mov G,[H+CODE_HDR_HANDLERS]
@@ -188,6 +190,7 @@ Linterp_caught_next:
   add G,RANGE_SIZE
   jmp Linterp_caught_range
 Linterp_caught_rethrow:
+  mov SP,D
   pop B
   mov [S+HANDLER],B
   add SP,40

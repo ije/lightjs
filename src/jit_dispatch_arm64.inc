@@ -294,22 +294,12 @@ Ljit_dynamic_frame:
   jit_emit ldr x0,[x22,ROOT_ENV+RECEIVER]
   jit_emit str x0,[x11,FRAME_THIS]
 3:
-  // Missing arguments are undefined.
+  // Missing arguments are undefined. Ljit_enter_fit writes them.
   ldr x10,[sp,16]
   ldrh w11,[BCP,2]
   ldr x13,[x10,FNDESC_NPARAMS]
-4:
-  cmp x11,x13
-  b.HS 5f
-  mvn x12,x11
-  lsl x12,x12,3
-  and x12,x12,0x1ff
-  jit_ins stur x25,[x11,0]
-  orr w0,w0,w12,lsl 12
-  str w0,[J],4
-  add x11,x11,1
-  b 4b
-5:
+  orr x11,x11,x13,lsl 32
+  str x11,[CTX,JIT_FILL]
   ldr x12,[x10,FNDESC_FRAME]
   jit_ins sub x0,x11,0
   orr w0,w0,w12,lsl 10
@@ -400,6 +390,21 @@ Ljit_enter_fit:
   jit_emit stp x10,x0,[x11,FRAME_ARGC]
   jit_emit str x30,[x11,FRAME_CONSTS]
   jit_emit mov sp,x0
+  // Write missing arguments when they are above sp.
+  ldr x1,[CTX,JIT_FILL]
+  lsr x2,x1,32
+  str xzr,[CTX,JIT_FILL]
+2:
+  cmp w1,w2
+  b.HS 3f
+  mvn w3,w1
+  ubfiz w3,w3,15,6
+  jit_ins stur x25,[x11,0]
+  orr w0,w0,w3
+  str w0,[J],4
+  add w1,w1,1
+  b 2b
+3:
   // Any other callee takes the generic call and comes back after it.
   bl Ljit_here
   add x0,x0,24

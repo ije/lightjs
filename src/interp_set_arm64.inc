@@ -46,11 +46,11 @@ Linterp_jit_setter:
   stp x0,x9,[sp,-16]!
   stp P,ACC,[sp,-16]!
   mov x9,sp
-  sub sp,sp,80
+  sub sp,sp,96
   str x9,[K,FRAME_SP]
   str PC,[K,FRAME_BCP]
   mov x12,x11
-  mov x11,sp
+  add x11,sp,16
   stp x2,x12,[x11,FRAME_THIS]
   str x0,[x11,-8]
   mov x10,1

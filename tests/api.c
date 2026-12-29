@@ -2248,6 +2248,64 @@ static void races(void) {
   ljs_free(s);
 }
 
+#ifndef _WIN32
+// A host can handle signals on the stack of the script, where only the memory below sp is free.
+static int signals_seen, signaling;
+static void on_stack(int number) {
+  volatile char room[16384];
+  for (size_t i = 0; i < sizeof room; i++) room[i] = 0xa5;
+  signals_seen += number != 0;
+}
+
+static void *signaler(void *thread) {
+  while (__atomic_load_n(&signaling, __ATOMIC_RELAXED)) {
+    pthread_kill(*(pthread_t *)thread, SIGUSR1);
+    usleep(20);
+  }
+  return NULL;
+}
+
+static void signals(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "let big = Array.from({length: 20000}, (_, i) => i), text = String(function (k) {\n"
+    "  let some = (a, b, c, d, e) => (a ?? 1) + (b ?? 2) + (c ?? 3) + (d ?? 4) + (e ?? 5), most = (a, b) => a - b, rest = (a, ...r) => a + r.length + r[r.length - 1];\n"
+    "  function all(a) { return arguments.length + arguments[arguments.length - 1] + a } function loose(a, b, c) { b = c; return this === globalThis && b === undefined ? a : -1 }\n"
+    "  class A { constructor(a, b, c) { this.v = c === undefined ? a : b } set w(v) { this.v = v } } class B extends A { constructor(a, b, ...r) { super(a, b); this.r = r.length } }\n"
+    "  function fail(n, a) { if (n) return fail(n - 1, a) + 1; throw a }\n"
+    "  let sum = 0, o = new A(1);\n"
+    // The frame that catches is far above the one that throws.
+    "  for (let i = 0; i < k; i++) { let x = i, y = [i], z = 'k' + i; try { fail(3, i) } catch (e) { sum += e - x + y[0] - i + z.length; o.w = i; sum += o.v - i } }\n"
+    "  for (let i = 0; i < k; i++) sum += some() + some(i) + some(i, 1, 2) + most(i, 1, 2, 3, 4) + rest(i, 1, 2, 3) + all(i, 5, 6) + loose(i) + new A(i).v + new B(i, 1, 2, 3).r;\n"
+    "  for (let i = 0; i < 3; i++) sum += rest(...big) + all(...big) + most(...big) + new B(...big).r + rest.apply(null, big) + Math.max(...big);\n"
+    "  sum += [1, 2, 3].map((v, i, a, none) => none === undefined ? v + i : 0).reduce((a, b, i, all, none) => none ? 0 : a + b) + [3, 1, 2].sort((a, b, c) => c ? 0 : a - b)[0];\n"
+    "  sum += [..._s('abc')].length + JSON.stringify({a: [1, {b: 2}]}).length + 'a-b-c'.replace(/-/g, m => m + m).length;\n"
+    "  return sum }), _s = v => v;\n"
+    // New code starts in the interpreter each time and then gets compiled.
+    "let round = 0, fresh = k => (0, eval)('(' + text + ')//' + round++)(k), hot = (0, eval)('(' + text + ')');");
+  double few, many;
+  CHECK(!eval(s, "fresh(3)", &out) && out.type == LJS_NUMBER);
+  few = out.number;
+  CHECK(!eval(s, "fresh(3000)", &out) && out.type == LJS_NUMBER);
+  many = out.number;
+  struct sigaction old, action = {.sa_handler = on_stack, .sa_flags = SA_RESTART};
+  CHECK(!sigaction(SIGUSR1, &action, &old));
+  pthread_t self = pthread_self(), t;
+  signaling = 1;
+  CHECK(!pthread_create(&t, NULL, signaler, &self));
+  for (double begin = now(); now() - begin < 1500;) {
+    for (int i = 0; i < 20; i++) CHECK(!eval(s, "fresh(3)", &out) && is_number(out, few));
+    CHECK(!eval(s, "fresh(3000)", &out) && is_number(out, many));
+    CHECK(!eval(s, "hot(3000)", &out) && is_number(out, many));
+  }
+  __atomic_store_n(&signaling, 0, __ATOMIC_RELAXED);
+  pthread_join(t, NULL);
+  sigaction(SIGUSR1, &old, NULL);
+  CHECK(signals_seen > 100);
+  ljs_free(s);
+}
+#endif
+
 static void *worker(void *seed) {
   ljs_value out;
   const ljs_value *v;
@@ -2555,7 +2613,11 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm}, {"full code", full_code},
-    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
+    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},
+#ifndef _WIN32
+    {"signals", signals},
+#endif
+    {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

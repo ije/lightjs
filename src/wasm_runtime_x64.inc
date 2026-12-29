@@ -95,11 +95,12 @@ Lruntime:
   push rsi
   push rsi
   call Lresolve
-  lea rsp,[rsp+16]
+  pop rcx
+  pop rcx
   test rax,rax
   jz 5f
   // A tail call skips the memory entry frame and enters at its call target.
-  cmp dword ptr [rsp-16],OpReturnCallIndirect
+  cmp ecx,OpReturnCallIndirect
   jne 7f
   movsxd rcx,dword ptr [rax+5]
   lea rax,[rax+rcx+9]
@@ -146,8 +147,9 @@ Lraise_wasm:
   add rbx,16
   test rsi,rsi
   jz 1b
+  mov rax,[rbx-16]
   mov rsp,rbx
-  mov rbx,[rbx-16]
+  mov rbx,rax
   mov rdi,r14
   lea rax,[rbx+rcx*8]
   push rsi

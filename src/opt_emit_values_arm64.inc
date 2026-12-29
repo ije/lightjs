@@ -1082,21 +1082,12 @@ Lopt_new_known:
   bl Ljit_here
   str x0,[sp,64]
   ldp x11,x12,[sp,32]
-  // Parameters without an argument are undefined.
+  // Missing arguments are undefined. Ljit_enter_fit writes them.
   ldr x10,[STA,NODE_IMM]
   ldrh w3,[x10,4]
   ldr x4,[x11,FNDESC_NPARAMS]
-1:
-  cmp x3,x4
-  b.HS 2f
-  add x3,x3,1
-  neg x1,x3,lsl 3
-  and x1,x1,511
-  opt_ins stur x25,[x11,0]
-  orr w0,w0,w1,lsl 12
-  str w0,[J],4
-  b 1b
-2:
+  orr x3,x3,x4,lsl 32
+  str x3,[CTX,JIT_FILL]
   bl Ljit_next_stub
   opt_ins sub x0,x11,0
   orr w0,w0,w12,lsl 10
