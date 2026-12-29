@@ -222,10 +222,15 @@ Ljit_add_checked:
   jit_emit cmp x17,x23
 13:
   jit_emit ldp x17,x23,[x30]
+  // Without a cold path the adds that follow rely on this check, so it is
+  // for the record as it is now.
   ldr x0,[CTX,JIT_OPT]
-  cbnz x0,14f
+  ldr x1,[CTX,JIT_CHECKED]
+  cmp x0,0
+  ccmp x1,0,4,EQ
+  b.EQ 14f
   // The record is data: when a lookup renews it, the code goes on with it.
-  // Its kind and prototype stay, and as a mixed store it has no epoch here.
+  // Its kind and prototype stay.
   mov x2,BCP
   mov w1,30
   bl Ljit_imm
