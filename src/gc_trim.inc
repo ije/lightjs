@@ -10,6 +10,8 @@
 Lpool_trim:
   entry
   mov R,A
+  // A run starts at a multiple of 8, and the budget can be any number.
+  mask(R,-8)
   imm(A,0)
   // [SP] is the first kept run, [SP+8] the last one, [SP+16] the last cold run.
   keep(A,R)
