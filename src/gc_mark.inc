@@ -410,18 +410,6 @@ Lpool_roots:
   plus(A,B)
   ld(B,S,HEAP)
   invoke(Lpool_packed)
-  // Other realms of the group can refer to this pool from their headers,
-  // strings, linear heaps and pools. They share this stack.
-  ld(K,S,REALM_ROOT)
-1:
-  cmp K,S
-  eq 2f
-  if_waiting K,A,2f
-  invoke(Lrealm_roots)
-2:
-  ld(K,K,REALM_NEXT)
-  cmp K,0
-  ne 1b
   leave
 
 // Scan the header and the global variables of realm K. Do not touch unused
@@ -453,172 +441,77 @@ Lheader_roots:
   invoke(Lpool_words)
   leave
 
-// Scan the memory of realm K that can refer to this pool.
+// Other realms of the group can refer to this pool and its guests from everywhere, and
+// no store between realms is recorded, so all their live cells are roots. A shadow realm
+// waits until the mark finds a reference to it.
+// In: K = state record of S, or zero to leave guests alone
+// Clobbers: A, B, G, H, T
+Lgroup_roots:
+  entry
+  keep(P,K)
+  ld(P,S,REALM_ROOT)
+1:
+  cmp P,S
+  eq 2f
+  if_waiting P,A,2f
+  invoke(Lrealm_roots)
+2:
+  ld(P,P,REALM_NEXT)
+  jnz(P,1b)
+  take(P,K)
+  leave
+
+// Scan the memory, the machine code and the guests of realm P once for references to
+// the pool of S, its guests and waiting realms.
+// In: K = state record of S, or zero to leave guests alone
 // Clobbers: A, B, G, H, T
 Lrealm_roots:
   entry
+  keep(P,K)
+  mov K,P
   invoke(Lheader_roots)
   mov A,K
   plus(A,STRINGS)
   ld(B,A,0)
   invoke(Lpool_packed)
   ld(A,K,MODULE_HOST)
-  cmp A,0
-  eq 2f
+  jz(A,1f)
   mov A,K
   plus_far A,COMPILED_START
   ld(B,K,COMPILED_END)
   invoke(Lpool_packed)
-2:
+1:
   // A realm whose first script was stopped before it ran has no pool.
   ld(A,K,POOL_START)
-  jz(A,Lreturn_value)
+  jz(A,4f)
   imm(B,POOL_SPACE)
   plus(A,B)
   ld(B,K,HEAP)
   invoke(Lpool_packed)
-  imm(A,0)
-  invoke(Lrealm_pool)
-  leave
-
-.macro realm_leaf index,tags,tmp,label
-#ifdef __aarch64__
-  mov x9,POOL_LEAF
-  add \tags,\tags,x9
-  lsr \tmp,\index,8
-  ldr \tmp,[\tags,\tmp,lsl 3]
-  lsr \index,\index,2
-  lsr \tmp,\tmp,\index
-  tbnz \tmp,0,\label
-#else
-  mov \tmp,\index
-  shr \tmp,8
-  mov \tmp,[\tags+\tmp*8+POOL_LEAF]
-  shr \index,2
-  bt \tmp,\index
-  jc \label
-#endif
-.endm
-
-// Scan the live cells of realm K.
-// In: A = 0 for references to this pool, else for those to the guests of S
-// Clobbers: A, B, G, H, T
-Lrealm_pool:
-  entry
   ld(B,K,POOL_FREE)
   cmp B,-1
-  eq Lreturn_value
-#if POOL_WORKERS
-  ldr B,[K,POOL_FRESH]
-  ldr G,[K,POOL_START]
-  sub B,B,G
-  mov G,GC_PARALLEL
-  cmp B,G
-  lo 1f
-  keep(A,A)
-  mov B,A
-  mov A,K
+  eq 4f
+  ld(K,SP,8)
+  mov A,P
+  mov B,K
   mark_system js_realm_refs,1
-  take(G,H)
-  cbz A,2f
   keep(A,A)
-  cbnz G,3f
-  invoke(Lpool_words)
-  b 4f
+  jz(A,2f)
+  ld(B,A,0)
+  plus(A,8)
+  jump 3f
+2:
+  // There is no memory for a list. Dead cells can keep others alive this time.
+  ld(A,P,POOL_START)
+  ld(B,P,POOL_FRESH)
 3:
-  invoke(Lwasm_scan)
-4:
+  invoke(Lwasm_words)
   take(A,B)
   mark_system js_refs_free,1
-  leave
-2:
-  mov A,G
-1:
-#endif
-  keep(P,J)
-  keep(A,A)
-  ld(P,K,POOL_MARK)
-  ld(A,K,POOL_FRESH)
-  ld(B,K,POOL_START)
-  minus(A,B)
-  shrq(A,3)
-  plus(A,P)
-  keep(A,A)
-  // P is the next tag and J the start of a run of live cells, or 0.
-  imm(J,0)
-Lrealm_cell:
-  ld(A,SP,0)
-  cmp P,A
-  hs Lrealm_flush
-  byte(h,P,0)
-  cmp H,0
-  eq Lrealm_flush
-  cmp H,128
-  hs 1f
-  // The sweep has not freed the dead cells from here on.
-  ld(T,K,POOL_SWEEP)
-  cmp T,0
-  eq 1f
-  cmp P,T
-  hs Lrealm_flush
-1:
-  // Text has no references.
-  ld(T,K,POOL_MARK)
-  mov A,P
-  minus(A,T)
-  realm_leaf A,T,B,Lrealm_flush
-  invoke(Lrealm_address)
-  cmp J,0
-  ne 2f
-  mov J,B
-2:
-  mask(H,127)
-  cmp H,127
-  ne 3f
-  ld32(h,B,0)
-3:
-  plus(P,H)
-  jump Lrealm_cell
-Lrealm_flush:
-  cmp J,0
-  eq 4f
-  mov A,J
-  invoke(Lrealm_address)
-  ld(J,SP,16)
-  jnz(J,3f)
-  invoke(Lpool_words)
-  jump 4f
-3:
-  invoke(Lwasm_scan)
-  imm(J,0)
 4:
-  ld(A,SP,0)
-  cmp P,A
-  hs 6f
-  ld(B,P,0)
-  cmp B,0
-  eq 5f
-  plus(P,1)
-  jump Lrealm_cell
-5:
-  plus(P,8)
-  jump Lrealm_cell
-6:
-  take(A,B)
-  take(A,B)
-  take(P,J)
-  leave
-
-// Out: B = cell of tag P in realm K
-// Clobbers: T, flags
-Lrealm_address:
-  mov B,P
-  ld(T,K,POOL_MARK)
-  minus(B,T)
-  shlq(B,3)
-  ld(T,K,POOL_START)
-  plus(B,T)
-  ret
+  take(P,K)
+  invoke(Lcode_roots)
+  jump Lwasm_guests
 
 // Keep everything that the machine code of realm P refers to: watched
 // prototypes and function literals in vm_cell.object, and the eval code in
@@ -816,6 +709,8 @@ Lpool_probe:
   minus(D,C)
   ld(E,S,POOL_MARK)
   invoke(Lpool_roots)
+  imm(K,0)
+  invoke(Lgroup_roots)
   // J counts bytes and P traced cells.
   imm(J,0)
   imm(P,0)
@@ -1138,11 +1033,9 @@ Lpool_mark:
   jz(A,6f)
   mark_system js_realm_next
   jz(A,6f)
-  mov K,A
-  invoke(Lrealm_roots)
-  mov P,K
+  mov P,A
   ld(K,S,WASM_STATE)
-  invoke(Lwasm_realm)
+  invoke(Lrealm_roots)
   ld(T,S,POOL_WEAK)
   jump 1b
 6:

@@ -1117,6 +1117,7 @@
 // guest heap, and heads the instance list. The interned type groups of all
 // realms are in the record of the root realm.
 #define WASM_STATE_SIZE (TypeBuckets + TypeBucketBytes)
+#define GcCursor 72         // end of the used part of the guest heap
 #define GcBase 112         // guest heap, or zero
 #define MapItems 0      // mappings sorted by address
 #define MapCount 8
@@ -1251,7 +1252,6 @@ _\name:
 #define VmJsTag 176
 #define GcOwner VmOwner   // the script's state record
 #define VmScript 64
-#define GcCursor 72
 #define GcEnd 80
 #define GcLimit 88         // heap size that calls for a full collection
 #define GcFound 96         // marked objects and mappings to trace

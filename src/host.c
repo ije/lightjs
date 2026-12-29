@@ -1323,27 +1323,31 @@ struct realm_trace {
 _Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)(REALM_GIBS - 1) << 30, "realm map");
 _Static_assert(REALM_TRACER + 8 <= ARENA_CACHE, "realm state");
 
+// Find the waiting realm that WORD points into.
+static inline ljs_script **realm_at(struct realm_trace *t, uintptr_t word) {
+  word &= 0x7fffffffffff;
+  if (word - t->low >= t->high - t->low) return NULL;
+  for (size_t i = word >> 30, n = 0; n < REALM_GIBS && n <= i; n++)
+    if (t->map[i - n] && word - (uintptr_t)t->map[i - n] < REALM_SPAN) return &t->map[i - n];
+  return NULL;
+}
+
 static void realm_words(struct realm_trace *t, const char *p, const char *end, size_t step) {
-  uintptr_t low = t->low, span = t->high - low;
   for (; p + 8 <= end; p += step) {
     uintptr_t word;
     memcpy(&word, p, sizeof word);
-    word &= 0x7fffffffffff;
-    if (word - low >= span) continue;
-    for (size_t i = word >> 30, n = 0; n < REALM_GIBS && n <= i; n++) {
-      ljs_script *r = t->map[i - n];
-      if (!r || word - (uintptr_t)r >= REALM_SPAN) continue;
-      t->map[i - n] = NULL;
-      REALM_WORD(r, REALM_STATE) = REALM_LIVE;
-      REALM_WORD(r, REALM_LINK) = (uintptr_t)t->found;
-      t->found = r;
-      break;
-    }
+    ljs_script **at = realm_at(t, word), *r;
+    if (!at) continue;
+    r = *at;
+    *at = NULL;
+    REALM_WORD(r, REALM_STATE) = REALM_LIVE;
+    REALM_WORD(r, REALM_LINK) = (uintptr_t)t->found;
+    t->found = r;
   }
 }
 
-// The same areas as Lpool_roots and Lrealm_roots.
-static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
+// The same areas as Lpool_roots, and Lrealm_roots without the cells of the pool.
+static void realm_scan(struct realm_trace *t, ljs_script *s) {
   char *p = (char *)s, *start = (char *)REALM_WORD(s, POOL_START);
   // Skip the realm list, compiler state that can refer to an unmapped arena,
   // and POOL_TAG_BASE, which only looks like an address.
@@ -1360,18 +1364,6 @@ static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
   // A realm whose first script was stopped before it ran has no pool.
   if (!start) return;
   realm_words(t, start + POOL_SPACE, (char *)REALM_WORD(s, HEAP), 1);
-  if (!pool || REALM_WORD(s, POOL_FREE) == UINTPTR_MAX) return;
-  // Skip free and dead cells. From the sweep position on, only marked cells are live.
-  const unsigned char *tags = (void *)REALM_WORD(s, POOL_MARK), *sweep = (void *)REALM_WORD(s, POOL_SWEEP);
-  size_t count = (REALM_WORD(s, POOL_FRESH) - (uintptr_t)start) / 8;
-  for (size_t i = 0; i < count;) {
-    size_t size = tags[i] & 127;
-    if (!size) { i++; continue; }
-    char *p = start + i * 8;
-    if (size == 127) size = *(uint32_t *)p;
-    if ((tags[i] & 128 || !sweep || tags + i < sweep) && !is_leaf(tags, i)) realm_words(t, p, p + size * 8, 8);
-    i += size;
-  }
 }
 
 // Scan the blocks that the mark of S reached since the last call.
@@ -1886,24 +1878,21 @@ REALM_CALL void js_apply(size_t count, void *data, void (*work)(void *, size_t))
 }
 #endif
 
-#if POOL_WORKERS
 #define REFS_STEP 0x80000 // tags that one call of refs_scan reads
 #define REFS_BATCH 1024
 
-// The words in the pool of another realm that can point into one of two ranges.
+// The words in the pool of another realm that can refer to what a mark collects.
 struct refs {
   const uint8_t *tags, *sweep;
   char *pool;
   size_t count;
-  uintptr_t low, span, top;
+  // The pool, the guest mappings and the guest heap.
+  uintptr_t low, span, guests, guest_span, heap, heap_span;
+  struct realm_trace *trace;
   pthread_mutex_t lock;
-  uintptr_t *found;
+  uintptr_t *found;  // the first word is the end
   size_t used, room;
   int failed;
-};
-
-struct ref_range {
-  uintptr_t *start, *end;
 };
 
 static void refs_add(struct refs *r, const uintptr_t *words, size_t count) {
@@ -1924,7 +1913,11 @@ static void refs_add(struct refs *r, const uintptr_t *words, size_t count) {
 // Only the first word of a block has a tag.
 static void refs_scan(void *data, size_t step) {
   struct refs *r = data;
-  uintptr_t batch[REFS_BATCH], seen[256] = {0}, low = r->low, span = r->span, top = r->top;
+  uintptr_t batch[REFS_BATCH], seen[256] = {0}, low = r->low, span = r->span;
+  uintptr_t guests = r->guests, guest_span = r->guest_span, heap = r->heap, heap_span = r->heap_span;
+#ifdef __aarch64__
+  int slow = r->trace || heap_span;
+#endif
   size_t n = 0, i = step * REFS_STEP, end = i + REFS_STEP < r->count ? i + REFS_STEP : r->count;
   while (i < end) {
     uint8_t tag = r->tags[i];
@@ -1934,16 +1927,34 @@ static void refs_scan(void *data, size_t step) {
       while (i + 8 <= end && (memcpy(&next, r->tags + i, 8), !next)) i += 8;
       continue;
     }
-    const uintptr_t *p = (void *)(r->pool + i * 8);
-    size_t size = tag & 127;
-    if (size == 127) size = *(const uint32_t *)p;
-    // The sweep has not freed the dead blocks from here on.
-    int live = (tag & 128 || !r->sweep || r->tags + i < r->sweep) && !is_leaf(r->tags, i);
-    i += size;
-    if (!live) continue;
-    for (const uintptr_t *stop = p + size; p < stop; p++) {
+    // Join the live cells up to the next gap. The sweep has not freed the dead cells from
+    // its position on.
+    const uintptr_t *p = (void *)(r->pool + i * 8), *stop = p;
+    do {
+      size_t size = tag & 127;
+      if (size == 127) size = *(const uint32_t *)stop;
+      int live = (tag & 128 || !r->sweep || r->tags + i < r->sweep) && !is_leaf(r->tags, i);
+      i += size;
+      if (!live) break;
+      stop += size;
+    } while (i < end && (tag = r->tags[i]));
+    for (; p < stop; p++) {
+#ifdef __aarch64__
+      // Skip four words at a time.
+      uint64x2_t mask = vdupq_n_u64(0x7fffffffffff), from = vdupq_n_u64(low), size = vdupq_n_u64(span);
+      uint64x2_t from2 = vdupq_n_u64(guests), size2 = vdupq_n_u64(guest_span);
+      for (; !slow && p + 4 <= stop; p += 4) {
+        uint64x2_t a = vld1q_u64((const uint64_t *)p), b = vld1q_u64((const uint64_t *)p + 2);
+        uint64x2_t hit = vorrq_u64(vcltq_u64(vsubq_u64(vandq_u64(a, mask), from), size), vcltq_u64(vsubq_u64(vandq_u64(b, mask), from), size));
+        hit = vorrq_u64(hit, vorrq_u64(vcltq_u64(vsubq_u64(a, from2), size2), vcltq_u64(vsubq_u64(b, from2), size2)));
+        if (vmaxvq_u32(vreinterpretq_u32_u64(hit))) break;
+      }
+      if (p == stop) break;
+#endif
       uintptr_t word = *p;
-      if ((word & top) - low >= span || seen[word >> 3 & 255] == word) continue;
+      if ((word & 0x7fffffffffff) - low >= span && word - guests >= guest_span && word - heap >= heap_span &&
+          (!r->trace || !realm_at(r->trace, word))) continue;
+      if (seen[word >> 3 & 255] == word) continue;
       seen[word >> 3 & 255] = word;
       batch[n++] = word;
       if (n == REFS_BATCH) refs_add(r, batch, n), n = 0;
@@ -1952,39 +1963,42 @@ static void refs_scan(void *data, size_t step) {
   if (n) refs_add(r, batch, n);
 }
 
-// Find the words in the pool of K that can point to the pool of S or, with GUESTS, to its
-// guests. The caller frees the list. It has no start if there is no memory for it.
-REALM_CALL struct ref_range js_realm_refs(ljs_script *s, ljs_script *k, size_t guests) {
+// List the words in the live cells of K that can point to the pool of S, to the guests in
+// its state record W or to a waiting realm. The first word is the end of the list. The
+// caller frees it. Return NULL if there is no memory.
+REALM_CALL uintptr_t *js_realm_refs(ljs_script *s, ljs_script *k, struct wasm_state *w) {
   uintptr_t start = REALM_WORD(k, POOL_START);
   struct refs r = {.tags = (void *)REALM_WORD(k, POOL_MARK), .sweep = (void *)REALM_WORD(k, POOL_SWEEP),
     .pool = (char *)start, .count = (REALM_WORD(k, POOL_FRESH) - start) / 8, .lock = PTHREAD_MUTEX_INITIALIZER,
-    .low = REALM_WORD(s, POOL_START), .top = UINTPTR_MAX >> 16};
+    .low = REALM_WORD(s, POOL_START), .trace = (void *)REALM_WORD(s, REALM_TRACE), .used = 1, .room = REFS_BATCH};
   r.span = REALM_WORD(s, POOL_FRESH) - r.low;
-  if (guests) {
-    struct wasm_state *w = (void *)REALM_WORD(s, WASM_STATE);
-    r.low = w->low, r.span = w->high - w->low, r.top = UINTPTR_MAX;
+  if (w) {
+    r.guests = w->low, r.guest_span = w->high - w->low;
+    r.heap = REALM_WORD(w, GcBase), r.heap_span = REALM_WORD(w, GcCursor) - r.heap;
   }
   r.found = malloc(REFS_BATCH * 8);
-  if (!r.found) return (struct ref_range){0};
-  r.room = REFS_BATCH;
+  if (!r.found) return NULL;
   size_t steps = (r.count + REFS_STEP - 1) / REFS_STEP;
 #if POOL_COPY
-  dispatch_apply_f(steps, DISPATCH_APPLY_AUTO, &r, refs_scan);
-#else
-  js_apply(steps, &r, refs_scan);
+  if (steps > 1) dispatch_apply_f(steps, DISPATCH_APPLY_AUTO, &r, refs_scan);
+  else
+#elif POOL_WORKERS
+  if (steps * REFS_STEP * 8 >= GC_PARALLEL) js_apply(steps, &r, refs_scan);
+  else
 #endif
+  for (size_t i = 0; i < steps; i++) refs_scan(&r, i);
   if (r.failed) {
     free(r.found);
-    return (struct ref_range){0};
+    return NULL;
   }
-  return (struct ref_range){r.found, r.found + r.used};
+  *r.found = (uintptr_t)(r.found + r.used);
+  return r.found;
 }
 
 REALM_CALL void js_refs_free(ljs_script *s, void *found) {
   (void)s;
   free(found);
 }
-#endif
 
 static void free_script(ljs_script *s);
 
@@ -2010,7 +2024,7 @@ REALM_CALL void js_realm_begin(ljs_script *s, const char *sp, const char *top) {
   realm_words(t, sp, top, 8);
   // Realms that already wait are scanned when they are reached.
   for (ljs_script *r = root; r; r = (void *)REALM_WORD(r, REALM_NEXT))
-    if (r == s || !REALM_WORD(r, REALM_STATE)) realm_scan(t, r, r != s);
+    if (r == s || !REALM_WORD(r, REALM_STATE)) realm_scan(t, r);
 }
 
 REALM_CALL void js_realm_words(ljs_script *s, const char *p, const char *end) {
@@ -2024,7 +2038,7 @@ REALM_CALL ljs_script *js_realm_next(ljs_script *s) {
   ljs_script *r = t->found;
   if (r) {
     t->found = (void *)REALM_WORD(r, REALM_LINK);
-    realm_scan(t, r, 1);
+    realm_scan(t, r);
   }
   return r;
 }
@@ -2038,10 +2052,7 @@ REALM_CALL size_t js_realm_end(ljs_script *s) {
   if (*link) {
     js_shared_lock(s);
     while ((next = (intptr_t)*link < 0 ? ~*link : *link)) {
-      ljs_script *r = NULL;
-      for (size_t i = next >> 30, n = 0; n < REALM_GIBS && !r; n++)
-        if (t->map[i - n] && next - (uintptr_t)t->map[i - n] < REALM_SPAN) r = t->map[i - n];
-      if (r) *link = REALM_WORD(next, TB_LINK);
+      if (realm_at(t, next)) *link = REALM_WORD(next, TB_LINK);
       else link = &REALM_WORD(next, TB_LINK);
     }
     js_shared_unlock(s);
