@@ -520,6 +520,7 @@
 #define COLLECTION_TAIL 48
 #define COLLECTION_TABLE 56
 #define COLLECTION_MASK 64
+#define COLLECTION_KEEP 64 // buckets that clear() keeps
 // Not in weak containers. Nonzero after a chain got longer than COLLECTION_LONG.
 // Numbers and strings have a seeded hash from then on.
 #define COLLECTION_SEEDED 72

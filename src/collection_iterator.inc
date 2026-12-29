@@ -10,6 +10,13 @@ Lcollection_clear:
   ld(F,B,COLLECTION_MASK)
   cmp F,0
   eq 3f
+  // Give a large table back. The next entry gets a new one.
+  cmp F,COLLECTION_KEEP
+  lo 4f
+  st(E,B,COLLECTION_MASK)
+  st(E,B,COLLECTION_TABLE)
+  jump 5f
+4:
   ld(D,B,COLLECTION_TABLE)
 1:
   st(E,D,0)
@@ -17,6 +24,7 @@ Lcollection_clear:
   minus(F,1)
   cmp F,-1
   ne 1b
+5:
   literal Tag+ArrayHole
   ld(D,B,COLLECTION_HEAD)
   st(E,B,COLLECTION_HEAD)
