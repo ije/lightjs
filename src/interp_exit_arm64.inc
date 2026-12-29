@@ -361,9 +361,13 @@ Linterp_code_stale:
   str w10,[x9,FNDESC_DEOPTS]
 1:
   ret
-// Count an exit of the function in the frame. Keeps x0. The top bit of
-// the count says that an exit taught something. After a few of them the
-// function gets its second and last baseline, which checks every guess.
+// Count a miss or an exit of the baseline of the function in the frame. The
+// top bit of the count says that one of them taught something. Each version
+// has to miss more often than the last one, so that this pays for the next
+// compile. The last version checks every guess and stays.
+// In: w15 = bit 31 if the feedback is newer than the code
+// Clobbers: x9-x16 and flags
+// Preserves: all others
 Linterp_exit_any:
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
@@ -373,7 +377,6 @@ Linterp_exit_any:
   tbnz w10,30,9f
   add w10,w10,1
   str w10,[x9,FNDESC_DEOPTS]
-  and w10,w10,FN_NO_OPT-1
   // Wait for more feedback before rebuilding a large function.
   mov w13,JIT_DEOPTS
   ldr x14,[x9,FNDESC_CODE]
@@ -382,10 +385,18 @@ Linterp_exit_any:
   lsr x14,x14,8
   cmp w14,w13
   csel w13,w13,w14,LO
+  ubfx w11,w10,FN_VERSION_SHIFT,3
+  add w12,w11,w11,lsl 1
+  lsl w13,w13,w12
+  ubfx w10,w10,0,FN_VERSION_SHIFT
   cmp w10,w13
   b.LO 9f
-  mov w11,FN_CHECKED
-  str w11,[x9,FNDESC_DEOPTS]
+  add w11,w11,1
+  cmp w11,BASE_VERSIONS-1
+  lsl w10,w11,FN_VERSION_SHIFT
+  orr w11,w10,FN_CHECKED
+  csel w10,w11,w10,HS
+  str w10,[x9,FNDESC_DEOPTS]
   str xzr,[x9,FNDESC_JIT]
   mov w15,2
   str w15,[x9,FNDESC_COUNTER]

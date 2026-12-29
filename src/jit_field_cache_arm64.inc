@@ -356,7 +356,7 @@ Ljit_get_checked:
 Ljit_op_GetNamedOwn:
 Ljit_op_GetNamedOutline:
   str x30,[sp,-16]!
-  bl Ljit_checked
+  bl Ljit_nospec
   cbnz w0,Ljit_get_checked
   ldr w1,[BCP,4]
   ldurh w2,[BCP,-2]
@@ -413,7 +413,7 @@ Ljit_read_field:
   b Ljit_def_g
 Ljit_op_GetNamedProto:
   str x30,[sp,-16]!
-  bl Ljit_checked
+  bl Ljit_nospec
   cbnz w0,Ljit_get_checked
   bl Ljit_receiver
   jit_emit ldr x17,[x16,16]
@@ -450,7 +450,7 @@ Ljit_op_GetNamedProto:
   ret
 Ljit_op_SetNamedOwn:
   str x30,[sp,-16]!
-  bl Ljit_checked
+  bl Ljit_nospec
   ldr x30,[sp],16
   cbnz w0,Ljit_set_checked
   str x30,[sp,-16]!

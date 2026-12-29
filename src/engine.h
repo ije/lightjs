@@ -1437,8 +1437,10 @@ _\name:
 #define JIT_COLD_BYTES    512     // and for the exit itself
 #define JIT_COLD_LEARNT   3       // log2 of how much less often an arm with feedback has to run
 #define JIT_ENTRIES       7       // places in the baseline where whole optimized functions can leave
-#define JIT_DEOPTS        4       // exits that taught something before the baseline gets checked code
+#define JIT_DEOPTS        4       // misses of the first baseline before the next version, which waits for eight times as many
 #define FN_CHECKED        0x40000000 // in FNDESC_DEOPTS: the baseline checks all guesses and leaves at none
+#define FN_VERSION_SHIFT  26      // in FNDESC_DEOPTS: three bits count the versions of the baseline, the bits below its misses
+#define BASE_VERSIONS     6       // the last version of a baseline checks all guesses
 #define FN_NO_OPT         0x20000000 // the optimizer has no code for the whole function with this feedback
 #define OPT_TRIES         10      // optimized code of a function that can fail before only the baseline is left
 #define OPT_BACKOFF       6       // the wait before the next try doubles this many times at most

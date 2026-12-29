@@ -95,7 +95,7 @@ Ljit_op_GetNamedPoly:
   mov w1,0
   mov w3,0
   jit_rrr eor x16,x0,x27
-  bl Ljit_checked
+  bl Ljit_nospec
   ldp w11,w3,[sp,8]
   orr w11,w11,w0,lsl 2
   and w4,w11,3
@@ -112,7 +112,7 @@ Ljit_op_GetNamedPoly:
   bl Ljit_get_begin
   bl Ljit_poly_load
   cbz w0,3f
-  bl Ljit_checked
+  bl Ljit_nospec
   cbnz w0,3f
   // Only direct loads can be reused. Leave before an unknown getter
   // can run. After a miss, compile the site with its normal slow path.

@@ -249,7 +249,7 @@ Ljit_op_GetTypedField:
 // which reads the property and teaches the cache again.
 Ljit_op_GetNamedChain:
   str x30,[sp,-32]!
-  bl Ljit_checked
+  bl Ljit_nospec
   cbnz w0,7f
   // The receiver is checked once: later loads from it start at the record.
   ldrsh x0,[BCP]
@@ -447,7 +447,7 @@ Ljit_op_GetNamedSame:
   mov x9,BCP
   bl Ljit_watch_same
   cbz x0,2f
-  bl Ljit_checked
+  bl Ljit_nospec
   cbnz w0,1f
   // An owner miss exits here. The remaining straight-line code can
   // reuse the validity word until the next effect or control-flow join.

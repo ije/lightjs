@@ -66,6 +66,8 @@ Linterp_jit_setter:
   bl Linterp_set_learn
   tbnz w15,0,Linterp_jit_setter
 2:
+  mov w15,0x80000000
+  bl Linterp_exit_any
   ldp PC,x30,[sp],16
   ret
 Linterp_set_miss:

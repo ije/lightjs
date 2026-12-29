@@ -2,7 +2,7 @@
 // prototypes; adds that follow only store.
 Ljit_op_SetNamedAdd:
   str x30,[sp,-32]!
-  bl Ljit_checked
+  bl Ljit_nospec
   str x0,[CTX,JIT_CHECKED]
   cbz w0,0f
   bl Ljit_set_begin

@@ -216,6 +216,10 @@ Linterp_jit_get:
   ldrh w9,[x1,2]
   ldr x10,[K,FRAME_CONSTS]
   add x1,x10,x9,lsl 3
+  str x30,[sp,-16]!
+  mov w15,0x80000000
+  bl Linterp_exit_any
+  ldr x30,[sp],16
   b Linterp_get_mega
 4:
   // The compiled owner can be older than the interpreter's current slot.
@@ -265,13 +269,16 @@ Linterp_jit_get:
 0:
   stp PC,x30,[sp,-16]!
   bl Linterp_site_get
-  b.EQ 1f
+  b.EQ 5f
   mov PC,x1
   bl Linterp_get_shared
   b.EQ 1f
   bl Linterp_get_accessor
   b.EQ 1f
   bl Linterp_get_learn
+5:
+  mov w15,0x80000000
+  bl Linterp_exit_any
 1:
   ldp PC,x30,[sp],16
   ret
