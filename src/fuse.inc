@@ -1128,7 +1128,7 @@ Lfuse_live_constant:
   cmp C,D
   eq 1f
   imm(C,FUSE_RECORD)
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   ld(D,S,FUSED_CLOSURES)
   st(D,C,0)
   st(B,C,8)
@@ -2425,7 +2425,7 @@ Lfuse_install:
   // The next closure of the same class can also be fused.
   imm(A,0)
   st(A,D,FNDESC_FUSED)
-  record_cell B,FUSE_RECORD
+  record_cell B,FUSE_RECORD,KIND_TABLE
   ld(A,P,INSTANCE_LIST)
   st(A,B,FUSE_LIST)
   imm(A,0)
@@ -2439,7 +2439,7 @@ Lfuse_install:
   ld(D,D,FNDESC_FUSED)
   cmp D,4096
   negv 5f
-  record_cell B,FUSE_RECORD
+  record_cell B,FUSE_RECORD,KIND_TABLE
   ld(C,C,INSTANCE_LIST)
   ld(A,C,FUSE_CHILDREN)
   st(A,B,0)

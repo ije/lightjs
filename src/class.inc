@@ -188,7 +188,7 @@ Lclass_brand:
 #endif
   mov R,A
   imm(B,METHODS_FIRST+METHOD_ENTRY)
-  invoke(Lzero_cell)
+  allocate KIND_TABLE,Lzero_cell
   imm(D,METHODS_FIRST)
   st(D,A,METHODS_USED)
   st(B,A,METHODS_SIZE)
@@ -218,7 +218,7 @@ Lclass_brand:
   // No instance exists yet, so a larger table can replace this one.
   mov C,E
   shlq(C,1)
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   st(C,R,16)
   mov F,E
   shlq(F,1)
@@ -290,7 +290,7 @@ Lclass_record:
   lo 1f
   plus(E,STATIC_LIST-INSTANCE_LIST)
 1:
-  record_cell C,FIELD_RECORD
+  record_cell C,FIELD_RECORD,KIND_TABLE
   imm(D,0)
   st(D,C,0)
   st(D,C,32)

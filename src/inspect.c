@@ -3,6 +3,7 @@
 #define _GNU_SOURCE  // the registers of a signal
 #endif
 #include "debug.h"
+#include "pages.h"
 #include "threads.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -457,7 +458,7 @@ char *ljs_profile_stop(ljs_script *s, size_t *length) {
   return finish(&o, length);
 }
 
-// Heap snapshots. The pool has a tag byte for the first word of each block, and
+// Heap snapshots. The bitmaps of the pool say which cells are in use, and
 // the tag of a value says what it points to. Blocks that belong to one object
 // count as part of it.
 
@@ -483,9 +484,8 @@ struct edges {
 struct heap {
   ljs_script *script;
   uintptr_t start;
-  size_t blocks;               // words of the pool
-  const unsigned char *tags;
-  size_t swept;                // blocks before this have no mark bit
+  size_t size;                 // bytes of the pool
+  struct row *rows;
   uint32_t *index;             // node + 1 of an address in the realm
   struct vertex *nodes;
   size_t node_count, node_capacity;
@@ -549,21 +549,14 @@ static int inside(struct heap *h, uintptr_t p) {
   return p > (uintptr_t)h->script && p - (uintptr_t)h->script < SCRIPT_BYTES && !(p & 7);
 }
 
-static int live(struct heap *h, size_t block) {
-  return block < h->swept ? h->tags[block] != 0 : h->tags[block] >> 7;
-}
-
 static size_t words(struct heap *h, size_t block) {
-  size_t size = h->tags[block] & 127;
-  return size == 127 ? *(uint32_t *)(h->start + block * 8) : size;
+  return cell_words(page_at(h->rows, block / PAGE_WORDS));
 }
 
 // The block with address P, or -1.
 static ptrdiff_t block_at(struct heap *h, uintptr_t p) {
-  size_t i = (p - h->start) >> 3, block = i;
-  if (p < h->start || i >= h->blocks) return -1;
-  while (!h->tags[block] && block) block--;
-  return live(h, block) && i - block < words(h, block) ? (ptrdiff_t)block : -1;
+  struct page *page;
+  return p - h->start < h->size ? cell_at(h->rows, p - h->start, &page) : -1;
 }
 
 static uint32_t *slot_of(struct heap *h, uintptr_t p) {
@@ -819,10 +812,7 @@ static void drain(struct heap *h, size_t *done) {
 char *ljs_heap_snapshot(ljs_script *s, size_t *length) {
   if (length) *length = 0;
   if (!s || !js_host_started(s) || js_host_collect(s) || !WORD(s, POOL_START)) return NULL;
-  struct heap h = {.script = s, .start = WORD(s, POOL_START), .tags = (void *)WORD(s, POOL_MARK), .table_size = 4096};
-  uintptr_t end = WORD(s, POOL_FRESH), swept = WORD(s, POOL_SWEEP);
-  h.blocks = end > h.start ? (end - h.start) / 8 : 0;
-  h.swept = swept ? swept - (uintptr_t)h.tags : h.blocks;
+  struct heap h = {.script = s, .start = WORD(s, POOL_START), .size = WORD(s, POOL_FRESH) - WORD(s, POOL_START), .rows = pool_rows(s), .table_size = 4096};
   h.table = calloc(h.table_size, 12);
   h.index = mmap(NULL, SCRIPT_BYTES / 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
   h.failed = !h.table || h.index == MAP_FAILED;
@@ -840,13 +830,15 @@ char *ljs_heap_snapshot(ljs_script *s, size_t *length) {
     link_words(&h, &h.loose, (uintptr_t)s, (uintptr_t)s + HEADER_BYTES, 0, h.loose.count);
     drain(&h, &done);
     // What only the stack, code or other realms use.
-    for (size_t i = 0; i < h.blocks && !h.failed; i++) {
-      if (!h.tags[i]) continue;
-      if (live(&h, i) && !h.index[(h.start - (uintptr_t)s) / 8 + i]) {
+    struct cells cells = pool_cells(s, 0);
+    cells.leaves = 1;
+    while (!h.failed && next_cells(&cells)) {
+      size_t i = ((uintptr_t)cells.from - h.start) / 8, end = ((uintptr_t)cells.to - h.start) / 8;
+      for (; i < end; i += words(&h, i)) {
+        if (h.index[(h.start - (uintptr_t)s) / 8 + i]) continue;
         add_edge(&h, &h.loose, HIDDEN_EDGE, i, node_at(&h, h.start + i * 8));
         drain(&h, &done);
       }
-      i += words(&h, i) - 1;
     }
     h.nodes[1].edges = h.loose.count;
     h.nodes[0].edges = 2;

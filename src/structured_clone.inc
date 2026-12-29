@@ -477,7 +477,7 @@ Lclone_collection:
   ld(B,B,COLLECTION_HEAD)
   // A getter inside an entry can mutate the rest of the collection.
   shlq(D,4)
-  record_cell E,D
+  record_cell E,D,KIND_UNKNOWN
   mov F,E
   mov C,R
   untag C

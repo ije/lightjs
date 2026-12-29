@@ -26,14 +26,14 @@ Larray_sort_text:
   untag A
   ld(A,A,ARR_LENGTH)
   shlq(A,3)
-  record_cell B,A
+  record_cell B,A,KIND_STORAGE
   st(B,R,SORT_TEXTS)
   // The merge reads one key past the end.
   .irp slot,SORT_RECORDS,SORT_MERGED
     ld(A,R,ARRAY_METHOD_AUX)
     shlq(A,1)
     plus(A,16)
-    record_cell B,A
+    record_cell B,A,KIND_STORAGE
     st(B,R,\slot)
   .endr
   ld(A,R,ARRAY_METHOD_ITEM)

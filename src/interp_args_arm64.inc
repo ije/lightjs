@@ -163,7 +163,7 @@ Linterp_rest_array:
   b.HI 3f
   lsl x2,x3,3
   add x2,x2,ARR_HEADER
-  bl Lallocate_cell
+  allocate KIND_OBJECT
   inline_elements x11,x2,x3
   stp x3,x3,[x2,ARR_LENGTH]
   stp x11,xzr,[x2,ARR_ELEMENTS]
@@ -353,7 +353,7 @@ Linterp_arguments_from:
   str x13,[sp,16]
   add x2,x0,1
   lsl x2,x2,3
-  bl Lallocate_cell
+  allocate KIND_CONTEXT
   add x11,x2,8
 1:
   str JS_TAG,[x11],8
@@ -367,7 +367,7 @@ Linterp_arguments_from:
   ldr x9,[K,FRAME_ARGC]
   add x2,x9,ARG_VALUES/8
   lsl x2,x2,3
-  bl Lallocate_cell
+  allocate KIND_OBJECT
   mov x10,Arguments
   stp xzr,x10,[x2]
   root_proto x10,x11

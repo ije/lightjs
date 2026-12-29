@@ -234,7 +234,7 @@ Lprivate_append:
   // E = bytes to copy from record R, G = size of the new one
   keep(C,C)
   mov C,G
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   mov T,C
   take(C,D)
   st(G,T,PRIVATE_SIZE)

@@ -84,7 +84,7 @@ Lsymbol_make:
   // The second word is nonzero for a registered symbol.
   keep(B,C)
   imm(C,32)
-  invoke(Lvalue_cell)
+  allocate KIND_UNKNOWN,Lvalue_cell
   st(A,C,0)
   imm(B,0)
   st(B,C,SYMBOL_BRAND)

@@ -80,7 +80,7 @@ Lagent_method:
   // Other agents use the buffer until the run ends. The linear heap is a root.
   keep(A,A)
   imm(B,8)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   mov E,C
   take(C,D)
   take(B,D)
@@ -167,7 +167,7 @@ Lagent_receive:
   st(A,SP,16)
   // The TB_NEXT list of the owner refers to this wrapper until the run ends.
   imm(B,8)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   st(A,C,0)
   mov B,SP
   imm(A,2)

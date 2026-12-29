@@ -217,7 +217,7 @@ Lwasm_external_box:
   entry
   keep(A,D)
   imm(C,32)
-  invoke(Lallocate_cell)
+  allocate KIND_UNKNOWN
   mov A,C
   imm(C,0x6e)
   st(C,A,0)

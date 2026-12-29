@@ -454,7 +454,7 @@ Lindex_build:
   mov C,E
   plus(C,IX_SLOTS)
   ld(F,S,HEAP)
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   cmp C,F
   lo 3f
   // This is the linear heap. Scan the list instead if the key is a string

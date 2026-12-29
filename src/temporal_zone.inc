@@ -814,7 +814,7 @@ Ltemporal_parsed_zone:
 Ltemporal_offset_id:
   entry
   imm(B,32)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   keep(C,C)
   mov E,C
   ld(A,R,TEMPORAL_OFFSET)

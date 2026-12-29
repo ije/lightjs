@@ -362,6 +362,7 @@ Ljit_generic_binary:
   jit_ins b .
   bl Ljit_bcold
   mov x9,32
+  imm32 x17,KIND_NODE
   bl Ljit_bump
   ldp x3,x2,[sp,16]
   jit_ins stp x0,x0,[x16,STR_HEAD+STR_LEFT]

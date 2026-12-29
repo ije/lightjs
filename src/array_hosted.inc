@@ -90,7 +90,7 @@ Lhosted_function:
   jnz(B,2f)
   keep(A,C)
   imm(C,HOSTED_ROWS*16)
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   mov B,C
   st(B,S,HOSTED_METHODS)
   imm(D,0)

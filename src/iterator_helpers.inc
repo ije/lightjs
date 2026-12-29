@@ -418,7 +418,7 @@ Literator_copy:
   ld(A,R,ARR_LENGTH)
   minus(A,B)
   array_bytes C,A
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   st(A,C,ARR_LENGTH)
   ld(D,R,ARR_CAPACITY)
   imm(E,ELEMENT_KIND)

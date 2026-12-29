@@ -83,7 +83,7 @@ Larray_join_throw:
   protect
   ld(C,R,ARRAY_METHOD_LEN)
   shlq(C,3)
-  record_cell C,C
+  record_cell C,C,KIND_STORAGE
   st(C,R,ARRAY_METHOD_DEST)
 3:
   ld(A,R,ARRAY_METHOD_I)
@@ -405,7 +405,7 @@ Larray_sort_native:
   untag A
   ld(A,A,ARR_LENGTH)
   shlq(A,3)
-  record_cell B,A
+  record_cell B,A,KIND_STORAGE
   st(B,R,ARRAY_METHOD_SRC)
   imm(A,0)
   st(A,R,SORT_TEST)

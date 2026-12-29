@@ -1,50 +1,44 @@
-// x9 bytes, rounded to a whole cell. Both tiers use x16 for the raw
-// result. The refill helper keeps all live values visible to the GC.
-.macro jit_bump pair=0
+// Allocate x9 bytes for a cell of kind x17. Both tiers use x16 for the raw result. The
+// refill helper keeps all live values visible to the GC.
+Ljit_bump:
   cmp x9,1008
   b.HI Ljit_fail
-  jit_emit ldr x16,[x22,POOL_TOP]
-  jit_emit ldr x17,[x22,POOL_END]
+  mov w4,w17
+  cmp x9,SMALL_MAX
+  b.HI 1f
+  // The bin is at four times the size from the start of its kind.
+  lsr x3,x17,8
+  add x3,x3,x9,lsl 2
+  lsr x3,x3,3
+  jit_ins ldr x16,[x22]
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  jit_ins ldr x17,[x22,BIN_END]
+  add w0,w0,w3,lsl 10
+  str w0,[J],4
   jit_ins add x30,x16,0
   orr w0,w0,w9,lsl 10
   str w0,[J],4
   jit_emit cmp x30,x17
-.if \pair
   jit_emit b.HI .+12
-  jit_emit str x30,[x22,POOL_TOP]
-  jit_emit b .+16
-.else
-  jit_emit b.HI .+28
-  jit_emit str x30,[x22,POOL_TOP]
-  jit_emit ldr x17,[x22,POOL_TAG_BASE]
-  jit_emit add x17,x17,x16,lsr 3
-  jit_ins movz w30,0
-  orr w0,w0,w9,lsl 2
+  jit_ins str x30,[x22]
+  orr w0,w0,w3,lsl 10
   str w0,[J],4
-  jit_emit strb w30,[x17]
-  jit_emit b .+16
-.endif
+  jit_emit b .+24
+1:
   jit_ins movz x16,0
   orr w0,w0,w9,lsl 5
   str w0,[J],4
-  jit_emit ldr x17,[x22,RT_ALLOC]
-  jit_emit blr x17
-.if \pair
-  // The refill returns one reservation. Give each half its own GC tag.
-  jit_emit ldr x17,[x22,POOL_TAG_BASE]
-  jit_emit add x17,x17,x16,lsr 3
-  jit_ins movz w30,0
-  orr w0,w0,w9,lsl 1
+  jit_ins movz w17,0
+  bfi w0,w4,5,16
   str w0,[J],4
-  jit_emit strb w30,[x17]
-  jit_emit strb w30,[x17,x30]
-.endif
+  lsr w4,w4,16
+  jit_ins movk w17,0,lsl 16
+  bfi w0,w4,5,16
+  str w0,[J],4
+  jit_emit ldr x30,[x22,RT_ALLOC]
+  jit_emit blr x30
   ret
-.endm
-Ljit_bump_pair:
-  jit_bump 1
-Ljit_bump:
-  jit_bump
 
 // A new closure lists one shared entry instead of its first properties.
 Ljit_op_LocalClosure:
@@ -129,6 +123,7 @@ Ljit_closure_in:
   b.EQ 1f
   add x9,x9,8
 1:
+  imm32 x17,KIND_CLOSURE
   bl Ljit_bump
   jit_emit mov x23,x16
   mov w1,16
@@ -201,6 +196,7 @@ Ljit_op_NewContext:
   mov x11,32
   cmp x9,x11
   csel x9,x9,x11,HS
+  imm32 x17,KIND_CONTEXT
   bl Ljit_bump
   mov w1,17
   bl Ljit_context_parent
@@ -277,6 +273,7 @@ Ljit_op_PushContext:
   mov x11,32
   cmp x9,x11
   csel x9,x9,x11,HS
+  imm32 x17,KIND_CONTEXT
   bl Ljit_bump
   jit_emit ldr x17,[x20,FRAME_CONTEXT]
   jit_ins str x17,[x16]
@@ -401,6 +398,7 @@ Ljit_object:
   ldr x0,[CTX,JIT_TRY]
   cbnz x0,Ljit_op_interp
   str x30,[sp,-16]!
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
   mov w1,17
   mov x2,x10
@@ -441,6 +439,7 @@ Ljit_literal_array:
   cmp x10,8
   b.LO 5f
   mov x9,32
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
   mov w1,17
   mov x2,x10
@@ -455,6 +454,7 @@ Ljit_literal_array:
   b 4f
 5:
   array_bytes x9,x10
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
   jit_emit mov x23,x16
   mov w1,17

@@ -76,7 +76,7 @@ Lpromise_single:
   cmp A,0
   ne 1f
   imm(B,64)
-  invoke(Lallocate_object)
+  allocate_object KIND_CODE
   st(C,S,PROMISE_CALLBACK)
   addr(A,Lpromise_callback)
   st(A,C,ENTRY_PC)
@@ -93,7 +93,7 @@ Lpromise_single:
   st(A,C,FN_START)
 1:
   imm(B,48)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   st(R,C,CAP_PROMISE)
   imm(A,0)
   st(A,C,CAP_KIND)
@@ -252,7 +252,7 @@ Lpromise_settle:
   keep(B,B)
   keep(C,D)
   imm(B,32)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   mov F,C
   take(C,D)
   take(B,E)

@@ -366,7 +366,7 @@ Larray_species:
   shlq(B,3)
   plus(B,D)
   array_bytes C,A
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   inline_elements D,C,A
   st(A,C,0)
   st(E,C,8)

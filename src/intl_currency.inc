@@ -758,7 +758,7 @@ Lcurrency_text:
   invoke(Lpool_string)
   take(J,B)
   take(P,K)
-  record_cell C,CURRENCY_CELL
+  record_cell C,CURRENCY_CELL,KIND_TABLE
   ld(D,S,CURRENCY_NAMES)
   st(D,C,0)
   st(B,C,8)

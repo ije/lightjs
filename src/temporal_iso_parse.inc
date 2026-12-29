@@ -605,7 +605,7 @@ Liso_annotations:
   keep(F,H)
   keep(D,A)
   imm(B,64)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   take(D,A)
   minus(A,1)
   imm(E,0)

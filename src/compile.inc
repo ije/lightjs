@@ -471,7 +471,7 @@ Lgen_keep:
 Lgen_block:
   entry
   mov B,C
-  invoke(Lallocate_cell)
+  allocate KIND_CODE
   plus(B,C)
   // If the pool is full, the linear heap may still hold old run data.
   ld(D,S,POOL_START)

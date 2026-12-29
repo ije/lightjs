@@ -87,7 +87,6 @@ Lopt_materialize:
 61:
   ldr x2,[x8]
   str x10,[sp,-16]!
-  mov x10,0
   bl Lopt_allocate
   ldr x10,[sp],16
   mov x9,0

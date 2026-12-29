@@ -344,7 +344,7 @@ Lbigint_pack_sized:
   minus(E,A)
   mov C,E
   plus(C,16)
-  invoke(Lvalue_cell)
+  allocate KIND_LEAF,Lvalue_cell
   mov D,C
   mov C,E
   big_sign E,A

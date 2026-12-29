@@ -6,10 +6,13 @@
 // Reserved between the compiled data and the runtime bump allocator.
 #define POOL_SPACE 0x67000000
 #define POOL_BYTES 0x49000000
-#define POOL_TAGS (POOL_BYTES / 8)
+// The pool has pages of cells with one size and one kind each. See pages.c.
+#define PAGE_BITS 14
+#define PAGE_BYTES 0x4000
+#define PAGE_WORDS 2048
+#define POOL_PAGES (POOL_BYTES >> PAGE_BITS)
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
-#define POOL_SMALL_MAX 256 // longer cells have their own runs
 // Mark again after the script opened what it allocates in GC_SHARE times the time
 // of the last mark. This is at least a quarter of the live size plus GC_MIN_BUDGET
 // and at most half of it plus GC_GROWTH, but never more than four times the live
@@ -18,7 +21,7 @@
 // reaches everything. Mark a full pool for each request that does
 // not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
-// bytes at the end of the pool. The sweep takes it back once it is free.
+// bytes at the end of the pool.
 #define GC_SHARE 48
 #define GC_MIN_BUDGET 0x1000000
 #define GC_FIRST_BUDGET 0x2000000
@@ -26,23 +29,26 @@
 #define GC_GROWTH 0x4000000
 #define GC_PROBE_BYTES 0x800000
 #define GC_PROBE_CELLS 0x4000
+#ifdef LJS_CHECK_HEAP
+#define GC_PARALLEL 0x100000
+#else
 #define GC_PARALLEL 0x4000000 // share the mark of a pool from this size, or a quarter of it live
+#endif
 #define GC_RECLAIM 0x800000
 // macOS on ARM64: mark a copy of the pool in other threads from this live size (gc_copy_arm64.inc).
+#ifdef LJS_CHECK_HEAP
+#define GC_COPY 0x100000
+#else
 #define GC_COPY 0x10000000
+#endif
 // struct heap_copy
 #define COPY_SCRIPT 0   // copy of the realm
-#define COPY_START 8    // POOL_START, bytes and tags to mark
-#define COPY_TAGS 24
+#define COPY_START 8    // POOL_START, bytes and page bitmaps to mark
+#define COPY_ROWS 24
 #define COPY_DATA 32    // copy of the pool
 #define COPY_ROOTS 40   // from, to and step of each range, then their number
 #define COPY_CODE 56    // word and slot of machine code that keeps the word, then their number
-#define COPY_LIVE 72    // bytes found
-#define COPY_WEAK 80    // weak containers whose entries were traced
-// Release the pages of free runs from this size, and use them again in chunks.
-#define GC_RELEASE 0x10000
-#define GC_CHUNK 0x40000 // smaller cells take a longer run only once nothing else is free
-#define COLD_RUN (1 << 40) // more than any run
+#define COPY_WEAK 72    // weak containers whose entries were traced
 // Collect while the event loop waits, after a second with less allocation
 // than GC_IDLE_BYTES.
 #define GC_IDLE_MS 1000
@@ -253,7 +259,7 @@
 #define SHAPE_BASE 0x2f00
 #define SHAPE_NEXT 0x2f08
 #define POOL_FRESH 0x2f10
-#define POOL_SMALL 0x2f18
+#define POOL_KIND 0x2f18  // x64: kind for Lallocate_cell
 #define MEMBER_TABLE 0x2f20
 #define ADD_CACHE_OFFSET 0x40000   // additions to layouts
 #define OWN_CACHE_OFFSET 0x80000   // searches of one object
@@ -312,7 +318,6 @@
 #define MARK_UNITS (1 << MARK_SHIFT)
 #define MARK_FAR 1024  // units to walk before a text gets marks
 #define ROW_CREDIT 48  // bits above the address of the marks, see READ_CREDIT_SHIFT
-#define POOL_RANGES 0x10000  // 4096 marked allocation ranges
 // Threads that share the mark of a large pool, and whether they can mark a copy of it.
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
 #define POOL_WORKERS 6
@@ -324,11 +329,28 @@
 #else
 #define POOL_COPY 0
 #endif
-// One bit for each 32 bytes of the pool, behind the mark stacks: the cell that starts
-// there has no references. A mark does not read it. No two cells start in 32 bytes.
-// Short texts have a run of their own from TEXT_TOP to TEXT_END, with all bits set.
-#define POOL_LEAF (POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000) // from POOL_MARK
-#define POOL_AREAS (POOL_LEAF + POOL_BYTES/256)
+// Areas from POOL_MARK. The record of page I (struct page) ends 16*I bytes below the row
+// of page 0. A row has a pair of words for each 64 cells: a bit for each cell that is in
+// use, and one for each that the mark reached. A row of POOL_WAITS has the cells for which
+// weak map entries wait. Then come the mark stacks.
+#define POOL_ROWS 0x130000  // at least 16 * POOL_PAGES
+#define ROW_SHIFT 7
+#define POOL_WAITS (POOL_ROWS + (POOL_PAGES << ROW_SHIFT))
+#define WAIT_SHIFT 6
+#define POOL_STACK (POOL_WAITS + (POOL_PAGES << WAIT_SHIFT))
+// A word for each cell, or a record for each weak entry of 56 bytes (POOL_WAIT).
+#define STACK_BYTES (POOL_PAGES * (PAGE_BYTES / 56 * 16))
+#define POOL_AREAS (POOL_STACK + STACK_BYTES + POOL_WORKERS*0x100000)
+// The first word of a page record: 2^32 / size, words of a cell, kind and state.
+#define PAGE_CELL_WORDS 32
+#define PAGE_KIND 48
+#define PAGE_STATE 56
+#define PAGE_LINK 8      // next page of the bin, first page of a tail, or words of a large cell
+#define STATE_MIXED 1    // cells of any kind: a byte for each is at ROW_KINDS in the row
+#define STATE_LARGE 2    // one cell in one or more pages
+#define STATE_TAIL 4     // continues a large cell
+#define STATE_WAITING 8  // the row of POOL_WAITS is in use
+#define ROW_KINDS 32
 #if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
 #error Mark queue overlaps member caches
 #endif
@@ -338,7 +360,6 @@
 #define REGEXP_MATCH_SLOT 0x2f38
 #define REGEXP_REPLACE_SLOT 0x2f40
 #define REGEXP_SEARCH_SLOT 0x2f48
-#define POOL_TAG_BASE 0x2f50
 // The tables of MEMBER_EPOCH use the first rows of their space: CACHE_MASK + 1,
 // or half of them if a table has 2048. Once rows of the current epoch replaced
 // half as many others, the number doubles. Rows at old places are only missed.
@@ -351,8 +372,6 @@
 #define REGEXP_CONFLICTS 0x2f80
 #define REGEXP_ROWS 64
 #define REGEXP_MAX 8192
-#define POOL_LARGE 0x2f70
-#define POOL_LARGE_END 0x2f78
 #define SHAPE_FIELDS 8
 #define MAX_SHAPE_FIELDS 64
 #define VECTOR_FIELDS 512
@@ -383,18 +402,15 @@
 // can each use STACK_BUDGET. Calls stop earlier to leave room for an error.
 #define STACK_TOP 0x2d18
 #define LIMIT_RAISED 0x2d20
-// Free runs without pages, what the last mark expected the pool to need
-// (POOL_IDLE frees all it can) and the state of js_thread_event.
-#define POOL_COLD 0x2d28
+// What the last mark expected the pool to need (POOL_IDLE frees all it can) and the
+// state of js_thread_event.
 #define POOL_KEEP 0x2d30
 #define POOL_IDLE -1
 #define IDLE_SINCE 0x2d38
 #define IDLE_USED 0x2d40
-// Lazy sweep cursor and gap, bytes opened since the last mark, the
+// Bytes opened since the last mark, the
 // threshold for the next mark and what a full pool did last: one of the
 // values below or, after a RangeError, the stack pointer of the request.
-#define POOL_SWEEP 0x2d48
-#define POOL_GAP 0x2d50
 #define POOL_USED 0x2d58
 #define POOL_BUDGET 0x2d60
 #define POOL_STATE 0x2d68
@@ -405,8 +421,6 @@
 // decides which WeakRef targets are still kept.
 #define POOL_WEAK 0x2d70
 #define WEAK_EPOCH 0x2d78
-// Largest pool prefix opened by an earlier run of this script, in bytes.
-#define POOL_PRIOR 0x2d80
 #define VIEW_BUFFERS 0x2db8  // weak list of buffers with several views
 #define ARRAY_NATIVE 0x2d88  // Array constructor object in NATIVE_CACHE
 #define ARRAY_SPECIES_CACHE 0x2d90  // constructor and @@species descriptors
@@ -438,10 +452,6 @@
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
-#define TEXT_TOP 0x2e70  // see POOL_LEAF
-#define TEXT_END 0x2e78
-#define TEXT_RUN_MIN 256
-#define TEXT_RUN_MAX 8192
 // Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
 #define INTL_VERSION "1"
 #define TABLE_SUPPORTED 0
@@ -518,12 +528,9 @@
 #define COLLECTION_VALUE 40  // not in the entries of a Set
 #define COLLECTION_ENTRY 48
 // Weak entries have a word for the collector. While a mark waits for a key, the
-// first entry of that key holds the first word of its block.
+// first entry of that key holds the first word of its cell.
 #define COLLECTION_SAVED 48
 #define COLLECTION_WEAK_ENTRY 56
-// Top three bits of the size word that names the first record of a key. Bit 63 alone
-// flags a weak container, bits 63 and 62 a weak record.
-#define WEAK_WAITING 5
 #define JOB_FINAL 6
 // A WeakRef has its target and the epoch of its last read at 32 and 40.
 #define WEAK_NUMBER 48  // number that __ljsWatchRef gave it, or undefined
@@ -540,10 +547,9 @@
 #define ZONE_CACHE  0x2f90
 #define POOL_AT      0x2fb0
 #define POOL_START   0x2fb8
-#define POOL_TOP     0x2fc0
-#define POOL_END     0x2fc8
-#define POOL_FREE    0x2fd0
-#define POOL_MARK    0x2fd8
+#define POOL_HOLE    0x2fc0  // no page before this one is free
+#define POOL_SPAN    0x2fc8  // 32 bits: pages of a request, then the first page that can start as many free ones
+#define POOL_MARK    0x2fd8  // end of the pool, see POOL_ROWS
 #define ZONE_TRANSITIONS 2048
 // Two rules, a second table header, the last change and three years of changes.
 #define ZONE_RULE_BYTES (2 * 40 + 80 + 7 * 16)
@@ -574,22 +580,24 @@
 // ARM64 has 16 KB pages, so this one ends where the string area starts.
 // Every realm writes to both.
 #ifdef __aarch64__
-#define CACHE_PAGE       0x14000
-#define CPU_JCVT         0x3f98  // nonzero if the CPU has fjcvtzs
-#define MARK_THREADS     0x3f9c  // Linux: nonzero if Lpool_parallel can use more than one CPU
+#define CACHE_PAGE       0x18000
+#define RUN_FIELDS       0x3000
+#define CPU_JCVT         (RUN_FIELDS + 0x10)  // nonzero if the CPU has fjcvtzs
+#define MARK_THREADS     (RUN_FIELDS + 0x14)  // Linux: nonzero if Lpool_parallel can use more than one CPU
 #else
 #define CACHE_PAGE       0x3000
+#define RUN_FIELDS       0x3f88
 #endif
 // Another thread sets the 32-bit flag INTERRUPT to stop the script. Loops and
 // calls test it. The fields are outside the header that eval and import restore.
-#define RT_STOP          0x3f88  // ARM64: Linterp_stop
-#define FREE_RECORDS     0x3f88  // x64: unused pages of property records
-#define INTERRUPT        0x3f90
-#define DEBUG_ARMED      0x3f94  // 32 bits: the debugger can stop, so debug code leaves the JIT
-#define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
-#define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
-#define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, struct function_records
-#define KEY_COUNT        0x3fb8  // ARM64: slots of the table at KEY_MORE
+#define RT_STOP          RUN_FIELDS  // ARM64: Linterp_stop
+#define FREE_RECORDS     RUN_FIELDS  // x64: unused pages of property records
+#define INTERRUPT        (RUN_FIELDS + 0x8)
+#define DEBUG_ARMED      (RUN_FIELDS + 0xc)  // 32 bits: the debugger can stop, so debug code leaves the JIT
+#define RT_TAIL          (RUN_FIELDS + 0x18)  // ARM64: Linterp_jit_tail
+#define RT_DEEP          (RUN_FIELDS + 0x20)  // ARM64: Linterp_deep
+#define FUNCTION_RECORDS (RUN_FIELDS + 0x28)  // ARM64: what functions outside the script learned, struct function_records
+#define KEY_COUNT        (RUN_FIELDS + 0x30)  // ARM64: slots of the table at KEY_MORE
 #define INTERRUPTED      2       // in the root realm once code has stopped
 // Weak entries for reads by index in text that is not ASCII: its address, its
 // decoded units and their number. Units below 256 take a byte each, at an odd address.
@@ -617,8 +625,6 @@
 #define SPECIES_GETTER   48      // descriptor of %TypedArray%[@@species]
 #define RUN_CACHES_END   (TYPED_SPECIES + 56)
 #define CACHE_SITES      (CACHE_PAGE + 0xf60)  // x64: struct cache_sites, or zero
-#define GC_SWEEP_AT      (CACHE_PAGE + 0xf68)  // POOL_USED at which to sweep the next part ahead
-#define GC_SWEEP_STEP    (CACHE_PAGE + 0xf70)  // bytes between two parts, or zero
 #define GC_COPY_AT       (CACHE_PAGE + 0xf78)  // POOL_USED at which to start or finish the mark of a copy, or zero
 #define GC_COPY_OPENED   (CACHE_PAGE + 0xf80)  // bytes that the script opened during the last one
 #define HEAP_COPY        (CACHE_PAGE + 0xf88)  // struct heap_copy while threads mark a copy of the pool, or zero
@@ -659,13 +665,52 @@
 #define REGEXP_CODE  (CACHE_PAGE + 0xfe8)
 #define REGEXP_BYTES 0x200000  // starts again when it is full
 #define THREAD_GROUP (CACHE_PAGE + 0xff8)
-#define KEY_CACHE   0x4000
 #ifdef __aarch64__
+#define BINS        0x3040
+#define KEY_CACHE   0x5000
 #define KEY_SLOTS   8192
 #define STRINGS     (CACHE_PAGE + 0x1000)
 #else
+#define KEY_CACHE   0x4000
 #define KEY_SLOTS   256
-#define STRINGS     (KEY_CACHE + KEY_SLOTS * 8)
+#define BINS        (KEY_CACHE + KEY_SLOTS * 8)
+#define STRINGS     (BINS + BIN_COUNT * BIN_BYTES)
+#endif
+// A bin for each kind and size up to SMALL_MAX bytes, then one for each class of longer
+// cells (Lpage_words): the free run that is in use, the next one and pages with free cells.
+#define BIN_BYTES   32
+#define BIN_CURSOR  0
+#define BIN_END     8
+#define BIN_NEXT    16
+#define BIN_PAGES   24  // 32 bits: page + 1, linked by PAGE_LINK
+#define BIN_OPEN    28  // 32 bits: page + 1 of the runs
+#define SMALL_MIN   32
+#define SMALL_MAX   160
+#define SMALL_SIZES ((SMALL_MAX - SMALL_MIN) / 8 + 1)
+#define WIDE_CLASSES 23
+#define WIDE_MAX    0x2000  // longer cells have pages of their own
+#define KINDS       11
+#define BIN_COUNT   (KINDS * SMALL_SIZES + WIDE_CLASSES)
+// Kinds of cells. Bits 8 and up of a kind plus four times the size in bytes give the bin of
+// a small cell in the realm.
+#define CELL_KIND(n) ((BINS + (n) * SMALL_SIZES * BIN_BYTES - SMALL_MIN * 4) << 8 | (n))
+#define KIND_LEAF_BIT 7
+#define KIND_WEAK_BIT 6
+#define KIND_UNKNOWN CELL_KIND(0)   // can change its use
+#define KIND_OBJECT  CELL_KIND(1)   // also arrays, with elements behind the header
+#define KIND_STORAGE CELL_KIND(2)   // elements, value vectors and property records
+#define KIND_CLOSURE CELL_KIND(3)
+#define KIND_CONTEXT CELL_KIND(4)
+#define KIND_NODE    CELL_KIND(5)   // ropes and spans
+#define KIND_CODE    CELL_KIND(6)   // bytecode and descriptors
+#define KIND_TABLE   CELL_KIND(7)   // entries and tables of collections and engine lists
+#define KIND_WEAK    (CELL_KIND(8) | 1 << KIND_WEAK_BIT)     // weak container, linked at [72]
+#define KIND_RECORD  (CELL_KIND(9) | 1 << KIND_LEAF_BIT)     // its references are weak
+#define KIND_LEAF    (CELL_KIND(10) | 1 << KIND_LEAF_BIT)    // no references
+#ifdef __aarch64__
+#if BINS + BIN_COUNT * BIN_BYTES > KEY_CACHE
+#error Bins overlap the key cache
+#endif
 #endif
 #if KEY_CACHE < THREAD_GROUP + 8 && KEY_CACHE + KEY_SLOTS * 8 > CACHE_PAGE
 #error Key cache overlaps script state
@@ -1455,29 +1500,18 @@ _\name:
 #define RT_DOUBLES        0x1938
 #define JIT_TAGS          0x1940  // x64: tags of objects, arrays and functions, see jit_x64.inc
 // The mark lists here what can still die, from the end of its stack downwards, 16 bytes each. No
-// block is also on the stack and all have 64 bytes, so there is room. The first word is the index of
-// the block in the pool, and above 32 bits zero for a WeakRef, WAIT_REGISTRY or, for the entry of a weak
-// map or set, the index of the container. The second word of a WeakRef is the index of the target, or
-// -1 if it is cleared and __ljsWatchRef still reports it. That of an entry has the number of the next record for the same key above bit 0. Bit 0 of the first one
-// tells that the key has its own size word.
+// cell is also on the stack, so there is room. The low half of the first word is the place of the cell in
+// the pool in words. The high half is zero for a WeakRef, WAIT_REGISTRY or, for the entry of a weak map or
+// set, the place of the container. The second word of a WeakRef is the place of the target, or -1 if it is
+// cleared and __ljsWatchRef still reports it. That of an entry is the address of the next record for the
+// same key, or zero.
 #define POOL_WAIT         0x1960
-#define WAIT_END          (POOL_TAGS + POOL_RANGES + POOL_BYTES/4)  // from POOL_MARK
+#define WAIT_END          (POOL_STACK + STACK_BYTES)  // from POOL_MARK
 #define WAIT_REGISTRY     0xffffffff
-// The frame of Lpool_trim while it sweeps, else 0. Free runs with a whole page then go to TRIM_LONG.
-#define SWEEP_LONG        0x1958
-#define TRIM_TAIL         0   // last short run of the list that Lpool_sweep returns
-#define TRIM_LONG         8
-#define TRIM_FIRST        16  // list of the runs that stay
-#define TRIM_LAST         24
-#define TRIM_KEEP         32  // free bytes that keep their pages, 0 when idle
-#define TRIM_COLD         40  // last run without pages
-#define TRIM_FRAME        48
 #define RT_REPLAN         0x1968  // recheck a constructor after a collection
 #define PARSE_ARROWS      0x1970  // a byte for each source position, 1 where an arrow starts, or 0 before the first
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0
-#define INSTANCE_RUNS     0x1980 // eight top/end pairs for direct constructors
-#define INSTANCE_BYTES    0x2000
-#define JIT_TABLE         INSTANCE_RUNS // x64: constants and routines of machine code, up to SHAPE_ROOTS
+#define JIT_TABLE         0x1980 // x64: constants and routines of machine code, up to SHAPE_ROOTS
 #define CTOR_CACHE        0x1a00   // 16 weak {callee, epoch, descriptor, prototype} rows
 #define NAME_SLOTS        65536    // the table grows when it is half full
 #define ARENA_SCRATCH     0x4000000  // decoded strings past the arena end

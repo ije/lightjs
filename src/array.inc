@@ -162,7 +162,7 @@ Lis_array:
   .ifnb \extra
     plus(B,\extra)
   .endif
-  invoke(Lreserve)
+  reserve KIND_OBJECT
   take(D,F)
   inline_elements E,C,D
   st(D,C,ARR_LENGTH)
@@ -181,7 +181,7 @@ Lis_array:
 Larray_pair:
   entry
   imm(C,ARR_HEADER+16)
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   mov D,C
   plus(D,ARR_HEADER)
   st(D,C,ARR_ELEMENTS)
@@ -201,7 +201,7 @@ Larray_wrap:
   mov R,B
 1:
   imm(C,ARR_HEADER+8)
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   st(A,C,ARR_HEADER)
   imm(B,1)
   st(B,C,ARR_LENGTH)
@@ -224,7 +224,7 @@ Larray_clone_tree:
   mov R,A
   ld(D,R,8)
   array_bytes C,D
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   st(D,C,ARR_LENGTH)
   st(D,C,ARR_CAPACITY)
   inline_elements E,C,D
@@ -555,7 +555,7 @@ Linherited_slot:
   imm(F,0)
 3:
 Linherited_fields:
-  record_cell D,PROP_SIZE
+  record_cell D,PROP_SIZE,KIND_STORAGE
   st(E,D,PROP_VALUE)
   st(F,D,PROP_FLAGS)
   mov E,C

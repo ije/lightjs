@@ -95,7 +95,7 @@ Linterp_push_context:
   interp_save
   add x2,x0,1
   lsl x2,x2,3
-  bl Lallocate_cell
+  allocate KIND_CONTEXT
   ldr x10,[K,FRAME_CONTEXT]
   str x10,[x2]
   add x11,x2,8

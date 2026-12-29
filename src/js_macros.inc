@@ -253,14 +253,6 @@
 .endm
 
 #ifdef __aarch64__
-.macro clear_instance_runs
-  mov x16,INSTANCE_RUNS
-  add x16,S,x16
-  movi v0.16b,0
-  .irp offset,0,32,64,96
-    stp q0,q0,[x16,\offset]
-  .endr
-.endm
 
 .macro js_registers
   mov x24,SCRIPT_BYTES
@@ -339,13 +331,6 @@
   // Compiled literals outlive the compiler header saved by eval and import.
   imm(A,-1)
   st(A,S,POOL_AT)
-#ifdef __aarch64__
-  str xzr,[S,POOL_END]
-  str xzr,[S,TEXT_END]
-#else
-  mov qword ptr [S+POOL_END],0
-  mov qword ptr [S+TEXT_END],0
-#endif
 .endif
 .endm
 
@@ -519,56 +504,86 @@
   bits(\reg,\tmp)
 .endm
 
-// B is a multiple of eight in [32, 1008]. Larger blocks need a size word.
-.macro reserve_cell slow,tmp=x16,top=POOL_TOP,end=POOL_END
-  // A disabled pool has no open run.
+// Allocate a cell of KIND without a call. B is a multiple of 8, from SMALL_MIN on.
+// Code that can run while a function is compiled must set CLOSED, since the pool is
+// closed then.
+// In: B = size in bytes
+// Out: C = cell
+// Clobbers: D, x16 on ARM64
+// Preserves: B and all others
+.macro reserve_cell slow,kind,closed=0
 #ifdef __aarch64__
-  ldr C,[S,\top]
-  ldr D,[S,\end]
-  add \tmp,C,B
-  cmp \tmp,D
-  hi \slow
-  str \tmp,[S,\top]
-  ldr D,[S,POOL_TAG_BASE]
-  add D,D,C,lsr 3
-  lsr B,B,3
-  strb wb,[D]
+.if \closed
+  ldr D,[S,HEAP]
+  ldr x16,[S,POOL_AT]
+  cmp D,x16
+  b.LO \slow
+.endif
+  cmp B,SMALL_MAX
+  b.HI \slow
+  add D,S,B,lsl 2
+  ldr C,[D,\kind>>8]
+  ldr x16,[D,(\kind>>8)+BIN_END]
+  sub x16,x16,C
+  cmp x16,B
+  b.LO \slow
+  add x16,C,B
+  str x16,[D,\kind>>8]
 #else
-  mov D,[S+\top]
-  add D,B
-  cmp D,[S+\end]
+.if \closed
+  mov D,[S+HEAP]
+  cmp D,[S+POOL_AT]
+  jb \slow
+.endif
+  cmp B,SMALL_MAX
   ja \slow
-  mov C,[S+\top]
-  mov [S+\top],D
-  mov D,C
-  shr D,3
-  add D,[S+POOL_TAG_BASE]
-  shr B,3
-  mov [D],sil
+  mov C,[S+B*4+(\kind>>8)]
+  lea D,[C+B]
+  cmp D,[S+B*4+(\kind>>8)+BIN_END]
+  ja \slow
+  mov [S+B*4+(\kind>>8)],D
 #endif
 .endm
 
-// Branch if the cell with tag E + INDEX has no references.
-// Clobbers: a, b, c
-.macro if_leaf index,a,b,c,label
+// Allocate B bytes for a cell of KIND, see Lreserve.
+.macro reserve kind
 #ifdef __aarch64__
-  mov \a,POOL_LEAF
-  add \a,E,\a
-  lsr \b,\index,8
-  ldr \a,[\a,\b,lsl 3]
-  lsr \b,\index,2
-  lsr \a,\a,\b
-  tbnz \a,0,\label
+  imm32 D,\kind
 #else
-  mov \a,\index
-  shr \a,8
-  mov \a,[E+\a*8+POOL_LEAF]
-  mov \b,\index
-  shr \b,2
-  bt \a,\b
-  jc \label
+  mov ecx,\kind
+#endif
+  invoke(Lreserve)
+.endm
+
+// Pass KIND to Lallocate_cell.
+.macro cell_kind kind
+#ifdef __aarch64__
+  imm32 x17,\kind
+#else
+  mov dword ptr [S+POOL_KIND],\kind
 #endif
 .endm
+
+// Allocate C bytes for a cell of KIND, see Lallocate_cell.
+.macro allocate kind,name=Lallocate_cell,call=
+  cell_kind \kind
+.ifb \call
+  invoke(\name)
+.else
+  \call \name
+.endif
+.endm
+
+// Lallocate_object for a cell of another kind.
+.macro allocate_object kind
+#ifdef __aarch64__
+  imm32 D,\kind
+#else
+  mov ecx,\kind
+#endif
+  invoke(Lallocate_as)
+.endm
+
 
 #ifdef __aarch64__
 // Map the first two letters of a name to a bit of OBJECT_KEYS_MASK.
@@ -989,7 +1004,8 @@
 .endm
 
 // Allocate a runtime record. Other registers are kept.
-.macro record_cell dst,bytes
+.macro record_cell dst,bytes,kind
+  cell_kind \kind
 #ifdef __aarch64__
   .ifc \dst,x2
   keep(D,x30)

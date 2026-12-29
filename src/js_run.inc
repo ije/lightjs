@@ -33,32 +33,16 @@ Lrun_script:
   forget_views
   mov P,S
   plus(P,GLOBALS)
+  // Give the pages of an earlier run back.
+  mov A,S
+  system(js_page_reset)
   ld(A,S,HEAP_START)
-  plus(A,7)
-  mask(A,-8)
+  imm(B,PAGE_BYTES-1)
+  plus(A,B)
+  mask(A,-PAGE_BYTES)
   st(A,S,POOL_START)
-  st(A,S,POOL_TOP)
-  st(A,S,POOL_END)
-  // Even a short intervening run can leave older pages above its end.
-  ld(B,S,POOL_FRESH)
-  cmp B,A
-  ls 1f
-  minus(B,A)
-  ld(C,S,POOL_PRIOR)
-  cmp B,C
-  ls 1f
-  st(B,S,POOL_PRIOR)
-1:
   st(A,S,POOL_FRESH)
 #ifdef __aarch64__
-  clear_instance_runs
-  str xzr,[S,POOL_SWEEP]
-  str xzr,[S,POOL_GAP]
-  str xzr,[S,POOL_SMALL]
-  str xzr,[S,POOL_LARGE]
-  str xzr,[S,POOL_LARGE_END]
-  str xzr,[S,TEXT_TOP]
-  str xzr,[S,TEXT_END]
   // Shape transitions use only compiled keys. Keep their identity across
   // runs in the last 16 MiB of the pool, beyond the mark queue.
   mov B,POOL_SPACE-0x1000000
@@ -106,33 +90,24 @@ Lrun_script:
   st(B,S,MEMBER_TABLE)
   forget_members S,B
   start_caches S,B
-  imm(B,0)
-  st(B,S,POOL_SMALL)
-  st(B,S,POOL_LARGE)
-  st(B,S,POOL_LARGE_END)
-  st(B,S,TEXT_TOP)
-  st(B,S,TEXT_END)
 #endif
   imm(B,POOL_BYTES)
   plus(B,A)
   st(B,S,POOL_MARK)
-#ifdef __aarch64__
-  sub C,B,A,lsr 3
-#else
-  mov C,A
-  shr C,3
-  neg C
-  add C,B
-#endif
-  st(C,S,POOL_TAG_BASE)
   imm(B,POOL_SPACE)
   plus(A,B)
   st(A,S,HEAP)
   st(A,S,POOL_AT)
-  imm(A,-1)
-  st(A,S,POOL_FREE)
+  mark_ticks A
+  st(A,S,GC_CLOCK)
+  imm(A,GC_MIN_BUDGET)
+  st(A,S,POOL_BUDGET)
   imm(A,0)
-  st(A,S,POOL_COLD)
+  st(A,S,POOL_USED)
+  st(A,S,POOL_STATE)
+  st(A,S,POOL_HOLE)
+  st(A,S,POOL_SPAN)
+  st(A,S,LIMIT_ERROR)
   st(A,S,POOL_KEEP)
   st(A,S,IDLE_SINCE)
   // This address in the pool would keep a large buffer alive.

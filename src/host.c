@@ -6,6 +6,7 @@
 #include "threads.h"
 #include "embed.h"
 #include "debug.h"
+#include "pages.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -312,10 +313,10 @@ static void vm_free_records(ljs_script *s, char *page) {
 #endif
 
 #ifdef __aarch64__
-// What functions outside the script learned, with the tag index of the cell of each function.
+// What functions outside the script learned, with the offset of each function in the pool.
 struct function_records {
   size_t count, room;
-  struct { size_t cell; void *data; } items[];
+  struct { size_t offset; void *data; } items[];
 };
 
 ENGINE_ABI void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
@@ -329,11 +330,7 @@ ENGINE_ABI void *js_function_record(ljs_script *s, size_t size, uintptr_t owner)
   }
   void *data = calloc(1, size);
   if (!data) return NULL;
-  const unsigned char *tags = *(void **)((char *)s + POOL_MARK);
-  size_t cell = (owner - *(uintptr_t *)((char *)s + POOL_START)) / 8;
-  for (uint64_t word; cell >= 8 && (memcpy(&word, tags + cell - 7, 8), !word); ) cell -= 8;
-  while (!tags[cell]) cell--;
-  r->items[r->count].cell = cell;
+  r->items[r->count].offset = owner - POOL_WORD(s, POOL_START);
   r->items[r->count++].data = data;
   return data;
 }
@@ -341,9 +338,8 @@ ENGINE_ABI void *js_function_record(ljs_script *s, size_t size, uintptr_t owner)
 // A mark is complete. Free the records of dead functions. No code can use them any more.
 ENGINE_ABI void js_forget_records(ljs_script *s) {
   struct function_records *r = *(void **)((char *)s + FUNCTION_RECORDS);
-  const unsigned char *tags = *(void **)((char *)s + POOL_MARK);
   for (size_t i = r ? r->count : 0; i--; ) {
-    if (tags[r->items[i].cell] & 128) continue;
+    if (cell_marked(pool_rows(s), r->items[i].offset)) continue;
     free(r->items[i].data);
     r->items[i] = r->items[--r->count];
   }
@@ -1326,11 +1322,6 @@ static void free_code(ljs_script *s) {
 #define REALM_SPAN SCRIPT_MAPPING
 #define REALM_GIBS 4  // a realm reaches into this many GiB at most
 
-// Say if the cell at tag I has no references.
-static inline int is_leaf(const unsigned char *tags, size_t i) {
-  return ((const uint64_t *)(tags + POOL_LEAF))[i >> 8] >> (i >> 2 & 63) & 1;
-}
-
 // A major mark does not scan the shadow realms up front. It scans one when it
 // finds a word that points into it, and frees the ones that it never reached.
 struct realm_trace {
@@ -1338,7 +1329,7 @@ struct realm_trace {
   ljs_script *found;  // reached but not scanned, through REALM_LINK
   // Waiting realms by address in GiB. Two realms cannot start in the same GiB.
   ljs_script *map[1 << 17];
-  unsigned char seen[POOL_TAGS / 8];  // one bit for each block that was scanned
+  uint64_t seen[POOL_PAGES][PAGE_WORDS / 4 / 64];  // cells that were scanned
 };
 
 _Static_assert(REALM_SPAN > 1 << 30 && REALM_SPAN <= (size_t)(REALM_GIBS - 1) << 30, "realm map");
@@ -1370,11 +1361,10 @@ static void realm_words(struct realm_trace *t, const char *p, const char *end, s
 // The same areas as Lpool_roots, and Lrealm_roots without the cells of the pool.
 static void realm_scan(struct realm_trace *t, ljs_script *s) {
   char *p = (char *)s, *start = (char *)REALM_WORD(s, POOL_START);
-  // Skip the realm list, compiler state that can refer to an unmapped arena,
-  // and POOL_TAG_BASE, which only looks like an address.
+  // Skip the realm list and compiler state that can refer to an unmapped arena.
   static const unsigned spans[][2] = {
     {0, REALM_NEXT}, {REALM_NEXT + 8, ARENA}, {RT_DISPATCH, GEN_WITH}, {COMPILE_LAZY, ARENA_TOP},
-    {ARENA_TOP + 8, PARSE_ARROWS}, {PARSE_ARROWS + 16, POOL_TAG_BASE}, {POOL_TAG_BASE + 8, HEADER_BYTES},
+    {ARENA_TOP + 8, PARSE_ARROWS}, {PARSE_ARROWS + 16, HEADER_BYTES},
   };
   for (size_t i = 0; i < sizeof spans / sizeof *spans; i++) realm_words(t, p + spans[i][0], p + spans[i][1], 8);
   realm_words(t, p + SYMBOLS, (char *)REALM_WORD(s, NEXT_NAME), 8);
@@ -1387,26 +1377,11 @@ static void realm_scan(struct realm_trace *t, ljs_script *s) {
   realm_words(t, start + POOL_SPACE, (char *)REALM_WORD(s, HEAP), 1);
 }
 
-// Scan the blocks that the mark of S reached since the last call.
+// Scan the cells that the mark of S reached since the last call.
 static void realm_blocks(struct realm_trace *t, ljs_script *s) {
-  char *start = (char *)REALM_WORD(s, POOL_START);
-  const unsigned char *tags = (void *)REALM_WORD(s, POOL_MARK);
-  size_t count = (REALM_WORD(s, POOL_FRESH) - (uintptr_t)start) / 8;
-  for (size_t i = 0; i < count; i += 8) {
-    uint64_t marks;
-    memcpy(&marks, tags + i, sizeof marks);
-    marks &= 0x8080808080808080;
-    if (!marks) continue;
-    unsigned bits = marks * 0x0002040810204081 >> 56 & ~t->seen[i / 8];
-    t->seen[i / 8] |= bits;
-    for (; bits; bits &= bits - 1) {
-      size_t block = i + __builtin_ctz(bits), size = tags[block] & 127;
-      if (is_leaf(tags, block)) continue;
-      char *p = start + block * 8;
-      if (size == 127) size = *(uint32_t *)p;
-      realm_words(t, p, p + size * 8, 8);
-    }
-  }
+  struct cells c = pool_cells(s, 0);
+  c.seen = t->seen;
+  while (next_cells(&c)) realm_words(t, c.from, c.to, 8);
 }
 
 #ifdef __x86_64__
@@ -1441,17 +1416,6 @@ REALM_CALL void js_cache_site(ljs_script *s, uintptr_t at) {
 }
 #endif
 
-// Set or clear the bits of POOL_LEAF for the cells from FROM to TO.
-REALM_CALL void js_leaf(ljs_script *s, uintptr_t from, uintptr_t to, uintptr_t set) {
-  uintptr_t start = REALM_WORD(s, POOL_START);
-  uint64_t *map = (void *)(REALM_WORD(s, POOL_MARK) + POOL_LEAF);
-  for (size_t i = (from - start) / 32, end = (to - start) / 32; i < end; i = (i | 63) + 1) {
-    uint64_t bits = ~0ull << (i & 63);
-    if (end - (i & ~63ull) < 64) bits &= (1ull << (end & 63)) - 1;
-    map[i / 64] = set ? map[i / 64] | bits : map[i / 64] & ~bits;
-  }
-}
-
 // See GC_SHARE. PAUSE is the time of the mark that found LIVE bytes.
 REALM_CALL size_t js_gc_budget(ljs_script *s, size_t live, uint64_t pause) {
   size_t low = live / 4 + GC_MIN_BUDGET, high = live / 2 + GC_GROWTH;
@@ -1468,11 +1432,11 @@ REALM_CALL size_t js_gc_budget(ljs_script *s, size_t live, uint64_t pause) {
 // of them. The assembly in gc_copy_arm64.inc uses the first fields.
 struct copy_range { uintptr_t from, to; size_t bytes; };  // bytes: 1 for packed words
 struct heap_copy {
-  uintptr_t script, start, size, tags, data;
+  uintptr_t script, start, size, rows, data;
   struct copy_range *roots;
   size_t root_count;
   struct { uintptr_t object, slot; } *code;
-  size_t code_count, live;
+  size_t code_count;
   uintptr_t weak;
   ljs_script *owner;
   uintptr_t *stack;
@@ -1482,12 +1446,9 @@ struct heap_copy {
   struct { uintptr_t from, to; } realms[];
 };
 
-_Static_assert(offsetof(struct heap_copy, tags) == COPY_TAGS && offsetof(struct heap_copy, data) == COPY_DATA &&
+_Static_assert(offsetof(struct heap_copy, rows) == COPY_ROWS && offsetof(struct heap_copy, data) == COPY_DATA &&
   offsetof(struct heap_copy, roots) == COPY_ROOTS && offsetof(struct heap_copy, code) == COPY_CODE &&
-  offsetof(struct heap_copy, live) == COPY_LIVE && offsetof(struct heap_copy, weak) == COPY_WEAK, "heap copy layout");
-
-// The tags, then the areas behind them that Lpool_roots and the workers use.
-#define COPY_WORK POOL_AREAS
+  offsetof(struct heap_copy, weak) == COPY_WEAK, "heap copy layout");
 
 extern void js_copy_mark(struct heap_copy *c) __attribute__((visibility("hidden")));
 
@@ -1561,7 +1522,7 @@ static void copy_unmap(uintptr_t from, size_t size) {
 static void copy_free(void *data) {
   struct heap_copy *c = data;
   for (size_t i = 0; i < c->count; i++) copy_unmap(c->realms[i].to, SCRIPT_BYTES);
-  munmap((void *)c->tags, COPY_WORK);
+  if (c->rows) munmap((void *)(c->rows - POOL_ROWS), POOL_AREAS);
   dispatch_release(c->done);
   free(c->roots);
   free(c->code);
@@ -1571,46 +1532,18 @@ static void copy_free(void *data) {
 
 // Add the live blocks of another realm. P is its copy and DELTA the way to it.
 static void copy_pool(struct heap_copy *c, uintptr_t p, uintptr_t delta) {
-  uintptr_t start = REALM_WORD(p, POOL_START) + delta, sweep = REALM_WORD(p, POOL_SWEEP), run = 0;
-  const unsigned char *tags = (void *)(REALM_WORD(p, POOL_MARK) + delta);
-  size_t count = (REALM_WORD(p, POOL_FRESH) + delta - start) / 8, swept = sweep ? sweep + delta - (uintptr_t)tags : count;
-  size_t i = 0;
-  while (i < count) {
-    size_t size = tags[i] & 127;
-    if (size && (tags[i] & 128 || i < swept) && !is_leaf(tags, i)) {
-      if (!run) run = start + i * 8;
-      i += size == 127 ? *(uint32_t *)(start + i * 8) : size;
-      continue;
-    }
-    if (run) copy_root(c, run, start + i * 8, 8);
-    run = 0;
-    uint64_t word;
-    if (!size && i + 8 <= count && (memcpy(&word, tags + i, 8), !word)) i += 8;
-    else i++;
-  }
-  if (run) copy_root(c, run, start + i * 8, 8);
-}
-
-#define MERGE_STEP 0x100000
-
-struct merge { uint8_t *tags; const uint8_t *marks; size_t count; };
-
-static void copy_tags(void *data, size_t step) {
-  struct merge *m = data;
-  size_t i = step * MERGE_STEP;
-  memcpy(m->tags + i, m->marks + i, m->count - i < MERGE_STEP ? m->count - i : MERGE_STEP);
+  for (struct cells k = pool_cells((void *)p, delta); next_cells(&k); ) copy_root(c, (uintptr_t)k.from, (uintptr_t)k.to, 8);
 }
 
 // The same roots as Lpool_roots and Lwasm_roots.
 static void copy_mark(void *data) {
   struct heap_copy *c = data;
   uint64_t from = ticks();
-  uintptr_t tags = REALM_WORD(c->script, POOL_MARK) + c->script - (uintptr_t)c->owner;
-  struct merge m = {(uint8_t *)c->tags, (uint8_t *)tags, c->size / 8};
-  dispatch_apply_f((m.count + MERGE_STEP - 1) / MERGE_STEP, DISPATCH_APPLY_AUTO, &m, copy_tags);
-  memcpy((char *)c->tags + POOL_LEAF, (char *)tags + POOL_LEAF, c->size / 256 + 8);
-  // The script changes tags whenever it allocates. Let it have these pages again.
-  uintptr_t page = getpagesize(), first = (tags + page - 1) & -page, end = (tags + c->size / 8) & -page;
+  size_t count = c->size >> PAGE_BITS, records = count * sizeof(struct page), page = getpagesize();
+  uintptr_t rows = (uintptr_t)pool_rows((void *)c->script) + c->script - (uintptr_t)c->owner;
+  memcpy((char *)c->rows - records, (char *)rows - records, records + count * sizeof(struct row));
+  // The script changes them whenever it opens a page. Let it have this memory again.
+  uintptr_t first = (rows - records + page - 1) & -page, end = (rows + count * sizeof(struct row)) & -page;
   if (first < end) mmap((void *)first, end - first, PROT_NONE, MAP_FLAGS | MAP_FIXED, -1, 0);
   for (size_t i = 0; i < c->count; i++) {
     uintptr_t p = c->realms[i].to, delta = p - c->realms[i].from, names = REALM_WORD(p, STAGED_NAMES);
@@ -1623,12 +1556,9 @@ static void copy_mark(void *data) {
     uintptr_t start = REALM_WORD(p, POOL_START);
     if (!start) continue;
     copy_root(c, start + delta + POOL_SPACE, REALM_WORD(p, HEAP) + delta, 1);
-    if (p != c->script && REALM_WORD(p, POOL_FREE) != UINTPTR_MAX) copy_pool(c, p, delta);
+    if (p != c->script) copy_pool(c, p, delta);
   }
   js_copy_mark(c);
-  // Take the page faults of copy_merge.
-  tags = REALM_WORD(c->script, POOL_MARK);
-  for (size_t i = 0; i < c->size / 8; i += page) __atomic_fetch_or((char *)tags + i, 0, __ATOMIC_RELAXED);
   c->ticks = ticks() - from;
   // The next request for a run of the pool finishes the mark.
   __atomic_store_n(&REALM_WORD(c->owner, GC_COPY_AT), 1, __ATOMIC_RELAXED);
@@ -1660,6 +1590,9 @@ static size_t copy_room(ljs_script *s) {
 // 12% if the script would stop for more than 20 ms.
 static int copy_pays(ljs_script *s, uint64_t spent) {
   size_t live = REALM_WORD(s, POOL_LIVE), pages = (REALM_WORD(s, POOL_FRESH) - REALM_WORD(s, POOL_START)) / getpagesize();
+#ifdef LJS_CHECK_HEAP
+  return live >= GC_COPY;
+#endif
   return live >= GC_COPY &&
     spent / (__builtin_arm_rsr64("cntfrq_el0") / 1000000) >= pages * (live < GC_PARALLEL ? 30 : 8);
 }
@@ -1674,7 +1607,7 @@ REALM_CALL int js_copy_ready(ljs_script *s) {
 
 // After a mark: start the next one while the pool still has room for what the script does meanwhile.
 REALM_CALL void js_copy_plan(ljs_script *s) {
-  size_t at = 0, step = 0, used = REALM_WORD(s, POOL_USED);
+  size_t at = 0;
   if (copy_pays(s, REALM_WORD(s, GC_TICKS))) {
     size_t live = REALM_WORD(s, POOL_LIVE), budget = REALM_WORD(s, POOL_BUDGET), opened = REALM_WORD(s, GC_COPY_OPENED);
     size_t rest = REALM_WORD(s, POOL_FRESH) - REALM_WORD(s, POOL_START) - live, most = POOL_BYTES - 8 * GC_RECLAIM - live;
@@ -1682,12 +1615,8 @@ REALM_CALL void js_copy_plan(ljs_script *s) {
     if (at > most) at = most;
     opened += opened / 4 + 2 * GC_RECLAIM;
     at = at > opened + budget / 2 ? at - opened : budget / 2;
-    // Complete the sweep, 1 MB for each step, in the first half of the time until then.
-    if (at > used) step = (at - used) / 2 / ((rest + live) / 0x100000 + 1) + 1;
   }
   REALM_WORD(s, GC_COPY_AT) = at;
-  REALM_WORD(s, GC_SWEEP_AT) = used + step;
-  REALM_WORD(s, GC_SWEEP_STEP) = step;
 }
 
 REALM_CALL int js_copy_begin(ljs_script *s, const char *sp, const char *top) {
@@ -1700,10 +1629,10 @@ REALM_CALL int js_copy_begin(ljs_script *s, const char *sp, const char *top) {
   c->start = REALM_WORD(s, POOL_START);
   c->size = REALM_WORD(s, POOL_FRESH) - c->start;
   c->done = dispatch_semaphore_create(0);
-  void *work = mmap(NULL, COPY_WORK, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
-  c->tags = work == MAP_FAILED ? 0 : (uintptr_t)work;
+  void *work = mmap(NULL, POOL_AREAS, PROT_READ | PROT_WRITE, MAP_FLAGS, -1, 0);
+  c->rows = work == MAP_FAILED ? 0 : (uintptr_t)work + POOL_ROWS;
   c->stack = malloc(top - sp);
-  if (!c->tags || !c->stack) goto fail;
+  if (!c->rows || !c->stack) goto fail;
   memcpy(c->stack, sp, top - sp);
   copy_root(c, (uintptr_t)c->stack, (uintptr_t)c->stack + (top - sp), 8);
   for (ljs_script *r = root; r; r = (void *)REALM_WORD(r, REALM_NEXT)) {
@@ -1731,11 +1660,9 @@ REALM_CALL int js_copy_begin(ljs_script *s, const char *sp, const char *top) {
     struct wasm_state *w = (void *)REALM_WORD(r, WASM_STATE);
     for (size_t i = 0; w && i < w->count; i++) copy_guest(c, w->maps[i]);
   }
-  // Free space must not keep the first cell in it.
-  static const unsigned clear[] = {POOL_TOP, POOL_END, POOL_SMALL, POOL_LARGE, POOL_LARGE_END, TEXT_TOP, TEXT_END, POOL_COLD, POOL_GAP, POOL_FREE, POOL_WEAK};
-  for (size_t i = 0; i < sizeof clear / sizeof *clear; i++) REALM_WORD(c->script, clear[i]) = 0;
+  REALM_WORD(c->script, POOL_WEAK) = 0;
   REALM_WORD(c->script, WEAK_EPOCH) = REALM_WORD(root, WEAK_EPOCH);
-  REALM_WORD(c->script, POOL_WAIT) = c->tags + WAIT_END;
+  REALM_WORD(c->script, POOL_WAIT) = c->rows - POOL_ROWS + WAIT_END;
   // Objects of code that is live for sure are roots.
   for (size_t i = 0; i < c->code_count; i++)
     if (!c->code[i].slot) copy_root(c, (uintptr_t)&c->code[i].object, (uintptr_t)(&c->code[i].object + 1), 8);
@@ -1780,24 +1707,26 @@ REALM_CALL void js_copy_drop(ljs_script *s) {
   dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), c, copy_free);
 }
 
-// Move the marks of the copy to the pool. Also mark blocks that the copy does not have.
-static void copy_merge(void *data, size_t step) {
-  struct merge *m = data;
-  size_t i = step * MERGE_STEP, end = i + MERGE_STEP < m->count ? i + MERGE_STEP : m->count;
-  uint8x16_t bit = vdupq_n_u8(128);
-  for (; i < end; i += 16) {
-    uint8x16_t tags = vld1q_u8(m->tags + i), marks = vld1q_u8(m->marks + i);
-    uint8x16_t fresh = vbicq_u8(vtstq_u8(tags, tags), vtstq_u8(marks, marks));
-    uint8x16_t all = vorrq_u8(tags, vandq_u8(vorrq_u8(marks, fresh), bit));
-    vst1q_u8(m->tags + i, all);
+// Add the marks of the copy to those of the pool, and mark the cells that it does not have.
+static void copy_merge(struct heap_copy *c) {
+  struct row *rows = pool_rows(c->owner), *seen = (void *)c->rows;
+  size_t used = (REALM_WORD(c->owner, POOL_FRESH) - c->start) >> PAGE_BITS;
+  for (size_t i = 0; i < used; i++) {
+    struct page now = *page_at(rows, i), old = {0};
+    if (i < c->size >> PAGE_BITS) old = *page_at(seen, i);
+    // The script can have given back the end of a large cell.
+    int same = now.recip == old.recip && now.words == old.words && now.kind == old.kind && !((now.state ^ old.state) & ~STATE_WAITING);
+    for (size_t w = 0; w * 64 < page_cells(&now); w++) {
+      uint64_t live = rows[i].words[w].live;
+      rows[i].words[w].mark |= same ? seen[i].words[w].mark | (live & ~seen[i].words[w].live) : live;
+    }
   }
 }
 
-// Move the marks of a finished copy to the pool of S. Return the live bytes, or 0 if the
+// Move the marks of a finished copy to the pool of S. Return 0 if the
 // script has to stop for a new mark.
-REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_t *top) {
+REALM_CALL int js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_t *top) {
   struct heap_copy *c = (void *)REALM_WORD(s, HEAP_COPY);
-  size_t used = REALM_WORD(s, POOL_FRESH) - c->start;
   dispatch_semaphore_wait(c->done, DISPATCH_TIME_FOREVER);
   if (!copy_allowed(s)) {
     dispatch_semaphore_signal(c->done);
@@ -1805,7 +1734,7 @@ REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_
   }
   uintptr_t delta = c->data - c->start;
   // The script can have read a weak reference after the copy.
-  uint64_t *end = (void *)(c->tags + WAIT_END), *head = (void *)REALM_WORD(c->script, POOL_WAIT);
+  uint64_t *end = (void *)(c->rows - POOL_ROWS + WAIT_END), *head = (void *)REALM_WORD(c->script, POOL_WAIT);
   for (uint64_t *seen = end; head != seen; ) {
     c->root_count = 0;
     for (uint64_t *k = head; k != seen; k += 2) {
@@ -1818,21 +1747,13 @@ REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_
   }
   REALM_WORD(s, POOL_WAIT) = REALM_WORD(s, POOL_MARK) + WAIT_END - (end - head) * 8;
   memcpy((void *)REALM_WORD(s, POOL_WAIT), head, (end - head) * 8);
-  struct merge m = {(uint8_t *)REALM_WORD(s, POOL_MARK), (uint8_t *)c->tags, used / 8};
-  size_t steps = (m.count + MERGE_STEP - 1) / MERGE_STEP;
-  if (steps > 2) dispatch_apply_f(steps, DISPATCH_APPLY_AUTO, &m, copy_merge);
-  else for (size_t i = 0; i < steps; i++) copy_merge(&m, i);
+  copy_merge(c);
   // Lcode_trace does this for other marks.
   struct vm_code *code = (void *)((char *)s + JIT_CHUNKS);
   for (struct vm_chunk *chunk = code->chunks; chunk; chunk = chunk->next)
     for (struct vm_block *b = chunk->blocks; b; b = b->next) {
-      size_t at = ((uintptr_t)b->slot - c->start) / 8;
-      if (at < m.count) {
-        while (at && !m.tags[at]) at--;
-        b->live = m.tags[at] >> 7;
-      } else {
-        b->live = 1;
-      }
+      size_t at = (uintptr_t)b->slot - c->start;
+      b->live = at >= REALM_WORD(s, POOL_FRESH) - c->start || cell_marked(pool_rows(s), at);
     }
   // A native function can still use the memory of a buffer that lost it. Only a mark that
   // stops the script frees guests.
@@ -1848,9 +1769,8 @@ REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_
   REALM_WORD(s, HEAP_COPY) = 0;
   REALM_WORD(s, GC_COPY_AT) = 0;
   REALM_WORD(s, GC_COPY_OPENED) = REALM_WORD(s, POOL_USED);
-  size_t live = c->live;
   dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), c, copy_free);
-  return live ? live : 8;
+  return 1;
 }
 #endif
 
@@ -1898,14 +1818,12 @@ REALM_CALL void js_apply(size_t count, void *data, void (*work)(void *, size_t))
 }
 #endif
 
-#define REFS_STEP 0x80000 // tags that one call of refs_scan reads
+#define REFS_STEP 256 // pages that one call of refs_scan reads
 #define REFS_BATCH 1024
 
 // The words in the pool of another realm that can refer to what a mark collects.
 struct refs {
-  const uint8_t *tags, *sweep;
-  char *pool;
-  size_t count;
+  struct cells cells;
   uintptr_t low, span, guests, guest_span;  // the pool and the guest mappings
   struct realm_trace *trace;
   pthread_mutex_t lock;
@@ -1929,7 +1847,6 @@ static void refs_add(struct refs *r, const uintptr_t *words, size_t count) {
   pthread_mutex_unlock(&r->lock);
 }
 
-// Only the first word of a block has a tag.
 static void refs_scan(void *data, size_t step) {
   struct refs *r = data;
   uintptr_t batch[REFS_BATCH], seen[256] = {0}, low = r->low, span = r->span;
@@ -1937,26 +1854,12 @@ static void refs_scan(void *data, size_t step) {
 #ifdef __aarch64__
   int slow = r->trace != NULL;
 #endif
-  size_t n = 0, i = step * REFS_STEP, end = i + REFS_STEP < r->count ? i + REFS_STEP : r->count;
-  while (i < end) {
-    uint8_t tag = r->tags[i];
-    if (!tag) {
-      uint64_t next;
-      i++;
-      while (i + 8 <= end && (memcpy(&next, r->tags + i, 8), !next)) i += 8;
-      continue;
-    }
-    // Join the live cells up to the next gap. The sweep has not freed the dead cells from
-    // its position on.
-    const uintptr_t *p = (void *)(r->pool + i * 8), *stop = p;
-    do {
-      size_t size = tag & 127;
-      if (size == 127) size = *(const uint32_t *)stop;
-      int live = (tag & 128 || !r->sweep || r->tags + i < r->sweep) && !is_leaf(r->tags, i);
-      i += size;
-      if (!live) break;
-      stop += size;
-    } while (i < end && (tag = r->tags[i]));
+  size_t n = 0;
+  struct cells c = r->cells;
+  c.page = step * REFS_STEP;
+  if (c.end > c.page + REFS_STEP) c.end = c.page + REFS_STEP;
+  while (next_cells(&c)) {
+    const uintptr_t *p = (void *)c.from, *stop = (void *)c.to;
     for (; p < stop; p++) {
 #ifdef __aarch64__
       // Skip four words at a time.
@@ -1986,20 +1889,18 @@ static void refs_scan(void *data, size_t step) {
 // its state record W or to a waiting realm. The first word is the end of the list. The
 // caller frees it. Return NULL if there is no memory.
 REALM_CALL uintptr_t *js_realm_refs(ljs_script *s, ljs_script *k, struct wasm_state *w) {
-  uintptr_t start = REALM_WORD(k, POOL_START);
-  struct refs r = {.tags = (void *)REALM_WORD(k, POOL_MARK), .sweep = (void *)REALM_WORD(k, POOL_SWEEP),
-    .pool = (char *)start, .count = (REALM_WORD(k, POOL_FRESH) - start) / 8, .lock = PTHREAD_MUTEX_INITIALIZER,
-    .low = REALM_WORD(s, POOL_START), .trace = (void *)REALM_WORD(s, REALM_TRACE), .used = 1, .room = REFS_BATCH};
+  struct refs r = {.cells = pool_cells(k, 0), .lock = PTHREAD_MUTEX_INITIALIZER, .low = REALM_WORD(s, POOL_START),
+    .trace = (void *)REALM_WORD(s, REALM_TRACE), .used = 1, .room = REFS_BATCH};
   r.span = REALM_WORD(s, POOL_FRESH) - r.low;
   if (w) r.guests = w->low, r.guest_span = w->high - w->low;
   r.found = malloc(REFS_BATCH * 8);
   if (!r.found) return NULL;
-  size_t steps = (r.count + REFS_STEP - 1) / REFS_STEP;
+  size_t steps = (r.cells.end + REFS_STEP - 1) / REFS_STEP;
 #if POOL_COPY
   if (steps > 1) dispatch_apply_f(steps, DISPATCH_APPLY_AUTO, &r, refs_scan);
   else
 #elif POOL_WORKERS
-  if (steps * REFS_STEP * 8 >= GC_PARALLEL) js_apply(steps, &r, refs_scan);
+  if (r.cells.end << PAGE_BITS >= GC_PARALLEL) js_apply(steps, &r, refs_scan);
   else
 #endif
   for (size_t i = 0; i < steps; i++) refs_scan(&r, i);
@@ -2036,7 +1937,7 @@ REALM_CALL void js_realm_begin(ljs_script *s, const char *sp, const char *top) {
   }
   if (!t->high) return;
   REALM_WORD(s, REALM_TRACE) = (uintptr_t)t;
-  memset(t->seen, 0, (REALM_WORD(s, POOL_FRESH) - REALM_WORD(s, POOL_START)) / 64 + 1);
+  memset(t->seen, 0, ((REALM_WORD(s, POOL_FRESH) - REALM_WORD(s, POOL_START)) >> PAGE_BITS) * sizeof *t->seen);
   realm_words(t, sp, top, 8);
   // Realms that already wait are scanned when they are reached.
   for (ljs_script *r = root; r; r = (void *)REALM_WORD(r, REALM_NEXT))

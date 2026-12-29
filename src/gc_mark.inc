@@ -1,292 +1,21 @@
+#include "gc_cells.inc"
+
 // REG = end of the records of what can still die.
 .macro wait_end reg
-  imm(\reg,WAIT_END)
+  imm(\reg,WAIT_END-POOL_ROWS)
   plus(\reg,E)
 .endm
 
-// Keep the entry ITEM of a weak map or set. Some are outside the pool.
+// Keep the entry ITEM of a weak map or set.
 .macro keep_entry item,data
-  plus(J,COLLECTION_WEAK_ENTRY+8)
-  mov A,\item
-  minus(A,\data)
-  minus(A,8)
-  cmp A,D
-  hs 971f
-  shrq(A,3)
-  plus(A,E)
-  imm(B,255)
-  put(b,A,0)
-971:
+  mov G,\item
+.ifnc \data,C
+  sub G,G,\data
+  add G,G,C
+.endif
+  invoke(Lweak_keep)
 .endm
 
-// Accept raw, tagged and interior pointers. Only the first word of an
-// allocation has a size byte. The work list has one entry per live block.
-// DATA is the address of the pool or of its copy. C is always that of the pool.
-.macro pool_scan name,step,shared=0,data=C
-Lpool_\name:
-#ifdef __aarch64__
-.if \step == 1
-  sub B,B,7
-  // Bits 24..39 of every pool address are within POOL_BYTES >> 24
-  // of the base, modulo 65536. Test both byte alignments in parallel.
-  lsr x9,C,24
-  dup v2.8h,w9
-  mov x10,B
-  sub x11,B,16
-5:
-  cmp A,x11
-  hi 1f
-  ldur q0,[A,3]
-  ldur q1,[A,4]
-  sub v0.8h,v0.8h,v2.8h
-  sub v1.8h,v1.8h,v2.8h
-  umin v0.8h,v0.8h,v1.8h
-  uminv h0,v0.8h
-  umov w9,v0.h[0]
-  add B,A,16
-  cmp w9,POOL_BYTES >> 24
-  ls 1f
-  mov A,B
-  mov B,x10
-  b 5b
-.else
-  // Skip eight words at a time in the numeric tail of arrays and buffers.
-  // A pool is smaller than 4 GiB. Bits 32..46 of any candidate thus
-  // equal the base's or the next value. Discard the string tag at bit 47.
-  mov x16,B
-  add x10,A,64
-  cmp B,x10
-  lo 1f
-5:
-  sub x9,B,64
-  ld4 {v0.8h-v3.8h},[x9]
-  shl v2.8h,v2.8h,1
-  sub v2.8h,v2.8h,v4.8h
-  uminv h2,v2.8h
-  umov w11,v2.h[0]
-  cmp w11,2
-  ls 1f
-  mov B,x9
-  cmp B,x10
-  hs 5b
-.endif
-#else
-  minus(B,7)
-#endif
-1:
-  cmp A,B
-  hs 4f
-#ifdef __aarch64__
-.if \step == 1
-  ldr G,[A],1
-.else
-  // Push children in reverse order to visit fields in allocation order.
-  ldr G,[B,-8]!
-.endif
-  and G,G,0x7fffffffffff
-  sub G,G,C
-  cmp G,D
-  hs 1b
-  add G,E,G,lsr 3
-  ldrb wh,[G]
-  cbnz H,3f
-.if \step != 1
-  // Aligned scans are outside this pool or inside one live block.
-  // Its own interior links (such as inline array data) are already live.
-  sub x12,G,E
-  add x12,\data,x12,lsl 3
-  cmp x12,A
-  ccmp x12,x16,2,HS
-  lo 1b
-.endif
-  // Many interior pointers share a bytecode or string allocation. The
-  // cache holds only ranges already marked by this collection.
-  ubfx x13,G,9,12
-  add x13,R,x13,lsl 4
-  sub x13,x13,POOL_RANGES
-  ldp x14,x15,[x13]
-  cmp G,x14
-  ccmp G,x15,2,HS
-  lo 1b
-  // Find the allocation containing an interior pointer. Search eight
-  // tags at a time and pick the last nonzero byte in address order.
-  mov x9,G
-2:
-  sub x12,G,E
-  cmp x12,8
-  lo 6f
-  ldr H,[G,-8]!
-  cbz H,2b
-  clz x12,H
-  add G,G,7
-  sub G,G,x12,lsr 3
-  ldrb wh,[G]
-  b 7f
-6:
-  cmp G,E
-  eq 1b
-  ldrb wh,[G,-1]!
-  cbz H,6b
-7:
-  // Ignore pointers past the end of the allocation, into free space.
-  and x12,H,127
-  cmp x12,127
-  ne 8f
-  sub x12,G,E
-  ldr x12,[\data,x12,lsl 3]
-  mov w12,w12
-8:
-  sub H,x9,G
-  cmp H,x12
-  hs 1b
-  add x12,G,x12
-  // Cache each page of a large allocation, up to one table. Otherwise
-  // views at different offsets walk back to the same header repeatedly.
-  sub x14,x12,G
-  cmp x14,512
-  b.LO 9f
-  and x14,G,-512
-  add x13,x14,POOL_RANGES*32
-  cmp x13,x12
-  csel x13,x13,x12,LO
-  sub x15,R,POOL_RANGES
-8:
-  ubfx H,x14,9,12
-  add H,x15,H,lsl 4
-  stp G,x12,[H]
-  add x14,x14,512
-  cmp x14,x13
-  b.LO 8b
-  b 91f
-9:
-  stp G,x12,[x13]
-91:
-  ldrb wh,[G]
-3:
-  tbnz H,7,1b
-  .if \shared
-  // Only the worker that sets the mark bit queues this block.
-  mov w9,128
-  ldsetb w9,w9,[G]
-  tbnz w9,7,1b
-  .else
-  orr H,H,128
-  strb wh,[G]
-  .endif
-  str G,[F],8
-#else
-  ld(G,A,0)
-  plus(A,\step)
-  shlq(G,17)
-  shrq(G,17)
-  minus(G,C)
-  cmp G,D
-  hs 1b
-  shrq(G,3)
-  plus(G,E)
-  byte(h,G,0)
-  cmp H,0
-  ne 3f
-  // Cache marked allocation ranges using a page of data as the key.
-  keep(T,P)
-  mov P,G
-  shr P,5
-  and P,POOL_RANGES-16
-  lea P,[R+P-POOL_RANGES]
-  cmp G,[P]
-  jb 5f
-  cmp G,[P+8]
-  jb 9f
-5:
-  // Search backward eight tags at a time for the last size byte.
-  mov T,G
-2:
-  mov H,G
-  sub H,E
-  cmp H,8
-  jb 6f
-  sub G,8
-  bsr H,[G]
-  jz 2b
-  shr H,3
-  add G,H
-  movzx dh,byte ptr [G]
-  jmp 7f
-6:
-  cmp G,E
-  je 9f
-  dec G
-  movzx dh,byte ptr [G]
-  test H,H
-  jz 6b
-7:
-  and H,127
-  cmp H,127
-  jne 8f
-  mov H,G
-  sub H,E
-  mov dh,[C+H*8]
-8:
-  // Ignore pointers into the gap after the allocation.
-  add H,G
-  cmp T,H
-  jae 9f
-  // Cover each page, up to one pass through the range table.
-  lea T,[G+512]
-  cmp T,H
-  ja 8f
-  push K
-  mov T,G
-  and T,-512
-  lea K,[T+POOL_RANGES*32]
-  cmp K,H
-  cmova K,H
-7:
-  mov P,T
-  shr P,5
-  and P,POOL_RANGES-16
-  mov [R+P-POOL_RANGES],G
-  mov [R+P-POOL_RANGES+8],H
-  add T,512
-  cmp T,K
-  jb 7b
-  pop K
-  jmp 81f
-8:
-  mov [P],G
-  mov [P+8],H
-81:
-  take(T,P)
-  byte(h,G,0)
-  jump 3f
-9:
-  take(T,P)
-  jump 1b
-3:
-  cmp H,128
-  hs 1b
-  bits(H,128)
-  put(h,G,0)
-  st(G,F,0)
-  plus(F,8)
-#endif
-  jump 1b
-4:
-#ifdef __aarch64__
-.if \step == 1
-  mov B,x10
-  cmp A,B
-  lo 5b
-.endif
-#endif
-  ret
-.endm
-pool_scan packed,1
-pool_scan words,8
-
-#if POOL_COPY
-pool_scan copy,8,0,x17
-#endif
 #if POOL_WORKERS
 #include "gc_parallel_mark_arm64.inc"
 #endif
@@ -307,27 +36,15 @@ pool_scan copy,8,0,x17
   st(A,C,FORIN_CLEAN+8)
 .endm
 
-// Forget the free space. The sweep finds it again. Sets A to zero.
+// Close the pages in use before a mark. Sets A to zero.
 .macro pool_close
 #ifdef __x86_64__
   mov A,S
   system(js_forget_sites)
 #endif
+  mov A,S
+  system(js_page_close)
   pool_forget
-  st(A,S,POOL_SMALL)
-  st(A,S,POOL_LARGE)
-  st(A,S,POOL_LARGE_END)
-  st(A,S,TEXT_TOP)
-  st(A,S,TEXT_END)
-  st(A,S,POOL_TOP)
-  st(A,S,POOL_END)
-  st(A,S,POOL_FREE)
-  st(A,S,POOL_COLD)
-  // The header is a root. An old gap would keep the first new cell alive.
-  st(A,S,POOL_GAP)
-#ifdef __aarch64__
-  clear_instance_runs
-#endif
 .endm
 
 // Branch if the current mark has not reached the shadow realm REG.
@@ -343,9 +60,6 @@ pool_scan copy,8,0,x17
 // GC_RECLAIM, or an eighth of this pool, or any if this pool has 512 MB of live cells.
 .macro if_collectable reg,tmp,limit,label
   cmp \reg,S
-  eq 9f
-  ld(\tmp,\reg,POOL_FREE)
-  cmp \tmp,-1
   eq 9f
   ld(\tmp,\reg,POOL_USED)
   jz(\tmp,9f)
@@ -384,26 +98,12 @@ pool_scan copy,8,0,x17
 
 // All roots outside the current pool. C,D,E describe the selected span.
 Lpool_roots:
-  imm(R,POOL_TAGS)
-  ld(A,S,POOL_MARK)
-  plus(R,A)
+  imm(R,POOL_STACK-POOL_ROWS)
+  plus(R,E)
 #ifdef __aarch64__
   lsr x9,C,32
   lsl x9,x9,1
   dup v4.8h,w9
-  add F,R,POOL_RANGES
-1:
-  stp xzr,xzr,[R],16
-  cmp R,F
-  lo 1b
-#else
-  lea F,[R+POOL_RANGES]
-  pxor xmm0,xmm0
-1:
-  movdqu [R],xmm0
-  add R,16
-  cmp R,F
-  jb 1b
 #endif
   entry
   mov F,R
@@ -509,9 +209,6 @@ Lrealm_roots:
   plus(A,B)
   ld(B,K,HEAP)
   invoke(Lpool_packed)
-  ld(B,K,POOL_FREE)
-  cmp B,-1
-  eq 4f
   ld(K,SP,8)
   mov A,P
   mov B,K
@@ -691,7 +388,7 @@ Lpool_probe:
   ld(C,S,POOL_START)
   ld(D,S,POOL_FRESH)
   minus(D,C)
-  ld(E,S,POOL_MARK)
+  pool_rows E
   invoke(Lpool_roots)
   imm(K,0)
   invoke(Lgroup_roots)
@@ -703,20 +400,14 @@ Lpool_probe:
   hs 5f
   minus(F,8)
   ld(A,F,0)
-  byte(b,A,0)
-  mask(B,127)
-  minus(A,E)
-  shlq(A,3)
+  mov B,A
+  shlq(B,64-2*CELL_BITS)
+  shrq(B,64-CELL_BITS)
+  shlq(A,64-CELL_BITS)
+  shrq(A,64-CELL_BITS-3)
   plus(A,C)
-  plus(P,1)
-  cmp B,127
-  ne 2f
-  // The top bits of a size word can hold flags.
-  ld(B,A,0)
-  shlq(B,32)
-  shrq(B,32)
-2:
   shlq(B,3)
+  plus(P,1)
   plus(J,B)
   cmp J,GC_PROBE_BYTES
   hi 6f
@@ -743,29 +434,24 @@ Lpool_probe:
   ne 3b
   jump 1b
 5:
-  imm(J,1)
-  jump 7f
+  // The cells without references are not on the stack.
+  mov A,S
+  system(js_page_unmark)
+  cmp A,GC_PROBE_BYTES
+  hi 7f
+  imm(A,1)
+  leave
 6:
-  imm(J,0)
+  mov A,S
+  system(js_page_unmark)
 7:
-  mov A,E
-  shrq(D,3)
-  plus(D,E)
-  imm(H,0x7f7f7f7f7f7f7f7f)
-8:
-  ld(G,A,0)
-  mask(G,H)
-  st(G,A,0)
-  plus(A,8)
-  cmp A,D
-  lo 8b
-  mov A,J
+  imm(A,0)
   leave
 
 // Mark this pool. Dead cells of realms that opened memory since their last
 // mark would keep ours alive, and ours would keep theirs. If more than twice the
 // cells of the last time stay live, mark those realms and then this pool again.
-// In: S = realm with no pending sweep
+// In: S = realm
 // Clobbers: everything else
 // Preserves: S, R
 Lpool_collect:
@@ -803,7 +489,6 @@ Lpool_collect:
   cmp A,B
   ls Lreturn_value
 21:
-  invoke(Lsweep_rest)
   ld(K,S,REALM_ROOT)
   keep(S,S)
 1:
@@ -813,7 +498,6 @@ Lpool_collect:
 2:
   keep(K,K)
   mov S,K
-  invoke(Lsweep_rest)
   invoke(Lpool_mark)
   take(K,A)
 3:
@@ -835,40 +519,18 @@ Lcollect_last:
   st(A,B,GROUP_LIVE-CACHE_PAGE)
   leave
 
-// Finish a pending sweep so the new marks start from clean tags.
-// Preserves: S, R
-Lsweep_rest:
-  entry
-1:
-  ld(A,S,POOL_SWEEP)
-  jz(A,Lreturn_value)
-  invoke(Lpool_sweep)
-  jump 1b
-
-// Make the address REG point into the copy at DATA.
-.macro in_copy reg,data
-.ifnc \data,C
-  add \reg,\reg,\data
-  sub \reg,\reg,C
-.endif
-.endm
-
 // An entry of a weak map or set with a live key keeps its value. That of a set is the key. Other
-// entries get a record and wait on their key: its block gets a size word that names the first
-// record, and the drain keeps the entries when it reaches the key. Each entry is visited once, so
-// chains cost linear time.
+// entries get a record and wait on their key: its first word is the address of the first record
+// (COLLECTION_SAVED), and the drain keeps the entries when it reaches the key. Each entry is
+// visited once, so chains cost linear time.
 // In: K = first container, T = first one that was visited before
 // Out: T = K
 // Clobbers: A, B, G, H, P, K
-.macro pool_ephemerons words,data=C
+.macro pool_ephemerons data=C
   keep(K,T)
 2:
   ld(G,K,COLLECTION_TABLE)
-  invoke(Lweak_block)
-  jz(G,21f)
-  bits(H,128)
-  put(h,G,0)
-21:
+  invoke(Lweak_keep)
   mov P,K
   plus(P,COLLECTION_HEAD)
 3:
@@ -884,14 +546,15 @@ Lsweep_rest:
   plus(A,COLLECTION_VALUE)
   mov B,A
   plus(B,8)
-  invoke(Lpool_\words)
+  invoke(Lpool_words)
   jump 3b
 4:
-  // A = first word of the record, T = block of the key.
+  // A cell that died in an earlier mark cannot be a key.
+  jz(G,3b)
   mov T,G
-  minus(T,E)
-  shlq(T,3)
-  plus(T,\data)
+  in_copy T,\data
+  invoke(Lweak_wait)
+  // A = first word of the record, T = cell of the key.
   mov A,K
   minus(A,\data)
   shlq(A,29)
@@ -899,54 +562,19 @@ Lsweep_rest:
   minus(B,\data)
   shrq(B,3)
   bits(A,B)
-  cmp H,127
-  ne 41f
-  ld(B,T,0)
-  shrq(B,61)
-  cmp B,WEAK_WAITING
-  eq 42f
-41:
-  imm(B,127)
-  put(b,G,0)
+  jnz(H,42f)
   ld(G,T,0)
   st(G,P,COLLECTION_SAVED)
-  cmp H,B
   imm(B,0)
-  ne 43f
-  mov H,G
-  shlq(H,32)
-  shrq(H,32)
-  imm(B,1)
-43:
   invoke(Lweak_record)
-  // Bits 32 to 60 hold the number of the record.
-  wait_end B
-  minus(B,G)
-  shlq(B,28)
-  bits(H,B)
-  imm(B,WEAK_WAITING)
-  shlq(B,61)
-  bits(H,B)
-  st(H,T,0)
+  st(G,T,0)
   jump 3b
 42:
   // Link the record behind the first one of this key.
-  ld(B,T,0)
-  shlq(B,3)
-  shrq(B,35)
-  shlq(B,4)
-  wait_end T
-  minus(T,B)
+  ld(T,T,0)
   ld(B,T,8)
-  mov H,B
-  mask(H,1)
-  minus(B,H)
   invoke(Lweak_record)
-  wait_end B
-  minus(B,G)
-  shrq(B,3)
-  bits(B,H)
-  st(B,T,8)
+  st(G,T,8)
   jump 3b
 5:
   ld(K,K,72)
@@ -956,7 +584,7 @@ Lsweep_rest:
   take(T,K)
 .endm
 
-// Mark everything reachable and start a lazy sweep.
+// Mark everything reachable, then free the rest.
 Lpool_mark:
   entry
 #if POOL_COPY
@@ -988,7 +616,7 @@ Lpool_mark:
   ld(C,S,POOL_START)
   ld(D,S,POOL_FRESH)
   minus(D,C)
-  ld(E,S,POOL_MARK)
+  pool_rows E
   invoke(Lpool_roots)
   imm(A,0)
   st(A,S,POOL_WEAK)
@@ -1030,7 +658,7 @@ Lpool_mark:
   ld(K,S,POOL_WEAK)
   cmp K,T
   eq 6f
-  pool_ephemerons words
+  pool_ephemerons
   jump 1b
 6:
   // This pool is marked. Continue with a shadow realm that it refers to.
@@ -1045,8 +673,6 @@ Lpool_mark:
   jump 1b
 6:
 #if POOL_COPY
-  add x9,S,CACHE_PAGE
-  str J,[x9,FULL_LIVE-CACHE_PAGE]
 Lpool_marked:
 #endif
   // Drop the weak targets, tokens and entries that died. Link the WeakRefs to report
@@ -1070,8 +696,9 @@ Lpool_weak_next:
   imm(A,-1)
   cmp G,A
   eq 11f
-  plus(G,E)
-  byte(h,G,0)
+  shlq(G,3)
+  plus(G,C)
+  invoke(Lweak_block)
   cmp H,128
   hs Lpool_weak_next
 11:
@@ -1311,26 +938,27 @@ Lview_buffers:
   take(E,F)
   take(C,D)
 6:
-  // C and E stay in use.
-  mov P,J
-  st(J,S,POOL_LIVE)
-  keep(C,E)
+  mov A,S
+  system(js_page_sweep)
+  mov P,A
+  plus(P,J)
+  st(P,S,POOL_LIVE)
+#if POOL_COPY
+  add x9,S,CACHE_PAGE
+  str P,[x9,FULL_LIVE-CACHE_PAGE]
+#endif
   mark_ticks A
   ld(C,S,GC_CLOCK)
   st(A,S,GC_CLOCK)
   minus(A,C)
   mov C,A
-  mov B,J
+  mov B,P
   mov A,S
   system(js_gc_budget)
-  mov J,A
-  take(C,E)
-  st(J,S,POOL_BUDGET)
+  st(A,S,POOL_BUDGET)
 #if POOL_COPY
-  keep(C,E)
   mov A,S
   system(js_copy_plan)
-  take(C,E)
 #endif
   // Keep the stack pointer until the handler has cleared the stack.
   ld(A,S,POOL_STATE)
@@ -1339,8 +967,6 @@ Lview_buffers:
   imm(A,POOL_MARKED)
   st(A,S,POOL_STATE)
 3:
-  st(E,S,POOL_SWEEP)
-  st(C,S,POOL_GAP)
   ld(A,S,REALM_TRACE)
   jz(A,4f)
   mov A,S
@@ -1381,13 +1007,14 @@ Lview_buffers:
   minus(C,D)
   cmp C,A
   ls 7f
-  mov A,K
-  minus(A,P)
-  invoke(Lpool_trim)
-  jump 7f
+  mov B,K
+  minus(B,P)
+  jump 61f
 6:
   st(K,S,POOL_KEEP)
-  imm(A,0)
-  invoke(Lpool_trim)
+  imm(B,0)
+61:
+  mov A,S
+  system(js_page_trim)
 7:
   leave

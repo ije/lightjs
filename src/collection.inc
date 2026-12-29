@@ -130,7 +130,7 @@ Lcollection_new:
   invoke(Llookup)
 Lcollection_create:
   keep(A,R)
-  // Weak containers get a flagged size word and a link for the collector.
+  // Weak containers get a link for the collector.
   ld(D,SP,24)
   imm(E,Tag)
   minus(D,E)
@@ -169,7 +169,7 @@ Lcollection_create:
   st(E,C,40)
   st(E,C,64)
   // The cleanup job record: next, state, registry and queued flag.
-  record_cell E,32
+  record_cell E,32,KIND_TABLE
   st(E,C,48)
   imm(F,0)
   st(F,E,0)
@@ -736,7 +736,7 @@ Lcollection_insert:
   mov E,F
   minus(E,1)
   shlq(F,3)
-  record_cell D,F
+  record_cell D,F,KIND_TABLE
   st(E,B,COLLECTION_MASK)
   st(D,B,COLLECTION_TABLE)
   invoke(Lcollection_link)
@@ -747,13 +747,15 @@ Lcollection_insert:
   ld(A,B,8)
   cmp A,WeakSetCtor
   lo 6f
-  imm(H,-COLLECTION_WEAK_ENTRY)
+  record_cell H,COLLECTION_WEAK_ENTRY,KIND_RECORD
+  jump 7f
 6:
   cmp A,SetCtor
   ne 6f
   imm(H,COLLECTION_VALUE)
 6:
-  record_cell H,H
+  record_cell H,H,KIND_TABLE
+7:
   st(E,H,COLLECTION_KEY)
   ld(A,B,8)
   cmp A,SetCtor

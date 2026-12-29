@@ -91,9 +91,8 @@ Lviews_add:
   mov F,E
   shlq(E,3)
   plus(E,VIEWS_START)
-  imm(C,0)
-  minus(C,E)
-  invoke(Lweak_cell)
+  mov C,E
+  allocate KIND_RECORD
   st(F,C,VIEWS_ROOM)
   mov G,C
   plus(G,VIEWS_START)

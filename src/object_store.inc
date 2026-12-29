@@ -344,7 +344,7 @@ Lshape_grow:
 4:
   keep(B,C)
   ldr B,[E,-16]
-  bl Lreserve
+  reserve KIND_OBJECT
   mov G,C
   take(B,C)
   add H,C,OBJ_HEADER
@@ -503,7 +503,7 @@ Lshape_outline:
   ne 2f
   keep(C,H)
   lsl B,F,1
-  bl Lreserve
+  reserve KIND_STORAGE
   mov x11,C
   take(C,H)
   add x10,C,32

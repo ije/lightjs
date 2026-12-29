@@ -326,7 +326,7 @@ Lwasm_import_global:
   keep(A,H)
   keep(C,R)
   imm(B,32)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   minus(SP,80)
   mov R,SP
   st(A,R,0)

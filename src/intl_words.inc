@@ -13,7 +13,7 @@ Lwords_prepare:
   mov C,F
   minus(C,A)
   shrq(C,1)
-  invoke(Lallocate_cell)
+  allocate KIND_LEAF
   st(C,B,80)
   mov R,C
   mov J,C

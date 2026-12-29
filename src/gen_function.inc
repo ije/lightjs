@@ -178,41 +178,27 @@ Lgen_lazy:
 // Return the unused end of the last block of an eval compilation.
 // Clobbers: A, B, C, D
 Lgen_trim_block:
-  ld(A,S,EVAL_BLOCK)
-  ld(B,S,EVAL_END)
-  plus(B,8)
-  minus(A,8)
-  mov C,B
-  minus(C,A)
-  // Smaller blocks have no size word, and the linear heap has no tags.
-  cmp C,1024
+  entry
+  ld(B,S,EVAL_BLOCK)
+  ld(C,S,EVAL_END)
+  minus(C,B)
+  // Smaller blocks share a page.
+  imm(D,WIDE_MAX)
+  cmp C,D
   ls 1f
-  ld(D,S,POOL_START)
-  cmp A,D
-  lo 1f
-  ld(D,S,POOL_MARK)
-  cmp A,D
-  hs 1f
   ld(C,S,EVAL_POS)
-  minus(C,A)
+  minus(C,B)
   plus(C,8+7)
-  shrq(C,3)
-  cmp C,127
-  hs 2f
-  imm(C,127)
-2:
-  st(C,A,0)
-  shlq(C,3)
-  plus(C,A)
-  mov A,C
-  minus(A,8)
-  st(A,S,EVAL_END)
-  ld(D,S,POOL_LARGE)
-  cmp D,B
-  ne 1f
-  st(C,S,POOL_LARGE)
+  mask(C,-8)
+  mov R,B
+  plus(R,C)
+  mov A,S
+  system(js_page_resize)
+  jz(A,1f)
+  minus(R,8)
+  st(R,S,EVAL_END)
 1:
-  ret
+  leave
 
 #include "gen_body_check.inc"
 
@@ -937,7 +923,7 @@ Lgen_function_return:
   // Keep the source and closure chain reachable from the script.
   mov C,A
   plus(C,FNDESC_SIZE+8)
-  invoke(Lallocate_cell)
+  allocate KIND_CODE
   ld(B,S,SCRIPT_DESC)
   st(B,C,0)
   plus(C,8)

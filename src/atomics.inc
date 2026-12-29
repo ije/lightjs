@@ -592,7 +592,7 @@ Latomic_wait:
   invoke(Lpromise_new)
   keep(A,A)
   imm(B,32)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   take(A,E)
   st(A,C,16)
   ld(B,SP,0)

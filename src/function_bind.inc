@@ -17,7 +17,7 @@ Lfunction_bind:
   mov E,F
   shlq(E,3)
   plus(E,BOUND_ARGS)
-  record_cell B,E
+  record_cell B,E,KIND_CODE
   st(A,B,64)
   st(C,B,72)
   st(F,B,80)
@@ -256,7 +256,7 @@ Lfunction_apply:
   // Large argument lists use the same dispatch layout in the script heap.
   mov C,B
   plus(C,16)
-  record_cell H,C
+  record_cell H,C,KIND_UNKNOWN
   plus(H,B)
   ld(B,SP,0)
   ld(D,SP,8)

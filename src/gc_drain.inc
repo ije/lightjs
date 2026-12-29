@@ -1,35 +1,32 @@
-// Trace the work list. Weak containers have a flagged size word. Their
-// weak fields are handled after tracing. Maps and sets link through [72].
+// Trace the work list from R to F. The weak fields of weak containers are handled after
+// tracing. Weak maps and sets are linked through [72].
+// P = the entry of record K.
+.macro wait_cell item,data
+  ld32(p,K,0)
+  shlq(\item,3)
+  plus(\item,\data)
+.endm
+
 // The copied pool is at DATA. The addresses in it are those of the pool.
-.macro pool_drain words,data=C,name=
+.macro pool_drain data=C,name=
 Lpool_drain\name:
-#ifdef __aarch64__
   entry
-#endif
   keep(P,K)
 Lpool_drain_next\name:
   cmp R,F
   hs Lpool_drain_done\name
   // Visit children before siblings to keep nearby allocations hot.
 #ifdef __aarch64__
-  ldr A,[F,-8]!
-  ldrb wb,[A]
-  and B,B,127
-  sub A,A,E
+  ldr x9,[F,-8]!
 Lpool_drain_ready\name:
-  if_leaf A,x9,x10,x11,Lpool_drain_leaf\name
+  and A,x9,(1<<CELL_BITS)-1
+  ubfx B,x9,CELL_BITS,CELL_BITS
   add A,\data,A,lsl 3
-  cmp B,127
-  ne 3f
-  ldr B,[A]
-  tbnz B,63,Lweak_found\name
-3:
-  add J,J,B,lsl 3
-  // Skip a four-word header only if it has no other pool references.
-  // A+32 is an interior pointer only for a block longer than its header.
-  cmp B,4
   add B,A,B,lsl 3
-  b.LO 41f
+  lsr x10,x9,CELL_FLAGS
+  cbnz x10,Lweak_found\name
+  // Skip a four-word header only if it has no other pool references.
+  // A+32 is an interior pointer only for a cell longer than its header.
   ldp x9,x10,[A]
   ldp x11,x12,[A,16]
   orr x9,x9,x12
@@ -56,62 +53,48 @@ Lpool_drain_ready\name:
   b.EQ Lpool_drain_next\name
   mov A,x9
 41:
-  // Trace field pairs together. Queue the second and descend into the
-  // first directly. Interior pointers use the general range lookup.
+  // Trace field pairs together. Queue the second and go to the first directly.
   sub x9,B,A
   cmp x9,16
   ne 43f
-  ldp x9,x10,[A]
-  and x10,x10,0x7fffffffffff
-  and x13,x9,0x7fffffffffff
-  sub x10,x10,C
-  sub x9,x13,C
-  cmp x10,D
+  ldp B,G,[A]
+  and B,B,0x7fffffffffff
+  and G,G,0x7fffffffffff
+  sub B,B,C
+  sub G,G,C
+  cmp G,D
   hs 42f
-  add x10,E,x10,lsr 3
-  ldrb w11,[x10]
-  cbz x11,43f
-  tbnz x11,7,42f
-  orr x11,x11,128
-  strb w11,[x10]
-  str x10,[F],8
+  mark_cell G,42f,45f,46f
+44:
+  str x9,[F],8
   // Fetch the queued child while tracing its sibling.
-  sub x10,x10,E
-  prfm pldl1keep,[\data,x10,lsl 3]
+  and x9,x9,(1<<CELL_BITS)-1
+  prfm pldl1keep,[\data,x9,lsl 3]
 42:
-  cmp x9,D
+  cmp B,D
   hs Lpool_drain_next\name
-  add x9,E,x9,lsr 3
-  ldrb w11,[x9]
-  cbz x11,43f
-  tbnz x11,7,Lpool_drain_next\name
-  orr x12,x11,128
-  strb w12,[x9]
-  // The first child already has a decoded address and size.
-  sub A,x9,E
-  mov B,x11
+  mark_cell B,Lpool_drain_next\name,47f,48f
   b Lpool_drain_ready\name
+  mark_rest 42b,44b,45,46
+  mark_rest Lpool_drain_next\name,Lpool_drain_ready\name,47,48
 43:
+  bl Lpool_words
+  b Lpool_drain_next\name
 #else
   minus(F,8)
-  ld(A,F,0)
-  byte(b,A,0)
-  mask(B,127)
-  minus(A,E)
+  ld(G,F,0)
 Lpool_drain_ready\name:
-  if_leaf A,G,H,,Lpool_drain_leaf\name
-  shlq(A,3)
-  plus(A,C)
-  cmp B,127
-  ne 3f
-  ld(B,A,0)
-  cmp B,0
-  negv Lweak_found\name
-3:
-  shlq(B,3)
-  plus(J,B)
-  plus(B,A)
-  // Skip the header only when none of its words can reach another block.
+  mov B,G
+  mov A,G
+  shl B,64-2*CELL_BITS
+  shr B,64-CELL_BITS
+  and A,(1<<CELL_BITS)-1
+  lea A,[C+A*8]
+  lea B,[A+B*8]
+  mov H,G
+  shr H,CELL_FLAGS
+  jnz Lweak_found\name
+  // Skip the header only when none of its words can reach another cell.
   mov G,[A]
   or G,[A+24]
   cmp G,C
@@ -136,84 +119,22 @@ Lpool_drain_ready\name:
   add A,32
   cmp A,B
   je Lpool_drain_next\name
-  // For field pairs, queue the second child and trace the first directly.
-  lea G,[A+16]
-  cmp G,B
-  jne 41f
-  mov G,[A+8]
-  shl G,17
-  shr G,17
-  sub G,C
-  cmp G,D
-  jae 42f
-  shr G,3
-  add G,E
-  movzx dh,byte ptr [G]
-  test H,H
-  jz 41f
-  cmp H,128
-  jae 42f
-  or H,128
-  mov [G],wh
-  mov [F],G
-  add F,8
-42:
-  mov G,[A]
-  shl G,17
-  shr G,17
-  sub G,C
-  cmp G,D
-  jae Lpool_drain_next\name
-  shr G,3
-  lea H,[E+G]
-  movzx dp,byte ptr [H]
-  test P,P
-  jz 41f
-  cmp P,128
-  jae Lpool_drain_next\name
-  or byte ptr [H],128
-  mov B,P
-  mov A,G
-  jmp Lpool_drain_ready\name
 41:
+  call Lpool_words
+  jmp Lpool_drain_next\name
 #endif
-  invoke(Lpool_\words)
-  jump Lpool_drain_next\name
-Lpool_drain_leaf\name:
-  // Only count its bytes. Those of a long cell are in its first word. A leaf is
-  // never a weak key.
-  cmp B,127
-  ne 1f
-#ifdef __aarch64__
-  ldr B,[\data,A,lsl 3]
-#else
-  mov esi,[C+A*8]
-#endif
-1:
-  shlq(B,3)
-  plus(J,B)
-  jump Lpool_drain_next\name
 Lpool_drain_done\name:
   take(P,K)
-#ifdef __aarch64__
   leave
-#else
-  ret
-#endif
-// B = flagged size word of the block at A.
+
+// A = cell, B = its end, x9 or G = its word, x10 or H = its flags
 Lweak_found\name:
-  mov G,B
-  shrq(G,61)
-  cmp G,WEAK_WAITING
-  eq Lweak_waiting\name
-  // Weak records are opaque. Containers trace their strong fields.
-  mov G,B
-  shlq(G,1)
-  shlq(B,3)
-  cmp G,0
-  negv Lpool_drain_next\name
-  plus(J,B)
-  plus(A,8)
+#ifdef __aarch64__
+  tbnz x10,1,Lweak_waited\name
+#else
+  bt H,1
+  jc Lweak_waited\name
+#endif
   mov K,A
   ld(G,K,8)
   imm(B,56)
@@ -259,7 +180,7 @@ Lweak_found\name:
   imm(B,40)
 4:
   plus(B,K)
-  invoke(Lpool_\words)
+  invoke(Lpool_words)
   ld(B,K,8)
   mov A,K
   minus(A,\data)
@@ -268,9 +189,8 @@ Lweak_found\name:
   ne 41f
   ld(G,K,32)
   invoke(Lweak_block)
-  cmp H,128
-  hi Lpool_drain_next\name
-  lo 31f
+  jz(H,31f)
+  jnz(G,Lpool_drain_next\name)
   // A cleared one stays recorded until the host has taken its number.
   imm(H,Tag)
   ld(G,K,32)
@@ -283,7 +203,8 @@ Lweak_found\name:
   jump 32f
 31:
   mov B,G
-  minus(B,E)
+  minus(B,C)
+  shrq(B,3)
 32:
   invoke(Lweak_record)
   jump Lpool_drain_next\name
@@ -299,79 +220,55 @@ Lweak_found\name:
 5:
   cmp P,0
   eq Lpool_drain_next\name
-  plus(J,48)
   mov G,P
-  invoke(Lweak_block)
-  bits(H,128)
-  cmp G,0
-  eq 6f
-  put(h,G,0)
-6:
+  invoke(Lweak_keep)
   in_copy P,\data
   mov A,P
   plus(A,16)
   mov B,A
   plus(B,8)
-  invoke(Lpool_\words)
+  invoke(Lpool_words)
   ld(P,P,0)
   jump 5b
 
-// Entries wait for the key at A. Restore its first word and tag, keep the
-// entries, queue their values, then trace the key itself.
-Lweak_waiting\name:
-  mov T,B
-  shlq(T,3)
-  shrq(T,35)
-  shlq(T,4)
-  wait_end K
-  minus(K,T)
-  ld(P,K,0)
-  low32 P
-  shlq(P,3)
-  plus(P,\data)
+// Entries wait for the key at A. Its first word is the address of their first record. Restore
+// this word, keep the entries, queue their values, then trace the key itself.
+Lweak_waited\name:
+#ifdef __aarch64__
+  and x9,x9,~(CELL_WAITED<<CELL_FLAGS)
+  keep(x9,x9)
+#else
+  btr G,CELL_FLAGS+1
+  push G
+#endif
+  ld(K,A,0)
+  wait_cell P,\data
   ld(G,P,COLLECTION_SAVED)
   st(G,A,0)
-  shlq(B,32)
-  shrq(B,32)
-  ld(G,K,8)
-  mask(G,1)
-  cmp G,0
-  eq 1f
-  imm(B,127)
-1:
-  mov G,A
-  minus(G,\data)
-  shrq(G,3)
-  plus(G,E)
-  mov H,B
-  bits(H,128)
-  put(h,G,0)
-  keep(A,B)
 2:
   keep_entry P,\data
   mov A,P
   plus(A,COLLECTION_VALUE)
   mov B,A
   plus(B,8)
-  invoke(Lpool_\words)
-  ld(T,K,8)
-  shrq(T,1)
-  jz(T,3f)
-  shlq(T,4)
-  wait_end K
-  minus(K,T)
-  ld(P,K,0)
-  low32 P
-  shlq(P,3)
-  plus(P,\data)
+  invoke(Lpool_words)
+  ld(K,K,8)
+  jz(K,3f)
+  wait_cell P,\data
   jump 2b
 3:
-  take(A,B)
-  minus(A,\data)
-  shrq(A,3)
+#ifdef __aarch64__
+  take(x9,x10)
+#else
+  pop G
+#endif
   jump Lpool_drain_ready\name
 .endm
-pool_drain words
+
+pool_drain
+#if POOL_COPY
+pool_drain x17,_copy
+#endif
 
 // Add a record of what can still die, see POOL_WAIT.
 // In: A, B = words of the record
@@ -382,89 +279,4 @@ Lweak_record:
   st(G,S,POOL_WAIT)
   st(A,G,0)
   st(B,G,8)
-  ret
-
-// G is a value or address. Return the tag address of its pool allocation
-// in G and the tag in H. Outside the pool G is 0 and H is 128.
-Lweak_block:
-  shlq(G,17)
-  shrq(G,17)
-  minus(G,C)
-  cmp G,D
-  hs 2f
-  shrq(G,3)
-  plus(G,E)
-1:
-  byte(h,G,0)
-  cmp H,0
-  ne 3f
-  cmp G,E
-  eq 2f
-  minus(G,1)
-  jump 1b
-2:
-  imm(G,0)
-  imm(H,128)
-3:
-  ret
-
-// Allocate a weak container of B bytes with a link word after it.
-Lweak_object:
-  entry
-  plus(B,16)
-  invoke(Lreserve)
-  // The mark visits only the containers in the pool.
-  ld(E,S,POOL_START)
-  mov D,C
-  minus(D,E)
-  imm(E,POOL_BYTES)
-  cmp D,E
-  hs Lthrow_limit
-  imm(B,1)
-  shlq(B,63)
-  invoke(Lweak_flag)
-  invoke(Linit_object)
-  leave
-
-// Lallocate_cell with -C bytes for a weak record that the collector does not trace.
-Lweak_cell:
-  entry
-  keep(A,B)
-  keep(D,E)
-  imm(A,8)
-  minus(A,C)
-  mov C,A
-  invoke(Lallocate_cell)
-  imm(B,3)
-  shlq(B,62)
-  invoke(Lweak_flag)
-  take(D,E)
-  take(A,B)
-  leave
-
-// Give the pool allocation at C a size word with flags B and skip it.
-Lweak_flag:
-  ld(A,S,POOL_START)
-  mov E,C
-  minus(E,A)
-  imm(A,POOL_BYTES)
-  cmp E,A
-  hs 1f
-  shrq(E,3)
-  ld(A,S,POOL_MARK)
-  plus(E,A)
-  byte(d,E,0)
-  jz(D,2f)
-  bits(B,D)
-  st(B,C,0)
-  imm(D,127)
-  put(d,E,0)
-  plus(C,8)
-1:
-  ret
-2:
-  // A long cell has its size before C.
-  ld(D,C,-8)
-  bits(B,D)
-  st(B,C,-8)
   ret

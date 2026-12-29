@@ -2,10 +2,8 @@
 // runs. What is dead in the copy stays dead, so no store needs a barrier.
 // Blocks that are newer than the copy count as live. js_copy_begin in host.c
 // makes the copy and js_copy_end moves its marks to the pool.
-pool_drain copy,x17,_copy
-
 // Start to mark a copy, or finish a mark that has started.
-// In: S = realm with no pending sweep
+// In: S = realm
 // Out: A = 0 if the script has to stop for the whole mark
 // Clobbers: everything else
 // Preserves: S, R
@@ -18,8 +16,7 @@ Lpool_copied:
   system(js_copy_ready)
   cbz A,3f
   // The copy must not find objects that only a cache still refers to.
-  pool_forget
-  clear_instance_runs
+  pool_close
   mov A,S
   mov B,sp
   mov C,BP
@@ -37,36 +34,24 @@ Lpool_copied:
   mov C,BP
   system(js_copy_end)
   cbz A,2b
-  mov J,A
+  mov J,0
   ldr C,[S,POOL_START]
   ldr D,[S,POOL_FRESH]
   sub D,D,C
-  ldr E,[S,POOL_MARK]
+  pool_rows E
+  // Only a mark that stops the script sets this.
+  add x9,S,CACHE_PAGE
+  ldr x9,[x9,FULL_LIVE-CACHE_PAGE]
+  keep(x9,x9)
   adr A,3f
   // Lpool_mark ends with leave.
   stp R,A,[sp,-16]!
   b Lpool_marked
 3:
+  take(x9,x10)
+  add x10,S,CACHE_PAGE
+  str x9,[x10,FULL_LIVE-CACHE_PAGE]
   mov A,1
-  leave
-
-// Sweep a part of the pool and keep the free runs that are already known.
-// Clobbers: all but S and R
-Lsweep_ahead:
-  entry
-  ldr A,[S,POOL_FREE]
-  keep(A,A)
-  bl Lpool_sweep
-  take(A,B)
-  add B,S,0x2000
-  add B,B,POOL_FREE-0x2000
-1:
-  ldr C,[B]
-  cbz C,2f
-  mov B,C
-  b 1b
-2:
-  str A,[B]
   leave
 
 // Trace what the new roots of a copy reach.
@@ -80,11 +65,10 @@ wasm_entry js_copy_mark
   ldp D,E,[A,16]
   ldp x17,P,[A,32]
   ldr K,[A,COPY_ROOTS+8]
-  ldr J,[A,COPY_LIVE]
   lsr x9,C,32
   lsl x9,x9,1
   dup v4.8h,w9
-  mov R,POOL_TAGS+POOL_RANGES
+  mov R,POOL_STACK-POOL_ROWS
   add R,E,R
   mov F,R
 1:
@@ -94,7 +78,7 @@ wasm_entry js_copy_mark
   ldr x9,[P,-8]
   cmp x9,1
   b.EQ 2f
-  bl Lpool_copy
+  bl Lpool_words
   b 1b
 2:
   bl Lpool_packed
@@ -125,7 +109,7 @@ wasm_entry js_copy_mark
   str xzr,[P,-8]
   sub A,P,16
   add B,A,8
-  bl Lpool_copy
+  bl Lpool_words
   b 3b
 5:
   cmp R,F
@@ -134,11 +118,10 @@ wasm_entry js_copy_mark
   ldr K,[S,POOL_WEAK]
   cmp K,T
   b.EQ 6f
-  pool_ephemerons copy,x17
+  pool_ephemerons x17
   b 1b
 6:
   take(A,B)
-  str J,[A,COPY_LIVE]
   str T,[A,COPY_WEAK]
   take(J,S)
   take(P,K)

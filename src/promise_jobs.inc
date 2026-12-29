@@ -9,11 +9,12 @@ Lallocate_job:
   ld(E,S,REALM_ROOT)
   ld(E,E,TASK_CONTEXT)
   imm(B,48)
-  jz(E,Lallocate_object)
+  imm32 D,KIND_UNKNOWN
+  jz(E,Lallocate_as)
   entry
   keep(E,E)
   imm(B,JOB_CONTEXT+8)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   take(E,D)
   st(E,C,JOB_CONTEXT)
   imm(D,JOB_SCOPED)

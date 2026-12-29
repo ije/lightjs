@@ -16,7 +16,7 @@ Lclone_plain:
   entry
   keep(J,A)
   imm(B,PLAIN_BYTES)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   mov J,A
   imm(B,PLAIN_PAIRS)
   invoke(Lplain_table)
@@ -43,7 +43,7 @@ Lplain_table:
   shrq(A,1)
   st(A,J,PLAIN_LEFT)
   shlq(B,4)
-  invoke(Lzero_cell)
+  allocate KIND_TABLE,Lzero_cell
   st(A,J,PLAIN_TABLE)
   leave
 

@@ -161,7 +161,7 @@ Lfresh_instance:
   // Even the largest inline layout fits a small pool cell.
   fresh_layout
   mov x17,D
-  reserve_cell 1f
+  reserve_cell 1f,KIND_OBJECT
 2:
   stp xzr,x17,[C]
   stp x15,xzr,[C,PROTO]
@@ -171,7 +171,7 @@ Lfresh_instance:
 1:
   keep(x15,x30)
   keep(x17,x17)
-  bl Lreserve
+  reserve KIND_OBJECT
   take(x17,E)
   take(x15,x30)
   b 2b
@@ -218,7 +218,7 @@ Lconstruct_prototype:
   keep(A,B)
   fresh_layout H
   keep(D,D)
-  invoke(Lreserve)
+  reserve KIND_OBJECT
   take(D,D)
   mov qword ptr [C],0
   st(D,C,8)

@@ -67,7 +67,7 @@ Lobject_methods:
   ld(H,F,0)
   cmp R,ObjectValues
   eq 5f
-  record_cell C,ARR_HEADER+16
+  record_cell C,ARR_HEADER+16,KIND_OBJECT
   st(H,C,ARR_HEADER+8)
   ld(H,E,0)
   key_value H

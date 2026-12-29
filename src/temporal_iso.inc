@@ -86,7 +86,7 @@ Ltemporal_format:
   take(H,B)
 1:
   imm(B,224)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   keep(C,H)
   mov E,C
   ld(G,R,8)

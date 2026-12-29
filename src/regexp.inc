@@ -29,7 +29,7 @@ Lregexp_flag_names:
 .p2align 2
 
 .macro regexp_alloc dest,bytes,top,endreg
-  record_cell \dest,\bytes
+  record_cell \dest,\bytes,KIND_TABLE
 .endm
 
 .macro regexp_linear dest,bytes,top,endreg

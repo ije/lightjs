@@ -108,7 +108,7 @@ Larray_factory:
   keep(A,C)
   keep(D,F)
   imm(B,ARRAY_FROM_SIZE)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   mov R,C
   invoke(Lpromise_new)
   st(A,R,ARRAY_FROM_PROMISE)

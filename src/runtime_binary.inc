@@ -45,7 +45,7 @@ Lbinary:
   ldr q0,[E]
   mov T,B
   mov B,40
-  reserve_cell 6f,,TEXT_TOP,TEXT_END
+  reserve_cell 6f,KIND_LEAF,1
   mov T,F
   mov R,J
   add C,C,STR_HEAD

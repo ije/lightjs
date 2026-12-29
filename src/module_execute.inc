@@ -416,7 +416,7 @@ Ldynamic_import:
 1:
   keep(A,C)
   imm(B,48)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   mov D,A
   take(A,C)
   st(A,D,16)
@@ -529,7 +529,7 @@ Limport_job:
   cmp B,2
   ne 5f
   imm(B,MODREC_SIZE)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   imm(B,MOD_DEFER)
   st(B,A,MODREC_TYPE)
   keep(A,A)

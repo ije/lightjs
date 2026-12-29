@@ -128,7 +128,7 @@ Ljson_index_spans:
 4:
   mov R,A
   mov G,C
-  invoke(Lallocate_cell)
+  allocate KIND_STORAGE
   mov A,C
   st(A,K,0)
   mov C,G
@@ -242,7 +242,7 @@ Ljson_value:
   take(B,C)
   cmp K,0
   eq 7f
-  record_cell D,48
+  record_cell D,48,KIND_TABLE
   ld(E,K,0)
   st(E,D,0)
   st(C,D,8)

@@ -21,6 +21,7 @@ Ljit_new_frame:
 Ljit_empty_array:
   str x30,[sp,-16]!
   mov x9,64
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
   jit_emit mov x17,4
   jit_emit add x30,x16,32
@@ -634,12 +635,19 @@ Ljit_direct_new:
   ldr x0,[sp,32]
 4:
   ldr x10,[x0,64]
-  interp_instance_slot x11,x0
-  jit_ins ldr x17,[x22,INSTANCE_RUNS]
-  add w0,w0,w11,lsl 7
+  cmp x10,SMALL_MAX
+  b.LS 1f
+  // The helper allocates longer objects.
+  jit_ins b .
+  bl Ljit_bcold
+  b 2f
+1:
+  lsr x11,x10,1
+  jit_ins ldr x17,[x22,KIND_OBJECT>>8]
+  add w0,w0,w11,lsl 10
   str w0,[J],4
-  jit_ins ldr x30,[x22,INSTANCE_RUNS+8]
-  add w0,w0,w11,lsl 7
+  jit_ins ldr x30,[x22,(KIND_OBJECT>>8)+BIN_END]
+  add w0,w0,w11,lsl 10
   str w0,[J],4
   jit_ins add x23,x17,0
   orr w0,w0,w10,lsl 10
@@ -647,15 +655,10 @@ Ljit_direct_new:
   jit_emit cmp x23,x30
   jit_ins b.HI .
   bl Ljit_bcold
-  jit_ins str x23,[x22,INSTANCE_RUNS]
-  add w0,w0,w11,lsl 7
+  jit_ins str x23,[x22,KIND_OBJECT>>8]
+  add w0,w0,w11,lsl 10
   str w0,[J],4
-  jit_emit ldr x30,[x22,POOL_TAG_BASE]
-  jit_emit add x30,x30,x17,lsr 3
-  jit_ins movz w23,0
-  orr w0,w0,w10,lsl 2
-  str w0,[J],4
-  jit_emit strb w23,[x30]
+2:
   jit_emit ldr x30,[x16,56]
   jit_emit ldr x23,[x16,24]
   jit_emit stp xzr,x30,[x17]

@@ -430,13 +430,10 @@ Lwasm_sweep:
   jz(B,4b)
 7:
   mov B,G
-  minus(B,C)
-  shrq(B,3)
-  plus(B,E)
   invoke(Lweak_block)
   cmp H,128
   lo 4b
-  // A swept buffer has no tag. The one before it belongs to a neighbor.
+  // Another cell can have the memory of a dead buffer.
   jz(G,8f)
   cmp G,B
   ne 4b

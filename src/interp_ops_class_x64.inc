@@ -97,7 +97,7 @@ Linterp_op_NewContext:
   test A,A
   jz Linterp_dispatch
   lea C,[A*8+8]
-  call Lallocate_cell
+  allocate KIND_CONTEXT
   mov [C],R
   mov B,Tag
 1:
@@ -274,7 +274,7 @@ Linterp_op_PushContext:
 Linterp_push_context:
   add J,2
   lea C,[A*8+8]
-  call Lallocate_cell
+  allocate KIND_CONTEXT
   mov B,[K+FRAME_CONTEXT]
   mov [C],B
   mov B,Tag

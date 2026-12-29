@@ -278,7 +278,7 @@ Lconcat_pair:
   mov x12,32
   cmp B,x12
   csel B,B,x12,HS
-  reserve_cell 2f,,TEXT_TOP,TEXT_END
+  reserve_cell 2f,KIND_LEAF,1
   add C,C,STR_HEAD
   join_counts E,G,H,F
   stur E,[C,STR_COUNTS]
@@ -331,7 +331,7 @@ Lconcat_again:
   cmp C,ROPE_MIN
   lo 2f
   imm(C,STR_NODE)
-  invoke(Lallocate_cell)
+  allocate KIND_NODE
   plus(C,STR_HEAD)
   st(E,C,STR_COUNTS)
   st(A,C,STR_LEFT)

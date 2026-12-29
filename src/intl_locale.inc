@@ -181,7 +181,7 @@ Llocale_insert:
   ld(C,C,0)
   jump Llocale_insert
 4:
-  record_cell E,24
+  record_cell E,24,KIND_TABLE
   ld(F,C,0)
   st(F,E,0)
   st(A,E,8)

@@ -15,7 +15,7 @@ Linterp_reset_slot:
   mov H,B
   plus(B,1)
   shlq(B,3)
-  record_cell F,B
+  record_cell F,B,KIND_CONTEXT
   st(F,K,FRAME_CONTEXT)
 1:
   ld(G,D,0)
@@ -40,7 +40,7 @@ Linterp_reset_slot:
   ld(E,E,0)
 3:
   imm(C,32)
-  invoke(Lallocate_cell)
+  allocate KIND_CONTEXT
   st(E,C,0)
   st(C,D,8)
 4:

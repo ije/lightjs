@@ -214,50 +214,9 @@ Lopt_check_closure:
   b Lopt_advance
 
 Lopt_emit_new:
-  ldr x2,[STA,NODE_IMM]
-  ldr w10,[STA,NODE_C]
-  cbz w10,1f
-  opt_ins add x16,x16,0
-  orr w0,w0,w10,lsl 10
-  str w0,[J],4
-  b 4f
-1:
-  // Reserve adjacent objects together. Initializers and tagged global
-  // reads preserve x16 and cannot call, branch or leave the region.
-  ldr x0,[CTX,OPT_LOOP]
-  cbnz x0,3f
-  mov x0,STA
-2:
-  ldr w0,[x0,NODE_NEXT]
-  cbz w0,3f
-  opt_node x0,x0
-  ldrb w1,[x0,NODE_OP]
-  cmp w1,SSAOP_INIT
-  b.NE 21f
-  ldr w1,[x0,NODE_A]
-  cmp w1,w23
-  b.EQ 2b
-  b 3f
-21:
-  ldrh w1,[x0,NODE_OP]
-  cmp w1,OP_LdaGlobal
-  b.EQ 2b
-  cmp w1,OP_New
-  b.NE 3f
-  ldr x1,[x0,NODE_IMM]
-  cmp x1,x2
-  b.NE 3f
-  ldr x1,[x2,64]
-  cmp x1,488
-  b.HI 3f
-  mov x10,x1
-  str w10,[x0,NODE_C]
-3:
-  stp x2,x10,[sp,-16]!
   bl Lopt_handler_state
-  ldp x2,x10,[sp],16
+  ldr x2,[STA,NODE_IMM]
   bl Lopt_allocate
-4:
   opt_emit mov x17,ObjTag
 Lopt_tag_new:
   opt_ins orr x0,x16,x17
@@ -265,19 +224,14 @@ Lopt_tag_new:
   str w0,[J],4
   b Lopt_done
 
-// x2 = plan, x10 = extra bytes for a second object. Result in x16.
+// x2 = plan. Result in x16.
 Lopt_allocate:
   str x30,[sp,-16]!
   ldr x9,[x2,64]
-  add x9,x9,x10
   // x30 can hold a live SSA value. The refill also preserves x12.
   opt_emit mov x12,x30
-  cbz x10,31f
-  bl Ljit_bump_pair
-  b 4f
-31:
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
-4:
   opt_emit mov x30,x12
   ldr x0,[x2]
   cbnz x0,1f
@@ -303,14 +257,6 @@ Lopt_allocate:
 2:
   opt_emit stp xzr,x12,[x16]
   opt_emit stp x17,xzr,[x16,PROTO]
-  cbz x10,6f
-  opt_ins stp xzr,x12,[x16]
-  orr w0,w0,w10,lsl 12
-  str w0,[J],4
-  opt_ins stp x17,xzr,[x16,PROTO]
-  add w0,w0,w10,lsl 12
-  str w0,[J],4
-6:
   ldr x30,[sp],16
   ret
 Lopt_default:

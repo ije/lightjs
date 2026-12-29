@@ -132,7 +132,7 @@ Lwasm_function:
   invoke(Lto_text)
   keep(A,A)
   imm(B,WASM_FN_SIZE)
-  invoke(Lzero_cell)
+  allocate KIND_CODE,Lzero_cell
   take(B,D)
   st(B,A,FN_NAME)
   addr(B,Lwasm_call)

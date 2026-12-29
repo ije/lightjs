@@ -286,6 +286,23 @@ Lgrow_elements:
   ls 1f
   mov D,H
 1:
+  // Use all of the cell.
+  cmp D,SMALL_MAX/8
+  ls 1f
+  cmp D,WIDE_MAX/8
+  hi 11f
+  far_addr H,Lpage_class
+  plus(H,D)
+  byte(d,H,0)
+  shlq(D,1)
+  far_addr H,Lpage_words
+  plus(H,D)
+  ld16(d,H,0)
+  jump 1f
+11:
+  plus(D,PAGE_WORDS-1)
+  mask(D,-PAGE_WORDS)
+1:
   bits(G,D)
   st(G,C,ARR_CAPACITY)
   shlq(D,3)
@@ -302,126 +319,32 @@ Lgrow_elements:
   st(D,S,HEAP)
   leave
 2:
-#ifdef __aarch64__
-  // A small buffer may share the array header's allocation. Check the
-  // exact tag before extending it within the current run.
-  ldr H,[S,POOL_TOP]
-  cmp T,H
-  b.NE 1f
-  add R,E,D
-  ldr H,[S,POOL_END]
-  cmp R,H
-  b.HI Lgrow_copy
-  add H,C,32
-  cmp H,E
-  csel H,C,E,EQ
-  sub x17,R,H
-  cmp x17,1008
-  b.HI Lgrow_copy
-  ldr x16,[S,POOL_START]
-  cmp H,x16
-  b.LO Lgrow_copy
-  ldr x16,[S,POOL_TAG_BASE]
-  add x16,x16,H,lsr 3
-  sub T,T,H
-  ldrb wh,[x16]
-  cbz H,Lgrow_copy
-  cmp T,H,lsl 3
-  b.NE Lgrow_copy
-  str R,[S,POOL_TOP]
-  lsr D,x17,3
-  strb wd,[x16]
-  leave
-1:
-#endif
-  // A large pooled buffer has a size word before its data. Extend only
-  // the last allocation in this run, with its own matching size tag.
-  ld(H,S,POOL_LARGE)
-  cmp T,H
-  ne Lgrow_copy
-  minus(T,E)
-  cmp T,1008
-  ls Lgrow_copy
-  imm(H,POOL_LIMIT)
+  // A buffer with pages of its own can grow into free ones behind it.
+  imm(H,WIDE_MAX)
   cmp D,H
-  hi Lgrow_copy
-  ld(H,S,POOL_START)
-  cmp E,H
-  ls Lgrow_copy
-  mov H,E
-  shrq(H,3)
-  ld(R,S,POOL_TAG_BASE)
-  plus(H,R)
-  byte(h,H,-1)
-  cmp H,127
-  ne Lgrow_copy
-  ld(H,E,-8)
-  minus(H,1)
-  shrq(T,3)
-  cmp T,H
-  ne Lgrow_copy
-  ld(H,S,POOL_LARGE_END)
-  mov R,E
-  plus(R,D)
-  cmp R,H
   ls 1f
-  // A pooled run can end at the free tail left by Lpool_refill.
-  // Split that tail in place instead of moving the entire array.
-  ld(T,S,POOL_FREE)
-  cmp H,T
-  ne Lgrow_copy
-  ld(T,H,8)
-  cmp R,T
-  hi Lgrow_copy
   keep(A,B)
   keep(C,D)
   keep(E,F)
-  ld(A,H,0)
-  mov B,T
-  minus(B,R)
-  cmp B,32
-  lo 7f
-  st(A,R,0)
-  st(T,R,8)
-  mov T,R
-  mov A,R
-7:
-  st(A,S,POOL_FREE)
-  st(T,S,POOL_LARGE_END)
-  mov C,T
-  minus(C,H)
-  ld(A,S,POOL_USED)
-  plus(A,C)
-  st(A,S,POOL_USED)
-  keep(H,C)
   mov A,S
-  mov B,H
-  mov C,T
-  imm(D,0)
-  system(js_leaf)
-  take(H,C)
-  shrq(C,3)
-  shrq(H,3)
-  ld(A,S,POOL_TAG_BASE)
-  plus(A,H)
-  imm(B,0)
-  system(memset)
+  mov B,E
+  mov C,D
+  system(js_page_resize)
+  mov G,A
   take(E,F)
   take(C,D)
   take(A,B)
-1:
-  st(R,S,POOL_LARGE)
-  shrq(D,3)
-  plus(D,1)
-  st(D,E,-8)
+  jz(G,2f)
   leave
-Lgrow_copy:
+2:
+  ld(G,S,HEAP)
+1:
   plus(G,7)
   mask(G,-8)
   st(G,S,HEAP)
   keep(B,C)
   mov B,D
-  invoke(Lreserve)
+  reserve KIND_STORAGE
   mov G,C
   take(B,C)
   st(G,C,ARR_ELEMENTS)

@@ -164,7 +164,7 @@ Ljit_construct:
 Ljit_empty:
   // Reserve space for the first four appends in the same cell.
   mov B,64
-  reserve_cell 1f
+  reserve_cell 1f,KIND_OBJECT
 2:
   lea D,[C+32]
   mov qword ptr [C],0
@@ -174,7 +174,7 @@ Ljit_empty:
   tag_array A,C
   leave
 1:
-  call Lreserve
+  reserve KIND_OBJECT
   jmp 2b
 
 // A plain local constructor uses the same frame as a direct call.
@@ -221,7 +221,7 @@ Ljit_new:
   jae Ljit_stage
   fresh_layout H
   mov F,D
-  reserve_cell Ljit_stage
+  reserve_cell Ljit_stage,KIND_OBJECT
   mov qword ptr [C],0
   mov [C+8],F
   mov [C+PROTO],H

@@ -116,7 +116,7 @@ Lfinal_method:
   ne Lthrow_final_token
   ld(A,H,-32)
 1:
-  record_cell D,-40
+  record_cell D,40,KIND_RECORD
   ld(F,G,40)
   st(F,D,0)
   st(B,D,8)
@@ -167,7 +167,7 @@ Lfinal_method:
   plus(B,16)
   keep(E,C)
   keep(G,G)
-  invoke(Lzero_cell)
+  allocate KIND_TABLE,Lzero_cell
   take(G,B)
   take(E,C)
   mov F,A

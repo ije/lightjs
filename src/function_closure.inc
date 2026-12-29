@@ -55,7 +55,7 @@ Lclosure:
   imm(B,48)
 2:
   entry
-  invoke(Lreserve)
+  reserve KIND_CLOSURE
 #ifdef __aarch64__
   take(R,x30)
 #else
@@ -223,7 +223,7 @@ Lclosure_expand:
   jnz(E,1f)
   plus(B,PROP_SIZE)
 1:
-  invoke(Lreserve)
+  reserve KIND_CLOSURE
   mov G,C
   ld(B,SP,16)
   invoke(Lclosure_fill)

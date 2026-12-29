@@ -2,6 +2,7 @@
 // statement. Machine code leaves there while DEBUG_ARMED is set, so all stops
 // are in the interpreter. A stop suspends the entry like a host call.
 #include "debug.h"
+#include "pages.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -91,29 +92,18 @@ static void release(struct source *source) {
   free(source->lines);
 }
 
-// The last text that is_dead looked up, and the tag of its block.
-struct last { const unsigned char *text, *tag; };
-
 // Say if the collector freed the text of a source. Text outside the pool stays.
-static int is_dead(const struct source *source, struct last *last) {
-  uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START), sweep = WORD(s, POOL_SWEEP);
+static int is_dead(const struct source *source) {
+  uintptr_t s = (uintptr_t)source->info.realm, start = WORD(s, POOL_START);
+  struct page *page;
   if (!source->base || source->info.text || source->base < start || source->base >= WORD(s, POOL_FRESH)) return 0;
-  // The text can be inside of an allocation. Only its first word has a tag.
-  // Free space has none, so stop at the last text: most follow each other.
-  const unsigned char *first = (unsigned char *)WORD(s, POOL_MARK), *text = first + (source->base - start) / 8, *tag = text;
-  while (tag > first && !*tag && tag != last->text) tag--;
-  if (tag == last->text) tag = last->tag;
-  *last = (struct last){text, tag};
-  size_t size = *tag & 127;
-  if (size == 127) size = HALF(start + (tag - first) * 8, 0);
-  return (size_t)(text - tag) >= size || (sweep && (uintptr_t)tag >= sweep && !(*tag & 128));
+  return cell_at(pool_rows((void *)s), source->base - start, &page) < 0;
 }
 
 static void forget_dead(struct debug *d) {
   size_t count = 0;
-  struct last last = {0};
   for (size_t i = 0; i < d->source_count; i++) {
-    if (is_dead(d->sources + i, &last)) release(d->sources + i);
+    if (is_dead(d->sources + i)) release(d->sources + i);
     else d->sources[count++] = d->sources[i];
   }
   d->source_count = count;

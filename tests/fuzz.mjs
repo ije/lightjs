@@ -10,7 +10,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 
 const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
 const build = join(import.meta.dirname, '..', 'build')
-const engine = join(build, cpu, 'fuzz')
+const engine = join(build, cpu + (process.env.CHECK ? '-check' : ''), 'fuzz')
 const V8_TIMEOUT = 1000 // ms. Programs that take longer are skipped.
 const TIMEOUT = 10 // seconds for LightJS
 const REDUCE_TIME = 15000 // ms

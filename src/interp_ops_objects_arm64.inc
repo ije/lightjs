@@ -586,7 +586,7 @@ interp_op NewContext,OP_NewContext
   interp_save
   add x2,x0,1
   lsl x2,x2,3
-  bl Lallocate_cell
+  allocate KIND_CONTEXT
   str ACC,[x2]
   add x11,x2,8
 1:

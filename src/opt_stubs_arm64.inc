@@ -147,8 +147,37 @@ Lopt_stub_is_array:
 Lopt_stub_grow:
   mov x17,1
   b Lopt_stub_spill
+// Allocate x16 bytes for a cell of kind x17 in machine code.
+// Out: x16 = cell
+// Clobbers: x17, x30
 Lopt_stub_alloc:
-  mov x17,0
+  cmp x16,SMALL_MAX
+  b.HI 1f
+  // Go on with the next free run of the bin, as Lreserve_step does.
+  stp x0,x1,[sp,-32]!
+  str x30,[sp,16]
+  lsr x30,x17,8
+  add x30,x30,x16,lsl 2
+  add x30,x30,x22
+  ldr x0,[x30,BIN_NEXT]
+  cbz x0,2f
+  ldr x17,[x0]
+  str xzr,[x0]
+  lsr x1,x17,48
+  and x17,x17,0xffffffffffff
+  add x1,x0,x1,lsl 3
+  str x17,[x30,BIN_NEXT]
+  add x17,x0,x16
+  stp x17,x1,[x30]
+  mov x16,x0
+  ldr x30,[sp,16]
+  ldp x0,x1,[sp],32
+  ret
+2:
+  ldr x30,[sp,16]
+  ldp x0,x1,[sp],32
+1:
+  lsl x17,x17,4
 Lopt_stub_spill:
   stp x23,x30,[sp,-416]!
   stp x24,x26,[sp,16]
@@ -204,12 +233,9 @@ Lopt_stub_spill:
   b 3f
 6:
   tbnz x17,1,5f
-  cbnz x17,2f
-  ldr C,[S,HEAP]
-  add C,C,7
-  and C,C,-8
-  str C,[S,HEAP]
+  tbnz x17,0,2f
   mov B,x16
+  lsr D,x17,4
   bl Lreserve
   b 3f
 2:

@@ -239,7 +239,7 @@ Ltyped_sort:
   shlq(K,3)
   mov A,K
   shlq(A,1)
-  record_cell B,A
+  record_cell B,A,KIND_STORAGE
   mov J,B
   mov P,J
   plus(P,K)

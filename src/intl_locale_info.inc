@@ -150,7 +150,7 @@ Llocale_by_language:
   cmp A,0
   eq 4f
 2:
-  record_cell B,8
+  record_cell B,8,KIND_LEAF
   byte(c,A,0)
   byte(e,A,1)
   cmp C,97

@@ -1061,6 +1061,7 @@ Lopt_new_known:
   ldur x9,[x0,-16]
 1:
   add x9,x9,32
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
   mov w1,15
   ldr x2,[sp,16]

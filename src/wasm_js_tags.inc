@@ -20,7 +20,7 @@ Lwasm_tag_new:
   shlq(B,2)
   plus(B,TAG_TYPES+7)
   mask(B,-8)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   st(A,R,8)
   ld(B,R,0)
   st(B,A,8)
@@ -149,7 +149,7 @@ Lwasm_tag_object:
   ld(B,B,0)
   keep(B,E)
   imm(B,TAG_TYPES)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   take(B,E)
   ld(C,B,0)
   st(C,A,0)
@@ -210,7 +210,7 @@ Lwasm_exception_new:
   hs 1f
   imm(B,32)
 1:
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   st(A,R,0)
   ld(B,R,96)
   st(B,A,0)
@@ -311,7 +311,7 @@ Lwasm_thrown:
 2:
   keep(A,A)
   imm(B,32)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   ld(B,SP,0)
   st(B,A,0)
   ld(D,SP,16)

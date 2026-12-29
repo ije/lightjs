@@ -78,7 +78,7 @@ Lset_ordinary_index:
   ne Lset_property_receiver
   // Keep each key right-aligned just before its descriptor. The next
   // key copies those eight bytes and increments the decimal suffix.
-  record_cell G,48
+  record_cell G,48,KIND_STORAGE
   plus(G,8)
   mov T,G
   // A collection forgets the owner but leaves the table intact.
@@ -453,7 +453,7 @@ Lproperty_append:
   entry
   keep(B,C)
   imm(B,PROP_SIZE)
-  invoke(Lreserve)
+  reserve KIND_STORAGE
   mov D,C
   take(B,C)
   invoke(Lproperty_init)

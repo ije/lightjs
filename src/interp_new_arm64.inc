@@ -118,12 +118,6 @@ Linterp_new_primitive:
   b.EQ Linterp_new_unbound
   interp_save
   b Lthrow_derived_result
-// Group instances by allocation site. Sites sharing a run keep
-// independent shape checks and field plans.
-.macro interp_instance_slot dst,plan
-  eor \dst,\plan,\plan,lsr 9
-  and \dst,\dst,0x70
-.endm
 // A direct constructor needs no argument frame. Validate its field plan
 // on a miss, returning a raw object or zero to resume at New.
 Linterp_refresh_plan:
@@ -135,32 +129,6 @@ Linterp_refresh_plan:
   b.NE 1f
   cmp x9,2
   b.NE 1f
-  // Carve the next run from already opened pool space. A valid plan
-  // may also have missed because the prototype changed.
-  ldr x0,[sp,8]
-  ldr x1,[x0,64]
-  interp_instance_slot x0,x0
-  mov x3,INSTANCE_RUNS
-  add x0,x3,x0
-  add x0,S,x0
-  ldp x3,x4,[x0]
-  add x3,x3,x1
-  cmp x3,x4
-  b.LS 2f
-  ldr x3,[S,POOL_TOP]
-  ldr x4,[S,POOL_END]
-  // Take only complete cells. Leave a short tail for smaller requests.
-  subs x4,x4,x3
-  b.LS 2f
-  mov x5,INSTANCE_BYTES
-  cmp x5,x4
-  csel x4,x5,x4,LO
-  udiv x4,x4,x1
-  cbz x4,2f
-  madd x4,x4,x1,x3
-  str x4,[S,POOL_TOP]
-  stp x3,x4,[x0]
-2:
   eor x0,x2,OBJECT_TAG
   ldr x30,[sp],96
   ret
@@ -255,7 +223,7 @@ Linterp_jit_new:
 // Reserve a small inline buffer for the first appends to new Array().
 Linterp_empty_array:
   mov B,64
-  reserve_cell 2f
+  reserve_cell 2f,KIND_OBJECT
 1:
   mov D,4
   add E,C,32
@@ -269,7 +237,7 @@ Linterp_empty_array:
   and D,D,-8
   str D,[S,HEAP]
   entry
-  bl Lreserve
+  reserve KIND_OBJECT
   take(R,x30)
   b 1b
 // x0 = constructor, x1 = value, x2 = the operands of an InstanceOf. The
@@ -626,7 +594,7 @@ Linterp_new_shape:
   add B,B,32
   orr x17,x17,G
 Linterp_new_alloc:
-  reserve_cell 8f
+  reserve_cell 8f,KIND_OBJECT
 3:
   stp xzr,x17,[C]
   stp x15,xzr,[C,PROTO]
@@ -639,7 +607,7 @@ Linterp_new_alloc:
   stp x13,x14,[sp,16]
   stp x15,x17,[sp,32]
   stp x9,x30,[sp,48]
-  bl Lreserve
+  reserve KIND_OBJECT
   ldp x9,x30,[sp,48]
   ldp x15,x17,[sp,32]
   ldp x13,x14,[sp,16]

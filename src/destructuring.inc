@@ -68,7 +68,7 @@ Ldestructure_collect:
   mov C,D
   shlq(C,3)
   plus(C,ARR_HEADER)
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   st(D,C,ARR_LENGTH)
   st(D,C,ARR_CAPACITY)
   inline_elements E,C,D

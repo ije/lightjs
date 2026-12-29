@@ -148,7 +148,7 @@ Larray_private:
   str x11,[sp,48]
   and C,x17,SEALED_FLAG-1
   lsl C,C,3
-  bl Lallocate_cell
+  allocate KIND_STORAGE
   mov x15,C
   ldr x11,[sp,48]
   ldp x9,x10,[sp,32]
@@ -172,7 +172,7 @@ Lclone_array:
   array_bytes B,E
   cmp B,1008
   hi 4f
-  reserve_cell 4f
+  reserve_cell 4f,KIND_OBJECT
 5:
   mov D,E
   inline_elements E,C,D
@@ -188,7 +188,7 @@ Lclone_array:
   and D,D,-8
   str D,[S,HEAP]
   keep(A,x30)
-  bl Lreserve
+  reserve KIND_OBJECT
   take(A,x30)
   ldr E,[A,8]
   b 5b
@@ -361,7 +361,7 @@ Lclone_array:
   array_bytes B,B
   cmp B,1008
   ja 1f
-  reserve_cell 1f
+  reserve_cell 1f,KIND_OBJECT
 2:
   mov D,[A+8]
   mov [C+ARR_LENGTH],D
@@ -377,7 +377,7 @@ Lclone_array:
 1:
   mov C,B
   push A
-  call Lallocate_cell
+  allocate KIND_OBJECT
   pop A
   jmp 2b
 #endif

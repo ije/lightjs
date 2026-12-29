@@ -11,10 +11,8 @@ Lcompile_lazy_entry:
   ud2
 #endif
 
-// What a failed compilation restores: the pool's current run and the descriptor.
-#define LAZY_RUN    0
-#define LAZY_TEXT   16 // TEXT_END
-#define LAZY_COPY   32
+// What a failed compilation restores: the descriptor.
+#define LAZY_COPY   0
 #define LAZY_SAVED  (LAZY_COPY+(FNDESC_SIZE+15)/16*16)
 
 // Compile a function for its first call.
@@ -45,12 +43,6 @@ Lcompile_lazy:
   ld(D,D,0)
   keep(G,D)
   minus(SP,LAZY_SAVED)
-  ld(C,S,POOL_TOP)
-  st(C,SP,LAZY_RUN)
-  ld(C,S,POOL_END)
-  st(C,SP,LAZY_RUN+8)
-  ld(C,S,TEXT_END)
-  st(C,SP,LAZY_TEXT)
   mov A,SP
   plus(A,LAZY_COPY)
   mov B,R
@@ -80,12 +72,8 @@ Lcompile_lazy:
   ld(D,S,HEAP_START)
   cmp R,D
   hs 1f
-  // The code of the main script has a range of its own before the pool. Without
-  // a current run in the pool, its cells go there too.
-  imm(C,0)
-  st(C,S,POOL_TOP)
-  st(C,S,POOL_END)
-  st(C,S,TEXT_END)
+  // The code of the main script has a range of its own before the pool. Its
+  // cells go there too, since the pool is closed below POOL_AT.
   ld(C,S,LAZY_NEXT)
   st(C,S,HEAP)
   ld(C,S,LAZY_END)
@@ -146,9 +134,6 @@ Lcompile_lazy_fail:
   system(js_vm_release)
 Lcompile_lazy_restore:
   // Names of a failed compilation can stay in use, so keep all that it wrote.
-  ld(F,SP,LAZY_RUN)
-  ld(G,SP,LAZY_RUN+8)
-  ld(T,SP,LAZY_TEXT)
   plus(SP,LAZY_SAVED)
   take(C,D)
   gen_unit_save C,B
@@ -158,9 +143,6 @@ Lcompile_lazy_restore:
   ld(A,S,HEAP_START)
   cmp E,A
   hs 1f
-  st(F,S,POOL_TOP)
-  st(G,S,POOL_END)
-  st(T,S,TEXT_END)
   ld(A,S,HEAP)
   st(A,S,LAZY_NEXT)
   st(B,S,HEAP)

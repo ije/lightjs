@@ -118,7 +118,7 @@ Ltemporal_settings:
   keep(A,B)
   keep(C,C)
   imm(B,SPAN_SIZE)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   st(R,C,TEMPORAL_OPT_DURATION)
   imm(D,0)
   st(D,C,TEMPORAL_OPT_RELATIVE)
@@ -685,7 +685,7 @@ Ltemporal_format_settings:
   entry
   keep(A,R)
   imm(B,80)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   take(A,B)
   mov R,C
   ld(B,B,8)

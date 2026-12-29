@@ -68,7 +68,7 @@ Lhost_timer:
   mov B,F
   shlq(B,3)
   plus(B,TIMER_ARGS)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   take(D,F)
   st(E,C,TIMER_REPEAT)
   ld(B,D,-16)
@@ -283,7 +283,7 @@ Ltimer_grow:
   plus(B,G)
   plus(B,16)
   keep(F,G)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   take(F,G)
   ld(D,S,REALM_ROOT)
   st(F,C,0)
@@ -384,7 +384,7 @@ Lasync_op:
   invoke(Lpromise_new)
   keep(A,A)
   imm(B,32)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   mov D,C
   take(A,E)
   take(B,C)

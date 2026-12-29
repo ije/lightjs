@@ -273,7 +273,7 @@ Lresource_method:
 
 // Each record stores next, method, receiver, optional argument, and mode.
 Lresource_add:
-  record_cell F,40
+  record_cell F,40,KIND_TABLE
   ld(G,C,DISPOSE_HEAD)
   st(G,F,0)
   st(A,F,8)
@@ -534,7 +534,7 @@ Ldispose_done:
 Lresource_open:
   entry
   imm(B,DISPOSE_SIZE)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   imm(A,DisposableCtor)
   st(A,C,8)
   imm(A,0)

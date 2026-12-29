@@ -151,6 +151,10 @@
 .macro imm32 reg,n
   mov \reg,\n
 .endm
+// As on ARM64, where adr has a short reach.
+.macro far_addr reg,label
+  lea \reg,[rip+\label]
+.endm
 // Add the word at BASE + OFFSET to REG.
 .macro plus_at reg,base,offset
   add \reg,[\base+\offset]

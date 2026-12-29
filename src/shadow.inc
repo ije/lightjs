@@ -118,7 +118,7 @@ Lshadow_move:
   ld(J,P,0)
   plus(J,16)
   mov C,J
-  invoke(Lvalue_cell)
+  allocate KIND_LEAF,Lvalue_cell
   mov K,C
   mov A,C
   mov B,P
@@ -236,7 +236,7 @@ Lshadow_method:
   invoke(Lpromise_new)
   keep(A,A)
   imm(B,48)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   mov D,A
   take(A,B)
   take(B,C)

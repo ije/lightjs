@@ -203,13 +203,13 @@ Lregexp_reuse_failed:
   add G,G,1
   mov B,32+160
   add B,B,G,lsl 3
-  reserve_cell 31f
+  reserve_cell 31f,KIND_OBJECT
 34:
   bl Lregexp_cached_array
   b Lregexp_done
 31:
   mov C,B
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   // A collection ends the row.
   ldr E,[H,16]
   ldr F,[S,REGEXP_EPOCH]

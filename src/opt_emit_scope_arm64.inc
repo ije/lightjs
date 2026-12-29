@@ -8,6 +8,7 @@ Lopt_emit_closure:
   mov x0,48
   csel x9,x9,x0,EQ
   opt_emit mov x12,x30
+  imm32 x17,KIND_CLOSURE
   bl Ljit_bump
   opt_emit mov x30,x12
   mov w1,12
@@ -58,6 +59,7 @@ Lopt_emit_array:
   add x9,x10,ARR_HEADER/8
   lsl x9,x9,3
   opt_emit mov x12,x30
+  imm32 x17,KIND_OBJECT
   bl Ljit_bump
   opt_emit mov x30,x12
   mov w1,12
@@ -101,6 +103,7 @@ Lopt_emit_scope:
   cmp x9,x0
   csel x9,x9,x0,HS
   opt_emit mov x12,x30
+  imm32 x17,KIND_CONTEXT
   bl Ljit_bump
   opt_emit mov x30,x12
   opt_emit ldr x17,[x20,FRAME_CONTEXT]
@@ -166,6 +169,7 @@ Lopt_emit_new_context:
   cmp x9,x0
   csel x9,x9,x0,HS
   opt_emit mov x12,x30
+  imm32 x17,KIND_CONTEXT
   bl Ljit_bump
   opt_emit mov x30,x12
   ldr w0,[STA,NODE_A]

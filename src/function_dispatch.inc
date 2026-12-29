@@ -230,7 +230,7 @@ Ldispatch_wasm:
   plus(B,F)
   plus(B,ARG_VALUES)
 8:
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   mov K,C
   take(D,F)
   take(B,C)
@@ -486,7 +486,7 @@ Larguments_expand:
   plus(B,A)
   shlq(B,3)
   plus(B,3*PROP_SIZE)
-  invoke(Lreserve)
+  reserve KIND_OBJECT
   mov D,C
   mov C,R
   st(D,C,ARG_COUNT)

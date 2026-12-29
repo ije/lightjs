@@ -173,7 +173,7 @@ wasm_entry js_op_alloc
   plus(C,7)
   mask(C,-8)
   st(C,S,HEAP)
-  invoke(Lreserve)
+  reserve KIND_UNKNOWN
   mov A,C
   leave
 

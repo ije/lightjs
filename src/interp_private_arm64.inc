@@ -102,7 +102,7 @@ Linterp_define_private:
   stp x10,x11,[sp,-32]!
   str x30,[sp,16]
   mov x2,x11
-  bl Lallocate_cell
+  allocate KIND_TABLE
   ldr x30,[sp,16]
   ldp x10,x11,[sp],32
   str x11,[x2,PRIVATE_SIZE]

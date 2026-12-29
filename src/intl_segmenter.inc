@@ -154,7 +154,7 @@ Lsegmenter_find:
   plus(C,255)
   shrq(C,8)
   shlq(C,3)
-  invoke(Lallocate_cell)
+  allocate KIND_LEAF
   st(C,R,88)
 1:
   ld(A,R,72)

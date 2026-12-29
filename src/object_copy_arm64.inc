@@ -29,7 +29,7 @@ Lcopy_fields:
 Lcopy_known:
   ldp F,H,[B,COPY_MASK]
   ldr wb,[B,COPY_SIZE]
-  reserve_cell 7f
+  reserve_cell 7f,KIND_OBJECT
 1:
   stp xzr,H,[C]
   root_proto D,E
@@ -71,7 +71,7 @@ Lcopy_known:
 7:
   keep(F,H)
   keep(G,G)
-  bl Lreserve
+  reserve KIND_OBJECT
   take(G,D)
   take(F,H)
   jump 1b

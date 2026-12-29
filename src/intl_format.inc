@@ -344,7 +344,7 @@ Lintl_bound:
   cmp A,0
   ne 2f
   imm(B,88)
-  invoke(Lallocate_object)
+  allocate_object KIND_CODE
   imm(B,0)
   st(B,C,FRAME_SIZE)
   st(B,C,FN_START)

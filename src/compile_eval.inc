@@ -56,8 +56,7 @@ Lcompile_eval:
 11:
   // A global source record holds its mode, parameter boundary and text.
   // Indirect eval (-1) seals its input, and a host script (-3) is a new
-  // string. Keep a large pooled string only at the start of its allocation
-  // so a suffix won't pin a large parent.
+  // string. Copy other texts, so that a suffix won't pin a large parent.
   bits(B,2)
   cmp B,-1
   ne 111f
@@ -71,20 +70,26 @@ Lcompile_eval:
   imm(A,0)
   jump 111f
 110:
+  // A text with pages of its own has no parent.
   ld(C,S,SOURCE)
   ld(D,S,POOL_START)
   minus(C,D)
   imm(D,POOL_BYTES)
   cmp C,D
   hs 111f
-  shrq(C,3)
-  jz(C,111f)
+  mov D,C
+  mask(D,PAGE_BYTES-1)
+  jnz(D,111f)
+  shrq(C,PAGE_BITS)
+  shlq(C,4)
   ld(D,S,POOL_MARK)
-  plus(C,D)
-  byte(d,C,-1)
-  mask(D,127)
-  cmp D,127
-  ne 111f
+  minus(D,C)
+  imm(C,POOL_ROWS)
+  plus(D,C)
+  ld32(d,D,-16+PAGE_CELL_WORDS/8)
+  shrq(D,PAGE_STATE-PAGE_CELL_WORDS)
+  mask(D,STATE_LARGE)
+  jz(D,111f)
   imm(A,0)
 111:
   keep(A,A)

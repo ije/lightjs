@@ -403,7 +403,7 @@ static double idle_time(ljs_script *s, double now) {
   size_t used = 0, least = GC_RECLAIM, *seen = &FIELD(s, IDLE_USED);
   double *since = (void *)((char *)s + IDLE_SINCE);
   for (ljs_script *r = (void *)FIELD(s, REALM_ROOT); r; r = (void *)FIELD(r, REALM_NEXT)) {
-    if (!FIELD(r, POOL_START) || FIELD(r, POOL_FREE) == SIZE_MAX) continue;
+    if (!FIELD(r, POOL_START)) continue;
     used += FIELD(r, POOL_USED);
     if (FIELD(r, HEAP_COPY)) used += FIELD(r, GC_OPENED);
     // The start leaves a lot of garbage.

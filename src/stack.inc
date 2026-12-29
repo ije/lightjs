@@ -80,7 +80,7 @@ Lstack_capture:
   mov A,S
   system(js_stack_capture)
   mov C,A
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   mov R,C
   mov A,C
   system(js_stack_copy)
@@ -497,7 +497,7 @@ Lstack_array:
   mov C,B
   shlq(C,3)
   plus(C,ARR_HEADER+8)
-  invoke(Lallocate_cell)
+  allocate KIND_OBJECT
   mov D,C
   plus(D,ARR_HEADER)
   st(D,C,ARR_ELEMENTS)
@@ -550,7 +550,7 @@ Lstack_syntax:
   ld(C,R,0)
   shlq(C,4)
   plus(C,STACK_PAIRS+32)
-  invoke(Lallocate_cell)
+  allocate KIND_TABLE
   ld(A,SP,8)
   plus(A,1)
   st(A,C,STACK_PAIRS)

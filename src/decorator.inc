@@ -45,7 +45,7 @@ Ldecorate:
   mov B,R
   plus(B,32)
   plus(D,B)
-  record_cell C,DECORATED_SIZE
+  record_cell C,DECORATED_SIZE,KIND_TABLE
   st(A,C,DECORATED_GET)
   st(A,C,DECORATED_SET)
   st(A,C,DECORATED_BACKING)
@@ -103,7 +103,7 @@ Ldecorate_next:
   cmp A,0
   ne 1f
   imm(B,16)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   st(A,SP,16)
 1:
   invoke(Lnew_object)
@@ -282,7 +282,7 @@ Ldecorator_threw:
 1:
   keep(A,R)
   imm(B,16)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   take(B,R)
   ld(C,R,8)
   st(C,A,0)
@@ -424,7 +424,7 @@ Lclass_native:
   keep(B,B)
   keep(D,E)
   imm(B,64)
-  invoke(Lzero_cell)
+  allocate KIND_CODE,Lzero_cell
   take(D,E)
   st(D,A,ENTRY_PC)
   st(E,A,ARITY)
@@ -476,7 +476,7 @@ Ldecorator_add:
   invoke(Lcallable)
   ne Lthrow_value_callback
   imm(B,16)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   ld(B,K,FIRST_SLOT)
   st(B,A,8)
   ld(B,R,8)

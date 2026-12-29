@@ -104,7 +104,7 @@ Lwasm_global_new:
   eq Lthrow_limit
   jump 2f
 1:
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
 2:
   take(B,C)
   st(B,A,8)
@@ -149,7 +149,7 @@ Lwasm_global_object:
   ne Lreturn_value
   keep(E,F)
   imm(B,GLOBAL_BYTES)
-  invoke(Lzero_cell)
+  allocate KIND_UNKNOWN,Lzero_cell
   ld(F,SP,8)
   ld(B,R,Module)
   ld(B,B,AtGlobalTypes)

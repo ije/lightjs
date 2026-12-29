@@ -453,7 +453,7 @@ Lbig_value:
   entry
   mov C,F
   plus(C,16)
-  invoke(Lvalue_cell)
+  allocate KIND_LEAF,Lvalue_cell
   mov T,C
   st(F,T,0)
   st(G,T,8)

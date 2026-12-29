@@ -6,6 +6,12 @@ Lnew_object:
 Lnew_plain:
   imm(B,OBJ_HEADER)
 Lallocate_object:
+#ifdef __aarch64__
+  imm32 D,KIND_OBJECT
+#else
+  mov ecx,KIND_OBJECT
+#endif
+Lallocate_as:
   entry
   invoke(Lreserve)
   invoke(Linit_object)
@@ -432,7 +438,7 @@ Lnew_shape:
   ldr B,[C,-16]
   add B,B,32
 1:
-  reserve_cell 3f
+  reserve_cell 3f,KIND_OBJECT
 2:
   stp xzr,E,[C]
   add D,S,OBJECT_PROTO
@@ -442,7 +448,7 @@ Lnew_shape:
   ret
 3:
   keep(E,x30)
-  bl Lreserve
+  reserve KIND_OBJECT
   take(E,x30)
   b 2b
 #else
@@ -452,7 +458,7 @@ Lnew_shape:
   plus(B,32)
   cmp B,1008
   ja 3f
-  reserve_cell 3f
+  reserve_cell 3f,KIND_OBJECT
 2:
   xor eax,eax
   mov [C],A
@@ -464,7 +470,7 @@ Lnew_shape:
   ret
 3:
   push E
-  call Lreserve
+  reserve KIND_OBJECT
   pop E
   jmp 2b
 #endif

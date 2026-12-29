@@ -35,7 +35,7 @@ Larray_keys:
 6:
   plus(E,1)
   shlq(E,3)
-  record_cell D,E
+  record_cell D,E,KIND_STORAGE
   st(D,A,ARR_ELEMENTS)
   imm(R,0)
 1:
@@ -213,7 +213,7 @@ Lobject_keys:
   plus(F,8)
   jump 1b
 2:
-  record_cell E,F
+  record_cell E,F,KIND_STORAGE
   // Keep the cell alive while the index strings are created.
   st(E,B,ARR_ELEMENTS)
   plus(F,E)
@@ -343,7 +343,7 @@ Lsort_keys:
   // Merge pairs of rank and key between two halves of one buffer.
   mov T,H
   shlq(T,5)
-  record_cell T,T
+  record_cell T,T,KIND_STORAGE
   keep(R,F)
   mov G,T
 3:
@@ -487,7 +487,7 @@ Ldefine_many:
   // Read every descriptor into a record before the first definition.
   imm(E,DESC_SIZE+8)
   product E,D
-  record_cell E,E
+  record_cell E,E,KIND_UNKNOWN
   shlq(D,3)
   plus(D,B)
   // [SP] is the start of the record, [SP+8] its end and [SP+16] the source.

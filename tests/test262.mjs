@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 
 const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
 const intl = !process.env.NO_INTL
-const engine = join(import.meta.dirname, '..', 'build', cpu + (intl ? '' : '-no-intl'), 'test262')
+const engine = join(import.meta.dirname, '..', 'build', cpu + (intl ? '' : '-no-intl') + (process.env.CHECK ? '-check' : ''), 'test262')
 const checkout = join(import.meta.dirname, 'TEST262')
 const root = join(checkout, 'test')
 const groups = process.argv.slice(2)

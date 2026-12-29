@@ -139,7 +139,7 @@ Ljit_super:
   keep(B,C)
   fresh_layout H
   mov F,D
-  reserve_cell 6f
+  reserve_cell 6f,KIND_OBJECT
   mov qword ptr [C],0
   mov [C+OBJ_KIND],F
   mov [C+PROTO],H

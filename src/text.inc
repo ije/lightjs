@@ -1615,7 +1615,7 @@ Ltext_sliced:
   lo 1b
 4:
   imm(C,STR_NODE)
-  invoke(Lallocate_cell)
+  allocate KIND_NODE
   plus(C,STR_HEAD)
   imm(D,STR_SPAN)
   bits(B,D)

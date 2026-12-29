@@ -214,7 +214,7 @@ Lzip_add:
   entry
   invoke(Lis_object)
   lo Lthrow_not_object
-  record_cell C,64
+  record_cell C,64,KIND_UNKNOWN
   st(B,C,32)
   imm(D,Tag)
   st(D,C,40)

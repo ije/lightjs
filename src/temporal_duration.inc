@@ -207,7 +207,7 @@ Lduration_measure:
   entry
   keep(A,R)
   imm(B,DURATION_BYTES)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   mov H,C
   // Take the time units first.
   imm(E,32)
@@ -407,7 +407,7 @@ Lduration_calendar_total:
   mov R,D
   keep(E,B)
   imm(B,SPAN_SIZE)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   mov H,C
   take(A,B)
   st(B,H,TEMPORAL_OPT_SMALL)

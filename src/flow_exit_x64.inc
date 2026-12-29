@@ -298,7 +298,7 @@ Lflow_feedback:
   cmp A,SCRIPT_SIZE
   ja 2f
   mov B,D
-  jmp Lzero_cell
+  allocate KIND_CODE,Lzero_cell,jmp
 1:
   mov T,[S+SHAPE_NEXT]
   lea B,[T+D]
@@ -491,7 +491,7 @@ Lflow_empty:
   push B
   fresh_layout A
   push D
-  reserve_cell 3f
+  reserve_cell 3f,KIND_OBJECT
 2:
   pop qword ptr [C+OBJ_KIND]
   pop B
@@ -504,7 +504,7 @@ Lflow_empty:
   flow_save
   push A
   push A
-  call Lreserve
+  reserve KIND_OBJECT
   pop A
   pop A
   flow_restore
@@ -845,7 +845,7 @@ Lflow_literal:
   add B,OBJ_HEADER
   cmp B,1008
   ja 2f
-  reserve_cell 2f
+  reserve_cell 2f,KIND_OBJECT
   pop B
   mov [C+OBJ_KIND],A
   root_proto D,T

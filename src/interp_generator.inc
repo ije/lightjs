@@ -103,7 +103,7 @@ Linterp_gen_cell:
   ld(D,K,FRAME_SP)
   minus(E,D)
   st(E,B,GENERATOR_SIZE)
-  record_cell F,E
+  record_cell F,E,KIND_UNKNOWN
   st(F,B,GENERATOR_STACK)
   imm(D,0)
   st(D,B,GENERATOR_DELEGATED)

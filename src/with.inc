@@ -196,7 +196,7 @@ Lwith_capture:
   ne 1f
   mov D,S
 1:
-  record_cell E,32
+  record_cell E,32,KIND_TABLE
   ld(F,S,WITH_CLOSURES)
   st(F,E,0)
   st(B,E,8)

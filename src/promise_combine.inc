@@ -13,7 +13,7 @@ Lpromise_combine:
   invoke(Lpromise_capability)
   keep(D,R)
   imm(B,56)
-  invoke(Lallocate_object)
+  allocate_object KIND_UNKNOWN
   mov R,C
   take(D,B)
   st(D,R,GROUP_CAP)

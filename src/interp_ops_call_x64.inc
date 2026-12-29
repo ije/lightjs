@@ -285,7 +285,7 @@ Linterp_op_ArgAt:
   // The environment can be on the stack. Do not refer to it later.
   keep(D,E)
   lea B,[A*8+ARG_VALUES]
-  call Lreserve
+  reserve KIND_OBJECT
   take(D,E)
   call Larguments_init
   call Larguments_expand
