@@ -1315,6 +1315,12 @@ ENGINE_ABI void js_wasm_release(struct wasm_state *w) {
   w->budget = charge < WASM_BUDGET ? WASM_BUDGET : charge > WASM_BUDGET * 64 ? WASM_BUDGET * 64 : charge;
 }
 
+// The bytes that S opened since its last mark, in cells and in mappings.
+size_t js_opened(ljs_script *s) {
+  struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
+  return REALM_WORD(s, POOL_USED) + (w ? w->charge : 0);
+}
+
 size_t js_wasm_bytes(ljs_script *s) {
   struct wasm_state *w = *(struct wasm_state **)((char *)s + WASM_STATE);
   size_t bytes = 0;

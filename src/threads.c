@@ -403,7 +403,7 @@ int ljs_reject(ljs_script *s, uint64_t id, const char *error) {
 // Whether the idle collection has to mark R. A realm that opened little since its last mark
 // only gives its free pages back.
 ENGINE_ABI int js_idle_marks(ljs_script *r) {
-  if (FIELD(r, POOL_USED) >= GC_IDLE_BYTES || FIELD(r, HEAP_COPY)) return 1;
+  if (js_opened(r) >= GC_IDLE_BYTES || FIELD(r, HEAP_COPY)) return 1;
   js_page_trim(r, 0);
   return 0;
 }
@@ -414,7 +414,7 @@ static double idle_time(ljs_script *s, double now) {
   double *since = (void *)((char *)s + IDLE_SINCE);
   for (ljs_script *r = (void *)FIELD(s, REALM_ROOT); r; r = (void *)FIELD(r, REALM_NEXT)) {
     if (!FIELD(r, POOL_START)) continue;
-    size_t opened = FIELD(r, POOL_USED) + (FIELD(r, HEAP_COPY) ? FIELD(r, GC_OPENED) : 0);
+    size_t opened = js_opened(r) + (FIELD(r, HEAP_COPY) ? FIELD(r, GC_OPENED) : 0);
     used += opened;
     // What js_idle_marks leaves is no reason to come again.
     gain += FIELD(r, POOL_EMPTY) + (opened >= GC_IDLE_BYTES ? opened : 0);

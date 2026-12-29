@@ -1169,7 +1169,7 @@ int ljs_slack(ljs_script *s) {
   if (!ready(s)) return 0;
   int marked = 0;
   for (ljs_script *r = ROOT(s); r; r = (void *)WORD(r, REALM_NEXT)) {
-    size_t used = WORD(r, POOL_USED);
+    size_t used = js_opened(r);
     // Threads that mark a copy need no stop until they are done.
     if (WORD(r, HEAP_COPY) ? __atomic_load_n(&WORD(r, GC_COPY_AT), __ATOMIC_RELAXED) != 1
                            : used < GC_SLACK_LEAST || used < (WORD(r, POOL_LIVE) + WORD(r, POOL_CHARGED)) / 2) continue;
