@@ -46,6 +46,16 @@ export default function (r) {
     const text = `${kind === 'async' ? 'async ' : ''}function${star} ${name}(n, x = 3, y) {\nif (count++ > 5000) return;\n${r.times(3 + r.int(4), () => statement(3)).join('\n')}\nreturn [n, x, y];\n}`
     return { name, text }
   }
+  // A hot loop whose arms meet, also in a handler
+  const hot = () => {
+    const value = () => r.pick(['1', 'i', 's + 1', 'typeof s', 'n', '() => i'])
+    const arms = () => r.any(
+      () => `switch (${r.pick(['0', 'i & 1', 'i % 3'])}) { case 0: ${r.pick(['let b = ' + value(), 'const b = ' + value(), 'let b', 'class b {}'])}; ${r.pick(['', 'break; '])}case 1: ${r.pick([`b = ${value()}`, 's += typeof b', 'k.push(() => b)'])}; default: s += typeof b }`,
+      () => `{ let v; if (${r.pick(['i & 1', 'i === 1', 'n > i'])}) v = ${value()}; else v = ${value()}; s += typeof v === 'function' ? v() : v }`,
+      () => `{ const v = i & 1 ? ${value()} : ${value()}; k.push(() => v); s += typeof v }`)
+    const loop = `${r.pick(['for (const i of [0, 1, 2, 3])', 'for (let i = 0; i < 4; i++)'])} { ${r.times(1 + r.int(2), arms).join(' ')} }`
+    return r.pick([`try { throw n } catch ${r.pick(['', '(e) '])}{ ${loop} }`, `try { s = 1 } finally { ${loop} }`, loop])
+  }
   const f = define('function'), g = define('generator'), a = define('async'), b = define('async')
   return `let log = [], calls = [], count = 0;
 function* items(k) { try { for (let i = 0; i < k; i++) yield i } finally { log.push('end') } }
@@ -54,6 +64,8 @@ ${f.text}
 ${g.text}
 ${a.text}
 ${b.text}
+function hot(n, k = []) { let s = 0; ${hot()} return s + '|' + k.map(f => typeof f()) }
+for (let i = 0; i < 600; i++) { let v; try { v = hot(i & 1) } catch (e) { v = e.name } if (i > 1 && i < 598) continue; show(v) }
 for (let i = 0; i < 60; i++) {
 let v;
 try { v = ${f.name}(i, i & 7, i & 1 ? undefined : i) } catch (e) { v = 'thrown ' + (e?.name ?? e) }

@@ -591,6 +591,21 @@ static void arm_exits(void) {
   ljs_free(s);
 }
 
+// Arms that meet in a loop of a handler write their values before the join.
+static void handler_loops(void) {
+  static char text[256];
+  ljs_script *s;
+  text[0] = 0;
+  CHECK(!ljs_compile(&s, "let list = [1, 2, 1];"
+    "function lexical() { let sum = 0; try { throw 1 } catch { for (const x of list) switch (0) { case 0: let b = x; case 1: b = b + 1; sum += b } } return sum }"
+    "function arms() { let sum = 0; try { throw 1 } catch { for (const x of list) { let v; if (x === 1) v = 20; else v = 10; sum += v } } return sum }"
+    "for (let f of [lexical, arms]) { let sum = 0; for (let i = 0; i < 5000; i++) sum += f(); print(sum) }", NULL));
+  ljs_set_print(s, collect, text);
+  CHECK(!ljs_run(s, NULL));
+  CHECK(!strcmp(text, "35000\n250000\n"));
+  ljs_free(s);
+}
+
 // Searches in text with some characters of several bytes give UTF-16 positions.
 static void text_positions(void) {
   ljs_value out;
@@ -2331,7 +2346,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"garbage", garbage}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
