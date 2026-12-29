@@ -1,5 +1,5 @@
-// Collect all realms while nothing else is running and release all free pages. Above
-// HEAP there is only scratch space of finished operations.
+// Collect the realms that opened memory since their last mark while nothing else is running, and
+// release all free pages. Above HEAP there is only scratch space of finished operations.
 // Clobbers: A, B, C, D, E, F, G, H, T
 Lcollect_idle:
   entry
@@ -8,6 +8,9 @@ Lcollect_idle:
 1:
   // A realm that was stopped before its first script ran has no pool.
   ld(A,S,POOL_START)
+  jz(A,2f)
+  mov A,S
+  system(js_idle_marks)
   jz(A,2f)
   imm(A,POOL_IDLE)
   st(A,S,POOL_KEEP)

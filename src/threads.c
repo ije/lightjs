@@ -1,5 +1,6 @@
 #include "threads.h"
 #include "engine.h"
+#include "pages.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -397,23 +398,33 @@ int ljs_reject(ljs_script *s, uint64_t id, const char *error) {
   return error ? complete(s, id, error, strlen(error), EVENT_REJECT) : LJS_INVALID;
 }
 
+#define FIELD(r, field) *(size_t *)((char *)(r) + (field))
+
+// Whether the idle collection has to mark R. A realm that opened little since its last mark
+// only gives its free pages back.
+ENGINE_ABI int js_idle_marks(ljs_script *r) {
+  if (FIELD(r, POOL_USED) >= GC_IDLE_BYTES || FIELD(r, HEAP_COPY)) return 1;
+  js_page_trim(r, 0);
+  return 0;
+}
+
 // Return when to collect if the script stays this quiet, or INFINITY.
 static double idle_time(ljs_script *s, double now) {
-#define FIELD(r, field) *(size_t *)((char *)(r) + (field))
-  size_t used = 0, empty = 0, live = 0, *seen = &FIELD(s, IDLE_USED);
+  size_t used = 0, gain = 0, live = 0, *seen = &FIELD(s, IDLE_USED);
   double *since = (void *)((char *)s + IDLE_SINCE);
   for (ljs_script *r = (void *)FIELD(s, REALM_ROOT); r; r = (void *)FIELD(r, REALM_NEXT)) {
     if (!FIELD(r, POOL_START)) continue;
-    used += FIELD(r, POOL_USED);
-    if (FIELD(r, HEAP_COPY)) used += FIELD(r, GC_OPENED);
-    empty += FIELD(r, POOL_EMPTY);
+    size_t opened = FIELD(r, POOL_USED) + (FIELD(r, HEAP_COPY) ? FIELD(r, GC_OPENED) : 0);
+    used += opened;
+    // What js_idle_marks leaves is no reason to come again.
+    gain += FIELD(r, POOL_EMPTY) + (opened >= GC_IDLE_BYTES ? opened : 0);
     live += FIELD(r, POOL_LIVE);
   }
   if (used < *seen || used - *seen > GC_IDLE_BYTES || !*since) {
     *seen = used;
     *since = now;
   }
-  return used + empty < GC_IDLE_LEAST || used + empty < live / 8 ? INFINITY : *since + GC_IDLE_MS;
+  return gain < GC_IDLE_LEAST || gain < live / 8 ? INFINITY : *since + GC_IDLE_MS;
 }
 
 // When the loop of a host has to call ljs_poll for that collection, or INFINITY.
