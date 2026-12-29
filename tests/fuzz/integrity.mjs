@@ -46,7 +46,7 @@ class Fixed extends Point { constructor(i) { super(i); ${level()}(this); ${r.cha
 class Late extends Fixed { ${r.chance(0.4) ? `${name()} = 5;` : ''} get() { return 7 } }
 ${functions.join('\n')}
 // V8 calls an array without elements frozen when its length is writable, and freeze then keeps it so.
-const state = o => Array.isArray(o) && !Object.isExtensible(o) && !o.length ? show(o, Object.isSealed(o)) :
+const state = o => Array.isArray(o) && !Object.isExtensible(o) && !Object.getOwnPropertyNames(o).some(k => k >= 0) ? show(o, Object.isSealed(o)) :
   show(o, Object.isFrozen(o), Object.isSealed(o), Object.isExtensible(o), Object.getOwnPropertyDescriptors(o))
 const steps = [step0, step1, step2], keys = ['a', 'b', 'c', 'd', 'n' + count, '0']
 const makers = [${r.times(4, () => `i => (${make()})`).join(', ')}]
