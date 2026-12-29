@@ -291,36 +291,44 @@ Lmodule_rejected:
   invoke(Lmodule_reject)
   leave
 
-// A = error, R = module. Its importers fail with the same error.
+// A = error, R = module. Its importers fail with the same error, each one
+// before the next importer of the same module.
 Lmodule_reject:
-  ld(B,R,MODREC_SEEN)
-  cmp B,MODREC_FAILED
-  eq 1f
   entry
-  keep(A,A)
+  imm(B,0)
+  keep(B,A)
+1:
+  ld(A,R,MODREC_SEEN)
+  cmp A,MODREC_FAILED
+  eq 3f
+  ld(A,SP,8)
   st(A,R,MODREC_ERROR)
   imm(B,MODREC_FAILED)
   st(B,R,MODREC_SEEN)
+  // Put its importers in front of those that still wait.
+  ld(B,R,MODREC_WAITERS)
+  jz(B,2f)
+  ld(C,R,MODREC_WAITERS_LAST)
+  ld(D,SP,0)
+  st(D,C,0)
+  st(B,SP,0)
+  imm(C,0)
+  st(C,R,MODREC_WAITERS)
+2:
   imm(B,2)
   ld(C,R,MODREC_WAIT)
-  jz(C,2f)
+  jz(C,3f)
   invoke(Lpromise_settle)
-2:
-  ld(B,R,MODREC_WAITERS)
 3:
+  ld(B,SP,0)
   jz(B,4f)
   ld(R,B,8)
   ld(B,B,0)
-  ld(A,SP,0)
-  keep(B,B)
-  invoke(Lmodule_reject)
-  take(B,C)
-  jump 3b
+  st(B,SP,0)
+  jump 1b
 4:
-  take(A,B)
+  take(B,A)
   leave
-1:
-  ret
 
 // Import coercion is synchronous. Loading, linking and evaluation run as
 // a queued job, with all errors delivered to the returned promise.

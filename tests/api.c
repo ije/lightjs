@@ -1084,6 +1084,20 @@ static const ljs_module *load(const char *from, const char *name, void *context)
   return NULL;
 }
 
+// Module N imports module N + 1, and the last one fails later.
+#define CHAIN 200000
+static const ljs_module *chain(const char *from, const char *name, void *context) {
+  static ljs_module module;
+  static char texts[CHAIN + 1][32];
+  int i = atoi(name);
+  snprintf(texts[i], 8, "%d", i);
+  snprintf(texts[i] + 8, 24, i < CHAIN ? "import '%d'" : "await 0; throw 'end'", i + 1);
+  module = (ljs_module){texts[i], texts[i] + 8, 0};
+  (void)from;
+  (void)context;
+  return &module;
+}
+
 static void modules(void) {
   ljs_script *s;
   ljs_value out;
@@ -1114,6 +1128,11 @@ static void modules(void) {
   CHECK(!ljs_compile_module(&s, &main, NULL, load, load, NULL));
   CHECK(ljs_start(s, &out) == LJS_THROWN && !strncmp(out.data, "Error: top", 10));
   CHECK(!eval(s, "1", &out) && ljs_poll(s, NULL) == LJS_OK);
+  ljs_free(s);
+
+  main.source = "globalThis.ends = 0; for (let i = 200000; i; i--) import(String(i)).catch(e => { if (e === 'end') ends++ })";
+  CHECK(!ljs_compile_module(&s, &main, NULL, chain, NULL, NULL));
+  CHECK(!ljs_start(s, &out) && !ljs_poll(s, NULL) && !eval(s, "ends", &out) && is_number(out, 200000));
   ljs_free(s);
 }
 
