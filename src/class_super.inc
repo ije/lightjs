@@ -51,15 +51,13 @@ Lsuper_read:
   imm(B,2)
   invoke(Lto_primitive)
   st(A,R,0)
-#ifdef __aarch64__
   // Plain data on the home object's prototype chain is cached like a
   // read that starts there.
-  ldr B,[R,16]
-  bl Lplace_load
+  ld(B,R,16)
+  invoke(Lplace_load)
   ne 1f
   leave
 1:
-#endif
   mov B,A
   ld(C,R,16)
   ld(A,R,24)

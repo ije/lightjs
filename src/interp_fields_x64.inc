@@ -675,12 +675,18 @@ Linterp_learn_nonobject:
   movzx eax,word ptr [J+2]
   mov B,[K+FRAME_CONSTS]
   mov B,[B+A*8]
-  cmp B,[S+READ_KEY]
+  untag_key B
+  lea C,[S+ARRAY_PROTO]
+  mov D,ObjTag
+  or D,C
+  call Lchain_place
   jne 4f
-  mov D,ArrTag
-  cmp D,[S+READ_OWNER]
-  jne 4f
-  mov D,[S+READ_SLOT]
+  test cl,PLACE_PROPERTY
+  jz 4f
+  test cl,PLACE_ACCESSOR
+  jnz 4f
+  and D,-8
+  sub D,PROP_VALUE
   mov dword ptr [J+4],IC_ARRAY_SLOT
 3:
   mov qword ptr [J+8],-1
@@ -1269,6 +1275,28 @@ Linterp_add_field:
   mov [J-IC_SET+IC_ADD_ROOT],A
   mov A,[S+MEMBER_EPOCH]
   mov [J-IC_SET+IC_ADD_EPOCH],eax
+  // Let other sites use it too, see Ladd_other.
+  cmp qword ptr [S+MEMBER_TABLE],0
+  je Linterp_dispatch
+  mov G,F
+  movzx eax,word ptr [J-IC_SET+2]
+  mov F,[K+FRAME_CONSTS]
+  mov F,[F+A*8]
+  untag F
+  cmp F,[S+HEAP_START]
+  jae Linterp_dispatch
+  mov B,[C+PROTO]
+  add_row E,G,B
+  mov A,[E+ADD_KEY]
+  test A,A
+  jz 1f
+  cache_replace A,D
+1:
+  mov [E+ADD_KEY],F
+  mov [E+ADD_FROM],G
+  mov [E+ADD_PROTO],B
+  mov A,[J-IC_SET+IC_ADD_TO]
+  mov [E+ADD_TO],A
   jmp Linterp_dispatch
 
 Linterp_set_named:

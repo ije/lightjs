@@ -223,7 +223,9 @@ Lchain_place:
 4:
   ldr x10,[x9,PLACE_START]
 3:
-  place_key x1,x11,x12,Lplace_unknown
+  mov x17,T
+  place_key x1,x11,x12,5f
+  mov T,x17
   place_save
   mov D,x10
   mov T,x9
@@ -231,6 +233,8 @@ Lchain_place:
   mov x16,D
   place_restore
   b 2b
+5:
+  mov T,x17
 Lplace_unknown:
   cmp sp,0
   ret
@@ -254,7 +258,9 @@ Lplace_load:
   b 2f
 1:
   mov x9,A
+  mov x11,T
   cell_test x9,x10,SymbolCell
+  mov T,x11
   b.NE 3f
 2:
   mov A,B

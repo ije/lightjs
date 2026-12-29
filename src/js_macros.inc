@@ -705,6 +705,9 @@
   st(\tmp,\script,CACHE_MASK)
   imm(\tmp,REGEXP_ROWS-1)
   st(\tmp,\script,REGEXP_MASK)
+  ld(\tmp,\script,PROPERTY_EPOCH)
+  plus(\tmp,1)
+  st(\tmp,\script,PROPERTY_EPOCH)
 .endm
 
 // The code of any realm can edit an object of another one, and each realm caches

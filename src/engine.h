@@ -94,11 +94,8 @@
 #define INDEX_HEAD (INDEX_OWNER + 8)
 #define INDEX_BASE (INDEX_HEAD + 8)
 #define INDEX_COUNT (INDEX_BASE + 8)
-#define READ_OWNER (INDEX_COUNT + 8)
-#define READ_KEY (READ_OWNER + 8)
-#define READ_SLOT (READ_KEY + 8)
-#define INITIAL_PROTO_HEAD (READ_SLOT + 8)
-#define READ_PROTO (INITIAL_PROTO_HEAD + 8)
+#define SHARED_READS (INDEX_COUNT + 8) // x64: counts the reads of share_step
+#define INITIAL_PROTO_HEAD (INDEX_COUNT + 32)
 #define WASM_STATE 0x1428
 #define WASM_FOUND (WASM_STATE + 8)  // JS cells with guest pointers that the current mark found
 #define REALM_TRACE (WASM_FOUND + 8)  // struct realm_trace while a mark looks for dead shadow realms

@@ -9,6 +9,8 @@
 #include "object_place.inc"
 #ifdef __aarch64__
 #include "object_place_arm64.inc"
+#else
+#include "object_place_x64.inc"
 #endif
 #include "object_lookup.inc"
 #include "object_store.inc"

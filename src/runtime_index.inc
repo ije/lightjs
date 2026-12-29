@@ -189,6 +189,31 @@ Lget_keyed:
 72:
   mov A,C
 7:
+#else
+  mov D,A
+  shr D,48
+  cmp D,(StrTag>>48)&65535
+  jne 7f
+  mov D,A
+  untag D
+  cmp D,[S+HEAP_START]
+  jae 7f
+  mov R,A
+  mov C,B
+  mov B,D
+  call Lproperty_place
+  mov B,C
+  mov A,R
+  jne 7f
+  test cl,PLACE_ACCESSOR
+  jnz 7f
+  mov A,Tag
+  test D,D
+  jz Lreturn_value
+  and D,-8
+  mov A,[D]
+  jmp Lreturn_value
+7:
 #endif
   rope_test A,C
   ne Lindex_flat

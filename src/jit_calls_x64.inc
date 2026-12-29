@@ -411,12 +411,12 @@ Ljit_resolve:
   mov T,[SP]
   keep(F,G)
   mov F,T
+  mov D,ObjTag
+  or C,D
   call Lfield_other
   take(F,G)
   jne 6b
-  mov D,ObjTag
-  or C,D
-  interp_field 6b,1,6b
+  mov R,A
   jmp 4b
 
 // An ordinary local callee needs no separate dispatch environment.

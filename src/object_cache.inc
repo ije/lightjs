@@ -211,4 +211,35 @@ Llayout_none: .asciz "\377"  // no key has this text
   movabs D,EMPTY_KIND
 982:
 .endm
+
+// Let a site that shares lookups learn again from time to time.
+#define SHARE_COUNT 64
+.macro share_step miss
+  inc dword ptr [S+SHARED_READS]
+  test byte ptr [S+SHARED_READS],SHARE_COUNT-1
+  jz \miss
+.endm
+
+// Set DST to the row of an added property. Rows hold the raw key, the layout,
+// the prototype and the next layout, which never changes.
+// In: F = raw key. Clobbers: T
+#define ADD_KEY   0
+#define ADD_FROM  8
+#define ADD_PROTO 16
+#define ADD_TO    24
+.macro add_row dst,kind,proto
+  mov \dst,\kind
+  shr \dst,3
+  xor \dst,F
+  mov T,\proto
+  shr T,1
+  xor \dst,T
+  mov T,\dst
+  shr T,12
+  xor \dst,T
+  and \dst,[S+CACHE_MASK]
+  shl \dst,6
+  add \dst,[S+MEMBER_TABLE]
+  sub \dst,ADD_CACHE_OFFSET
+.endm
 #endif
