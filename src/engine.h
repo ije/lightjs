@@ -13,14 +13,16 @@
 #define POOL_PAGES (POOL_BYTES >> PAGE_BITS)
 // Larger allocations stay in the linear heap until the run ends.
 #define POOL_LIMIT 0x20000000
-// Mark again after the script opened cells of GC_GROWTH bytes and of a part of the live ones:
-// 1/2^GC_LIVE_SHIFT. This is at most four times the live size, but at least GC_MIN_BUDGET.
+// Mark again after the script opened cells of half the live size, plus what it opens in GC_SHARE
+// times the time of a mark. That part is from GC_LEAST_GROWTH to GC_GROWTH bytes. All of it is at
+// most four times the live size, but at least GC_MIN_BUDGET. Charged host memory counts as cells.
 // The scattered survivors keep about as much free space in their pages, so this also decides
 // the size of the pool.
 // Mark a full pool for each request that does not fit. Fail if the mark gives no room for it, or if two marks in a row
 // leave less than GC_RECLAIM bytes. A failure opens a reserve of GC_RECLAIM
 // bytes at the end of the pool.
-#define GC_LIVE_SHIFT 1
+#define GC_SHARE 48
+#define GC_LEAST_GROWTH 0x1000000
 #define GC_MIN_BUDGET 0x2000000
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
@@ -407,6 +409,8 @@
 #define IDLE_USED 0x2d40
 // Bytes of the free pages that still have memory.
 #define POOL_EMPTY 0x2d48
+// Host memory that live objects hold, see ljs_charge.
+#define POOL_CHARGED 0x2d50
 // Bytes of the cells opened since the last mark, the
 // threshold for the next mark and what a full pool did last: one of the
 // values below or, after a RangeError, the stack pointer of the request.

@@ -105,6 +105,7 @@ Lrun_script:
   imm(A,0)
   st(A,S,POOL_USED)
   st(A,S,POOL_EMPTY)
+  st(A,S,POOL_CHARGED)
   st(A,S,POOL_STATE)
   st(A,S,POOL_HOLE)
   st(A,S,POOL_SPAN)

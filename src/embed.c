@@ -1157,10 +1157,16 @@ void ljs_gc(ljs_script *s) {
   js_release_arenas(s);
 }
 
-void ljs_charge(ljs_script *s, size_t bytes) {
+void ljs_charge(ljs_script *s, ptrdiff_t bytes) {
   if (!ready(s) || !WORD(s, POOL_START)) return;
-  size_t used = WORD(s, POOL_USED);
-  WORD(s, POOL_USED) = bytes < POOL_BYTES ? used + bytes : used + POOL_BYTES;
+  size_t *charged = &WORD(s, POOL_CHARGED);
+  if (bytes < 0) {
+    *charged = *charged > -(size_t)bytes ? *charged + bytes : 0;
+    return;
+  }
+  if (bytes > POOL_BYTES) bytes = POOL_BYTES;
+  *charged += bytes;
+  WORD(s, POOL_USED) += bytes;
 }
 
 size_t ljs_heap_bytes(ljs_script *s) {

@@ -2231,6 +2231,22 @@ static void *sampled(void *data) {
   return data;
 }
 
+// Host memory of live objects gives the script a larger budget until the host returns it.
+static void charges(void) {
+  ljs_script *s = start("function churn(n) { let k; for (let i = 0; i < n; i++) k = {a: i, b: [i]}; return k.a }");
+  ljs_value n = NUMBER(900000);
+  size_t used[3];
+  for (int i = 0; i < 3; i++) {
+    if (i) ljs_charge(s, i == 1 ? 400 << 20 : -(400 << 20));
+    ljs_gc(s);
+    CHECK(!ljs_call(s, "churn", &n, 1, NULL));
+    used[i] = ljs_heap_bytes(s);
+  }
+  // The check build marks at each 256 KB.
+  if (used[0] > 0x100000) CHECK(used[0] < 0x2200000 && used[1] > 0x2200000 && used[2] < 0x2200000);
+  ljs_free(s);
+}
+
 // A cell must not get the rest of a longer one that a bin of another size borrowed.
 static void mixed_sizes(void) {
   ljs_value out;
@@ -2386,7 +2402,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
+    {"realms", realms}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

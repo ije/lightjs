@@ -1390,6 +1390,15 @@ static void realm_blocks(struct realm_trace *t, ljs_script *s) {
 #define REALM_CALL ENGINE_ABI __attribute__((visibility("hidden")))
 #endif
 
+// The budget until the next mark, see GC_SHARE. PAUSE is the time of the last one.
+REALM_CALL size_t js_gc_budget(ljs_script *s, uint64_t pause) {
+  size_t live = REALM_WORD(s, POOL_LIVE) + REALM_WORD(s, POOL_CHARGED);
+  double work = (double)REALM_WORD(s, GC_OPENED) * pause / (REALM_WORD(s, GC_TICKS) + 1) * GC_SHARE;
+  size_t budget = live / 2 + (work < GC_LEAST_GROWTH ? GC_LEAST_GROWTH : work < GC_GROWTH ? (size_t)work : GC_GROWTH);
+  if (budget > live * 4) budget = live * 4;
+  return budget < GC_MIN_BUDGET ? GC_MIN_BUDGET : budget;
+}
+
 #ifdef __x86_64__
 // Caches in bytecode that hold the property list of one object.
 struct cache_sites {
