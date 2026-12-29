@@ -310,27 +310,48 @@ static void vm_free_records(ljs_script *s, char *page) {
 #endif
 
 #ifdef __aarch64__
-struct function_record {
-  struct function_record *next;
-  uintptr_t owner;  // descriptor
-  char data[];
+// What functions outside the script learned, with the tag index of the cell of each function.
+struct function_records {
+  size_t count, room;
+  struct { size_t cell; void *data; } items[];
 };
 
 ENGINE_ABI void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
-  struct function_record **head = (void *)((char *)s + FUNCTION_RECORDS), *r = calloc(1, sizeof *r + size);
-  if (!r) return NULL;
-  r->next = *head;
-  r->owner = owner;
-  *head = r;
-  return r->data;
+  struct function_records **at = (void *)((char *)s + FUNCTION_RECORDS), *r = *at;
+  if (!r || r->count == r->room) {
+    size_t room = r ? 2 * r->room : 64;
+    if (!(r = realloc(r, sizeof *r + room * sizeof *r->items))) return NULL;
+    if (!*at) r->count = 0;
+    r->room = room;
+    *at = r;
+  }
+  void *data = calloc(1, size);
+  if (!data) return NULL;
+  const unsigned char *tags = *(void **)((char *)s + POOL_MARK);
+  size_t cell = (owner - *(uintptr_t *)((char *)s + POOL_START)) / 8;
+  for (uint64_t word; cell >= 8 && (memcpy(&word, tags + cell - 7, 8), !word); ) cell -= 8;
+  while (!tags[cell]) cell--;
+  r->items[r->count].cell = cell;
+  r->items[r->count++].data = data;
+  return data;
 }
 
-ENGINE_ABI void js_free_records(struct function_record *r) {
-  while (r) {
-    struct function_record *next = r->next;
-    free(r);
-    r = next;
+// A mark is complete. Free the records of dead functions. No code can use them any more.
+ENGINE_ABI void js_forget_records(ljs_script *s) {
+  struct function_records *r = *(void **)((char *)s + FUNCTION_RECORDS);
+  const unsigned char *tags = *(void **)((char *)s + POOL_MARK);
+  for (size_t i = r ? r->count : 0; i--; ) {
+    if (tags[r->items[i].cell] & 128) continue;
+    free(r->items[i].data);
+    r->items[i] = r->items[--r->count];
   }
+}
+
+static void free_records(ljs_script *s) {
+  struct function_records **at = (void *)((char *)s + FUNCTION_RECORDS);
+  for (size_t i = 0; *at && i < (*at)->count; i++) free((*at)->items[i].data);
+  free(*at);
+  *at = NULL;
 }
 #endif
 
@@ -1273,9 +1294,7 @@ static void free_code(ljs_script *s) {
   js_copy_drop(s);
 #endif
 #ifdef __aarch64__
-  struct function_record **records = (void *)((char *)s + FUNCTION_RECORDS);
-  js_free_records(*records);
-  *records = NULL;
+  free_records(s);
 #endif
 #ifdef __x86_64__
   void **sites = (void *)((char *)s + CACHE_SITES);
@@ -1714,6 +1733,7 @@ REALM_CALL int js_copy_begin(ljs_script *s, const char *sp, const char *top) {
   static const unsigned clear[] = {POOL_TOP, POOL_END, POOL_SMALL, POOL_LARGE, POOL_LARGE_END, TEXT_TOP, TEXT_END, POOL_COLD, POOL_GAP, POOL_FREE, POOL_WEAK};
   for (size_t i = 0; i < sizeof clear / sizeof *clear; i++) REALM_WORD(c->script, clear[i]) = 0;
   REALM_WORD(c->script, WEAK_EPOCH) = REALM_WORD(root, WEAK_EPOCH);
+  REALM_WORD(c->script, POOL_WAIT) = c->tags + WAIT_END;
   // Objects of code that is live for sure are roots.
   for (size_t i = 0; i < c->code_count; i++)
     if (!c->code[i].slot) copy_root(c, (uintptr_t)&c->code[i].object, (uintptr_t)(&c->code[i].object + 1), 8);
@@ -1783,25 +1803,23 @@ REALM_CALL size_t js_copy_end(ljs_script *s, const uintptr_t *sp, const uintptr_
   }
   uintptr_t delta = c->data - c->start;
   // The script can have read a weak reference after the copy.
-  for (uintptr_t seen = 0, head = c->weak; head != seen; ) {
+  uint64_t *end = (void *)(c->tags + WAIT_END), *head = (void *)REALM_WORD(c->script, POOL_WAIT);
+  for (uint64_t *seen = end; head != seen; ) {
     c->root_count = 0;
-    for (uintptr_t k = head; k != seen; k = REALM_WORD(k, 72))
-      if (REALM_WORD(k, 8) == WeakRefCtor && REALM_WORD(k - delta, 40) != REALM_WORD(k, 40))
-        copy_root(c, k - delta + 32, k - delta + 40, 8);
-    if (c->root_count) js_copy_mark(c);
+    for (uint64_t *k = head; k != seen; k += 2) {
+      uintptr_t ref = c->data + *k * 8;
+      if (!(*k >> 32) && REALM_WORD(ref - delta, 40) != REALM_WORD(ref, 40)) copy_root(c, ref - delta + 32, ref - delta + 40, 8);
+    }
     seen = head;
-    head = c->weak;
+    if (c->root_count) js_copy_mark(c);
+    head = (void *)REALM_WORD(c->script, POOL_WAIT);
   }
+  REALM_WORD(s, POOL_WAIT) = REALM_WORD(s, POOL_MARK) + WAIT_END - (end - head) * 8;
+  memcpy((void *)REALM_WORD(s, POOL_WAIT), head, (end - head) * 8);
   struct merge m = {(uint8_t *)REALM_WORD(s, POOL_MARK), (uint8_t *)c->tags, used / 8};
   size_t steps = (m.count + MERGE_STEP - 1) / MERGE_STEP;
   if (steps > 2) dispatch_apply_f(steps, DISPATCH_APPLY_AUTO, &m, copy_merge);
   else for (size_t i = 0; i < steps; i++) copy_merge(&m, i);
-  uintptr_t *link = &REALM_WORD(s, POOL_WEAK);
-  for (uintptr_t k = c->weak; k; k = REALM_WORD(k, 72)) {
-    *link = k - delta;
-    link = &REALM_WORD(k - delta, 72);
-  }
-  *link = 0;
   // Lcode_trace does this for other marks.
   struct vm_code *code = (void *)((char *)s + JIT_CHUNKS);
   for (struct vm_chunk *chunk = code->chunks; chunk; chunk = chunk->next)
@@ -1886,8 +1904,7 @@ struct refs {
   const uint8_t *tags, *sweep;
   char *pool;
   size_t count;
-  // The pool, the guest mappings and the guest heap.
-  uintptr_t low, span, guests, guest_span, heap, heap_span;
+  uintptr_t low, span, guests, guest_span;  // the pool and the guest mappings
   struct realm_trace *trace;
   pthread_mutex_t lock;
   uintptr_t *found;  // the first word is the end
@@ -1914,9 +1931,9 @@ static void refs_add(struct refs *r, const uintptr_t *words, size_t count) {
 static void refs_scan(void *data, size_t step) {
   struct refs *r = data;
   uintptr_t batch[REFS_BATCH], seen[256] = {0}, low = r->low, span = r->span;
-  uintptr_t guests = r->guests, guest_span = r->guest_span, heap = r->heap, heap_span = r->heap_span;
+  uintptr_t guests = r->guests, guest_span = r->guest_span;
 #ifdef __aarch64__
-  int slow = r->trace || heap_span;
+  int slow = r->trace != NULL;
 #endif
   size_t n = 0, i = step * REFS_STEP, end = i + REFS_STEP < r->count ? i + REFS_STEP : r->count;
   while (i < end) {
@@ -1952,7 +1969,7 @@ static void refs_scan(void *data, size_t step) {
       if (p == stop) break;
 #endif
       uintptr_t word = *p;
-      if ((word & 0x7fffffffffff) - low >= span && word - guests >= guest_span && word - heap >= heap_span &&
+      if ((word & 0x7fffffffffff) - low >= span && word - guests >= guest_span &&
           (!r->trace || !realm_at(r->trace, word))) continue;
       if (seen[word >> 3 & 255] == word) continue;
       seen[word >> 3 & 255] = word;
@@ -1972,10 +1989,7 @@ REALM_CALL uintptr_t *js_realm_refs(ljs_script *s, ljs_script *k, struct wasm_st
     .pool = (char *)start, .count = (REALM_WORD(k, POOL_FRESH) - start) / 8, .lock = PTHREAD_MUTEX_INITIALIZER,
     .low = REALM_WORD(s, POOL_START), .trace = (void *)REALM_WORD(s, REALM_TRACE), .used = 1, .room = REFS_BATCH};
   r.span = REALM_WORD(s, POOL_FRESH) - r.low;
-  if (w) {
-    r.guests = w->low, r.guest_span = w->high - w->low;
-    r.heap = REALM_WORD(w, GcBase), r.heap_span = REALM_WORD(w, GcCursor) - r.heap;
-  }
+  if (w) r.guests = w->low, r.guest_span = w->high - w->low;
   r.found = malloc(REFS_BATCH * 8);
   if (!r.found) return NULL;
   size_t steps = (r.count + REFS_STEP - 1) / REFS_STEP;

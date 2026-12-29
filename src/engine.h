@@ -401,7 +401,7 @@
 #define POOL_MARKED 1  // 0 before the first mark
 #define POOL_RETRIED 2 // marked when full, nothing opened since
 #define POOL_TIGHT 3   // marked when full, then opened a run
-// Weak containers found by the current mark, and the job count that
+// Weak maps and sets found by the current mark, and the job count that
 // decides which WeakRef targets are still kept.
 #define POOL_WEAK 0x2d70
 #define WEAK_EPOCH 0x2d78
@@ -517,12 +517,11 @@
 #define COLLECTION_PREV 32
 #define COLLECTION_VALUE 40  // not in the entries of a Set
 #define COLLECTION_ENTRY 48
-// Weak entries have a word for the collector. While a mark waits for a key,
-// it holds the first word of the key's block and PREV links the entries of
-// that key. Bit 0 of the first PREV marks a block with its own size word.
+// Weak entries have a word for the collector. While a mark waits for a key, the
+// first entry of that key holds the first word of its block.
 #define COLLECTION_SAVED 48
 #define COLLECTION_WEAK_ENTRY 56
-// Top three bits of the size word that names a waiting entry. Bit 63 alone
+// Top three bits of the size word that names the first record of a key. Bit 63 alone
 // flags a weak container, bits 63 and 62 a weak record.
 #define WEAK_WAITING 5
 #define JOB_FINAL 6
@@ -589,7 +588,7 @@
 #define DEBUG_ARMED      0x3f94  // 32 bits: the debugger can stop, so debug code leaves the JIT
 #define RT_TAIL          0x3fa0  // ARM64: Linterp_jit_tail
 #define RT_DEEP          0x3fa8  // ARM64: Linterp_deep
-#define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, see js_function_record
+#define FUNCTION_RECORDS 0x3fb0  // ARM64: what functions outside the script learned, struct function_records
 #define KEY_COUNT        0x3fb8  // ARM64: slots of the table at KEY_MORE
 #define INTERRUPTED      2       // in the root realm once code has stopped
 // Weak entries for reads by index in text that is not ASCII: its address, its
@@ -1117,7 +1116,6 @@
 // guest heap, and heads the instance list. The interned type groups of all
 // realms are in the record of the root realm.
 #define WASM_STATE_SIZE (TypeBuckets + TypeBucketBytes)
-#define GcCursor 72         // end of the used part of the guest heap
 #define GcBase 112         // guest heap, or zero
 #define MapItems 0      // mappings sorted by address
 #define MapCount 8
@@ -1252,6 +1250,7 @@ _\name:
 #define VmJsTag 176
 #define GcOwner VmOwner   // the script's state record
 #define VmScript 64
+#define GcCursor 72
 #define GcEnd 80
 #define GcLimit 88         // heap size that calls for a full collection
 #define GcFound 96         // marked objects and mappings to trace
@@ -1455,6 +1454,15 @@ _\name:
 #define RT_INTS           0x1930
 #define RT_DOUBLES        0x1938
 #define JIT_TAGS          0x1940  // x64: tags of objects, arrays and functions, see jit_x64.inc
+// The mark lists here what can still die, from the end of its stack downwards, 16 bytes each. No
+// block is also on the stack and all have 64 bytes, so there is room. The first word is the index of
+// the block in the pool, and above 32 bits zero for a WeakRef, WAIT_REGISTRY or, for the entry of a weak
+// map or set, the index of the container. The second word of a WeakRef is the index of the target, or
+// -1 if it is cleared and __ljsWatchRef still reports it. That of an entry has the number of the next record for the same key above bit 0. Bit 0 of the first one
+// tells that the key has its own size word.
+#define POOL_WAIT         0x1960
+#define WAIT_END          (POOL_TAGS + POOL_RANGES + POOL_BYTES/4)  // from POOL_MARK
+#define WAIT_REGISTRY     0xffffffff
 #define RT_REPLAN         0x1968  // recheck a constructor after a collection
 #define PARSE_ARROWS      0x1970  // a byte for each source position, 1 where an arrow starts, or 0 before the first
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0
