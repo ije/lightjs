@@ -1463,6 +1463,15 @@ _\name:
 #define POOL_WAIT         0x1960
 #define WAIT_END          (POOL_TAGS + POOL_RANGES + POOL_BYTES/4)  // from POOL_MARK
 #define WAIT_REGISTRY     0xffffffff
+// The frame of Lpool_trim while it sweeps, else 0. Free runs with a whole page then go to TRIM_LONG.
+#define SWEEP_LONG        0x1958
+#define TRIM_TAIL         0   // last short run of the list that Lpool_sweep returns
+#define TRIM_LONG         8
+#define TRIM_FIRST        16  // list of the runs that stay
+#define TRIM_LAST         24
+#define TRIM_KEEP         32  // free bytes that keep their pages, 0 when idle
+#define TRIM_COLD         40  // last run without pages
+#define TRIM_FRAME        48
 #define RT_REPLAN         0x1968  // recheck a constructor after a collection
 #define PARSE_ARROWS      0x1970  // a byte for each source position, 1 where an arrow starts, or 0 before the first
 #define SITE_KEY          0x1978  // constant key of a named load that missed its cache, or 0

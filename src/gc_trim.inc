@@ -1,9 +1,9 @@
 // Return free pages to the system. A free run needs only its first words:
 // Lpool_refill clears a run when it opens it.
 
-// Sweep the whole pool after a mark. The first runs stay as they are.
-// Longer later ones lose their pages and move to POOL_COLD. If the pool ends
-// with free space, it gets shorter.
+// Sweep the whole pool after a mark. Runs without a whole page only stay linked, at the cost of
+// a normal sweep. The first longer runs stay as they are. Those behind them lose their pages and
+// move to POOL_COLD. If the pool ends with free space, it gets shorter.
 // In: A = free bytes that keep their pages, 0 when idle
 // Clobbers: A, B, C, D, E, F, G, H, T, P, K, J
 // Preserves: S, R
@@ -13,16 +13,60 @@ Lpool_trim:
   // A run starts at a multiple of 8, and the budget can be any number.
   mask(R,-8)
   imm(A,0)
-  // [SP] is the first kept run, [SP+8] the last one, [SP+16] the last cold run.
-  keep(A,R)
+  mov B,R
+  keep(B,A)
   keep(A,A)
+  keep(A,A)
+  mov A,SP
+  st(A,S,SWEEP_LONG)
 1:
   ld(A,S,POOL_SWEEP)
-  jz(A,8f)
+  jz(A,12f)
   invoke(Lpool_sweep)
   ld(K,S,POOL_FREE)
-2:
   jz(K,1b)
+  ld(A,SP,TRIM_LAST)
+  ld(B,SP,TRIM_TAIL)
+  st(B,SP,TRIM_LAST)
+  jz(A,11f)
+  st(K,A,0)
+  jump 1b
+11:
+  st(K,SP,TRIM_FIRST)
+  jump 1b
+12:
+  imm(A,0)
+  st(A,S,SWEEP_LONG)
+  // Put the long runs in the order of their addresses. D is their size.
+  ld(J,SP,TRIM_LONG)
+  imm(K,0)
+  imm(D,0)
+  jump 14f
+13:
+  ld(A,J,0)
+  st(K,J,0)
+  mov K,J
+  ld(B,K,8)
+  minus(B,K)
+  plus(D,B)
+  mov J,A
+14:
+  jnz(J,13b)
+  // The short runs use up a part of the budget.
+  ld(A,S,POOL_FRESH)
+  ld(B,S,POOL_START)
+  minus(A,B)
+  minus(A,D)
+  ld(B,S,POOL_LIVE)
+  minus(A,B)
+  mask(A,-8)
+  cmp R,A
+  hs 15f
+  mov A,R
+15:
+  minus(R,A)
+2:
+  jz(K,8f)
   ld(J,K,0)
 3:
   ld(P,K,8)
@@ -47,7 +91,7 @@ Lpool_trim:
 40:
   // Give back the whole pages of a shorter run when idle. It stays in the list. Its third
   // word is the end plus 1 once the pages are gone.
-  ld(A,SP,24)
+  ld(A,SP,TRIM_KEEP)
   jnz(A,4f)
   mov B,K
   plus(B,23)
@@ -77,13 +121,13 @@ Lpool_trim:
 5:
   imm(A,0)
   st(A,K,0)
-  ld(A,SP,8)
-  st(K,SP,8)
+  ld(A,SP,TRIM_LAST)
+  st(K,SP,TRIM_LAST)
   jz(A,51f)
   st(K,A,0)
   jump 52f
 51:
-  st(K,SP,0)
+  st(K,SP,TRIM_FIRST)
 52:
   mov K,P
   jnz(K,3b)
@@ -93,8 +137,8 @@ Lpool_trim:
   ld(A,S,POOL_FRESH)
   cmp A,P
   eq 7f
-  ld(A,SP,16)
-  st(K,SP,16)
+  ld(A,SP,TRIM_COLD)
+  st(K,SP,TRIM_COLD)
   jz(A,61f)
   st(K,A,0)
   jump 62f
@@ -115,7 +159,7 @@ Lpool_trim:
   st(P,K,16)
 63:
   // The next mark reads all tags again, so give back whole pages of them only when idle.
-  ld(A,SP,24)
+  ld(A,SP,TRIM_KEEP)
   jnz(A,64f)
   ld(A,S,POOL_TAG_BASE)
   mov B,K
@@ -170,8 +214,8 @@ Lpool_trim:
   plus(C,A)
   mov A,S
   system(js_release_pages)
-  take(A,B)
-  take(B,C)
+  ld(A,SP,TRIM_FIRST)
+  plus(SP,TRIM_FRAME)
   st(A,S,POOL_FREE)
   leave
 
