@@ -557,7 +557,7 @@ Linterp_set_learn_transition:
   b 6f
 61:
   // Mixed stores keep their updates and learn up to four additions.
-  interp_pool x0,256,x3,x5,Linterp_set_learn_done
+  interp_pool x0,256,x3,Linterp_set_learn_done
   ldr w3,[PC,4]
   str w3,[PC,IC_SET_OFFSETS]
   str w2,[PC,4]
@@ -568,7 +568,7 @@ Linterp_set_learn_transition:
 7:
   ldr x0,[PC,IC_SET_ADD]
   cbnz x0,72f
-  interp_pool x0,256,x2,x3,Linterp_set_learn_done
+  interp_pool x0,256,x2,Linterp_set_learn_done
   str x0,[PC,IC_SET_ADD]
 71:
   mov x2,0
@@ -581,7 +581,7 @@ Linterp_set_learn_transition:
   b.LO 74f
   // Keep fixed records alive for existing code. New code probes a
   // table by prototype and input shape. Zero epochs mark empty slots.
-  interp_pool x0,IC_SET_HASH_BYTES,x3,x5,Linterp_set_learn_done
+  interp_pool x0,IC_SET_HASH_BYTES,x3,Linterp_set_learn_done
   mov x3,IC_SET_HASH_BYTES
 77:
   sub x3,x3,64

@@ -313,41 +313,80 @@ static void vm_free_records(ljs_script *s, char *page) {
 #endif
 
 #ifdef __aarch64__
-// What functions outside the script learned, with the offset of each function in the pool.
+// What instructions outside the script learned, with the offset in the pool of the cell that
+// holds the address of each record.
 struct function_records {
   size_t count, room;
+#ifdef LJS_CHECK_HEAP
+  // Dead records wait for the next mark, and nothing may write to them. Each has this in front.
+  struct dead_record { struct dead_record *next; size_t size; } *dead;
+#endif
   struct { size_t offset; void *data; } items[];
 };
+
+static void free_record(struct function_records *r, void *data) {
+#ifdef LJS_CHECK_HEAP
+  struct dead_record *d = (struct dead_record *)data - 1;
+  memset(data, 0xdb, d->size);
+  d->next = r->dead;
+  r->dead = d;
+#else
+  (void)r;
+  free(data);
+#endif
+}
+
+static void check_records(struct function_records *r) {
+#ifdef LJS_CHECK_HEAP
+  for (struct dead_record *d = r ? r->dead : NULL, *next; d; d = next) {
+    next = d->next;
+    for (size_t i = 0; i < d->size; i++) if (((unsigned char *)(d + 1))[i] != 0xdb) abort();
+    free(d);
+  }
+  if (r) r->dead = NULL;
+#else
+  (void)r;
+#endif
+}
 
 ENGINE_ABI void *js_function_record(ljs_script *s, size_t size, uintptr_t owner) {
   struct function_records **at = (void *)((char *)s + FUNCTION_RECORDS), *r = *at;
   if (!r || r->count == r->room) {
     size_t room = r ? 2 * r->room : 64;
     if (!(r = realloc(r, sizeof *r + room * sizeof *r->items))) return NULL;
-    if (!*at) r->count = 0;
+    if (!*at) *r = (struct function_records){0};
     r->room = room;
     *at = r;
   }
+#ifdef LJS_CHECK_HEAP
+  struct dead_record *d = calloc(1, sizeof *d + size);
+  if (!d) return NULL;
+  d->size = size;
+  void *data = d + 1;
+#else
   void *data = calloc(1, size);
   if (!data) return NULL;
+#endif
   r->items[r->count].offset = owner - POOL_WORD(s, POOL_START);
   r->items[r->count++].data = data;
   return data;
 }
 
-// A mark is complete. Free the records of dead functions. No code can use them any more.
+// A mark is complete. Free the records of dead cells. No code can use them any more.
 ENGINE_ABI void js_forget_records(ljs_script *s) {
   struct function_records *r = *(void **)((char *)s + FUNCTION_RECORDS);
+  check_records(r);
   for (size_t i = r ? r->count : 0; i--; ) {
     if (cell_marked(pool_rows(s), r->items[i].offset)) continue;
-    free(r->items[i].data);
+    free_record(r, r->items[i].data);
     r->items[i] = r->items[--r->count];
   }
 }
 
 static void free_records(ljs_script *s) {
   struct function_records **at = (void *)((char *)s + FUNCTION_RECORDS);
-  for (size_t i = 0; *at && i < (*at)->count; i++) free((*at)->items[i].data);
+  for (size_t i = 0; *at && i < (*at)->count; i++) free_record(*at, (*at)->items[i].data);
+  check_records(*at);
   free(*at);
   *at = NULL;
 }

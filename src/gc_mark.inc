@@ -371,9 +371,6 @@ Lcode_forget:
   ld(K,K,0)
   jump 5b
 7:
-#ifdef __aarch64__
-  mark_system js_forget_records
-#endif
   invoke(Lplace_forget)
   take(P,K)
   leave
@@ -604,6 +601,9 @@ Lpool_mark:
 6:
 #if POOL_COPY
 Lpool_marked:
+#endif
+#ifdef __aarch64__
+  mark_system js_forget_records
 #endif
   // Drop the weak targets, tokens and entries that died. Link the WeakRefs to report
   // again, as this mark can drop some of them.

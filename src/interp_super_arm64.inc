@@ -82,7 +82,7 @@ Linterp_record_setter:
   sub x9,PC,S
   cmp x9,x24
   b.HS 9f
-  interp_pool x12,SETTER_SIZE,x13,x14,9f
+  interp_pool x12,SETTER_SIZE,x13,9f
   str x12,[PC,4]
 3:
   ldr x16,[S,MEMBER_EPOCH]

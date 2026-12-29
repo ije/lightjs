@@ -273,7 +273,7 @@ Lcopy_learn:
   // A second layout: remember more of them outside the bytecode.
   ldr T,[B,COPY_MORE]
   cbnz T,91f
-  interp_pool T,COPY_MORE_BYTES,E,G,93f
+  function_record T,COPY_MORE_BYTES,E,B,93f
   str T,[B,COPY_MORE]
   mov E,COPY_MORE_BYTES
 90:
@@ -425,7 +425,7 @@ Lmerge_known:
   cmp S,0
   ret
 7:
-  interp_pool T,MERGE_BYTES,x10,x11,8b
+  function_record T,MERGE_BYTES,x10,xzr,8b
   str T,[S,MERGE_TABLE]
   mov x10,MERGE_BYTES
 71:

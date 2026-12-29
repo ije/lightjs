@@ -413,7 +413,7 @@ Linterp_get_learn:
 29:
   ldr x14,[PC,40]
   cbnz x14,22f
-  interp_pool x14,IC_POLY_SIZE,x15,x16,Linterp_get_learn_done
+  interp_pool x14,IC_POLY_SIZE,x15,Linterp_get_learn_done
   str xzr,[x14,IC_POLY_TRIED]
   str x14,[PC,40]
 22:
@@ -1054,7 +1054,7 @@ Linterp_get_chain_value:
 Linterp_fill_chain:
   ldr x12,[x13,32]
   cbnz x12,84f
-  interp_pool x12,IC_CHAIN_SIZE,x14,x15,Linterp_get_learn_done
+  interp_pool x12,IC_CHAIN_SIZE,x14,Linterp_get_learn_done
   str x12,[x13,32]
 84:
   str x12,[sp,56]

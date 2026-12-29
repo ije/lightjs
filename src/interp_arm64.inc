@@ -94,12 +94,12 @@ Linterp_op_\name:
   cmp x4,PRIVATE_TEXT
   b.NE \miss
 .endm
-// Zeroed memory for what the function in frame K learns.
-.macro interp_pool dst,size,t1,t2,fail
-  ldr \t2,[K,FRAME_CONSTS]
-  ldr \t2,[\t2,CODE_HDR_DESC]
-  function_record \dst,\size,\t1,\t2,\fail
+// Zeroed memory for what the instruction at PC learns. Machine code passes the
+// instruction of an inlined function with the frame of another one.
+.macro interp_pool dst,size,t1,fail
+  function_record \dst,\size,\t1,PC,\fail
 .endm
+// The same for the holder of the address: see Lfunction_record.
 .macro function_record dst,size,t1,owner,fail
   mov \t1,\size
   stp \t1,\owner,[sp,-32]!

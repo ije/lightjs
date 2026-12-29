@@ -1802,6 +1802,34 @@ static void realms(void) {
   ljs_free(s);
 }
 
+// What a function from new Function taught the realm stays when the function dies.
+static void records(void) {
+  enum { BLOCKS = 256, SIZE = 4096 };
+  static unsigned char *blocks[BLOCKS];
+  ljs_value out;
+  ljs_script *s = start(
+    "var f = new Function('o', 'v', 'return Object.assign(o, {b: v}).b');\n"
+    "function renew(n) { f = new Function('o', 'v', 'return Object.assign(o, {b: v}).b + 0 * ' + n) }\n"
+    "function heat(n) { let sum = 0; for (let i = 0; i < n; i++) sum += f({a: i}, i); return sum }\n"
+    "function merge(n) { let sum = 0; for (let i = 0; i < n; i++) sum += Object.assign({c: i}, {d: i}).d + Object.assign({e: 1, f: 2}, {g: i}).g + Object.assign({h: 1}, {a: i, b: 2}).a; return sum }");
+  for (int round = 0; round < 3; round++) {
+    CHECK(!eval(s, "heat(3000)", &out) && is_number(out, 4498500));
+    // Another text is another function, so the last one dies.
+    CHECK(!ljs_call(s, "renew", &NUMBER(round), 1, &out));
+    ljs_gc(s);
+    // Memory of the size of the table that Object.assign uses. Nothing else writes to it.
+    for (int i = 0; i < BLOCKS; i++) memset(blocks[i] = malloc(SIZE), 0x5a, SIZE);
+    CHECK(!eval(s, "merge(3000)", &out) && is_number(out, 3 * 4498500));
+    int changed = 0;
+    for (int i = 0; i < BLOCKS; i++) {
+      for (int j = 0; j < SIZE; j++) changed |= blocks[i][j] != 0x5a;
+      free(blocks[i]);
+    }
+    CHECK(!changed);
+  }
+  ljs_free(s);
+}
+
 static void garbage(void) {
   ljs_value out;
   const ljs_value *v;
@@ -2436,7 +2464,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
-    {"realms", realms}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
+    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

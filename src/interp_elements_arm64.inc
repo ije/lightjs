@@ -474,10 +474,12 @@ Linterp_set_keyed:
   b.NE Linterp_keyed_failed
 1:
   interp_next
-// Memory for feedback of a function. The machine code of the function holds
-// addresses of it, so it lives as long as the descriptor. Compiled functions
-// of the script take it from the shape area, others from the host.
-// In: [sp] = size, a multiple of 8, [sp,8] = descriptor
+// Memory for feedback. It lives as long as the cell that holds its address: the
+// bytecode of the instruction, or the descriptor of the function. Machine code
+// with this address keeps that cell. The host has the memory for a cell of the
+// pool. All other memory is in the shape area and stays, like that of the
+// script and of the realm, which passes 0.
+// In: [sp] = size, a multiple of 8, [sp,8] = an address in the cell or 0
 // Out: [sp] = zeroed memory, or 0
 // Clobbers: d0-d7, v16-v31, flags
 // Preserves: all general registers but x30
@@ -494,8 +496,11 @@ Lfunction_record:
   str x30,[sp,144]
   ldp x1,x2,[sp,160]
   ldr x3,[S,POOL_START]
-  cmp x2,x3
-  b.LO 1f
+  ldr x4,[S,POOL_FRESH]
+  sub x4,x4,x3
+  sub x3,x2,x3
+  cmp x3,x4
+  b.HS 1f
   mov x0,S
   system(js_function_record)
   b 2f
@@ -540,7 +545,7 @@ Linterp_nospec_function:
   add x12,x12,16
   and x12,x12,-8
   lsl x12,x12,1
-  interp_pool x10,x12,x13,x14,2f
+  function_record x10,x12,x13,x9,2f
   ldr x11,[x9,FNDESC_CONSTS]
   str x10,[x11,CODE_HDR_NOSPEC]
 1:
