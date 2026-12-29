@@ -237,6 +237,12 @@ Ljit_set_field:
   shr T,48
   cmp T,SHAPE_KIND
   jne 3f
+  // The definition of a field has other rules for an object that is not extensible.
+  test byte ptr [C+NONEXT],1
+  jz 21f
+  cmp dword ptr [B+IC_SET-8],FIELD_STORE
+  je Ljit_step
+21:
   mov F,[K+FRAME_CONSTS]
   movzx eax,word ptr [B+2]
   mov B,[F+A*8]
@@ -244,6 +250,8 @@ Ljit_set_field:
   call Lshape_find
   test E,E
   jz 3f
+  test r8b,FIELD_FIXED
+  jnz Ljit_step
   and E,-8
   mov [C+E],R
   ret

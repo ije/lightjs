@@ -174,6 +174,7 @@ Lcopy_learn:
   cmp x9,E
   csel x9,x9,E,LO
   lsl x9,x9,3
+  open_layout D,C,H,G
   // Go on from the layout of the source if it fits.
   and E,D,0xffffffffffff
   lsr D,D,48

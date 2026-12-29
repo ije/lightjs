@@ -383,6 +383,11 @@ Lpromise_default_species:
   jz(D,8f)
   st(D,S,PROMISE_SPECIES_CACHE)
   st(E,S,PROMISE_SPECIES_CACHE+8)
+  keep(E,F)
+  ld(A,S,PROMISE_PROTO)
+  untag A
+  depend_on A
+  take(E,F)
   ld(F,S,MEMBER_EPOCH)
   st(F,S,PROMISE_SPECIES_CACHE+16)
 2:

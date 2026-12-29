@@ -458,6 +458,8 @@ Ldefine_field:
   eq 1f
   compare_shape E
   ne 3f
+  sealed_object E,C
+  ne 3f
   keep(A,B)
   untag B
   invoke(Lshape_find)

@@ -49,7 +49,8 @@ Lproperty_place:
 11:
   test T,T
   jz 2f
-  and T,-8
+  // Keeps FIELD_FIXED as PLACE_FIXED.
+  and T,-4
   lea D,[E+T]
   cmp A,A
   ret

@@ -113,6 +113,16 @@ region checks, exits and representation choices.
   A row for a method gives its holder a descriptor list, as the optimizer inlines only methods with a descriptor.
   `Lkeyed_get` reads the field rows for `o[k]`. On x64, `Lmethod_place` finds a method in one row.
   `Lplace_read` serves other built-in lookups, like the methods of iterators.
+- A layout also tells how far its objects are fixed. `Object.preventExtensions`, `seal` and `freeze` move an
+  object to a child layout with the same keys and a level behind them (`Llayout_integrity` and `Llayout_fix`
+  in `layout_integrity`, `LEVEL_*`, `layout_level`). The rows of a frozen layout have `FIELD_FIXED`. Only an
+  object that cannot take such a layout gets a descriptor list: one without fields or with
+  `MAX_SHAPE_FIELDS` of them, one of another realm, or a watched prototype.
+- A cache may rely on the descriptor list of an object only if it marks the object in `PLACE_HOLDERS`
+  (`depend_on`). `Ldescriptors_changed` ends the epochs for a marked object that gets or changes its list,
+  and does nothing for the others. `make CHECK=1` verifies the marks (`Lcheck_unmarked`, `js_check_sites`).
+  A chain site on ARM64 records `IC_CHAIN_GUARDS` objects. The epoch guards the rest of a longer chain of
+  plain dictionaries (`IC_CHAIN_TRACKED` 3), and machine code checks the epoch then.
 - The weak tables below `MEMBER_TABLE` start with few rows. A lookup that replaces a row of the same
   epoch counts it (`cache_conflict`, `cache_replace`), and enough of them double the mask in the realm.
   `ljs_gc` empties the tables (`collect` in `embed.c`).

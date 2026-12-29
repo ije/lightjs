@@ -26,7 +26,7 @@ Ljit_op_GetNamedMega:
   bl Ljit_get_end
   ldr x30,[sp],16
   ret
-// Resolve a load or store through the rows of Lshape_find. Restore
+// Resolve a load through the rows of Lshape_find. Restore
 // the frame base in x21 before taking the slow path.
 Ljit_mega_slot:
   mov x8,x30
@@ -34,6 +34,24 @@ Ljit_mega_slot:
   mov x30,x8
 // The same for the tagged key in x2.
 Ljit_mega_probe:
+  str x30,[sp,-16]!
+  bl Ljit_mega_row
+  jit_emit and x23,x23,-8
+  ldr x30,[sp],16
+  ret
+// The same for a store, which a frozen object refuses.
+Ljit_mega_store:
+  str x30,[sp,-16]!
+  bl Ljit_key
+  bl Ljit_mega_row
+  jit_emit tst x23,FIELD_FIXED
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Ljit_bcold
+  jit_emit and x23,x23,-8
+  ldr x30,[sp],16
+  ret
+Ljit_mega_row:
   str x30,[sp,-16]!
   and x2,x2,0xffffffffffff
   mov w1,23
@@ -56,7 +74,6 @@ Ljit_mega_probe:
   bl Ljit_bcold
   jit_emit tbnz x23,0,.+8
   jit_emit ldr x16,[x16,OBJ_HEADER]
-  jit_emit and x23,x23,-8
   ldr x30,[sp],16
   ret
 Ljit_op_GetArrayLength:

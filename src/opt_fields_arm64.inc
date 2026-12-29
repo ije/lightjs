@@ -47,6 +47,13 @@ Lopt_case_find:
   bl Lopt_key
   bl Lshape_find
   cbz x3,Lopt_fail
+  tbz x4,2,41f
+  // Only a read can use the field of a frozen object.
+  cmp w28,OP_GetNamedOwn
+  mov w2,OP_GetNamedPoly
+  ccmp w28,w2,4,NE
+  b.NE Lopt_fail
+41:
   bl Linterp_shape_offset
   mov x4,x3
   b 1f
@@ -862,7 +869,11 @@ Lopt_field_scan:
   stp x1,x4,[sp,-16]!
   bl Lopt_key
   bl Lshape_find
+  tst x4,FIELD_FIXED
+  mov w2,OP_SetNamedOwn
+  ccmp w28,w2,0,NE
   ldp x1,x4,[sp],16
+  b.EQ Lopt_field_check
   cbz x3,Lopt_field_check
   bl Linterp_shape_offset
   mov x4,x3

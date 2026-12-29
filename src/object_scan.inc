@@ -267,6 +267,7 @@ Lscan_prototype:
 Lscan_fill:
   entry
   mov R,F
+  depend_on C
   invoke(Lscan_unsynced)
 Lscan_remember:
 #ifdef __aarch64__

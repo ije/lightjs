@@ -28,6 +28,7 @@
 #define GC_MAX_BUDGET 0x2800000
 #define GC_GROWTH 0x4000000
 #ifdef LJS_CHECK_HEAP
+#define CHECK_EPOCH 0x5a00000 // the first MEMBER_EPOCH
 #define GC_PARALLEL 0x100000
 #else
 #define GC_PARALLEL 0x4000000 // share the mark of a pool from this size, or a quarter of it live
@@ -270,13 +271,14 @@
 // The fields of layouts by (key, layout). Neither changes nor goes away, so a
 // row stays until another one takes its place. FIELD_AT is the offset of the
 // value in the object plus FIELD_INLINE, or in its vector plus FIELD_OUTLINE,
-// or zero if the layout has no such field.
+// or zero if the layout has no such field. A frozen layout adds FIELD_FIXED.
 #define FIELD_KEY     0
 #define FIELD_LAYOUT  8
 #define FIELD_NAME    16  // address of the key in the layout, or zero
 #define FIELD_AT      24
 #define FIELD_INLINE  1
 #define FIELD_OUTLINE 2
+#define FIELD_FIXED   4 // the value is read-only, like PLACE_FIXED
 // 4096 places of names by (name, prototype), see object_place.
 #define PLACE_OFFSET (SHAPE_CACHE_OFFSET + 0x100000)
 #define PLACE_KEY    0
@@ -874,6 +876,12 @@
 #define FACT_UNSTABLE_BIT 61
 #define FACT_WATCHED 0x4000000000000000   // code depends on this layout
 #define FACT_WATCHED_BIT 62
+#define FACT_FIXED 0x8000000000000000     // layout of objects that are not extensible
+#define FACT_FIXED_BIT 63
+// What such a layout has behind its keys, see layout_integrity.inc
+#define LEVEL_PREVENT 1
+#define LEVEL_SEAL    2
+#define LEVEL_FREEZE  3
 #define ACCESSOR    1
 #define WRITABLE    2
 #define ENUMERABLE  4
@@ -1431,7 +1439,7 @@ _\name:
 #define ACCESSOR_ONE      1       // kind word of a GetNamed with a getter that one receiver owns or inherits
 #define IC_CHAIN_GUARDS   6       // objects below the owner that a chain record can guard
 #define IC_CHAIN_VERSION  (16+24*IC_CHAIN_GUARDS)  // counts the times the record got other contents: machine code holds a copy
-#define IC_CHAIN_TRACKED  (IC_CHAIN_VERSION+4)  // the epoch guards all intermediate dictionaries
+#define IC_CHAIN_TRACKED  (IC_CHAIN_VERSION+4)  // 1: the epoch guards all intermediate dictionaries, 3: also some without a guard
 #define IC_CHAIN_OWNER    (IC_CHAIN_VERSION+8)  // raw prototype holding the descriptor, or 0
 #define IC_CHAIN_SIZE     (IC_CHAIN_VERSION+16)  // slot, count, guards {object, head, kind}, version, flags and owner
 #define GC_COUNT          0x1818  // collections: they move MEMBER_EPOCH but no shape

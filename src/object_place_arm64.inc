@@ -57,7 +57,8 @@ Lproperty_place:
   tbnz x16,0,21f
   ldr x9,[x9,OBJ_HEADER]
 21:
-  and x16,x16,-8
+  // Keeps FIELD_FIXED as PLACE_FIXED.
+  and x16,x16,-4
   add x16,x9,x16
   cmp x0,x0
   ret

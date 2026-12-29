@@ -182,6 +182,8 @@ Lown_literal:
   eor D,D,B
   lsr D,D,48
   cbnz D,3f
+  ldr D,[C,NONEXT]
+  tbnz D,0,3f
   mov C,E
   mov R,E
   bl Lput_data
@@ -481,7 +483,7 @@ Lproperty_init:
   eq 1f
   bic E,E,WATCHED_PROTO
   str E,[C,NONEXT]
-  forget_descriptors E,x16,0,0
+  forget_descriptors E,x16
 1:
   // An own @@hasInstance replaces the one that InstanceOf caches rely on.
   cmp B,JS_TAG
@@ -497,7 +499,7 @@ Lproperty_init:
   test byte ptr [C+NONEXT],WATCHED_PROTO
   jz 1f
   xor qword ptr [C+NONEXT],WATCHED_PROTO
-  forget_descriptors E,F,0,0
+  forget_descriptors E,F
 1:
   // An own @@hasInstance replaces the one that Ljit_instance relies on.
   tagged E,IteratorSymbol+3

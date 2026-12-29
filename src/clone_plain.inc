@@ -189,6 +189,7 @@ Lplain_value:
   jnz(F,Lplain_listed)
   cmp E,SHAPE_KIND
   ne Lplain_other
+  open_layout D,E,F,G
 #ifdef __aarch64__
   // Layouts outside the trees of this realm have no spare slots.
   mov G,D

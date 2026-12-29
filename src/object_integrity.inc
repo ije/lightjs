@@ -213,6 +213,8 @@ Lintegrity_nonarray:
   ne 1f
   cmp R,Keys
   hs Lshape_names
+  invoke(Llayout_integrity)
+  eq Lreturn_value
   invoke(Lshape_expand)
 1:
   cmp R,Keys
@@ -264,10 +266,13 @@ Lintegrity:
   cmp R,IsSealed
   hs 5f
   invalidate_prototype C
+  cmp R,Prevent
+  eq 1f
+  invoke(Ldescriptors_changed)
+1:
   seal_object C,D
   cmp R,Prevent
   eq 4f
-  forget_descriptors D,E
   imm(D,-1)
   xorq(B,D)
 1:

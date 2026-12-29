@@ -74,6 +74,12 @@ Linterp_learn_setter:
   eor x9,x11,OBJECT_TAG
   b 1b
 2:
+  stp E,F,[sp,-32]!
+  str G,[sp,16]
+  mov x9,E
+  depend_on x9
+  ldr G,[sp,16]
+  ldp E,F,[sp],32
 // The same without a check of the chain, for D = 0.
 Linterp_record_setter:
   ldr x12,[PC,4]

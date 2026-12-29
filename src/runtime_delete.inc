@@ -74,8 +74,7 @@ Ldelete_property:
   eq Lreturn_false
   invalidate_prototype C
   invalidate_iteration D,E
-  invoke(Lplace_changed)
-  forget_descriptors F,E,0,0
+  invoke(Ldescriptors_changed)
   forget_exec C,F,E
   // Finding the previous descriptor takes a walk, so an indexed object
   // keeps dead ones until they outnumber the rest.

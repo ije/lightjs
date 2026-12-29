@@ -141,6 +141,14 @@ Lrun_script:
   st(B,S,CURRENCY_NAMES)
   st(B,S,DATE_PROTO)
   st(B,S,DATE_ZONE)
+#ifdef LJS_CHECK_HEAP
+  // js_check_sites looks for this number.
+  ld(E,S,MEMBER_EPOCH)
+  jnz(E,1f)
+  imm(E,CHECK_EPOCH)
+  st(E,S,MEMBER_EPOCH)
+1:
+#endif
   st(B,S,INTL_FALLBACK)
   st(B,S,LOCAL_FORMATS)
   ld(C,S,REALM_ROOT)

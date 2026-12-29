@@ -723,40 +723,9 @@ Lshape_vector:
   mov F,[E]
   cmp F,[E-24]
   jae 8f
-  mov G,[E-8]
-3:
+  call Lshape_child
   test G,G
-  jz 4f
-  cmp B,[G+F+8]
-  je 7f
-  mov G,[G-16]
-  jmp 3b
-4:
-  mov G,[S+SHAPE_NEXT]
-  lea H,[G+F+40]
-  mov T,H
-  sub T,[S+SHAPE_BASE]
-  cmp T,0x1000000-16
-  ja Lset_add_property
-  mov [S+SHAPE_NEXT],H
-  mov H,[E-24]
-  mov [G],H
-  mov H,[E-8]
-  mov [G+8],H
-  mov qword ptr [G+16],0
-  add G,24
-  mov [E-8],G
-  lea H,[F+8]
-  mov [G],H
-  mov [G+H],B
-  jmp 6f
-5:
-  mov T,[E+H]
-  mov [G+H],T
-6:
-  sub H,8
-  jnz 5b
-7:
+  jz Lset_add_property
   movabs H,SHAPE_TAG
   or G,H
   mov [C+8],G
@@ -777,6 +746,52 @@ Lshape_vector:
   inc G
 9:
   mov [T+LAYOUT_HINTS],G
+  jmp Lset_add_property
+
+// Find or create the layout that adds a key.
+// In: B = permanent key, E = layout of a tree, F = its size
+// Out: G = new layout, or zero if there is no room
+// Clobbers: H, T
+// Preserves: all others
+Lshape_child:
+  mov G,[E-8]
+3:
+  test G,G
+  jz 4f
+  cmp B,[G+F+8]
+  je 7f
+  mov G,[G-16]
+  jmp 3b
+4:
+  mov G,[S+SHAPE_NEXT]
+  lea H,[G+F+40]
+  mov T,H
+  sub T,[S+SHAPE_BASE]
+  cmp T,0x1000000-16
+  ja 8f
+  mov [S+SHAPE_NEXT],H
+  mov H,[E-24]
+  mov [G],H
+  mov H,[E-8]
+  mov [G+8],H
+  mov qword ptr [G+16],0
+  add G,24
+  mov [E-8],G
+  lea H,[F+8]
+  mov [G],H
+  mov [G+H],B
+  jmp 6f
+5:
+  mov T,[E+H]
+  mov [G+H],T
+6:
+  sub H,8
+  jnz 5b
+7:
+  ret
+8:
+  xor G,G
+  ret
 #endif
 Lset_add_property:
 #ifdef __aarch64__

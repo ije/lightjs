@@ -5,6 +5,7 @@
 
 #include "object_prototype.inc"
 #include "object_layout.inc"
+#include "layout_integrity.inc"
 #include "object_scan.inc"
 #include "object_place.inc"
 #ifdef __aarch64__

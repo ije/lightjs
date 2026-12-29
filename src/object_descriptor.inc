@@ -513,7 +513,11 @@ Ldescriptor_commit:
   ld(T,D,PROP_FLAGS)
   cmp T,E
   eq 6f
-  forget_descriptors T,H
+  keep(E,F)
+  keep(G,G)
+  invoke(Ldescriptors_changed)
+  take(G,T)
+  take(E,F)
 6:
   invalidate_iteration D,T
 Ldescriptor_write:

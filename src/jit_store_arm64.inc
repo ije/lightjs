@@ -443,7 +443,7 @@ Ljit_poly_store:
   ldr x9,[BCP,IC_SET_ADD]
   cbnz x9,42f
   str x10,[sp,16]
-  bl Ljit_mega_slot
+  bl Ljit_mega_store
   jit_ins str x0,[x16,x23]
   orr w0,w0,w24
   bl Ljit_heap_store

@@ -227,6 +227,27 @@ Lshape_expand:
   cmp R,H
   lo 1b
 2:
+  // R points to the level of a layout that is not extensible.
+  sealed_object E,C
+  eq 6f
+  ld(E,R,0)
+  imm(B,-1-CONFIG)
+  cmp E,LEVEL_SEAL
+  lo 6f
+  eq 3f
+  imm(B,-1-CONFIG-WRITABLE)
+3:
+  mov D,C
+5:
+  ld(D,D,PROP_NEXT)
+  jz(D,6f)
+  ld(E,D,PROP_KEY)
+  if_private E,F,5b
+  ld(E,D,PROP_FLAGS)
+  mask(E,B)
+  st(E,D,PROP_FLAGS)
+  jump 5b
+6:
   take(G,H)
   take(A,B)
   leave
@@ -341,12 +362,22 @@ Lshape_find_miss:
   // The first key follows the size word.
   plus(E,OBJ_HEADER-8+FIELD_INLINE)
 #ifdef __aarch64__
-  lsr H,H,48
-  cmp H,OUTLINE_KIND
+  lsr G,H,48
+  cmp G,OUTLINE_KIND
   ne 8f
   sub E,E,OBJ_HEADER+FIELD_INLINE-FIELD_OUTLINE
 8:
+  untag H
+#else
+  mov H,F
 #endif
+  // Private fields stay writable.
+  if_private B,G,8f
+  layout_level G,H,T
+  cmp G,LEVEL_FREEZE
+  ne 8f
+  plus(E,FIELD_FIXED)
+8:
   ret
 
 // Find an own value without making descriptors.
@@ -363,14 +394,15 @@ Lshape_slot:
 #ifdef __aarch64__
   tbz E,0,1f
   add D,C,E
-  sub D,D,FIELD_INLINE
+  and D,D,-8
   leave
 1:
   ldr D,[C,OBJ_HEADER]
   add D,D,E
-  sub D,D,FIELD_OUTLINE
+  and D,D,-8
 #else
-  lea D,[C+E-FIELD_INLINE]
+  lea D,[C+E]
+  and D,-8
 #endif
   leave
 

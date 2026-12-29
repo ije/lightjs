@@ -791,6 +791,69 @@
   jnz(\realm,986b)
 .endm
 
+// Set DST to the byte of PLACE_HOLDERS for a raw object. TABLE = MEMBER_TABLE.
+.macro holder_byte dst,object,table,tmp
+  mov \dst,\object
+  shrq(\dst,4)
+  mov \tmp,\dst
+  shrq(\tmp,12)
+  xorq(\dst,\tmp)
+  mask(\dst,HOLDER_GROUPS-1)
+  plus(\dst,\table)
+  minus(\dst,PLACE_HOLDERS)
+.endm
+
+// A cache keeps a property of a raw object or its absence, see Ldescriptors_changed.
+// Clobbers: E, F, G
+.macro depend_on object
+  ld(G,S,MEMBER_TABLE)
+  jz(G,982f)
+  holder_byte E,\object,G,F
+  imm(F,1)
+  put(f,E,0)
+982:
+.endm
+
+// See layout_integrity.inc. Set LEVEL to the integrity level of raw layout LAYOUT of this realm, or zero.
+// Clobbers: TMP
+.macro layout_level level,layout,tmp
+  ld(\tmp,S,SHAPE_BASE)
+  mov \level,\layout
+  minus(\level,\tmp)
+  imm(\tmp,0x1000000-4096)
+  cmp \level,\tmp
+  imm(\level,0)
+  hs 976f
+#ifdef __aarch64__
+  ldr \tmp,[\layout,SHAPE_FACT]
+  tbz \tmp,FACT_FIXED_BIT,976f
+#else
+  // Only such a layout has no room for its own keys.
+  cmp qword ptr [\layout-24],0
+  jne 976f
+#endif
+  ld(\tmp,\layout,0)
+  plus(\tmp,\layout)
+  ld(\level,\tmp,8)
+976:
+.endm
+
+// Go from the layout of a sealed or frozen object to the one that extensible
+// objects have. In: KIND = kind word with a layout of this realm.
+// Clobbers: TMP, TMP2, TMP3
+.macro open_layout kind,tmp,tmp2,tmp3
+  mov \tmp,\kind
+  untag \tmp
+  layout_level \tmp2,\tmp,\tmp3
+  jz(\tmp2,975f)
+  ld(\tmp2,\tmp,0)
+  plus(\tmp2,\tmp)
+  ld(\tmp2,\tmp2,16)
+  xorq(\kind,\tmp)
+  xorq(\kind,\tmp2)
+975:
+.endm
+
 // Set a flag that holds for the prototypes of all realms.
 .macro flag_realms field,tmp,realm
   ld(\realm,S,REALM_ROOT)

@@ -206,6 +206,11 @@ Ljit_depend_key:
 Ljit_depend:
   mov x0,-1
 1:
+  // A record of a deep chain does not name all its objects.
+  cbz x11,97f
+  ldr w12,[x9,IC_CHAIN_TRACKED]
+  tbnz w12,1,90f
+97:
   add x12,CTX,0x3000
   add x12,x12,JIT_DEPS-0x3000
   ldr x13,[CTX,JIT_NDEPS]

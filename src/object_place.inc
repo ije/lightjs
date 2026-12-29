@@ -47,17 +47,15 @@
 971:
 .endm
 
-// Set DST to the byte of PLACE_HOLDERS for a raw object. TABLE = MEMBER_TABLE.
-.macro holder_byte dst,object,table,tmp
-  mov \dst,\object
-  shrq(\dst,4)
-  mov \tmp,\dst
-  shrq(\tmp,12)
-  xorq(\dst,\tmp)
-  mask(\dst,HOLDER_GROUPS-1)
-  plus(\dst,\table)
-  minus(\dst,PLACE_HOLDERS)
-.endm
+// The rule for all caches, rows and sites alike:
+//   A cache may rely on a property of a descriptor list, or on a name that the
+//   list lacks, only if the object is marked in PLACE_HOLDERS of the realm of the
+//   cache. It may rely on a layout only through the kind word, which it compares.
+//   Whoever deletes a property or changes its attributes must call
+//   Ldescriptors_changed, before the object loses its watch bits. That ends the
+//   epochs of all realms if the object is marked, and only then removes marks.
+// Functions, watched objects and those in the script header count as marked.
+// A build with CHECK=1 stops if a row or a site breaks this rule.
 
 // Look up a name along the prototypes and keep its place in a row.
 // In: B = raw name or symbol, see place_key, D = tagged object where the walk
@@ -82,13 +80,12 @@ Lplace_fill:
   imm(D,0)
   cmp C,E
   eq 3f
-  imm(D,PLACE_NONE)
-  cmp R,PLACE_LIMIT*PLACE_GUARD
-  hs 3f
   mov K,C
   invoke(Lplace_own)
   mov C,K
   untag C
+  cmp R,PLACE_LIMIT*PLACE_GUARD
+  hs 5f
   mov E,C
   minus(E,S)
   cmp E,SCRIPT_SIZE
@@ -108,6 +105,33 @@ Lplace_fill:
   jnz(D,3f)
   ld(C,C,PROTO)
   jump 1b
+5:
+  // The row has no room to guard this one. Watch its list instead.
+  mov E,C
+  minus(E,S)
+  cmp E,SCRIPT_SIZE
+  hs 6f
+  ld(E,C,OBJ_KIND)
+  jz(E,51f)
+  shrq(E,48)
+  compare_shape E
+  ne 6f
+  cmp D,PLACE_NONE
+  eq 6f
+  // The place is in the fields. Look again in the list.
+  invoke(Lshape_expand)
+  mov C,K
+  jump 1b
+51:
+  ld(E,C,NONEXT)
+  bits(E,WATCHED_PROTO)
+  st(E,C,NONEXT)
+  depend_on C
+  jnz(D,3f)
+  ld(C,C,PROTO)
+  jump 1b
+6:
+  imm(D,PLACE_NONE)
 3:
   mov E,D
   cmp D,1
@@ -169,6 +193,16 @@ Lplace_own:
   jz(D,9f)
   // The optimizers only inline a method with a descriptor, which tells them
   // about a new value.
+  sealed_object E,C
+  eq 11f
+  ld(E,C,OBJ_KIND)
+  untag E
+  layout_level F,E,G
+  cmp F,LEVEL_FREEZE
+  ne 11f
+  bits(D,PLACE_FIXED)
+  jump 9f
+11:
   ld(E,D,0)
   imm(F,FnTag)
   cmp E,F
@@ -289,6 +323,163 @@ Lplace_changed:
   st(F,E,PROPERTY_EPOCH)
 3:
   ret
+
+// Properties of an object are deleted or get other attributes. Only what a cache
+// has found in a descriptor list needs a new epoch: a layout changes the kind
+// word, which all guards compare. Lscan_fill and depend_on mark the objects with
+// such lists in PLACE_HOLDERS. A new epoch starts without marks.
+// In: C = raw object
+// Clobbers: E, F, G
+// Preserves: all others
+Ldescriptors_changed:
+  ld(E,S,INDEX_OWNER)
+  cmp E,C
+  ne 1f
+  imm(E,0)
+  st(E,S,INDEX_OWNER)
+1:
+  ld(E,C,OBJ_KIND)
+  jnz(E,4f)
+  mov E,C
+  minus(E,S)
+  cmp E,4096
+  lo 4f
+  cmp E,SCRIPT_SIZE
+  hs 4f
+  ld(E,C,NONEXT)
+  mask(E,WATCHED_PROTO+PROTO_CELL)
+  jnz(E,4f)
+  ld(E,S,REALM_ROOT)
+2:
+  ld(G,E,MEMBER_TABLE)
+  jz(G,3f)
+  keep(E,E)
+  holder_byte F,C,G,E
+  take(E,G)
+  byte(f,F,0)
+  jnz(F,4f)
+3:
+  ld(E,E,REALM_NEXT)
+  jnz(E,2b)
+#ifdef LJS_CHECK_HEAP
+  jump Lcheck_unmarked
+#else
+  ret
+#endif
+4:
+  forget_descriptors F,E
+  ld(E,S,REALM_ROOT)
+5:
+  ld(G,E,MEMBER_TABLE)
+  jz(G,7f)
+  minus(G,PLACE_HOLDERS)
+  mov F,G
+  plus(F,HOLDER_GROUPS)
+#ifndef __aarch64__
+  pxor xmm15,xmm15
+#endif
+6:
+#ifdef __aarch64__
+  stp xzr,xzr,[G],32
+  stp xzr,xzr,[G,-16]
+#else
+  movdqu [G],xmm15
+  movdqu [G+16],xmm15
+  add G,32
+#endif
+  cmp G,F
+  lo 6b
+7:
+  ld(E,E,REALM_NEXT)
+  jnz(E,5b)
+  ret
+
+#ifdef LJS_CHECK_HEAP
+// Stop if a row or a site of this epoch depends on an object without a mark.
+// In: C = raw object
+// Clobbers: E, F, G
+Lcheck_unmarked:
+  keep(A,B)
+  keep(D,H)
+  ld(E,S,REALM_ROOT)
+1:
+  ld(G,E,MEMBER_TABLE)
+  jz(G,8f)
+  // The rows of Lscan_prototype
+  ld(H,E,CACHE_MASK)
+  ld(D,E,MEMBER_EPOCH)
+  mov F,G
+  minus(F,OWN_CACHE_OFFSET)
+2:
+  ld(A,F,8)
+  cmp A,C
+  ne 3f
+  ld(A,F,24)
+  cmp A,D
+  eq Lcheck_stop
+3:
+  plus(F,64)
+  minus(H,1)
+  cmp H,0
+  gev 2b
+  // The rows of Lplace_fill
+  ld(H,E,CACHE_MASK)
+  mov F,G
+  minus(F,PLACE_OFFSET)
+4:
+  ld(A,F,PLACE_KEY)
+  jz(A,6f)
+  ld32(a,F,PLACE_EPOCH)
+  ld32(b,E,PROPERTY_EPOCH)
+  cmp A,B
+  ne 6f
+  ld32(d,F,PLACE_COUNT)
+5:
+  jz(D,6f)
+  minus(D,PLACE_GUARD)
+  mov A,F
+  plus(A,D)
+  ld(A,A,PLACE_GUARDS)
+  cmp A,C
+  ne 5b
+  jump Lcheck_stop
+6:
+  plus(F,1<<PLACE_SHIFT)
+  minus(H,1)
+  cmp H,0
+  gev 4b
+8:
+  ld(E,E,REALM_NEXT)
+  jnz(E,1b)
+  keep(C,T)
+#ifdef __aarch64__
+  stp x9,x10,[sp,-80]!
+  stp x11,x12,[sp,16]
+  stp x13,x14,[sp,32]
+  stp x15,x16,[sp,48]
+  stp x17,x30,[sp,64]
+#endif
+  mov B,C
+  mov A,S
+  system(js_check_sites)
+#ifdef __aarch64__
+  ldp x17,x30,[sp,64]
+  ldp x15,x16,[sp,48]
+  ldp x13,x14,[sp,32]
+  ldp x11,x12,[sp,16]
+  ldp x9,x10,[sp],80
+#endif
+  take(C,T)
+  take(D,H)
+  take(A,B)
+  ret
+Lcheck_stop:
+#ifdef __aarch64__
+  brk 1
+#else
+  int3
+#endif
+#endif
 
 // Drop the rows with dead cells after a mark, and those of an old epoch.
 // In: S = realm, C, D and E as for Lweak_block

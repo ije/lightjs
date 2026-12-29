@@ -3,7 +3,8 @@
 // The end of the frame of Linterp_get_learn
 #define LEARN_GUARDS    112  // of the chain that it builds
 #define LEARN_ACCESSOR  (LEARN_GUARDS+24*IC_CHAIN_GUARDS)
-#define LEARN_FRAME     (LEARN_ACCESSOR+16)
+#define LEARN_DEEP      (LEARN_ACCESSOR+16)  // 2 if the chain has more objects than guards
+#define LEARN_FRAME     (LEARN_ACCESSOR+32)
 
 // Another kind of case replaces the chain at \ic. Its new epoch or offset
 // must not revive machine code that holds a copy of the chain record.
@@ -863,6 +864,7 @@ Linterp_get_build_chain:
   // Build the chain on the stack. Allocate its record only on success.
   add x10,sp,LEARN_GUARDS
   mov x11,0
+  str xzr,[sp,LEARN_DEEP]
 Linterp_get_chain_next:
   eor x9,x9,OBJECT_TAG
   sub x13,x9,S
@@ -1010,7 +1012,38 @@ Linterp_get_learn_accessor:
   b Linterp_get_chain_value
 5:
   cmp x11,IC_CHAIN_GUARDS
-  b.HS Linterp_get_learn_done
+  b.LO 51f
+  // The record is full. The epoch still guards a chain of plain dictionaries
+  // with names, as Linterp_fill_chain finds it, at any depth. Machine code
+  // cannot watch the objects without a guard, so it checks the epoch.
+  ldr x13,[sp,80]
+  cbnz x13,Linterp_get_learn_done
+  ldp x13,x14,[x9]
+  cbz x13,Linterp_get_learn_done
+  cbnz x14,Linterp_get_learn_done
+  sub x13,x9,S
+  cmp x13,COMPACT_SIZE
+  b.LO Linterp_get_learn_done
+  add x13,sp,LEARN_GUARDS
+  mov x14,IC_CHAIN_GUARDS
+52:
+  ldp x15,x17,[x13,8]
+  cbz x15,Linterp_get_learn_done
+  cbnz x17,Linterp_get_learn_done
+  ldr x15,[x13],24
+  sub x15,x15,S
+  cmp x15,COMPACT_SIZE
+  b.LO Linterp_get_learn_done
+  subs x14,x14,1
+  b.NE 52b
+  ldr x13,[x9,NONEXT]
+  orr x13,x13,WATCHED_PROTO
+  str x13,[x9,NONEXT]
+  mov x13,2
+  str x13,[sp,LEARN_DEEP]
+  ldr x9,[x9,PROTO]
+  b Linterp_get_chain_next
+51:
   ldp x13,x14,[x9]
   str x9,[x10],24
   stp x13,x14,[x10,-16]
@@ -1095,6 +1128,11 @@ Linterp_fill_chain:
   subs x11,x11,1
   b.NE 802b
   mov w13,1
+  ldr x9,[sp,104]
+  cmp x9,IC_CHAIN_GUARDS
+  b.NE 803f
+  ldr x9,[sp,LEARN_DEEP]
+  orr w13,w13,w9
 803:
   ldr w14,[x12,IC_CHAIN_TRACKED]
   cmp w14,w13

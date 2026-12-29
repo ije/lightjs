@@ -6,6 +6,18 @@
 .endm
 
 .macro shape_access key,op
+.ifc \op,write
+  // The full path finds a setter or refuses the write.
+  ld(F,D,NONEXT)
+  mask(F,1)
+  jz(F,979f)
+  mov G,E
+  untag G
+  layout_level F,G,H
+  cmp F,LEVEL_FREEZE
+  eq 981f
+979:
+.endif
   mov F,E
   shrq(F,48)
 #ifdef __aarch64__

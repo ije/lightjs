@@ -496,6 +496,17 @@ Linterp_learn_field:
   jb Linterp_add_field
   jmp Linterp_field_slow
 3:
+  // A store to a frozen object and a field definition on one that is not
+  // extensible take the full path, which refuses them.
+  cmp word ptr [J-2],OP_GetNamed
+  je 4f
+  test byte ptr [C+NONEXT],1
+  jz 4f
+  test r8b,FIELD_FIXED
+  jnz Linterp_add_field
+  cmp dword ptr [J+IC_SET-8],FIELD_STORE
+  je Linterp_add_field
+4:
   mov A,[C+8]
   untag A
   sub D,A

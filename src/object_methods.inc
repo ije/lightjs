@@ -248,6 +248,7 @@ Lcopy_own:
   root_proto G,H
   cmp F,G
   ne 1f
+  open_layout D,E,F,G
   mov E,D
   untag E
   ld(B,E,0)

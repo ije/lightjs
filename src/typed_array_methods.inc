@@ -358,6 +358,7 @@ Ltyped_learn_species:
   invoke(Lscan_own)
   jz(D,8f)
   st(D,R,SPECIES_CTOR)
+  depend_on C
   ld(A,S,MEMBER_EPOCH)
   st(A,R,SPECIES_EPOCH)
   ld(A,SP,0)

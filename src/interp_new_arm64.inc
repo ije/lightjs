@@ -327,6 +327,7 @@ Linterp_init_slot:
   add x3,x2,x3
   b 3f
 1:
+  depend_on C
   bl Lscan_linear
   cbz x3,3f
   ldr x5,[x3,24]
@@ -478,6 +479,7 @@ Linterp_validate_this:
   ldr x1,[x17,x16]
   and x2,x15,0xffffffffffff
 59:
+  depend_on C
   bl Lscan_linear
   cbnz x3,60f
   add x3,S,OBJECT_PROTO

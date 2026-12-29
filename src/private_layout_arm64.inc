@@ -119,6 +119,8 @@ Lprivate_add:
   cmp F,OUTLINE_KIND-SHAPE_KIND
   ccmp D,0,0,LS
   ne Lprivate_append
+  ldr D,[C,NONEXT]
+  tbnz D,0,Lprivate_append
   private_text D,B,E
   ne Lprivate_append
   mov B,D
