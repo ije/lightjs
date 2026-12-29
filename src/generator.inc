@@ -88,6 +88,7 @@ Lgenerator_function:
 #define GENERATOR_DELEGATED 64 // step of a delegated yield
 #define GENERATOR_DISPOSING 12 // or an await between two disposers
 #define GENERATOR_FRAME 72
+#define GENERATOR_RETURN 6 // offset of the return path from GENERATOR_PC
 
 #define GENERATOR_CLOSED 0
 #define GENERATOR_RUNNING 1
@@ -97,8 +98,26 @@ Lgenerator_function:
 // C is the generator function. Return its new iterator in A and C.
 Lgenerator_create:
   entry
+  mov E,C
+  untag E
+  ld(E,E,OBJ_HEAD)
+  addr(F,Lproto_key)
+2:
+  jz(E,3f)
+  ld(D,E,PROP_KEY)
+  mov G,E
+  ld(E,E,PROP_NEXT)
+  cmp D,F
+  ne 2b
+  ld(D,G,PROP_FLAGS)
+  cmp D,WRITABLE
+  ne 3f
+  ld(A,G,PROP_VALUE)
+  jump 4f
+3:
   string_key Lproto_key
   invoke(Llookup)
+4:
   imm(B,ObjTag)
   cmp A,B
   hs 1f
@@ -137,7 +156,7 @@ Lgenerator_checked:
   cmp E,GENERATOR_RUNNING
   eq Lthrow_generator_running
   cmp E,GENERATOR_SUSPENDED
-  eq 4f
+  eq 3f
   // A return or throw before the first next never enters the body.
   cmp C,NativeNext
   ne 2f
@@ -151,6 +170,17 @@ Lgenerator_checked:
   cmp C,NativeThrow
   eq Lraise
   jump Lgenerator_done
+3:
+  // A body whose return path is only a return has no finally block to run.
+  cmp C,NativeReturn
+  ne 4f
+  ld(E,B,GENERATOR_DELEGATED)
+  jnz(E,4f)
+  ld(E,B,GENERATOR_PC)
+  plus(E,GENERATOR_RETURN)
+  ld16(e,E,0)
+  cmp E,OP_Return
+  eq 2b
 4:
   keep(B,A)
   addr(A,Lgenerator_uncaught)

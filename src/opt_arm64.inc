@@ -143,6 +143,7 @@
 #define AT_ORDER      60     // bytes of a DataView: 1 is little and 2 big endian
 #define AT_ORDER_BITS 2
 #define AT_RELATIVE   62     // a negative index counts from the end
+#define AT_WORD       10     // kinds of a BigInt64Array and, one higher, a BigUint64Array
 #define AT_LENGTH_SHIFT 32   // node of a negative index, for which the length is read first
 #define OPT_FIELDS   0x3400  // one value per inline field while building New
 #define OPT_ALLOCS   0x30d0  // most recent allocation
@@ -358,6 +359,12 @@
   ccmp \op,\tmp,4,HI
   mov \tmp,OP_LdaContext
   ccmp \op,\tmp,4,NE
+.endm
+
+// Set LS if NODE_IMM of a SSAOP_AT has the kind AT_WORD or AT_WORD+1.
+.macro opt_word_kind imm,tmp
+  sub \tmp,\imm,AT_WORD
+  cmp \tmp,1
 .endm
 
 // Set EQ for an operator with one operand that has no Any form.

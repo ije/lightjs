@@ -56,6 +56,39 @@ Lopt_bigint_forms:
   bl Ljit_alloc
   mov x19,x0
   str x19,[CTX,OPT_BIGINTS]
+  bl Lword_checked_stores
+  bl Lword_choose_forms
+  bl Lword_join_products
+  cbz w23,2f
+1:
+  bl Lword_choose_forms
+  bl Lword_split_products
+  cbnz w23,1b
+
+2:
+  // An operator or a store that cannot fail has no exit.
+  mov x8,1
+2:
+  opt_node x9,x8
+  bl Lword_safe_store
+  b.EQ 21f
+  big_operator x9,w0,w10
+  b.NE 3f
+  bl Lword_can_exit
+  b.NE 3f
+21:
+  str wzr,[x9,NODE_SNAP]
+3:
+  bl Lword_drop_product
+  add x8,x8,1
+  cmp x8,x28
+  b.LS 2b
+  b Lword_end
+
+// Fill the table at x19.
+// Clobbers: x0-x17, w23, w24 and flags
+Lword_choose_forms:
+  str x30,[sp,-16]!
   mov x8,1
 1:
   opt_node x9,x8
@@ -64,27 +97,306 @@ Lopt_bigint_forms:
   add x8,x8,1
   cmp x8,x28
   b.LS 1b
-Lword_round:
+2:
   bl Lword_check_inputs
   bl Lword_classes
   bl Lword_uses
   bl Lword_choose
-  cbnz w23,Lword_round
+  cbnz w23,2b
+  ldr x30,[sp],16
+  ret
 
-  // An operator that cannot fail has no exit.
-  mov x8,1
+// In: x11 = node
+// Out: EQ if it cannot run code of the script, write or join other paths
+// Clobbers: x0, x1
+Lword_is_pure:
+  ldrb w0,[x11,NODE_OP]
+  .irp op,0,SSAOP_CONST,SSAOP_BUILTIN,OP_TDZ,OP_LdaLate,OP_LdaGlobal,OP_LdaContext,OP_GetNamedOwn
+    cmp w0,\op
+    b.EQ 1f
+  .endr
+  sub w1,w0,OP_Add
+  cmp w1,OP_Shr-OP_Add
+  b.HI 2f
+  cmp x0,x0
+1:
+  ret
 2:
+  cmp w0,SSAOP_AT
+  b.EQ 3f
+  big_operator x11,w0,w1
+  ret
+3:
+  ldr w0,[x11,NODE_C]
+  cmp w0,0
+  ret
+
+// a * b % m needs the whole product, which does not fit in a register. Join
+// the two nodes if nothing else uses it. The node of the product stays without
+// NODE_OP until it is clear that the operands are words.
+// Out: w23 = 1 after a change
+// Clobbers: x0-x8, x10-x13 and flags
+Lword_join_products:
+  str x30,[sp,-16]!
+  mov w23,0
+  mov x8,1
+1:
   opt_node x9,x8
   big_operator x9,w0,w10
   b.NE 3f
-  bl Lword_can_exit
+  mov w0,LOOKUP_BIGINT|LOOKUP_OPERATOR
+  add w0,w0,37
+  cmp w10,w0
   b.NE 3f
-  str wzr,[x9,NODE_SNAP]
+  add x0,x19,x8,lsl 2
+  ldrb w0,[x0,BIG_FORM]
+  cbnz w0,3f
+  bl Lword_is_product
+  b.NE 3f
+  ldr w12,[x9,NODE_A]
+  opt_node x13,x12
+  // An exit starts again with the product.
+  ldr w1,[x13,NODE_SNAP]
+  mov x11,x13
+2:
+  add x11,x11,NODE_SIZE
+  ldr w0,[x11,NODE_SNAP]
+  cmp w0,0
+  csel w0,w1,wzr,NE
+  str w0,[x11,NODE_SNAP]
+  cmp x11,x9
+  b.LO 2b
+  strb wzr,[x13,NODE_OP]
+  ldp w0,w1,[x13,NODE_A]
+  ldr w2,[x9,NODE_B]
+  stp w0,w1,[x9,NODE_A]
+  str w2,[x9,NODE_C]
+  orr w10,w10,LOOKUP_PRODUCT
+  // The base has the node of the product.
+  stp w10,w12,[x9,NODE_IMM]
+  mov w23,1
 3:
   add x8,x8,1
   cmp x8,x28
-  b.LS 2b
-  b Lword_end
+  b.LS 1b
+  ldr x30,[sp],16
+  ret
+
+// In: x9 = operator %, x8 = its id
+// Out: EQ if its left operand is a product that nothing else needs, with pure
+//      nodes in between
+// Clobbers: x0-x5, x11-x13
+Lword_is_product:
+  str x30,[sp,-16]!
+  ldr w12,[x9,NODE_A]
+  opt_node x13,x12
+  big_operator x13,w0,w1
+  b.NE 9f
+  mov w0,LOOKUP_BIGINT|LOOKUP_OPERATOR
+  add w0,w0,42
+  cmp w1,w0
+  b.NE 9f
+  ldr w0,[x13,NODE_SNAP]
+  cbz w0,8f
+  // The runtime throws for a divisor that is always 0.
+  ldr w1,[x9,NODE_B]
+  opt_node x1,x1
+  ldrb w0,[x1,NODE_OP]
+  cmp w0,SSAOP_CONST
+  b.NE 11f
+  ldr x3,[x1,NODE_IMM]
+  bl Lword_value
+  b.NE 9f
+  cbz x4,8f
+11:
+  mov x11,x9
+1:
+  sub x11,x11,NODE_SIZE
+  cmp x11,x13
+  b.LS 2f
+  bl Lword_is_pure
+  b.NE 9f
+  b 1b
+2:
+  // Look for another use.
+  mov x5,1
+3:
+  opt_node x11,x5
+  ldp w0,w1,[x11,NODE_A]
+  ldr w2,[x11,NODE_C]
+  cmp x11,x9
+  csel w0,w0,wzr,NE
+  cmp w0,w12
+  ccmp w1,w12,4,NE
+  ccmp w2,w12,4,NE
+  b.EQ 8f
+  ssa_interval x0,x27,x5
+  ldr w0,[x0,INTERVAL_MOVE]
+  cmp w0,w12
+  b.EQ 8f
+  // The exits in between change.
+  cmp x5,x12
+  ccmp x5,x8,2,HI
+  b.LS 5f
+  ldr w0,[x11,NODE_SNAP]
+  cbz w0,5f
+  add x0,CTX,x0
+  ldr w1,[x0,SNAP_COUNT]
+4:
+  cbz w1,5f
+  ldp w2,w3,[x0,SNAP_ENTRIES]
+  add x0,x0,8
+  sub w1,w1,1
+  tbnz w2,16,4b
+  tbnz w2,17,41f
+  cmp w3,w12
+  b.EQ 8f
+  b 4b
+41:
+  // The fields of a virtual object
+  add x3,CTX,x3
+  ldr x4,[x3,8]
+  add x3,x3,32
+42:
+  cbz x4,4b
+  sub x4,x4,1
+  ldr w2,[x3],4
+  cmp w2,w12
+  b.NE 42b
+  b 8f
+5:
+  add x5,x5,1
+  cmp x5,x28
+  b.LS 3b
+  cmp x0,x0
+  b 9f
+8:
+  cmp sp,0
+9:
+  ldr x30,[sp],16
+  ret
+
+// Undo this where the operands or the result are no words, and drop the
+// products of the others.
+// Out: w23 = 1 after a change, which can take words from other operators
+// Clobbers: x0-x3, x8-x10, x12, x13 and flags
+Lword_split_products:
+  mov w23,0
+  mov x8,1
+1:
+  opt_node x9,x8
+  big_operator x9,w0,w10
+  b.NE 3f
+  tbz w10,LOOKUP_PRODUCT_BIT,3f
+  ldr w12,[x9,NODE_BASE]
+  cbz w12,3f
+  add x0,x19,x8,lsl 2
+  ldrb w0,[x0,BIG_FORM]
+  cbnz w0,3f
+  opt_node x13,x12
+  mov w0,SSAOP_LOOKUP
+  strb w0,[x13,NODE_OP]
+  ldr w0,[x9,NODE_C]
+  stp w12,w0,[x9,NODE_A]
+  str wzr,[x9,NODE_C]
+  bic w10,w10,LOOKUP_PRODUCT
+  str x10,[x9,NODE_IMM]
+  mov w23,1
+3:
+  add x8,x8,1
+  cmp x8,x28
+  b.LS 1b
+  ret
+
+// Mark a store into an array of words with NODE_CHECKED if an earlier access to
+// the same element has checked all but the value. That access also has to look
+// for an immutable buffer, which NODE_WRITTEN tells it.
+// Clobbers: x0-x8, x11 and flags
+Lword_checked_stores:
+  str x30,[sp,-16]!
+  mov x8,1
+1:
+  opt_node x9,x8
+  bl Lword_is_store
+  b.NE 5f
+  mov x11,x9
+2:
+  sub x11,x11,NODE_SIZE
+  cmp x11,x26
+  b.LS 5f
+  ldrb w0,[x11,NODE_OP]
+  cmp w0,SSAOP_AT
+  b.EQ 4f
+  // Nothing in between can detach or resize the buffer, or join other paths.
+  bl Lword_is_pure
+  b.EQ 2b
+  b 5f
+4:
+  ldp w0,w1,[x11,NODE_A]
+  ldp w2,w3,[x9,NODE_A]
+  cmp w0,w2
+  ccmp w1,w3,0,EQ
+  ldr x0,[x11,NODE_IMM]
+  ldr x1,[x9,NODE_IMM]
+  ccmp x0,x1,0,EQ
+  b.NE 2b
+  ldrb w0,[x11,NODE_FLAGS]
+  orr w0,w0,NODE_WRITTEN
+  strb w0,[x11,NODE_FLAGS]
+  opt_mark x8,NODE_CHECKED
+5:
+  add x8,x8,1
+  cmp x8,x28
+  b.LS 1b
+  ldr x30,[sp],16
+  ret
+
+// Drop the node of a product that is part of the node x9 now.
+// Clobbers: x0-x7
+Lword_drop_product:
+  big_operator x9,w0,w1
+  b.NE 1f
+  tbz w1,LOOKUP_PRODUCT_BIT,1f
+  ldr w0,[x9,NODE_BASE]
+  str wzr,[x9,NODE_BASE]
+  opt_node x1,x0
+  ssa_drop x1
+1:
+  ret
+
+// In: x9 = node
+// Out: EQ for a store into an array of words
+// Clobbers: x0, x1
+Lword_is_store:
+  ldrb w0,[x9,NODE_OP]
+  cmp w0,SSAOP_AT
+  b.NE 1f
+  ldr w0,[x9,NODE_IMM]
+  opt_word_kind w0,w0
+  b.HI 1f
+  ldr w0,[x9,NODE_C]
+  cmp w0,0
+  cset w0,EQ
+  cmp w0,0
+1:
+  ret
+
+// In: x9 = node
+// Out: EQ if it is such a store with NODE_CHECKED and the value is a BigInt
+// Clobbers: x0, x1
+Lword_safe_store:
+  str x30,[sp,-16]!
+  bl Lword_is_store
+  ldr x30,[sp],16
+  b.NE 1f
+  ldr w0,[x9,NODE_C]
+  add x0,x19,x0,lsl 2
+  ldrb w0,[x0,BIG_PROVEN]
+  ldrb w1,[x9,NODE_FLAGS]
+  and w0,w0,w1,lsr 6
+  cmp w0,1
+1:
+  ret
 
 // In: x9 = node
 // Out: w0 = its first record
@@ -100,6 +412,8 @@ Lword_start:
   cmp w1,SSAOP_LOOKUP
   b.EQ 3f
   tbnz w2,2,9f
+  cmp w1,SSAOP_AT
+  b.EQ 12f
   cmp w1,OP_LdaContext
   ccmp w1,OP_LdaGlobal,4,NE
   b.EQ 7f
@@ -110,11 +424,21 @@ Lword_start:
   b.EQ 8f
   cmp w1,SSAOP_SLOT
   b.NE 9f
-  // The current value of a variable tells which values to expect. The
-  // check before a loop is worth it.
-  ldr x1,[CTX,OPT_LOOP]
-  cbz x1,9f
   tbz w2,0,9f
+  // The current value of a variable tells which values to expect. A function
+  // checks its arguments until a check has failed, which blames its start.
+  ldr x1,[CTX,OPT_LOOP]
+  cbnz x1,13f
+  ldr x1,[CTX,JIT_DESC]
+  mov x2,0
+  mov w3,0
+  bl Ljit_marked_at
+  mov w1,w0
+  mov w0,BIG_ANY
+  cbnz w1,9f
+  ldrb w2,[x9,NODE_FLAGS]
+  ldr x3,[x9,NODE_IMM]
+13:
   and w10,w2,NODE_PHI
   ldr x1,[CTX,JIT_NREGS]
   cmp x3,x1
@@ -145,6 +469,17 @@ Lword_start:
   orr w0,w0,1<<(BIG_PROVEN*8)
 9:
   ret x11
+12:
+  // A signed or an unsigned word
+  opt_word_kind w3,w1
+  b.HI 9b
+  ldr w2,[x9,NODE_C]
+  cbnz w2,9b
+  mov w0,64
+  cmp w1,0
+  mov w1,BIG_INT64
+  csel w0,w1,w0,EQ
+  b 8f
 7:
   // A binding leaves for another value, but not twice.
   ldr x1,[CTX,OPT_BLAME]
@@ -227,6 +562,7 @@ Lword_value:
 // Out: EQ if there is code for words, as far as the constants tell
 // Clobbers: x1-x5
 Lword_has_words:
+  tbnz w10,LOOKUP_PRODUCT_BIT,4f
   big_token w1,w10
   mov w2,LeftShift
   cmp w1,w2
@@ -248,12 +584,12 @@ Lword_has_words:
   cmp x0,x0
   ret
 2:
-  // A constant divisor above 0. A signed dividend is no more than that.
+  // Zero has a guard unless the divisor is a constant above 0.
   ldr w1,[x9,NODE_B]
   opt_node x1,x1
   ldrb w2,[x1,NODE_OP]
   cmp w2,SSAOP_CONST
-  b.NE 3f
+  b.NE 4f
   ldr x3,[x1,NODE_IMM]
   stp x0,x30,[sp,-16]!
   bl Lword_value
@@ -267,6 +603,9 @@ Lword_has_words:
   cset w1,EQ
   cmp w1,0
 3:
+  ret
+4:
+  cmp x0,x0
   ret
 
 // In: w1 = node
@@ -446,6 +785,7 @@ Lword_union:
 // Clobbers: x0, x2-x7 and flags
 Lword_operator_class:
   ldp w5,w6,[x9,NODE_A]
+  tbnz w10,LOOKUP_PRODUCT_BIT,Lword_product_modulo_class
   and w4,w10,LOOKUP_TOKEN
   tbnz w10,17,2f
   cbz w4,1f
@@ -630,6 +970,35 @@ Lword_product_class:
   orr w1,w1,w0
   ret
 
+// A remainder has the sign of the product and is below the divisor.
+Lword_product_modulo_class:
+  ldr w4,[x9,NODE_C]
+  ldr w2,[x19,x5,lsl 2]
+  uxtb w2,w2
+  ldr w3,[x19,x6,lsl 2]
+  uxtb w3,w3
+  ldr w1,[x19,x4,lsl 2]
+  uxtb w1,w1
+  cmp w2,0
+  ccmp w3,0,4,NE
+  ccmp w1,0,4,NE
+  b.EQ Lword_unknown
+  mov w0,BIG_ANY
+  cmp w2,w0
+  ccmp w3,w0,4,NE
+  ccmp w1,w0,4,NE
+  b.EQ Lword_any
+  orr w2,w2,w3
+  and w2,w2,BIG_SIGNED
+  // The size of a signed divisor has one bit less.
+  and w3,w1,0x7f
+  sub w3,w3,w1,lsr 7
+  cmp w3,1
+  csinc w3,w3,wzr,HS
+  orr w1,w2,w3
+  tbnz w2,7,Lword_wider
+  ret
+
 Lword_modulo_class:
   tbnz w2,7,Lword_left_class
   cmp w2,w3
@@ -718,6 +1087,8 @@ Lword_use_node:
   b.EQ 1f
   cmp w7,OP_TDZ
   b.EQ 8f
+  cmp w7,SSAOP_AT
+  b.EQ 9f
   cmp w7,SSAOP_COND
   mov w0,OP_Return
   ccmp w7,w0,4,NE
@@ -739,6 +1110,19 @@ Lword_use_node:
 81:
   mov w6,0
   bl Lword_mark_boxes
+  b Lword_use_exit
+9:
+  // A store into an array of words takes the low 64 bits.
+  ldr w0,[x9,NODE_IMM]
+  opt_word_kind w0,w0
+  ldr w13,[x9,NODE_C]
+  csel w13,wzr,w13,LS
+  bl Lword_mark_boxes
+  mov w5,w13
+  mov w6,0
+  bl Lword_mark_boxes
+  bl Lword_safe_store
+  b.EQ Lword_use_next
   b Lword_use_exit
 1:
   ldrb w0,[x9,NODE_FLAGS]
@@ -764,8 +1148,14 @@ Lword_use_node:
   bl Lword_mark_boxes
   b 5f
 4:
-  big_exact_operands w10,w0,w1
   mov w2,BIG_EXACT
+  tbz w10,LOOKUP_PRODUCT_BIT,43f
+  bl Lword_mark
+  ldr w5,[x9,NODE_C]
+  bl Lword_mark
+  b 42f
+43:
+  big_exact_operands w10,w0,w1
   b.EQ 41f
   mov w1,LeftShift
   cmp w0,w1
@@ -841,7 +1231,13 @@ Lword_can_exit:
   add x1,x19,x1,lsl 2
   ldrb w1,[x1,BIG_PROVEN]
   cbz w1,2f
+  tbnz w10,LOOKUP_PRODUCT_BIT,4f
   big_token w0,w10
+  cmp w0,37
+  mov w2,47
+  ccmp w0,w2,4,NE
+  ldr w1,[x9,NODE_B]
+  b.EQ 5f
   mov w2,LeftShift
   cmp w0,w2
   mov w2,RightShift
@@ -867,6 +1263,14 @@ Lword_can_exit:
 3:
   cmp x0,x0
   ret
+4:
+  ldr w1,[x9,NODE_C]
+5:
+  // A constant divisor of words is not 0.
+  opt_node x1,x1
+  ldrb w1,[x1,NODE_OP]
+  cmp w1,SSAOP_CONST
+  ret
 
 // Give up the words whose class or uses do not allow them.
 // Out: w23 = 1 after a change
@@ -888,14 +1292,21 @@ Lword_choose_node:
   cmp w13,BIG_ANY
   b.NE Lword_choose_next
 1:
+  ldrb w0,[x9,NODE_OP]
+  cmp w0,SSAOP_AT
+  b.EQ 11f
   mov w23,1
   strb wzr,[x12,BIG_FORM]
-  ldrb w0,[x9,NODE_OP]
   cmp w0,SSAOP_SELECT
   b.EQ Lword_choose_next
   // Nothing checks a tagged variable.
   mov w0,BIG_ANY
   str w0,[x12]
+  b Lword_choose_next
+11:
+  // An element is always a word, so the load can make the cell.
+  cmp w11,BIG_CELL
+  b.NE 4f
   b Lword_choose_next
 2:
   bl Lword_operands_fit
@@ -940,6 +1351,7 @@ Lword_operands_fit:
   ldp w5,w6,[x9,NODE_A]
   add x5,x19,x5,lsl 2
   add x6,x19,x6,lsl 2
+  tbnz w10,LOOKUP_PRODUCT_BIT,8f
   cmp w10,LOOKUP_BIGINT
   b.EQ 4f
   big_exact_operands w10,w0,w1
@@ -980,6 +1392,20 @@ Lword_operands_fit:
   ret
 5:
   cmp sp,0
+  ret
+8:
+  // The result is only of any size if an operand is.
+  ldrb w1,[x5,BIG_CLASS]
+  ldrb w2,[x6,BIG_CLASS]
+  ldr w0,[x9,NODE_C]
+  ldr w3,[x19,x0,lsl 2]
+  uxtb w3,w3
+  mov w0,BIG_ANY
+  cmp w1,w0
+  ccmp w2,w0,4,NE
+  ccmp w3,w0,4,NE
+  cset w0,EQ
+  cmp w0,0
   ret
 7:
   // Every constant that got here is small.

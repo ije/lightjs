@@ -305,6 +305,159 @@ Ltyped_buffer_new:
   imm(C,0)
   jump Lbuffer_create
 
+// Reserve a cell that is initialized before the next one.
+// In: B = bytes, a multiple of eight up to POOL_SMALL_MAX
+// Out: C = uninitialized cell
+// Clobbers: B, D
+// Preserves: A, E, F, G, H, T, P, K, J, S, R
+Ltyped_cell:
+  reserve_cell 1f
+  ret
+1:
+  ld(D,S,HEAP)
+  plus(D,7)
+  mask(D,-8)
+  st(D,S,HEAP)
+  jump Lreserve
+
+// Make a short view with its buffer for a length or a plain array of numbers.
+// In: A = tagged constructor, B = its only argument
+// Out: A = view, or zero if Ltyped_create has to make it
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltyped_short:
+  tagged C,NativeRef+Float16View
+  minus(A,C)
+  cmp A,BufferMarker-Float16View
+  hs 9f
+  cmp A,ViewMarker-Float16View
+  eq 9f
+  imm(C,ArrTag)
+  xorq(C,B)
+  minus(C,S)
+  cmp C,SCRIPT_SIZE
+  lo Ltyped_short_array
+  exact_integer G,B,C,9f
+  entry
+  invoke(Ltyped_short_new)
+  leave
+9:
+  imm(A,0)
+  ret
+Ltyped_short_array:
+  entry
+  cmp A,TypedMarker-Float16View
+  lo 8f
+  ld(D,S,ITERATION_CHANGED)
+  jnz(D,8f)
+  plus(C,S)
+  ld(D,C,ARR_BACKING)
+  jnz(D,8f)
+  ld(G,C,ARR_LENGTH)
+  jz(G,8f)
+  cmp G,TYPED_SHORT
+  hi 8f
+  mov R,C
+  array_widen C
+  invoke(Ltyped_short_new)
+  jz(A,7f)
+  mov C,A
+  untag C
+  ld(E,C,TYPED_DATA)
+  ld(F,C,TYPED_KIND)
+  ld(H,R,ARR_ELEMENTS)
+  mov R,A
+  imm(D,0)
+  invoke(Ltyped_store_numbers)
+  mov A,R
+  cmp D,G
+  eq 7f
+8:
+  imm(A,0)
+7:
+  leave
+
+// In: A = kind from Float16View on, G = length
+// Out: A = view of zeros, or zero if it is too long or a prototype is missing
+// Clobbers: B, C, D, E, F, H, T
+// Preserves: G, P, K, J, S, R
+Ltyped_short_new:
+  entry
+  mov F,A
+  mov D,A
+  shlq(D,3)
+  plus(D,S)
+  plus(D,CACHE_PAGE)
+  ld(T,D,TYPED_PROTOS-CACHE_PAGE)
+  jz(T,8f)
+  mov H,S
+  plus(H,CACHE_PAGE)
+  ld(H,H,TYPED_PROTOS-CACHE_PAGE+(BufferMarker-Float16View)*8)
+  jz(H,8f)
+  cmp G,TYPED_SHORT
+  hi 8f
+  plus(A,Float16View)
+  invoke(Ltyped_size)
+  mov E,A
+  product A,G
+  cmp A,TYPED_SHORT
+  hi 8f
+  mov B,A
+  plus(B,TB_BYTES+7)
+  mask(B,-8)
+  mov R,B
+  invoke(Ltyped_cell)
+  imm(D,0)
+  st(D,C,OBJ_HEAD)
+  st(D,C,NONEXT)
+  st(D,C,TB_HEAD)
+  st(D,C,TB_VIEWS)
+  st(D,C,TB_FLAGS)
+  st(H,C,PROTO)
+  st(A,C,TB_SIZE)
+  st(A,C,TB_MAX)
+  imm(B,BufferMarker)
+  st(B,C,OBJ_KIND)
+  mov H,C
+  plus(H,TB_BYTES)
+  st(H,C,TB_DATA)
+  plus(R,C)
+1:
+  cmp H,R
+  hs 2f
+  st(D,H,0)
+  plus(H,8)
+  jump 1b
+2:
+  // The collector finds the buffer here if the next cell needs it to run.
+  mov R,C
+  imm(B,TYPED_BYTES)
+  invoke(Ltyped_cell)
+  imm(D,0)
+  st(D,C,OBJ_HEAD)
+  st(D,C,NONEXT)
+  st(D,C,TYPED_OFFSET)
+  st(D,C,TYPED_NEXT)
+  st(D,C,TYPED_FLAGS)
+  st(T,C,PROTO)
+  st(E,C,TYPED_LIMIT)
+  st(G,C,TYPED_COUNT)
+  plus(F,Float16View)
+  st(F,C,TYPED_KIND)
+  imm(D,TypedMarker)
+  st(D,C,OBJ_KIND)
+  st(C,R,TB_HEAD)
+  mov D,R
+  plus(D,TB_BYTES)
+  st(D,C,TYPED_DATA)
+  tag_object D,R
+  st(D,C,TYPED_BUFFER)
+  tag_object A,C
+  leave
+8:
+  imm(A,0)
+  leave
+
 // Lconstruct enters with A = argc, R = callee slot, C = constructor.
 Ltyped_construct:
   mov F,A
@@ -545,7 +698,7 @@ Ltyped_init:
   ld(A,R,16)
   invoke(Ltyped_prototype)
   keep(A,A)
-  imm(B,96)
+  imm(B,TYPED_BYTES)
   invoke(Ltyped_alloc)
   take(D,E)
   st(D,C,PROTO)

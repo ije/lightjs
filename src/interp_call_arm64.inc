@@ -274,6 +274,7 @@ Linterp_loop_pays:
   ldrsw x1,[x12]
   mov x2,-2*JIT_LOOP_THRESHOLD
   ldr w3,[x0,FNDESC_WORK]
+  and w3,w3,~(1<<WORK_LONG_BIT)
   madd x1,x1,x2,x3
   mov w3,0x7fffffff
   cmp x1,x3
@@ -283,8 +284,53 @@ Linterp_loop_pays:
   lsl x2,x2,JIT_LOOP_WORK
   subs x2,x1,x2
   csel x1,x2,x1,HS
-  str w1,[x0,FNDESC_WORK]
+  ldr w3,[x0,FNDESC_WORK]
+  bfi w3,w1,0,WORK_LONG_BIT
+  str w3,[x0,FNDESC_WORK]
   ret
+// An optimized loop is faster alone than as a part of the loop around it, whose
+// next iteration needs the interpreter. That pays off for a long loop.
+// In: x15 = entry word of a loop that is now optimized
+// Out: WORK_LONG_BIT is set if few iterations of the next outer loop got here,
+//   when that ends within LOOP_REACH
+// Clobbers: x1-x7, x16 and flags
+// Preserves: all others
+Linterp_loop_length:
+  ldr x1,[K,FRAME_CONSTS]
+  ldr x1,[x1,CODE_HDR_DESC]
+  ldr x2,[x1,FNDESC_CODE_END]
+  far_addr x3,Lop_length
+  sub x4,x15,8
+  ldrsw x5,[x4]
+  add x5,x4,x5,lsl 1
+  add x4,x15,8
+  add x6,x4,LOOP_REACH
+  cmp x2,x6
+  csel x2,x2,x6,LO
+1:
+  cmp x4,x2
+  b.HS 3f
+  ldrh w6,[x4],2
+  cmp w6,OP_JmpLoop
+  b.NE 2f
+  ldrsw x7,[x4]
+  add x7,x4,x7,lsl 1
+  cmp x7,x5
+  b.HI 2f
+  ldr w7,[x4,4]
+  ldr x16,[x4,8]
+  cbnz x16,3f
+  cmp w7,JIT_LOOP_THRESHOLD-LOOP_SHORT
+  b.LS 3f
+  ldr w7,[x1,FNDESC_WORK]
+  orr w7,w7,1<<WORK_LONG_BIT
+  str w7,[x1,FNDESC_WORK]
+3:
+  ret
+2:
+  ldrb w6,[x3,x6]
+  add x4,x4,x6
+  b 1b
 // Optimizing a loop starts with an analysis of its whole function. A short
 // loop in a large function has to run for longer to pay for that.
 // In: x10 = descriptor, x12 = operands of the JmpLoop
@@ -309,6 +355,16 @@ Linterp_loop_count:
   cmp x9,x10
   csel x10,x9,x10,HI
   ret
+// The interpreter has counted the iterations of a loop around optimized ones.
+// In: x15 = its entry word, x11 = its baseline
+Linterp_opt_outer:
+  ldr x0,[K,FRAME_CONSTS]
+  ldr x0,[x0,CODE_HDR_DESC]
+  ldr w0,[x0,FNDESC_WORK]
+  tbz w0,WORK_LONG_BIT,Linterp_opt_tier
+  mov w10,OPT_LOOP_THRESHOLD
+  stur w10,[x15,-4]
+  br x11
 // x15 points at the loop's entry word, or is zero for a whole function.
 // The baseline has already put the live values back in their homes.
 Linterp_opt_tier:
@@ -348,6 +404,7 @@ Linterp_opt_tier:
   ldp x12,x15,[sp],16
   cbz x0,3f
   str x0,[x15]
+  bl Linterp_loop_length
   // Rebuild the baseline on the next call so its continuation knows
   // about this loop. No work is needed for a whole function.
   ldr x9,[K,FRAME_CONSTS]

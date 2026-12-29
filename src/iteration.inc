@@ -219,7 +219,18 @@ Literation_method:
   leave
 5:
 Literation_custom:
+  // The method of built-in iterators returns its receiver.
+  tagged C,NativeIterator
+  cmp A,C
+  ne 7f
+  mov A,B
+  imm(C,ObjTag)
+  cmp A,C
+  hs 8f
+  tagged A,NativeIterator
+7:
   invoke(Literation_begin)
+8:
   st(A,R,16)
   mov C,A
   addr(A,Literation_next_key)
@@ -781,7 +792,42 @@ Linterp_iterator_close:
 
 Literation_close:
   entry
+  ld(A,B,24)
+  cmp A,2
+  ne 1f
+  ld(C,B,16)
+  imm(D,ObjTag)
+  cmp C,D
+  lo 1f
+  mov D,C
+  untag D
+  ld(D,D,OBJ_KIND)
+  addr(E,Lgenerator_name)
+  cmp D,E
+  ne 1f
+  // The built-in method of a generator needs no result object here.
+  mov R,C
+  addr(A,Literation_return_key)
+  invoke(Literation_member)
+  tagged B,NativeReturn
+  cmp A,B
+  ne 2f
+  mov A,R
+  imm(C,NativeReturn)
+  imm(F,0)
+  invoke(Lgenerator_direct)
+  mov C,B
+  imm(B,1)
+  jz(C,3f)
+  imm(B,0)
+  leave
+2:
+  mov B,R
+  invoke(Literation_finish)
+  jump 3f
+1:
   invoke(Literation_return)
+3:
   cmp B,0
   eq Lreturn_value
   invoke(Lis_object)
@@ -889,12 +935,18 @@ Literation_return:
   mov C,R
   addr(A,Literation_return_key)
   invoke(Literation_member)
-  imm(B,Tag)
+  mov B,R
+  jump 8f
+// In: A = `return` of an iterator, B = iterator
+// Out, Clobbers, Preserves: like Literation_return
+Literation_finish:
+  entry
+8:
+  imm(D,Tag)
   mov C,A
-  minus(C,B)
+  minus(C,D)
   cmp C,1
   ls 1f
-  mov B,R
   invoke(Literation_invoke)
   imm(B,1)
   leave

@@ -109,6 +109,19 @@ Lopt_element_now:
 // Clobbers: x1-x9, x11, x13-x17 and flags
 Lopt_typed_now:
   str x30,[sp,-16]!
+  bl Lopt_view_now
+  ldr x30,[sp],16
+  sub x0,x0,TypedMarker-1
+  sub x1,x0,1
+  cmp x1,SSA_TYPED_KINDS
+  csel x0,x0,xzr,LO
+  ret
+
+// In:  w0 = id
+// Out: x0 = TYPED_KIND of the typed array it is now, or 0
+// Clobbers: x1-x9, x11, x13-x17 and flags
+Lopt_view_now:
+  str x30,[sp,-16]!
   bl Lopt_value_now
   ldr x30,[sp],16
   mov x1,ObjTag
@@ -121,10 +134,6 @@ Lopt_typed_now:
   cmp x1,TypedMarker
   b.NE 1f
   ldr x0,[x0,TYPED_KIND]
-  sub x0,x0,TypedMarker-1
-  sub x1,x0,1
-  cmp x1,SSA_TYPED_KINDS
-  csel x0,x0,xzr,LO
   ret
 1:
   mov x0,0

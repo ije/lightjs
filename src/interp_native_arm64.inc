@@ -633,7 +633,26 @@ Linterp_array_method:
   b.LO 1f
   ldr x13,[B,16]
   ldr x14,[B]
+  // Zeros and NaN need a comparison of numbers. Other words have to be equal.
+  fmov d30,x12
+  fcmp d30,0.0
+  b.EQ 2f
+  cmp x12,JS_TAG
+  b.HS 3f
+  fcmp d30,d30
+  b.VS 2f
+3:
+  mov B,x13
+  mov C,x14
+  mov D,x12
+  bl Lfind_word
+  cmp A,C
+  csinv x15,A,xzr,NE
+  scvtf d31,x15
+  b 4f
+2:
   interp_indexof x12,x13,x14,x15,x16
+4:
   fmov A,d31
   b Linterp_native_result
 1:

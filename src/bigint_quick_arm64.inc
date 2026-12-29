@@ -101,6 +101,76 @@ Lbigint_quick_signed:
   mov C,E
   b Lquick_cell
 
+// Divide the two words HIGH:NEXT by the normalized divisor x4, where HIGH is
+// below x4 and NEXT has the next 32 bits. x5 and x6 are the halves of x4.
+// Out: \high = remainder. Clobbers: x1, x3 and flags
+.macro quick_digit high,next
+  udiv x1,\high,x5
+  msub x3,x1,x5,\high
+981:
+  // The guess is at most 2 too high.
+  lsr x17,x1,32
+  cbnz x17,982f
+  mul x16,x1,x6
+  orr x17,\next,x3,lsl 32
+  cmp x16,x17
+  b.LS 983f
+982:
+  sub x1,x1,1
+  add x3,x3,x5
+  lsr x17,x3,32
+  cbz x17,981b
+983:
+  orr \high,\next,\high,lsl 32
+  msub \high,x1,x4,\high
+.endm
+
+// The remainder of a product of two words.
+// In: x16, x17 = factors, x23 = divisor above 0, all without a sign
+// Out: x16 = remainder
+// Clobbers: x17 and flags. Preserves: all others and the FP registers
+Lbigint_product_modulo:
+  quick_enter
+  umulh x0,x16,x17
+  mul x1,x16,x17
+  cbnz x0,1f
+  udiv x0,x1,x23
+  msub x16,x0,x23,x1
+  ldp x0,x1,[sp],112
+  ret
+1:
+  stp x2,x3,[sp,16]
+  stp x4,x5,[sp,32]
+  stp x6,x7,[sp,48]
+  // The quotient fits in a word if the high half is below the divisor.
+  cmp x0,x23
+  b.LO 2f
+  udiv x3,x0,x23
+  msub x0,x3,x23,x0
+2:
+  // Normalize the divisor.
+  clz x7,x23
+  lsl x4,x23,x7
+  lsl x0,x0,x7
+  mvn x3,x7
+  lsr x2,x1,1
+  lsr x2,x2,x3
+  orr x0,x0,x2
+  lsl x2,x1,x7
+  lsr x5,x4,32
+  and x6,x4,0xffffffff
+  str x2,[sp,64]
+  lsr x2,x2,32
+  quick_digit x0,x2
+  ldr w2,[sp,64]
+  quick_digit x0,x2
+  lsr x16,x0,x7
+  ldp x6,x7,[sp,48]
+  ldp x4,x5,[sp,32]
+  ldp x2,x3,[sp,16]
+  ldp x0,x1,[sp],112
+  ret
+
 // BigInt.asUintN and BigInt.asIntN of 1 to 64 bits.
 // In: x16 = value, x23 = bits, with QUICK_SIGNED for asIntN
 // Out: x16 = result and EQ, or NE and x16 as before

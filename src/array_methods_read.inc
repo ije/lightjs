@@ -81,6 +81,48 @@ Larray_relative:
 2:
   leave
 
+// Find a word in the slots of an array. Equal bits decide.
+// In: B = first slot, C = count, D = word
+// Out: A = index of the first match, or the count if there is none
+// Clobbers: B, T, x16, v0-v6
+// Preserves: C, D, E, F, G, H, P, K, J, S, R
+Lfind_word:
+  imm(A,0)
+#ifdef __aarch64__
+  dup v0.2d,D
+  b 2f
+1:
+  ldp q1,q2,[B]
+  ldp q3,q4,[B,32]
+  cmeq v1.2d,v1.2d,v0.2d
+  cmeq v2.2d,v2.2d,v0.2d
+  cmeq v3.2d,v3.2d,v0.2d
+  cmeq v4.2d,v4.2d,v0.2d
+  orr v5.16b,v1.16b,v2.16b
+  orr v6.16b,v3.16b,v4.16b
+  orr v5.16b,v5.16b,v6.16b
+  addp d5,v5.2d
+  fmov x16,d5
+  cbnz x16,3f
+  add B,B,64
+  add A,A,8
+2:
+  sub x16,C,A
+  cmp x16,8
+  b.HS 1b
+#endif
+3:
+  cmp A,C
+  hs 4f
+  ld(T,B,0)
+  cmp T,D
+  eq 4f
+  plus(B,8)
+  plus(A,1)
+  jump 3b
+4:
+  ret
+
 // Set the flags to EQ when C is an array of this realm with no indexed
 // properties outside its dense storage or on its prototypes. Untag C.
 Larray_plain:
@@ -333,6 +375,14 @@ Larray_species:
   hs 6f
   ld(B,C,24)
   jnz(B,6f)
+  ld(B,S,ARRAY_NATIVE)
+  jnz(B,1f)
+  // The first copy needs the object of the constructor to look at.
+  keep(A,A)
+  tagged C,ArrayCtor
+  invoke(Lnative_object)
+  take(A,B)
+1:
   invoke(Larray_default_species)
   jz(D,6f)
   // With the default species, copy dense slots into a fresh array,

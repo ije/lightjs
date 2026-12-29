@@ -278,6 +278,8 @@ Lopt_forms:
   ldr x1,[x13,NODE_IMM]
 Lopt_element_form:
   cbz x1,Lopt_load_form
+  opt_word_kind w1,w0
+  b.LS Lopt_load_form
   mov w16,REP_INT
   cmp x1,7
   cinc w16,w16,HI

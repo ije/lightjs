@@ -40,6 +40,7 @@ Lopt_emit_bigint:
   cmp w12,LOOKUP_BIGINT
   b.EQ Lword_emit_number
   tbz w12,17,Lword_emit_bits
+  tbnz w12,LOOKUP_PRODUCT_BIT,Lword_emit_product_modulo
   cbz w0,Lword_emit_unary
   and w1,w12,LOOKUP_TOKEN
   mov w2,LeftShift
@@ -104,10 +105,45 @@ big_binary 45,sub x0,x0,x0
 big_binary 94,eor x0,x0,x0
 big_binary 124,orr x0,x0,x0
 
+// In: w0 = node, w1 = register of the generated code with the divisor
+// Clobbers: x0, x1, x3
+Lword_guard_zero:
+  opt_node x0,x0
+  ldrb w0,[x0,NODE_OP]
+  cmp w0,SSAOP_CONST
+  b.EQ 1f
+  str x30,[sp,-16]!
+  opt_ins cmp x0,0
+  orr w0,w0,w1,lsl 5
+  str w0,[J],4
+  opt_guard EQ
+  ldr x30,[sp],16
+1:
+  ret
+
+// In: w0 = node
+// Out: EQ if its class has no sign
+// Clobbers: x0, x1
+Lword_is_unsigned:
+  ldr x1,[CTX,OPT_BIGINTS]
+  ldr w0,[x1,x0,lsl 2]
+  tst w0,BIG_SIGNED
+  ret
+
 Lword_emit_divide:
+  stp x2,x3,[sp,-16]!
+  ldr w0,[STA,NODE_B]
+  mov w1,w3
+  bl Lword_guard_zero
+  ldr w0,[STA,NODE_A]
+  bl Lword_is_unsigned
+  cset w4,NE
+  ldr w0,[STA,NODE_B]
+  bl Lword_is_unsigned
+  csinc w4,w4,wzr,EQ
+  ldp x2,x3,[sp],16
   mov w1,16
-  ldrb w0,[x11,BIG_CLASS]
-  tbz w0,7,1f
+  cbz w4,1f
   opt_rrr sdiv x0,x0,x0
   b 2f
 1:
@@ -124,6 +160,86 @@ Lword_emit_divide:
   orr w0,w0,w9,lsl 10
   bl Ljit_put
   b Lword_emitted
+
+// a * b % m. The routine takes the sizes of the values, and the sign of the
+// product comes back afterwards.
+Lword_emit_product_modulo:
+  mov w1,12
+  bl Lword_source
+  mov w9,w0
+  mov w0,w10
+  mov w1,13
+  bl Lword_source
+  mov w10,w0
+  ldr w0,[STA,NODE_C]
+  mov w1,14
+  bl Lword_source
+  mov w14,w0
+  mov w1,w0
+  ldr w0,[STA,NODE_C]
+  bl Lword_guard_zero
+  ldr w0,[STA,NODE_A]
+  mov w1,16
+  mov w2,w9
+  bl Lword_emit_size
+  ldr w0,[STA,NODE_B]
+  mov w1,17
+  mov w2,w10
+  bl Lword_emit_size
+  ldr w0,[STA,NODE_C]
+  mov w1,23
+  mov w2,w14
+  bl Lword_emit_size
+  mov w1,30
+  adr x2,Lbigint_product_modulo
+  bl Ljit_imm
+  opt_emit blr x30
+  // The sign of the first factor, turned by that of the second one
+  mov w15,31
+  ldr w0,[STA,NODE_A]
+  bl Lword_is_unsigned
+  csel w9,w15,w9,EQ
+  ldr w0,[STA,NODE_B]
+  bl Lword_is_unsigned
+  csel w10,w15,w10,EQ
+  cmp w9,w10
+  mov w0,16
+  b.EQ Lword_emit_copy
+  mov w1,17
+  mov w2,w9
+  mov w3,w10
+  opt_rrr eor x0,x0,x0
+  opt_emit cmp x17,0
+  mov w1,w13
+  mov w2,16
+  mov w3,16
+  opt_rrr csneg x0,x0,x0,GE
+  b Lword_emitted
+
+// Emit the size of a word.
+// In: w0 = node, w1 = destination, w2 = register of the generated code
+// Clobbers: x0-x3
+Lword_emit_size:
+  stp x30,x1,[sp,-32]!
+  str x2,[sp,16]
+  bl Lword_is_unsigned
+  b.EQ 1f
+  mov w1,0
+  mov w3,0
+  opt_rrr cmp x0,0
+  ldr x1,[sp,8]
+  ldr x2,[sp,16]
+  mov w3,w2
+  opt_rrr csneg x0,x0,x0,GE
+  ldp x30,x1,[sp],32
+  ret
+1:
+  ldr x1,[sp,8]
+  ldr x3,[sp,16]
+  mov w2,0
+  opt_rrr mov x0,x0
+  ldp x30,x1,[sp],32
+  ret
 
 // The class of the operand has the sign that the shift repeats.
 Lword_emit_shift:
@@ -483,6 +599,64 @@ Lword_load:
 2:
   opt_guard NE
   b Lopt_done
+
+// In: STA = node of an element of 64 bits, w11 and w10 = registers of the
+//     generated code with the data and the index
+Lword_load_element:
+  ldr x9,[CTX,OPT_BIGINTS]
+  ldr w9,[x9,BCP,lsl 2]
+  ubfx w9,w9,BIG_FORM*8,8
+  cmp w9,BIG_WORD
+  mov w1,16
+  csel w1,w24,w1,EQ
+  mov w2,w11
+  mov w3,w10
+  opt_rrr ldr x0,[x0,w0,uxtw 3]
+  cmp w9,BIG_WORD
+  b.EQ Lopt_done
+  cmp w12,AT_WORD
+  mov w1,BIG_INT64
+  csel w0,w1,wzr,EQ
+  bl Lword_emit_cell
+  b Lopt_tagged
+
+// An earlier access has checked the array and the index, see
+// Lword_checked_stores. Only a value of unknown type has an exit.
+Lword_store_checked:
+  ldr w0,[STA,NODE_SNAP]
+  cbz w0,1f
+  mov w1,EXIT_COUNTED+1
+  bl Lopt_exit
+1:
+  ldr w0,[STA,NODE_B]
+  mov w1,13
+  bl Lopt_src
+  mov w10,w0
+  cmp w1,REP_FP
+  b.NE 2f
+  mov w1,13
+  mov w2,w0
+  mov w3,0
+  opt_rrr fcvtzs w0,d0
+  mov w10,13
+2:
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  mov w2,w0
+  mov w1,16
+  mov w3,0
+  opt_rrr and x0,x0,0xffffffffffff
+  opt_emit ldr x12,[x16,TYPED_DATA]
+  mov w11,12
+  ldr w0,[STA,NODE_C]
+// In: STA, w10 and w11 = the same as for a load, w0 = node of the value
+Lword_store_element:
+  mov w1,14
+  bl Lword_source
+  mov w14,w0
+  opt_ins str x0,[x0,w0,uxtw 3]
+  b Lopt_put_element
 
 // The word is live in a register or on the stack. Make a cell for an exit or
 // a tagged use.

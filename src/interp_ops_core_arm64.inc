@@ -246,4 +246,12 @@ interp_op JmpLoop,OP_JmpLoop
   b.EQ Linterp_osr
   interp_next
 1:
+  // An optimized inner loop leaves to here, so its outer loop counts here too.
+  sub w13,w10,1
+  tbnz w13,31,2f
+  tbnz w10,LOOP_REFUSED_BIT,2f
+  str w13,[x12,4]
+  add x15,x12,8
+  cbz w13,Linterp_opt_outer
+2:
   br x11

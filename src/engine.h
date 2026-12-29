@@ -629,8 +629,8 @@
 #define RUN_CACHES       (CACHE_PAGE + 0x600)
 #define NATIVE_TABLE     RUN_CACHES            // objects of NATIVE_CACHE by the low bits of their function
 #define NATIVE_SLOTS     256
-#define TYPED_PROTOS     (NATIVE_TABLE + NATIVE_SLOTS * 8)  // prototypes from Float16View on
-#define TYPED_KINDS      13
+#define TYPED_PROTOS     (NATIVE_TABLE + NATIVE_SLOTS * 8)  // prototypes from Float16View to BufferMarker
+#define TYPED_KINDS      14
 #define TYPED_SPECIES    (TYPED_PROTOS + TYPED_KINDS * 8)  // see Ltyped_default_species
 #define SPECIES_KEY      0       // tagged constructor
 #define SPECIES_EPOCH    8       // MEMBER_EPOCH when the rest was found
@@ -1048,6 +1048,9 @@
 #define VIEWS_ROOM 8
 #define VIEWS_START 16
 #define TB_BYTES 88
+#define TYPED_BYTES 96
+#define TYPED_SHORT (POOL_SMALL_MAX-TB_BYTES) // most bytes of a view that Ltyped_short makes
+#define COPY_SHORT 32 // most bytes that Lcopy_short copies
 #define TB_IMMUTABLE 4
 #define TB_WASM 8
 #define BUFFER_MAX 0x100000000
@@ -1550,6 +1553,8 @@ _\name:
                                 // the optimizer analyzes that function
 #define JIT_CALL_THRESHOLD 60      // calls before a function is compiled
 #define JIT_LOOP_THRESHOLD 300     // back edges before a loop is compiled
+#define LOOP_SHORT 32           // ARM64: outer iterations before an inner loop is optimized, if it is short
+#define LOOP_REACH 1024         // ARM64: bytes of bytecode after a loop to look for the end of the outer one
 #define JIT_LOOP_WORK 4         // ARM64: like OPT_LOOP_WORK for the baseline
 #ifdef __aarch64__
 #define JMPLOOP_SIZE  16      // offset, counter, machine code entry
@@ -2016,6 +2021,7 @@ _\name:
 #define FNDESC_SKIP      40   // 32 bits: contexts between a new closure and the one that it links to
 #ifdef __aarch64__
 #define FNDESC_WORK      44   // 32 bits: bytes that loops ran and no compilation has used up
+#define WORK_LONG_BIT    31   // of FNDESC_WORK: an optimized loop runs too long to optimize the one around it
 #endif
 #define FNDESC_FUSED     64   // see fuse.inc
 #define FNDESC_SUPER     72   // arrow's method depth/slot or derived this slot + 1

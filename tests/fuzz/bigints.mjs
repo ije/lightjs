@@ -32,6 +32,7 @@ export default function (r) {
       () => wrap(word(d - 1)), () => wrap(word(d - 1)),
       () => `(${word(d - 1)} ${r.pick(['<<', '>>', '>>'])} ${r.pick(['0n', '1n', '7n', '13n', '32n', '33n', '63n', '64n', '65n', '-3n', '(h & 63n)', '(64n - 5n)'])})`,
       () => `(${word(d - 1)} ${r.pick(['/', '%'])} ${r.pick(['3n', '1000n', '10n', '0xffffffffffffffffn', '-7n', '(h | 1n)', 'x'])})`,
+      () => `(${word(d - 1)} * ${word(d - 1)} % ${r.any(() => word(d - 1), () => `(${word(0)} | 1n)`, small)})`,
       () => `${r.pick(['-', '~'])}${word(d - 1)}`)
   const truth = () => `${word(r.int(2))} ${r.pick(['<', '>', '<=', '>=', '==', '!=', '===', '!=='])} ${r.any(() => word(r.int(2)), small, () => r.pick(['5', '2 ** 63', '"7"']))}`
   const kernel = () => {
@@ -65,6 +66,36 @@ export default function (r) {
     try { all.push(...run(300, o, x, ${small()})) } catch (e) { all.push(e.name) }
   return all });`
   }
+  // Products of two words modulo a third one, alone and in loops
+  const modular = () => `test(() => { const all = [];
+  const times = (a, b, m) => a * b % m, reduce = (a, b, m) => ${wrap('a * b % m')}, late = (a, b, m) => { const p = a * b; return ${r.pick(['p % m + p', '[p % m, p]', 'p % (m - 1n)', '(p > m ? p : 1n) % m'])} };
+  const power = (b, e, m) => { let t = 1n; b %= m; while (e > 0n) { if (e & 1n) t = t * b % m; b = b * b % m; e >>= 1n } return t };
+  for (const f of [times, reduce, late]) for (const [a, b, m] of [${r.times(4, () => `[${small()}, ${small()}, ${small()}]`).join(', ')}])
+    try { let h = a; for (let i = 0; i < ${r.pick([9, 400])}; i++) { const t = f(h, b + BigInt(i), m); if (typeof t === 'bigint') h = BigInt.asIntN(64, t + a) } all.push(h, f(a, b, m)) } catch (e) { all.push(e.name) }
+  for (const m of [${r.times(3, small).join(', ')}, ${r.any(small, () => 'b', number)}]) try { for (let i = 0; i < ${r.pick([5, 60])}; i++) all.push(power(${small()} + BigInt(i), ${r.pick(['65537n', '0xffffffffffffffn', '0n'])}, m)) } catch (e) { all.push(e.name) }
+  return all });`
+
+  // Elements of 64-bit typed arrays, then other receivers, values and lengths.
+  // The bits of a NaN are free, so floats don't share the buffer.
+  const elements = () => {
+    const at = () => r.pick(['i & 3', 'i & 3', 'i + 1 & 3', 'k', 'i % 5'])
+    const element = () => `${r.pick(['p', 'p', 'q'])}[${at()}]`
+    const some = d => word(d).replace(/\b[xg]\b/g, element)
+    const step = () => r.any(
+      () => `${element()} = ${some(2)};`, () => `${element()} = ${wrap(some(1))};`,
+      () => `${element()} ${r.pick(['+', '-', '*', '^', '|', '&'])}= ${some(1)};`, () => `${element()}${r.pick(['++', '--'])};`,
+      () => { const e = element(); return `${e} = ${e} ${r.pick(['+', '*', '^'])} ${some(1)};` },
+      () => { const e = element(); return `if (${e} ${r.pick(['<', '>=', '==='])} ${element()}) { const t = ${e}; ${e} = ${element()}; h ^= t }` },
+      () => `h = ${wrap(some(2))};`, () => `c += Number(${element()} & 1023n);`, () => `words[i & 7] ${r.pick(['=', '^='])} i;`,
+      () => `out[i & 3] = ${element()};`, () => `if (i & 1) ${element()} = h;`,
+      () => `try { h ^= ${element()} } catch { c++; h = 1n }`, () => `for (let k = 0; k < 4; k++) h = ${wrap(some(1))};`)
+    const event = r.pick(['b.resize(16)', 'b.resize(0)', 'b.transfer()', 'p = [1n, 2n, 3n, 4n]', 'p = [1n, 2, , 4n]', 'p = new Float64Array(4)', 'q = p', 'h = 1n << 90n', 'h = 5', 'k = 9', 'k = -1', 'k = "1"', 'c++'])
+    return `test(() => { const mask = M, all = [];
+  const run = (p, q, words, b, n, late) => { let h = 3n, c = 0, k = 1; const out = []; try { for (let i = 0; i < n; i++) { if (i === late) ${event}; ${r.times(1 + r.int(4), step).join(' ')} ${r.chance(0.7) ? 'h = BigInt.asIntN(64, h);' : ''} } } catch (e) { c += e.name } return [h, c, ...out, ...p, ...q] };
+  for (const [P, Q, n, late] of [[BigInt64Array, BigUint64Array, 60, -1], [BigInt64Array, BigUint64Array, 900, ${r.pick([-1, 700, 850])}], [${r.pick(['BigUint64Array, BigInt64Array', 'BigInt64Array, BigInt64Array', 'BigInt64Array, Float64Array', 'Array, BigUint64Array'])}, 700, ${r.pick([-1, 5, 600])}]])
+    { const b = new ArrayBuffer(32, { maxByteLength: 64 }); all.push(...run(P === Array ? [1n, 2n, 3n, ${small()}] : new P(b), ${r.pick(['new Q(4)', 'new Q(Q === Float64Array ? 4 : b)'])}, new Int32Array(b), b, n, late)) }
+  return all.map(v => typeof v === 'bigint' ? v % 0x10000000000000000000000000000n : v) });`
+  }
   const lines = r.times(40, () => r.any(
     () => `a = ${value(2)};`, () => `b = ${value(2)};`,
     () => `test(() => a ${r.pick(['+', '-', '*', '/', '%', '&', '|', '^'])} ${value(1)});`,
@@ -88,7 +119,7 @@ export default function (r) {
     () => `test(() => { big[0] = a; signed[0] = a; return [big[0], signed[0], new Uint32Array(big.buffer)] });`,
     () => `test(() => { let t = 0n; for (let i = 0n; i < 200n; i++) t = hot(t, i ${r.pick(['+', '*', '-'])} a % 1000n); return t });`,
     () => `test(() => { let t = 0; for (let i = 0; i < 200; i++) t = hot(t, i); return t });`,
-    kernel, kernel, kernel, alive,
+    kernel, kernel, kernel, alive, elements, elements, modular,
     () => `test(() => hot(a, 1));`, () => `test(() => hot(a, b));`,
     () => `test(() => [${small()}, a, b, ${r.pick(['1', '"2"', '3n', '-0'])}].map(x => mix([x, ${small()}], ${small()}, ${r.pick([20, 900])})));`,
     () => `test(() => mix([${r.times(3, () => r.any(small, () => 'a', number)).join(', ')}], ${r.any(small, number)}, 700));`,

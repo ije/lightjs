@@ -144,6 +144,8 @@ Lopt_plain_op:
   cbnz x9,90f
   bl Lopt_takes_bigint
   b.EQ Lopt_bigint_operator
+  bl Lopt_takes_word
+  b.EQ Lopt_word_element
 90:
   cmp w28,OP_GetNamed
   b.EQ Lopt_predict
@@ -425,10 +427,14 @@ Lopt_plain_op:
   ccmp w28,w0,0,EQ
   b.EQ 801f
   cmp w28,OP_LocalClosure
+  b.EQ 801f
+  bl Lopt_takes_word
   b.NE Lopt_unknown_arm
 801:
   bl Lopt_takes_bigint
   b.EQ Lopt_bigint_operator
+  bl Lopt_takes_word
+  b.EQ Lopt_word_element
   ldr x9,[CTX,OPT_DEPTH]
   cbnz x9,Lopt_test_equality
   ldr x9,[CTX,JIT_CODE]

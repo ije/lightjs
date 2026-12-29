@@ -75,7 +75,9 @@
   \row NativeRef+ProxyCtor,NativeRef+ProxyCtor,Lnative_needs_new
   \row NativeRef+ProxyRevocable,NativeRef+ProxyRevocable,Lnative_proxy
   \row NativeRef+RegExpCtor,NativeRef+RegExpCtor,Lregexp_native
-  \row NativeRef+TypedMethods,NativeRef+ArrayNext-1,Lnative_typed
+  \row NativeRef+TypedMethods,NativeRef+TypedMethods+5,Lnative_typed
+  \row NativeRef+TypedMethods+6,NativeRef+TypedMethods+6,Lnative_typed,0,Ldirect_typed_part
+  \row NativeRef+TypedMethods+7,NativeRef+ArrayNext-1,Lnative_typed
   \row NativeRef+ArrayNext,NativeRef+ArrayNext,Lnative_array_next
   \row NativeRef+TypedTag,NativeRef+364,Lnative_typed
   \row NativeRef+ArrayFrom,NativeRef+ArrayFrom,Lnative_factory
@@ -115,7 +117,9 @@
   \row NativeRef+ParseInt,NativeRef+ParseInt,Lnative_parse_int,0,Linterp_parse_int,Ldirect_slow
   \row NativeRef+Float16View,NativeRef+TypedBase,Lnative_needs_new
   \row NativeRef+TypedOf,NativeRef+TypedFrom,Lnative_typed_static
-  \row NativeRef+BufferView,NativeRef+TypedSubarray,Lnative_typed
+  \row NativeRef+BufferView,NativeRef+TypedSet-1,Lnative_typed
+  \row NativeRef+TypedSet,NativeRef+TypedSet,Lnative_typed,0,Ldirect_typed_set
+  \row NativeRef+TypedSubarray,NativeRef+TypedSubarray,Lnative_typed,0,Ldirect_typed_part
   \row NativeRef+RefApply,NativeRef+RefApply,Lnative_reflect_apply,TAIL_CALL,Linterp_reflect_apply,Ldirect_slow
   \row NativeRef+RefConstruct,NativeRef+RefSetProto,Lnative_reflect
   \row NativeRef+DateNow,NativeRef+DateLast,Lnative_date_ref

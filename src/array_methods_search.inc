@@ -323,6 +323,41 @@ Larray_search:
   ne 1f
   imm(H,Tag)
 1:
+  // Numbers other than zero and objects are equal only to the same bits. A
+  // hole counts as undefined.
+  cmp G,1
+  ne 1f
+  cmp B,0
+  eq 1f
+  cmp B,H
+  eq 1f
+  imm(D,ArrTag)
+  cmp B,D
+  hs 3f
+  imm(D,StrTag)
+  cmp B,D
+  hs 1f
+3:
+  mov H,A
+  ld(D,C,ARR_LENGTH)
+  cmp F,D
+  ls 4f
+  mov F,D
+4:
+  cmp A,F
+  hs Larray_not_found
+  mov D,B
+  ld(B,C,ARR_ELEMENTS)
+  shlq(A,3)
+  plus(B,A)
+  mov C,F
+  minus(C,H)
+  invoke(Lfind_word)
+  plus(A,H)
+  cmp A,F
+  eq Larray_not_found
+  jump 8f
+1:
   cmp A,F
   eq Larray_not_found
   mov E,H

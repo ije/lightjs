@@ -473,6 +473,17 @@ Lstore_length:
   plus(D,1)
   st(D,C,ARR_LENGTH)
   tagged H,ArrayHole
+#ifdef __aarch64__
+  dup v0.2d,H
+  add D,E,F,lsl 3
+1:
+  sub x16,B,F
+  cmp x16,4
+  b.LO Lstore_holes
+  stp q0,q0,[D],32
+  add F,F,4
+  b 1b
+#endif
 Lstore_holes:
   cmp F,B
   hs Lstore_element

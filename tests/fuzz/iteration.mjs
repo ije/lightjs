@@ -63,17 +63,20 @@ export default function (r) {
       () => `Object.setPrototypeOf(${r.pick(['Sub.prototype', 'Bottom.prototype', 'bare', 'own', 'G.prototype'])}, ${r.pick(['It.prototype', 'Top.prototype', 'setIterator', 'anyIterator', 'null'])});`,
       () => `G.prototype = ${r.pick(['{}', '{return() { log.push("return"); return {} }}', 'null'])};`)
   }
-  const use = () => r.pick(['for (const v of x) s += v;', 'for (const v of x) { s += v; break }', 'const [a, b] = x; s += a + b;', 'const [a, ...b] = x; s += a + b.length;', 's += [...x];', 's += Array.from(x);', 's += [...function* () { yield* x }()];', 's += new Set(x).size;', 's += Math.max(...x);'])
+  const use = () => r.pick(['for (const v of x) s += v;', 'for (const v of x) { s += v; break }', 'const [a, b] = x; s += a + b;', 'const [a, ...b] = x; s += a + b.length;', 's += [...x];', 's += Array.from(x);', 's += [...function* () { yield* x }()];', 's += new Set(x).size;', 's += Math.max(...x);', 'let j = 0; for (const v of x) { s += v; if (++j > 1) return s }', 'if (x.next) s += JSON.stringify([x.next(), x.return?.(7), x.next()]);', 'if (x.return) s += JSON.stringify([x.return(8), x.next()]) + [...x];'])
+  // A return ends a body at a yield, inside or outside of a finally block or a loop over another iterator
+  const body = () => r.pick(['for (let j = 0; j < m; j++) yield j', 'yield 1; yield 2; yield 3', 'yield m; return 5', 'try { yield 1; yield 2 } finally { log.push("end") }', 'try { yield 1; yield m } finally { yield 7 }',
+    'try { yield 1; yield 2 } finally { return 6 }', 'yield* [m, 1, 2]', 'yield* G2(m)', 'for (const v of G2(m)) yield v', 'yield 1; try { yield 2 } catch { yield 3 }', 'const t = yield 1; log.push(t); yield t'])
   const methods = () => `
 {
 class It { constructor(m) { this.m = m; this.j = 0 } next() { return {value: this.j, done: this.j++ >= this.m} } }
 class Sub extends It {}
 class Top { constructor(m) { this.m = m } [Symbol.iterator]() { return new Sub(this.m) } }
 class Bottom extends Top { constructor(m) { super(m); this.x = 1 } }
-const G = function* (m) { for (let j = 0; j < m; j++) yield j };
+const G2 = function* (m) { try { yield m; yield 4 } finally { log.push('inner') } }, G = function* (m) { ${body()} };
 const bare = Object.create(Top.prototype), own = new Bottom(3), set = new Set([1, 2, 3]);
 const setIterator = Object.getPrototypeOf(set.values()), anyIterator = Object.getPrototypeOf(setIterator);
-const from = [${r.times(2 + r.int(4), () => r.pick(['m => new Top(m)', 'm => new Bottom(m)', 'm => own', 'm => G(m)', 'm => set', 'm => new Map([[m, 1]])', 'm => Object.assign(Object.create(bare), {m})', 'm => new Set([m]).values()', 'm => ({[Symbol.iterator]() { return new It(m) }})', 'm => ({m, [Symbol.iterator]() { let j = 0; return {next: () => ({value: j, done: j++ >= m})} }})', 'm => [m, 2]'])).join(', ')}];
+const from = [${r.times(2 + r.int(4), () => r.pick(['m => new Top(m)', 'm => new Bottom(m)', 'm => own', 'm => G(m)', 'm => G(m)', 'm => G(m)', 'm => set', 'm => new Map([[m, 1]])', 'm => Object.assign(Object.create(bare), {m})', 'm => new Set([m]).values()', 'm => ({[Symbol.iterator]() { return new It(m) }})', 'm => ({m, [Symbol.iterator]() { let j = 0; return {next: () => ({value: j, done: j++ >= m})} }})', 'm => [m, 2]'])).join(', ')}];
 const uses = [${r.times(1 + r.int(3), () => `x => { let s = ''; ${use()} return s }`).join(', ')}];
 const go = count => {
 for (let i = 0; i < count; i++) for (const h of uses) {

@@ -17,6 +17,17 @@
 .macro direct_this reg
   ldr \reg,[x11,FRAME_THIS]
 .endm
+.macro direct_once where
+  cmp x10,1
+  eq \where
+.endm
+.macro direct_save
+  interp_save
+  keep(x10,x11)
+.endm
+.macro direct_restore
+  take(x10,x11)
+.endm
 Ldirect_slow:
   b Linterp_call_slow
 Ldirect_done:
@@ -31,6 +42,14 @@ Ldirect_done:
 .endm
 .macro direct_this reg
   mov \reg,[G+FRAME_THIS]
+.endm
+.macro direct_once where
+  cmp A,1
+  eq \where
+.endm
+.macro direct_save
+.endm
+.macro direct_restore
 .endm
 // Call the direct entry of the function C, which is below FnTag.
 // In: A = argument count, G = frame of the callee
@@ -207,3 +226,153 @@ Ldirect_collection:
   keep(K,D)
   mov R,SP
   jump Lcollection_key
+
+// Untag a typed array whose buffer is alive.
+.macro direct_typed view,tmp
+  imm(\tmp,ObjTag)
+  cmp \view,\tmp
+  lo Ldirect_slow
+  untag \view
+  ld(\tmp,\view,OBJ_KIND)
+  cmp \tmp,TypedMarker
+  ne Ldirect_slow
+.endm
+
+// set of a typed array with a few elements of the same kind
+Ldirect_typed_set:
+  direct_this D
+  direct_argument E,0
+  imm(H,0)
+  direct_once 1f
+  direct_count 2
+  direct_argument B,1
+  exact_integer H,B,F,Ldirect_slow
+1:
+  direct_typed D,F
+  direct_typed E,F
+  ld(A,D,TYPED_KIND)
+  ld(B,E,TYPED_KIND)
+  cmp A,B
+  ne Ldirect_slow
+  // A lost buffer and an immutable target need the errors of the call.
+  ld(B,D,TYPED_FLAGS)
+  jnz(B,Ldirect_slow)
+  byte(b,E,TYPED_BAD)
+  jnz(B,Ldirect_slow)
+  ld(T,E,TYPED_COUNT)
+  ld(B,D,TYPED_COUNT)
+  cmp H,B
+  hi Ldirect_slow
+  minus(B,H)
+  cmp T,B
+  hi Ldirect_slow
+  cmp T,COPY_SHORT
+  hi Ldirect_slow
+  invoke(Ltyped_size)
+  product T,A
+  product H,A
+  mov A,T
+  cmp A,COPY_SHORT
+  hi Ldirect_slow
+  ld(D,D,TYPED_DATA)
+  plus(D,H)
+  ld(E,E,TYPED_DATA)
+  invoke(Lcopy_short)
+  imm(A,Tag)
+  jump Ldirect_done
+
+// Clamp the relative index REG to LEN.
+.macro direct_relative reg,len
+  cmp \reg,0
+#ifdef __aarch64__
+  b.ge 981f
+#else
+  jge 981f
+#endif
+  plus(\reg,\len)
+  cmp \reg,\len
+  ls 982f
+  imm(\reg,0)
+981:
+  cmp \reg,\len
+  ls 982f
+  mov \reg,\len
+982:
+.endm
+
+// slice and subarray of a typed array with the default constructor
+Ldirect_typed_part:
+  direct_this D
+  direct_argument E,0
+  imm(T,Tag)
+  direct_once 1f
+  direct_count 2
+  direct_argument T,1
+1:
+  direct_typed D,B
+  byte(b,D,TYPED_BAD)
+  jnz(B,Ldirect_slow)
+  exact_integer F,E,B,Ldirect_slow
+  ld(H,D,TYPED_COUNT)
+  mov G,H
+  imm(B,Tag)
+  cmp T,B
+  eq 2f
+  exact_integer G,T,B,Ldirect_slow
+  direct_relative G,H
+  jump 3f
+2:
+  // A part up to the end of a view that tracks its buffer does the same.
+  ld(B,D,TYPED_LIMIT)
+  cmp B,-1
+  eq Ldirect_slow
+3:
+  direct_relative F,H
+  cmp G,F
+  hs 4f
+  mov G,F
+4:
+  minus(G,F)
+  direct_save
+  keep(R,C)
+  mov R,D
+  cmp C,NativeRef+TypedSubarray
+  ne 5f
+  invoke(Ltyped_part)
+  jump 6f
+5:
+  invoke(Ltyped_short_slice)
+6:
+  take(R,C)
+  direct_restore
+  jz(A,Ldirect_slow)
+  jump Ldirect_done
+
+// In: R = raw view, F = first element, G = count
+// Out: A = copy of the part, or zero if it is long or not a plain copy
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltyped_short_slice:
+  entry
+  keep(G,F)
+  invoke(Ltyped_default_species)
+  imm(A,0)
+  ne 1f
+  ld(G,SP,0)
+  ld(A,R,TYPED_KIND)
+  minus(A,Float16View)
+  invoke(Ltyped_short_new)
+  jz(A,1f)
+  ld(C,SP,8)
+  st(A,SP,8)
+  mov D,A
+  untag D
+  mov E,R
+  ld(A,SP,0)
+  imm(B,0)
+  imm(F,0)
+  invoke(Ltyped_move)
+  ld(A,SP,8)
+1:
+  plus(SP,16)
+  leave

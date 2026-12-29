@@ -199,7 +199,7 @@ Linterp_gen_resume:
   mov R,A
   cmp C,NativeReturn
   ne Linterp_gen_continue
-  plus(J,6)
+  plus(J,GENERATOR_RETURN)
   jump Linterp_gen_continue
 
 // A delegated yield stays on its register operand while suspended.

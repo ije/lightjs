@@ -10,7 +10,7 @@ Lconstruct:
   ld(C,R,0)
   imm(D,FnTag)
   cmp C,D
-  lo Lconstruct_local
+  lo Lconstruct_short
   mov D,C
   untag D
   minus(D,S)
@@ -269,6 +269,21 @@ Lconstruct_expand:
 #endif
   ld(C,D,32)
   st(C,R,0)
+  jump Lconstruct_local
+Lconstruct_short:
+  cmp A,1
+  ne Lconstruct_local
+  keep(A,B)
+  mov A,C
+  ld(B,B,0)
+  invoke(Ltyped_short)
+  jz(A,1f)
+  take(B,C)
+  mov D,R
+  leave
+1:
+  take(A,B)
+  ld(C,R,0)
 Lconstruct_local:
   mov D,R
   invoke(Lflat_call)

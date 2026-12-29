@@ -50,6 +50,30 @@ export default function (r) {
       () => `new ${types[0]}Array(B.${r.pick(['transferToFixedLength', 'transfer'])}.call(B.slice(), ${r.pick(['', '3', '90'])}))`,
       () => float ? '1' : `new Uint8Array(B).toHex()`, () => float ? '1' : `Uint8Array.fromBase64(new Uint8Array(B).toBase64({omitPadding: ${r.chance(0.5)}}))`)
   }
+  // Short arrays, their parts and copies, first in the usual way, then after a change that the fast paths have to notice
+  function short() {
+    const type = r.pick(all), other = r.chance(0.8) ? type : r.pick(all), big = type[0] === 'B', x = () => number(big), items = () => r.times(r.int(9), x).join(', ')
+    const at = () => r.pick(['i % 5', 'i & 3', '-(i % 6)', '0', '2', '-0', '1.5', 'undefined', 'n', '"1"', '99'])
+    const make = () => r.any(() => `new ${type}Array(${r.pick(['i % 9', 'n', '3', '16', '21', '22', '170', '-0', '"4"', '2.7', '-1'])})`, () => `new ${type}Array([${items()}])`, () => `new ${type}Array(list)`,
+      () => `new ${type}Array(new ${type}Array([${items()}]))`, () => `Reflect.construct(${type}Array, [i % 5], Sub)`, () => 'new Sub(i % 6)')
+    const part = () => r.any(() => `v.${r.pick(['slice', 'subarray'])}(${r.pick([at(), `${at()}, ${at()}`, `${at()}, ${at()}`, ''])})`, make)
+    const change = () => r.any(
+      () => `v.constructor = ${r.pick(['Sub', 'undefined', '{[Symbol.species]: Sub}', '5'])}`, () => `${type}Array.prototype.constructor = ${r.pick(['Sub', `${type}Array`])}`,
+      () => `Object.setPrototypeOf(v, Sub.prototype)`, () => `Object.defineProperty(${type}Array, Symbol.species, {value: Sub, configurable: true})`,
+      () => `Array.prototype[Symbol.iterator] = function* () { yield 4 }`, () => `Object.getPrototypeOf([][Symbol.iterator]()).next = () => ({done: true})`,
+      () => `list = ${r.pick(['[1, , 3]', '[1, {valueOf() { log.push("v"); return 1 }}]', '{length: 2, 0: 1}', '[]', '"12"', 'new Set([1, 2])', '[true, null]'])}; if (${big}) list = [1n, 5n]`,
+      () => `list[Symbol.iterator] = function* () { yield ${x()}; yield ${x()} }`, () => `v.buffer.transfer()`, () => `n = ${r.pick(['400', '1.5', 'null', '{valueOf() { log.push("n"); return 2 }}'])}`,
+      () => `v = new ${type}Array(new ArrayBuffer(64, {maxByteLength: 128}))`, () => `{ const b = new ArrayBuffer(64, {maxByteLength: 128}); v = new ${type}Array(b, 16); b.resize(${r.pick([8, 24, 32])}) }`,
+      () => `v = new ${type}Array(new SharedArrayBuffer(32))`)
+    return `test(() => { let v = new ${type}Array(10), w = new ${other}Array(12), n = 3, list = [${items()}]; const log = [];
+const Sub = class extends ${type}Array { constructor(...a) { log.push('new'); super(...a) } };
+const kept = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator), step = Object.getPrototypeOf([][Symbol.iterator]()), next = step.next;
+const f = i => { const p = ${part()}; v[i % 11] = ${big ? 'BigInt(i)' : 'i'}; ${r.any(() => `w.set(p, ${at()});`, () => `v.set(${r.pick(['v.subarray(2, 6)', 'v.subarray(0, 3)', 'w', 'p', 'v'])}, ${at()});`, () => 'p[1] = p[0];')} return [p.length, p.byteOffset, p.buffer.byteLength, p[0], p.at(-1), p instanceof Sub, Object.getPrototypeOf(p) === ${type}Array.prototype] };
+const run = (from, m) => { let last; for (let i = from; i < from + m; i++) try { last = f(i); if (i % 97 === 0) log.push(last) } catch (e) { if (i % 97 === 0) log.push(e.name) } log.push(last, Array.from(w), v.length, Array.from(v)) };
+try { run(0, ${r.pick([20, 700, 3000])}); ${change()}; run(1, ${r.pick([30, 400])}); ${change()}; run(5, 40) }
+finally { Object.defineProperty(Array.prototype, Symbol.iterator, kept); step.next = next; delete ${type}Array[Symbol.species]; ${type}Array.prototype.constructor = ${type}Array }
+return log.slice(0, 60) });`
+  }
   const lines = r.times(35, () => r.any(resize, () => { const u = use(); return `test(() => ${u});` }, () => { const u = use(); return `test(() => ${u});` }, () => { const u = use(); return `test(() => ${u});` }))
   return `const B = new ArrayBuffer(64, {maxByteLength: 64});
 const resize = n => B.resize(n);
@@ -80,5 +104,6 @@ return [out, ...[v, receiver].map(o => [Reflect.ownKeys(Object(o)).map(String), 
 }
 function test(f) { let v; try { v = f() } catch (e) { v = e.name } show(v) }
 ${lines.join('\n')}
+${r.chance(0.6) ? r.times(2, short).join('\n') : ''}
 `
 }

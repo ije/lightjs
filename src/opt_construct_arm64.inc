@@ -613,11 +613,16 @@ Lopt_new:
   add BCP,BCP,IC_NEW+2
   b Lopt_next
 
-// The site has no feedback: it has not run, or it calls a built-in. Where
-// other paths avoid it, leave for the interpreter. After many such exits the
-// site makes a call.
+// The site calls a built-in or has not run. Where other paths avoid it, leave
+// for the interpreter. After many such exits the site makes a call.
 // In: BCP = New
 Lopt_unknown_new:
+  ldur x1,[BCP,14]
+  cbz x1,2f
+  ldr x1,[CTX,OPT_MUTABLE]
+  cbz x1,Lopt_mutate
+  b Lopt_invoke
+2:
   ldr x9,[CTX,OPT_DIAMOND]
   ldr x0,[CTX,OPT_DEPTH]
   orr x1,x0,x9

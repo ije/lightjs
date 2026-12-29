@@ -4,6 +4,9 @@
 #define LOOKUP_BIGINT   0x10000
 #define LOOKUP_OPERATOR 0x20000
 #define LOOKUP_TOKEN    0xff
+// The operator % of the product of NODE_A and NODE_B and the divisor NODE_C
+#define LOOKUP_PRODUCT_BIT 18
+#define LOOKUP_PRODUCT  (1<<LOOKUP_PRODUCT_BIT)
 
 // An operator on BigInts is a pure node that leaves when an operand is no
 // BigInt or too long. After such an exit, the runtime does the operator.
@@ -129,6 +132,65 @@ Lopt_bigint_node:
   bl Lopt_node
   b Lopt_result
 
+// Test for an element of a BigInt64Array or BigUint64Array. The bytecode has no
+// form for them, so look at the receiver now.
+// In:  w28 = opcode at BCP, x24 = accumulator node or 0
+// Out: EQ and x4 = AT_WORD or AT_WORD+1, or NE
+// Clobbers: x0-x9, x11, x13-x17
+Lopt_takes_word:
+  str x30,[sp,-16]!
+  cmp w28,OP_GetKeyed
+  b.EQ 1f
+  ssa_keyed_store w28,1f
+  b 9f
+1:
+  cmp x24,0
+  b.EQ 8f
+  bl Lopt_spent
+  cmp w0,0
+  b.NE 9f
+  bl Lopt_operand
+  cbz x0,8f
+  bl Lopt_view_now
+  sub x0,x0,BigIntView
+  add x4,x0,AT_WORD
+  cmp x0,0
+  ccmp x0,BigUintView-BigIntView,4,NE
+  b 9f
+8:
+  cmp sp,0
+9:
+  ldr x30,[sp],16
+  ret
+
+// Add the node of such an access. After too many exits, the runtime does it.
+// In: w28 = opcode at BCP, x24 = accumulator node, x4 = kind
+Lopt_word_element:
+  str x4,[sp,-16]!
+  bl Lopt_element_key
+  bl Lopt_own_checkpoint
+  mov w0,1
+  str x0,[CTX,OPT_BIGINTS]
+  bl Lopt_operand
+  mov x1,x0
+  ldr x4,[sp],16
+  mov x2,x24
+  mov w3,0
+  cmp w28,OP_GetKeyed
+  b.EQ 1f
+  ldrsh x0,[BCP,4]
+  bl Lopt_slot
+  mov x2,x0
+  mov x3,x24
+1:
+  opt_mark x2,NODE_NUM|NODE_INDEX
+  mov w0,SSAOP_AT
+  bl Lopt_node
+  cmp w28,OP_GetKeyed
+  b.EQ Lopt_result
+  str xzr,[CTX,OPT_RESTART]
+  b Lopt_next
+
 // Set EQ if the operator TOKEN of a node has no BigInt as its result.
 .macro bigint_test token,tmp
   sub \tmp,\token,Equal
@@ -159,6 +221,8 @@ Lopt_is_bigint:
   b.EQ 5f
   cmp w2,SSAOP_SELECT
   b.EQ 6f
+  cmp w2,SSAOP_AT
+  b.EQ 11f
   cmp w2,OP_Call
   b.NE 9f
   // An operator that the runtime does. An addition can join strings.
@@ -212,6 +276,11 @@ Lopt_is_bigint:
   b.EQ 8b
 7:
   cmp x0,x0
+  ret
+11:
+  opt_word_kind w3,w2
+  cset w2,HI
+  cmp w2,0
   ret
 5:
   ldr w1,[x1,NODE_A]

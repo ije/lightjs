@@ -78,6 +78,14 @@ Linterp_new_generic:
   interp_next
 0:
   interp_save
+  // The optimizer keeps a call of a built-in constructor that has run.
+  ldur x14,[PC,4-IC_NEW]
+  sub x13,x12,JS_TAG
+  cmp x13,NATIVE_COUNT
+  ccmp x14,0,0,LO
+  b.NE 3f
+  stur x12,[PC,12-IC_NEW]
+3:
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 1:
@@ -215,6 +223,10 @@ Linterp_jit_new:
   bl Linterp_new_alloc
   b 2f
 1:
+  ldr x12,[x11,FRAME_CALLEE]
+  sub x13,x12,JS_TAG
+  cmp x13,NATIVE_COUNT
+  b.LO 5f
   bl Linterp_new_this
   b.NE 3f
 2:
@@ -225,6 +237,7 @@ Linterp_jit_new:
   mov x9,0
   b.EQ 2b
   ldr x12,[x11,FRAME_CALLEE]
+5:
   add x13,JS_TAG,ArrayCtor
   cmp x12,x13
   ccmp x10,0,0,EQ
@@ -233,6 +246,16 @@ Linterp_jit_new:
   b 4f
 1:
   str x23,[S,INTERP_PC]
+  cmp x10,1
+  b.NE 1f
+  stp x10,x11,[sp,-16]!
+  mov A,x12
+  ldur B,[x11,-8]
+  bl Ltyped_short
+  ldp x10,x11,[sp],16
+  cbnz A,4f
+  ldr x12,[x11,FRAME_CALLEE]
+1:
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10
 2:

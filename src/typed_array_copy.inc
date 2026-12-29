@@ -5,6 +5,76 @@ Ltyped_copy:
   invoke(Ltyped_create)
   jump Ldispatch_done
 
+// With the default constructor, a part of a view differs from it only in its
+// place and length. The arguments of `subarray` can have resized the buffer.
+// In: R = raw view, F = first element, G = count
+// Out: A = view of the part, or zero if the constructor has to make it
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Ltyped_part:
+  entry
+  keep(G,F)
+  invoke(Ltyped_default_species)
+  ne 9f
+  ld(A,SP,0)
+  ld(B,SP,8)
+  plus(A,B)
+  ld(B,R,TYPED_COUNT)
+  cmp A,B
+  hi 9f
+  byte(b,R,TYPED_BAD)
+  cmp B,0
+  ne 9f
+  ld(C,R,TYPED_BUFFER)
+  untag C
+  ld(A,C,8)
+  cmp A,BufferMarker
+  ne 9f
+  ld(A,C,TB_HEAD)
+  jz(A,9f)
+  ld(A,C,TB_FLAGS)
+  mask(A,2)
+  cmp A,0
+  ne 9f
+  imm(B,TYPED_BYTES)
+  invoke(Ltyped_cell)
+  imm(D,0)
+  st(D,C,OBJ_HEAD)
+  st(D,C,NONEXT)
+  ld(D,R,PROTO)
+  st(D,C,PROTO)
+  imm(D,TypedMarker)
+  st(D,C,OBJ_KIND)
+  ld(D,SP,0)
+  st(D,C,TYPED_COUNT)
+  st(D,C,TYPED_LIMIT)
+  ld(A,R,TYPED_KIND)
+  st(A,C,TYPED_KIND)
+  invoke(Ltyped_size)
+  ld(D,SP,8)
+  product D,A
+  ld(E,R,TYPED_OFFSET)
+  plus(E,D)
+  st(E,C,TYPED_OFFSET)
+  ld(E,R,TYPED_DATA)
+  plus(E,D)
+  st(E,C,TYPED_DATA)
+  ld(B,R,TYPED_BUFFER)
+  st(B,C,TYPED_BUFFER)
+  untag B
+  ld(D,B,TB_FLAGS)
+  mask(D,TB_IMMUTABLE)
+  st(D,C,TYPED_FLAGS)
+  invoke(Lviews_add)
+  add_view
+  tag_object A,C
+  plus(SP,16)
+  leave
+9:
+  imm(A,0)
+  plus(SP,16)
+  leave
+
 Ltyped_subarray:
   ld(H,E,TYPED_COUNT)
   keep(E,H)
@@ -42,63 +112,13 @@ Ltyped_subarray:
   mov A,B
 4:
   minus(A,B)
-  // With the default constructor, a part of this view differs from it only
-  // in its place and length. The arguments can have resized the buffer.
+  mov G,A
+  mov F,B
   keep(A,B)
   keep(R,R)
   ld(R,R,0)
-  invoke(Ltyped_default_species)
-  ne Ltyped_subarray_other
-  ld(A,SP,16)
-  ld(B,SP,24)
-  plus(A,B)
-  ld(B,R,TYPED_COUNT)
-  cmp A,B
-  hi Ltyped_subarray_other
-  byte(b,R,TYPED_BAD)
-  cmp B,0
-  ne Ltyped_subarray_other
-  ld(C,R,TYPED_BUFFER)
-  untag C
-  ld(A,C,8)
-  cmp A,BufferMarker
-  ne Ltyped_subarray_other
-  ld(A,C,TB_HEAD)
+  invoke(Ltyped_part)
   jz(A,Ltyped_subarray_other)
-  ld(A,C,TB_FLAGS)
-  mask(A,2)
-  cmp A,0
-  ne Ltyped_subarray_other
-  ld(A,R,PROTO)
-  imm(B,96)
-  invoke(Ltyped_alloc)
-  ld(D,R,PROTO)
-  st(D,C,PROTO)
-  imm(D,TypedMarker)
-  st(D,C,8)
-  ld(D,SP,16)
-  st(D,C,TYPED_COUNT)
-  st(D,C,TYPED_LIMIT)
-  ld(A,R,TYPED_KIND)
-  st(A,C,TYPED_KIND)
-  invoke(Ltyped_size)
-  ld(D,SP,24)
-  product D,A
-  ld(E,R,TYPED_OFFSET)
-  plus(E,D)
-  st(E,C,TYPED_OFFSET)
-  ld(E,R,TYPED_DATA)
-  plus(E,D)
-  st(E,C,TYPED_DATA)
-  ld(B,R,TYPED_BUFFER)
-  st(B,C,TYPED_BUFFER)
-  untag B
-  ld(D,B,TB_FLAGS)
-  mask(D,TB_IMMUTABLE)
-  st(D,C,TYPED_FLAGS)
-  invoke(Lviews_add)
-  add_view
-  tag_object A,C
   take(R,B)
   mov SP,R
   plus(SP,16)
@@ -356,11 +376,65 @@ Ltyped_move:
   minus(A,1)
   jump 1b
 3:
+  cmp A,COPY_SHORT
+  hi 4f
+  invoke(Lcopy_short)
+  leave
+4:
   mov C,A
   mov A,D
   mov B,E
   system(memmove)
   leave
+
+// Read all bytes before writing any, so that the ranges can overlap.
+// In: A = count up to COPY_SHORT, D = target, E = source
+// Clobbers: A, B, C, D, E, F, G
+// Preserves: H, T, P, K, J, S, R
+Lcopy_short:
+  cmp A,8
+  lo 2f
+  ld(B,E,0)
+  cmp A,16
+  hi 1f
+  plus(E,A)
+  ld(C,E,-8)
+  st(B,D,0)
+  plus(D,A)
+  st(C,D,-8)
+  ret
+1:
+  ld(C,E,8)
+  plus(E,A)
+  ld(F,E,-16)
+  ld(G,E,-8)
+  st(B,D,0)
+  st(C,D,8)
+  plus(D,A)
+  st(F,D,-16)
+  st(G,D,-8)
+  ret
+2:
+  imm(B,0)
+  mov C,A
+  plus(E,A)
+3:
+  jz(C,4f)
+  minus(E,1)
+  byte(f,E,0)
+  shlq(B,8)
+  bits(B,F)
+  minus(C,1)
+  jump 3b
+4:
+  jz(A,5f)
+  put(b,D,0)
+  shrq(B,8)
+  plus(D,1)
+  minus(A,1)
+  jump 4b
+5:
+  ret
 
 // Extract the low 64 bits of a signed or unsigned BigInt.
 Ltyped_big_raw:

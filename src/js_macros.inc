@@ -1168,6 +1168,23 @@
 986:
 .endm
 
+// Set DST to a number that is an integer, or go to OTHER. Clobbers: TMP
+.macro exact_integer dst,src,tmp,other
+#ifdef __aarch64__
+  fmov d0,\src
+  fcvtzs \dst,d0
+  scvtf d0,\dst
+  fmov \tmp,d0
+#else
+  movq xmm0,\src
+  cvttsd2si \dst,xmm0
+  cvtsi2sd xmm0,\dst
+  movq \tmp,xmm0
+#endif
+  cmp \src,\tmp
+  ne \other
+.endm
+
 .macro typed_immutable view,tmp
   ld(\tmp,\view,TYPED_FLAGS)
 #ifdef __aarch64__

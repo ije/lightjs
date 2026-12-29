@@ -43,6 +43,12 @@ Lopt_at:
   bl Ljit_raw_text_size
   b 11f
 12:
+  mov x9,STA
+  bl Lword_is_store
+  b.NE 17f
+  ldrb w0,[STA,NODE_FLAGS]
+  tbnz w0,6,Lword_store_checked
+17:
   ldr w0,[STA,NODE_SNAP]
   ldrb w1,[STA,NODE_FLAGS]
   tbnz w1,0,0f
@@ -50,7 +56,10 @@ Lopt_at:
   cmp w28,SSAOP_AT
   b.NE 15f
   ldr x2,[STA,NODE_IMM]
+  opt_word_kind w2,w3
+  b.LS 16f
   tbz x2,AT_RELATIVE,15f
+16:
   mov w1,EXIT_COUNTED+1
 15:
   bl Lopt_exit
@@ -412,8 +421,12 @@ Lopt_view_count:
   opt_emit ldp x17,x15,[x16,TYPED_KIND]
   ldr w12,[STA,NODE_IMM]
   and w12,w12,OPT_MIXED-1
-  opt_ins cmp x17,TypedMarker-1
-  add w0,w0,w12,lsl 10
+  opt_word_kind w12,w1
+  add w1,w1,BigIntView
+  add w0,w12,TypedMarker-1
+  csel w1,w1,w0,LS
+  opt_ins cmp x17,0
+  add w0,w0,w1,lsl 10
   str w0,[J],4
   opt_guard NE
   cmp w28,OP_GetTypedField
@@ -443,6 +456,9 @@ Lopt_checked_view:
   cbz w1,62b
   cmp w1,SSAOP_AT
   b.EQ 63f
+  // Neither can an operator on BigInts.
+  big_operator x0,w1,w2
+  b.EQ 62b
   sub w1,w1,OP_Add
   cmp w1,OP_Shr-OP_Add
   b.LS 62b
@@ -459,10 +475,17 @@ Lopt_checked_view:
   opt_emit ldr x12,[x16,TYPED_DATA]
   mov w11,12
   ldr w0,[STA,NODE_C]
-  cbz w0,Lopt_typed_element
+  cbnz w0,65f
+  opt_word_kind w12,w1
+  b.HI Lopt_typed_element
+  ldrb w1,[STA,NODE_FLAGS]
+  tbz w1,7,Lword_load_element
+65:
   opt_emit ldr x17,[x16,TYPED_FLAGS]
   opt_emit tst x17,TB_IMMUTABLE
   opt_guard NE
+  ldr w0,[STA,NODE_C]
+  cbz w0,Lword_load_element
   b Lopt_set_element
 61:
   opt_emit ldr x16,[x16,TYPED_DATA]
@@ -820,6 +843,8 @@ Lopt_set_checked:
   opt_ins str d0,[x0,w0,uxtw 3]
   b 4f
 1:
+  opt_word_kind w12,w2
+  b.LS Lword_store_element
   cmp w12,SSA_UINT8_CLAMPED
   b.NE 13f
   // Round to even. NaN and negative numbers give zero.

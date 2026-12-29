@@ -39,6 +39,8 @@ Ldestructure_next:
 2:
   leave
 
+#define COLLECT_LONG 32
+
 // Collect the remaining elements. A plain array is copied at once.
 // In: B = record
 // Out: A = new array
@@ -77,6 +79,33 @@ Ldestructure_collect:
   st(G,C,ARR_BACKING)
   tag_array A,C
   tagged G,ArrayHole
+  cmp D,COLLECT_LONG
+  lo 6f
+  // Copy a long array without holes with its kind of numbers.
+  keep(A,C)
+  mov B,F
+  mov C,D
+  mov D,G
+  invoke(Lfind_word)
+  mov D,C
+  cmp A,D
+  take(A,C)
+  ne 6f
+  ld(B,R,16)
+  untag B
+  ld(G,B,ARR_CAPACITY)
+  imm(B,ELEMENT_KIND)
+  mask(G,B)
+  bits(G,D)
+  st(G,C,ARR_CAPACITY)
+  keep(A,A)
+  mov A,E
+  mov B,F
+  mov C,D
+  shlq(C,3)
+  system(memcpy)
+  take(A,B)
+  jump 8f
 6:
   jz(D,8f)
   ld(C,F,0)
