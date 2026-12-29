@@ -891,7 +891,7 @@
 #define SPARSE_COUNT  40  // estimate used by Larray_densify
 #define SPARSE_SIZE   48
 #define SPARSE_MIN    262144 // no gaps in dense storage from this index on
-#define SPARSE_GAP    1024   // largest gap below it
+#define SPARSE_GAP    4096   // largest gap below it
 #define FROZEN_FLAG 0x20000000
 #define INT_ELEMENTS 0x40000000
 #define DOUBLE_ELEMENTS 0x80000000
