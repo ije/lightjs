@@ -776,6 +776,23 @@ static void inlining(void) {
   ljs_free(s);
 }
 
+// A call that needs more stack than is left throws in its caller.
+static void overflows(void) {
+  ljs_value out;
+  ljs_script *s = start(
+    "let caught = f => { try { f() } catch (e) { return e.name } return 'none' }, count = (...a) => a.length, first = function (a) { return a };\n"
+    "let names = Array.from({length: 3000}, (_, i) => 'v' + i), big = new Array(240000).fill(1);\n"
+    "let deep = Function('n', 'let ' + names.map((v, i) => v + ' = n + ' + i).join() + '; return n ? deep(n - 1) + v2999 - v2999 : ' + names.join('+')); globalThis.deep = deep;\n"
+    "class A { constructor() { this.n = arguments.length } } class B extends A {}");
+  for (int i = 0; i < 3; i++) {
+    CHECK(!eval(s, "[caught(() => deep(1e6)), caught(() => first(...big, ...big, ...big)), caught(() => new B(...big, ...big, ...big)), caught(() => first.apply(null, big.concat(big, big)))].join()", &out));
+    CHECK(is_text(out, "RangeError,RangeError,RangeError,RangeError"));
+    // What fits depends on the CPU, but it either runs or throws.
+    CHECK(!eval(s, "{ let bad = 0; for (let n = 1000; n < 500000; n += 9973) { let a = new Array(n).fill(n), r = 'none', e = caught(() => { r = first(...a) }); if (e === 'none' ? r !== n : e !== 'RangeError') bad++ } bad }", &out) && is_number(out, 0));
+  }
+  ljs_free(s);
+}
+
 // A helper returns early in one arm of a condition while another arm is open.
 static void conditions(void) {
   ljs_value out;
@@ -2461,7 +2478,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm},
     {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},

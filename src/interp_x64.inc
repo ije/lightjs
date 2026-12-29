@@ -43,27 +43,30 @@ Linterp_enter:
   untag E
   mov E,[E+8]
 Linterp_run:
-  entry
-  keep(K,J)
-  mov T,[S+INTERP_TOP]
-  mov H,[S+INTERP_PC]
-  keep(T,H)
-  mov G,A
-  addr(A,Linterp_caught)
-  protect
-  mov A,G
+  // The frame also holds the arguments past the parameters.
   mov G,[E+FNDESC_FRAME]
   lea H,[A*8+15]
   and H,-16
   cmp G,H
   cmovb G,H
-  sub SP,80
-  mov H,SP
-  sub SP,G
-  lea T,[SP+STACK_BUDGET]
+  // Linterp_caught needs the whole frame, so nothing can throw behind the record.
+  lea T,[SP+STACK_BUDGET-256]
+  sub T,G
   cmp T,BP
   jb Lthrow_stack
   interrupted Linterrupted
+  entry
+  keep(K,J)
+  mov T,[S+INTERP_TOP]
+  mov H,[S+INTERP_PC]
+  keep(T,H)
+  mov H,A
+  addr(A,Linterp_caught)
+  protect
+  mov A,H
+  sub SP,80
+  mov H,SP
+  sub SP,G
   mov B,[K+PARENT]
   test qword ptr [E+FLAGS],NEED_ARGS
   cmovnz B,K
