@@ -13,6 +13,9 @@
 #include <time.h>
 #include <stdint.h>
 #include <stddef.h>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 #ifdef _WIN32
 #include "win32.h"
 #else
@@ -27,7 +30,6 @@
 #include <asm/hwcap.h>
 #endif
 #if defined(__APPLE__) && defined(__aarch64__)
-#include <arm_neon.h>
 #include <dispatch/dispatch.h>
 #include <libkern/OSCacheControl.h>
 #include <mach/mach_init.h>
