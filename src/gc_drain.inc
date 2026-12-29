@@ -380,10 +380,17 @@ Lweak_flag:
   ld(A,S,POOL_MARK)
   plus(E,A)
   byte(d,E,0)
+  jz(D,2f)
   bits(B,D)
   st(B,C,0)
   imm(D,127)
   put(d,E,0)
   plus(C,8)
 1:
+  ret
+2:
+  // A long cell has its size before C.
+  ld(D,C,-8)
+  bits(B,D)
+  st(B,C,-8)
   ret
