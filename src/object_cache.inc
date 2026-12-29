@@ -249,11 +249,13 @@ Llayout_none: .asciz "\377"  // no key has this text
 .endm
 
 // Let a site that shares lookups learn again from time to time.
-#define SHARE_COUNT 64
+#define SHARE_COUNT 17  // a prime, so that no loop always picks the same site
 .macro share_step miss
-  inc dword ptr [S+SHARED_READS]
-  test byte ptr [S+SHARED_READS],SHARE_COUNT-1
-  jz \miss
+  dec dword ptr [S+SHARED_READS]
+  jns 989f
+  mov dword ptr [S+SHARED_READS],SHARE_COUNT-1
+  jmp \miss
+989:
 .endm
 
 // Set DST to the row of an added property. Rows hold the raw key, the layout,

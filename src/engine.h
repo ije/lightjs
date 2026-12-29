@@ -278,8 +278,9 @@
 #define PLACE_KEY    0
 #define PLACE_START  8
 #define PLACE_EPOCH  16  // 32 bits
-#define PLACE_COUNT  20  // bytes of the guards, 32 bits
-#define PLACE_AT     24
+#define PLACE_LAYOUT 20  // low half of a layout without the name, or zero
+#define PLACE_COUNT  24  // bytes of the guards, 32 bits
+#define PLACE_AT     28  // the place relative to the realm, 32 bits
 #define PLACE_GUARDS 32  // objects with their first two words
 #define PLACE_GUARD  24
 #define PLACE_LIMIT  4

@@ -1,3 +1,20 @@
+// In: B = raw name or symbol, D = tagged prototype
+// Out: E = row of PLACE_KEY. Clobbers: F
+.macro place_row
+  mov E,D
+  shr E,3
+  xor E,B
+  mov F,E
+  shr F,12
+  xor E,F
+  and E,[S+CACHE_MASK]
+  shl E,PLACE_SHIFT
+  mov F,[S+MEMBER_TABLE]
+  test F,F
+  jz Lplace_unknown
+  lea E,[F+E-PLACE_OFFSET]
+.endm
+
 // Find where a receiver gets a property from, see object_place.
 // In: B = raw name or symbol, C = receiver
 // Out: ZF = 1 and D = place, or ZF = 0 if only the full lookup can tell
@@ -126,18 +143,7 @@ Lplace_unknown:
 
 // The same for the objects from D = tagged prototype on.
 Lchain_place:
-  mov E,D
-  shr E,3
-  xor E,B
-  mov F,E
-  shr F,12
-  xor E,F
-  and E,[S+CACHE_MASK]
-  shl E,PLACE_SHIFT
-  mov F,[S+MEMBER_TABLE]
-  test F,F
-  jz Lplace_unknown
-  lea E,[F+E-PLACE_OFFSET]
+  place_row
   cmp [E+PLACE_KEY],B
   jne 3f
   cmp [E+PLACE_START],D
@@ -145,6 +151,7 @@ Lchain_place:
   mov eax,[S+PROPERTY_EPOCH]
   cmp [E+PLACE_EPOCH],eax
   jne 3f
+Lplace_guards:
   mov eax,[E+PLACE_COUNT]
   lea F,[E+PLACE_GUARDS]
   add A,F
@@ -161,11 +168,13 @@ Lchain_place:
   add F,PLACE_GUARD
   jmp 1b
 2:
-  mov D,[E+PLACE_AT]
-4:
+  movsxd D,dword ptr [E+PLACE_AT]
   test D,D
+  jz 5f
   js Lplace_unknown
+  add D,S
   cmp A,A
+5:
   ret
 3:
   place_key B,A,F,Lplace_unknown
@@ -173,7 +182,60 @@ Lchain_place:
   mov T,E
   call Lplace_fill
   pop C
-  jmp 4b
+  test D,D
+  js Lplace_unknown
+  cmp A,A
+  ret
+
+// The same for a site that reads methods: ask the row of the prototype first.
+Lmethod_place:
+  mov D,ObjTag
+  mov E,C
+  xor E,D
+  mov F,E
+  sub F,S
+  cmp F,SCRIPT_SIZE
+  jae Lproperty_place
+  mov H,[E+OBJ_KIND]
+  mov F,H
+  shr F,48
+  cmp F,SHAPE_KIND
+  jne Lproperty_place
+  mov D,[E+PROTO]
+  place_row
+  cmp [E+PLACE_LAYOUT],r11d
+  jne 1f
+  cmp [E+PLACE_KEY],B
+  jne 1f
+  cmp [E+PLACE_START],D
+  jne 1f
+  mov eax,[S+PROPERTY_EPOCH]
+  cmp [E+PLACE_EPOCH],eax
+  je Lplace_guards
+1:
+  push E
+  push H
+  mov D,H
+  call Lshape_find
+  mov F,C
+  untag F
+  test E,E
+  jnz 2f
+  mov D,[F+PROTO]
+  call Lchain_place
+  pop H
+  pop E
+  jne 3f
+  mov [E+PLACE_LAYOUT],r11d
+  cmp A,A
+3:
+  ret
+2:
+  add SP,16
+  and E,-8
+  lea D,[F+E]
+  cmp A,A
+  ret
 
 // Read plain data through the cache.
 // In: A = key, B = receiver

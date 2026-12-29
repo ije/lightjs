@@ -204,7 +204,7 @@ Lchain_place:
   ccmp w13,w14,0,EQ
   b.NE 3f
   ldr w15,[x9,PLACE_COUNT]
-  ldr x16,[x9,PLACE_AT]
+  ldrsw x16,[x9,PLACE_AT]
   add x13,x9,PLACE_GUARDS
   cbz w15,2f
 1:
@@ -217,7 +217,10 @@ Lchain_place:
   subs w15,w15,PLACE_GUARD
   b.NE 1b
 2:
+  cbz x16,21f
   tbnz x16,63,Lplace_unknown
+  add x16,x16,S
+21:
   cmp x0,x0
   ret
 4:
@@ -232,7 +235,8 @@ Lchain_place:
   bl Lplace_fill
   mov x16,D
   place_restore
-  b 2b
+  tbnz x16,63,Lplace_unknown
+  b 21b
 5:
   mov T,x17
 Lplace_unknown:

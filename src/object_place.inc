@@ -8,6 +8,9 @@
 // PROPERTY_EPOCH and the first two words of all objects up to the holder stay:
 // an added property changes them, a deleted or redefined one the epoch.
 // Lplace_forget drops the rows whose cells died in a collection.
+//
+// A row also has the last layout that Lmethod_place found without the name. Sites
+// that read methods need no other row for a receiver with this layout.
 
 // Branch if a key can die or change before the next collection.
 .macro place_key key,tmp,tmp2,miss
@@ -118,8 +121,19 @@ Lplace_fill:
   ld(C,C,PROTO)
   jump 1b
 3:
-  st(D,P,PLACE_AT)
+  mov E,D
+  cmp D,1
+  lo 4f
+  minus(E,S)
+  cmp E,SCRIPT_SIZE
+  lo 4f
+  imm(D,PLACE_NONE)
+  mov E,D
+4:
+  st32(e,P,PLACE_AT)
   st32(r,P,PLACE_COUNT)
+  imm(E,0)
+  st32(e,P,PLACE_LAYOUT)
   ld(E,S,PROPERTY_EPOCH)
   minus(E,J)
   st32(e,P,PLACE_EPOCH)

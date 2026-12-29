@@ -83,6 +83,8 @@ Lflow_way_key:
 // Clobbers: B, C, D, H, T, flags
 // Preserves: the others
 Lflow_remember:
+  // The access runs next, and its site learns instead of sharing.
+  mov dword ptr [S+SHARED_READS],0
   movzx edx,word ptr [J]
   cmp C,OP_Call
   je 1f

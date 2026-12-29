@@ -376,10 +376,14 @@ Ljit_instance:
 Lfield_other:
   share_step 9f
   movzx eax,word ptr [B+2]
-  mov B,[F+A*8]
-  untag_key B
-  call Lproperty_place
+  mov F,[F+A*8]
+  untag_key F
+  cmp dword ptr [B+4],0
+  mov B,F
+  jg 3f
+  call Lmethod_place
   jne 1f
+4:
   mov A,Tag
   test D,D
   jz 2f
