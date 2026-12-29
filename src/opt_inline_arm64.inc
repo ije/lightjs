@@ -802,6 +802,12 @@ Lopt_forward_receiver:
   ccmp \id,\tmp,4,NE
   mov \tmp,CollectionMethods+24   // Map.prototype.get
   ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+33   // WeakSet.prototype.has
+  ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+49   // WeakMap.prototype.has
+  ccmp \id,\tmp,4,NE
+  mov \tmp,CollectionMethods+56   // WeakMap.prototype.get
+  ccmp \id,\tmp,4,NE
 .endm
 
 // Set EQ for the tests of one number that Lopt_number_test builds.

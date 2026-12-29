@@ -89,14 +89,24 @@ Lopt_stub_lookup:
   add x10,x10,x17,lsr 4
   cmp x9,x10
   b.NE 2f
+  mov E,x13
+  mov x9,ArrTag
+  cmp E,x9
+  b.LO 4f
+  object_entry 5f
+  b 6f
+5:
+  mov H,0
+  b 6f
+4:
   stp x24,x30,[sp,-64]!
   stp x26,x27,[sp,16]
   stp x28,x17,[sp,32]
-  mov E,x13
   bl Lcollection_find
   ldp x26,x27,[sp,16]
   ldp x28,x17,[sp,32]
   ldp x24,x30,[sp],64
+6:
   tbz x17,3,1f
   mov x16,x25
   cbz H,3f

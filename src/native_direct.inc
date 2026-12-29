@@ -180,33 +180,11 @@ Ldirect_collection:
   cmp F,0
   eq Ldirect_slow
 1:
-  // An object is equal only to itself. Probe for it without a frame.
   imm(A,ArrTag)
   cmp E,A
   lo 6f
   literal Tag+2
-  ld(H,B,COLLECTION_MASK)
-  jz(H,5f)
-  mov D,E
-  .irp bits,32,16,8,3
-    mov F,D
-    shrq(F,\bits)
-    xorq(D,F)
-  .endr
-  mask(H,D)
-  shlq(H,3)
-  ld(F,B,COLLECTION_TABLE)
-  plus(H,F)
-  ld(H,H,0)
-  jz(H,5f)
-3:
-  ld(F,H,COLLECTION_KEY)
-  cmp F,E
-  eq 4f
-  ld(H,H,COLLECTION_CHAIN)
-  jnz(H,3b)
-  jump 5f
-4:
+  object_entry 5f
   plus(A,1)
   cmp C,8
   ne Ldirect_done

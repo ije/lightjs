@@ -1031,6 +1031,34 @@
 979:
 .endm
 
+// Find the entry of an object, which is equal only to itself.
+// In: B = raw collection, E = key above ArrTag
+// Out: H = entry. Clobbers: D, F and flags
+.macro object_entry miss
+  ld(H,B,COLLECTION_MASK)
+  jz(H,\miss)
+  mov D,E
+  .irp bits,32,16,8,3
+    mov F,D
+    shrq(F,\bits)
+    xorq(D,F)
+  .endr
+  mask(H,D)
+  shlq(H,3)
+  ld(F,B,COLLECTION_TABLE)
+  plus(H,F)
+  ld(H,H,0)
+  jz(H,\miss)
+985:
+  ld(F,H,COLLECTION_KEY)
+  cmp F,E
+  eq 986f
+  ld(H,H,COLLECTION_CHAIN)
+  jnz(H,985b)
+  jump \miss
+986:
+.endm
+
 .macro typed_immutable view,tmp
   ld(\tmp,\view,TYPED_FLAGS)
 #ifdef __aarch64__
