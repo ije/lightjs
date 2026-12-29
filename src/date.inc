@@ -125,6 +125,38 @@ Ldate_native:
   invoke(Ldate_json)
   jump Ldispatch_done
 4:
+  // A local field of the time value that the last such getter split.
+  mov E,C
+  minus(E,DateGet)
+  cmp E,DateOffset-DateGet
+  hs 5f
+  mov G,E
+  mask(G,1)
+  cmp G,0
+  ne 5f
+  mov B,A
+  shrq(B,48)
+  imm(G,0xfffd)
+  cmp B,G
+  ne 5f
+  mov B,A
+  untag B
+  ld(G,B,8)
+  cmp G,DateCtor
+  ne 5f
+  ld(G,B,32)
+  xorq(G,1)
+  mov H,S
+  plus(H,CACHE_PAGE)
+  ld(B,H,DATE_MEMO-CACHE_PAGE)
+  cmp B,G
+  ne 5f
+  shlq(E,2)
+  plus(H,E)
+  ld(A,H,DATE_MEMO-CACHE_PAGE+8)
+  invoke(Ldate_number)
+  jump Ldispatch_done
+5:
   invoke(Ldate_fields)
   jump Ldispatch_done
 
@@ -397,6 +429,22 @@ Ldate_select:
   cmp G,DateSet
   hs 1f
   minus(G,DateGet)
+  mov E,G
+  mask(E,1)
+  cmp E,0
+  ne 6f
+  // Keep the local fields for the next getters of this time value: see Ldate_native.
+  mov H,S
+  plus(H,CACHE_PAGE)
+  ld(B,R,64)
+  ld(B,B,32)
+  xorq(B,1)
+  st(B,H,DATE_MEMO-CACHE_PAGE)
+  .irp field,0,8,16,24,32,40,48,56
+    ld(B,R,\field)
+    st(B,H,DATE_MEMO-CACHE_PAGE+8+\field)
+  .endr
+6:
   shrq(G,1)
   shlq(G,3)
   plus(G,R)

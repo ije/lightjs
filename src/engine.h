@@ -629,7 +629,9 @@
 #define SPECIES_HEAD     32      // OBJ_HEAD of that
 #define SPECIES_CTOR     40      // descriptor of `constructor`
 #define SPECIES_GETTER   48      // descriptor of %TypedArray%[@@species]
-#define RUN_CACHES_END   (TYPED_SPECIES + 56)
+// The local fields of one time value: its bits with bit 0 flipped, then the fields of Ldate_fields.
+#define DATE_MEMO        (TYPED_SPECIES + 56)
+#define RUN_CACHES_END   (DATE_MEMO + 72)
 #define CACHE_SITES      (CACHE_PAGE + 0xf60)  // x64: struct cache_sites, or zero
 #define GC_COPY_AT       (CACHE_PAGE + 0xf78)  // POOL_USED at which to start or finish the mark of a copy, or zero
 #define GC_COPY_OPENED   (CACHE_PAGE + 0xf80)  // bytes that the script opened during the last one
