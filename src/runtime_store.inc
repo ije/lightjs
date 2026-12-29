@@ -393,6 +393,13 @@ Lgrow_elements:
   ld(A,S,POOL_USED)
   plus(A,C)
   st(A,S,POOL_USED)
+  keep(H,C)
+  mov A,S
+  mov B,H
+  mov C,T
+  imm(D,0)
+  system(js_leaf)
+  take(H,C)
   shrq(C,3)
   shrq(H,3)
   ld(A,S,POOL_TAG_BASE)

@@ -260,11 +260,10 @@ Ltext_cell:
   entry
   mov R,C
   plus(C,STR_HEAD+1)
-  invoke(Lallocate_cell)
+  invoke(Lallocate_text)
   plus(C,STR_HEAD)
   plus(R,C)
   mask(R,-8)
-  clear_words C,3
   clear_words R,1
   leave
 
@@ -401,14 +400,10 @@ Lpool_string:
   imm(D,POOL_LIMIT)
   cmp E,D
   hi 2f
-  ld(D,S,HEAP)
-  clear_words D,4
   st(A,S,HEAP)
-  plus(E,7)
-  mask(E,-8)
   mov C,E
   plus(C,STR_HEAD)
-  invoke(Lallocate_cell)
+  invoke(Lallocate_text)
   mov A,C
   jump 3f
 2:
@@ -1156,7 +1151,7 @@ Lmark_text:
   mov C,H
   shlq(C,2)
   plus(C,4)
-  invoke(Lallocate_cell)
+  invoke(Lallocate_text)
   st(C,T,16)
   st32(h,C,0)
   mov F,C

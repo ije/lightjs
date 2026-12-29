@@ -177,6 +177,14 @@ wasm_entry js_op_alloc
   mov A,C
   leave
 
+// A = bytes. Return a raw cell without references.
+wasm_entry js_op_text
+  entry
+  mov C,A
+  invoke(Lallocate_text)
+  mov A,C
+  leave
+
 // A = text of a cell with STR_HEAD bytes before it. Return the string.
 wasm_entry js_op_seal
   entry

@@ -341,8 +341,10 @@
   st(A,S,POOL_AT)
 #ifdef __aarch64__
   str xzr,[S,POOL_END]
+  str xzr,[S,TEXT_END]
 #else
   mov qword ptr [S+POOL_END],0
+  mov qword ptr [S+TEXT_END],0
 #endif
 .endif
 .endm
@@ -518,31 +520,53 @@
 .endm
 
 // B is a multiple of eight in [32, 1008]. Larger blocks need a size word.
-.macro reserve_cell slow,tmp=x16
+.macro reserve_cell slow,tmp=x16,top=POOL_TOP,end=POOL_END
   // A disabled pool has no open run.
 #ifdef __aarch64__
-  ldr C,[S,POOL_TOP]
-  ldr D,[S,POOL_END]
+  ldr C,[S,\top]
+  ldr D,[S,\end]
   add \tmp,C,B
   cmp \tmp,D
   hi \slow
-  str \tmp,[S,POOL_TOP]
+  str \tmp,[S,\top]
   ldr D,[S,POOL_TAG_BASE]
   add D,D,C,lsr 3
   lsr B,B,3
   strb wb,[D]
 #else
-  mov D,[S+POOL_TOP]
+  mov D,[S+\top]
   add D,B
-  cmp D,[S+POOL_END]
+  cmp D,[S+\end]
   ja \slow
-  mov C,[S+POOL_TOP]
-  mov [S+POOL_TOP],D
+  mov C,[S+\top]
+  mov [S+\top],D
   mov D,C
   shr D,3
   add D,[S+POOL_TAG_BASE]
   shr B,3
   mov [D],sil
+#endif
+.endm
+
+// Branch if the cell with tag E + INDEX has no references.
+// Clobbers: a, b, c
+.macro if_leaf index,a,b,c,label
+#ifdef __aarch64__
+  mov \a,POOL_LEAF
+  add \a,E,\a
+  lsr \b,\index,8
+  ldr \a,[\a,\b,lsl 3]
+  lsr \b,\index,2
+  lsr \a,\a,\b
+  tbnz \a,0,\label
+#else
+  mov \a,\index
+  shr \a,8
+  mov \a,[E+\a*8+POOL_LEAF]
+  mov \b,\index
+  shr \b,2
+  bt \a,\b
+  jc \label
 #endif
 .endm
 
@@ -912,8 +936,7 @@
   plus(\dst,TEXT_UNITS)
 .endm
 
-// Set WORDS words at AT to zero. The mark reads whole cells, so old words behind
-// the text of a new string would keep other cells alive.
+// Set WORDS words at AT to zero.
 .macro clear_words at,words
   .irp word,0,1,2,3
   .if \word<\words

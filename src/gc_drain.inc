@@ -16,8 +16,9 @@ Lpool_drain_next\name:
   ldrb wb,[A]
   and B,B,127
   sub A,A,E
-  add A,\data,A,lsl 3
 Lpool_drain_ready\name:
+  if_leaf A,x9,x10,x11,Lpool_drain_leaf\name
+  add A,\data,A,lsl 3
   cmp B,127
   ne 3f
   ldr B,[A]
@@ -87,8 +88,7 @@ Lpool_drain_ready\name:
   orr x12,x11,128
   strb w12,[x9]
   // The first child already has a decoded address and size.
-  and A,x13,-8
-  in_copy A,\data
+  sub A,x9,E
   mov B,x11
   b Lpool_drain_ready\name
 43:
@@ -98,9 +98,10 @@ Lpool_drain_ready\name:
   byte(b,A,0)
   mask(B,127)
   minus(A,E)
+Lpool_drain_ready\name:
+  if_leaf A,G,H,,Lpool_drain_leaf\name
   shlq(A,3)
   plus(A,C)
-Lpool_drain_ready\name:
   cmp B,127
   ne 3f
   ld(B,A,0)
@@ -172,11 +173,25 @@ Lpool_drain_ready\name:
   jae Lpool_drain_next\name
   or byte ptr [H],128
   mov B,P
-  lea A,[C+G*8]
+  mov A,G
   jmp Lpool_drain_ready\name
 41:
 #endif
   invoke(Lpool_\words)
+  jump Lpool_drain_next\name
+Lpool_drain_leaf\name:
+  // Only count its bytes. Those of a long cell are in its first word. A leaf is
+  // never a weak key.
+  cmp B,127
+  ne 1f
+#ifdef __aarch64__
+  ldr B,[\data,A,lsl 3]
+#else
+  mov esi,[C+A*8]
+#endif
+1:
+  shlq(B,3)
+  plus(J,B)
   jump Lpool_drain_next\name
 Lpool_drain_done\name:
   take(P,K)
@@ -306,6 +321,8 @@ Lweak_waiting\name:
   mov K,P
   jnz(K,2b)
   take(A,B)
+  minus(A,\data)
+  shrq(A,3)
   jump Lpool_drain_ready\name
 .endm
 pool_drain words

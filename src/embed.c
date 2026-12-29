@@ -86,6 +86,7 @@ extern ENGINE_ABI void js_release_pages(ljs_script *, char *, char *);
 #define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
 ROUTINE(flat);
 ROUTINE(alloc);
+ROUTINE(text);
 ROUTINE(seal);
 ROUTINE(copy);
 ROUTINE(call);
@@ -185,11 +186,8 @@ static uint64_t text(ljs_script *s, const char *data, size_t length, int strict)
   size_t size = (uint32_t)counts;
   if (strict && broken) return Tag;
   if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
-  char *out = (char *)ENGINE(s, alloc, size + STR_HEAD + 1, 0) + STR_HEAD;
+  char *out = (char *)ENGINE(s, text, size + STR_HEAD + 1, 0) + STR_HEAD;
   WORD(out, STR_COUNTS) = counts;
-  // The mark reads whole cells. Old words behind the text would keep others alive.
-  memset(out, 0, 32 - STR_HEAD);
-  WORD((uintptr_t)(out + size) & ~(uintptr_t)7, 0) = 0;
   // Each U+0000 makes the text longer.
   if (size == length && !broken) memcpy(out, data, length);
   else js_text_copy(out, data, length, NULL);
@@ -425,7 +423,7 @@ static ENGINE_ABI long describe(ljs_script *s, void *error) {
   if (!strncmp(POINTER(stack), POINTER(message), length)) WORD(s, HOST_VALUE) = stack;
   else if (lines) {
     size_t size = strlen(lines) + 1;
-    char *out = (char *)ENGINE(s, alloc, length + size + 8, 0) + 8;
+    char *out = (char *)ENGINE(s, text, length + size + 8, 0) + 8;
     memcpy(out, POINTER(message), length);
     memcpy(out + length, lines, size);
     WORD(s, HOST_VALUE) = ENGINE(s, seal, (uintptr_t)out, 0);
@@ -455,7 +453,7 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
     if (end) name = end + 1;
   } while (end && f != Tag && f != Tag + 1);
   if (end || !ENGINE(s, callable, f, 0)) {
-    char *message = (char *)ENGINE(s, alloc, strlen(path) + 28, 0) + 8;
+    char *message = (char *)ENGINE(s, text, strlen(path) + 28, 0) + 8;
     strcat(strcpy(message, path), " is not a function");
     ENGINE(s, raise, ENGINE(s, seal, (uintptr_t)message, 0), TypeErr);
   }

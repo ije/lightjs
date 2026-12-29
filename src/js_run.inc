@@ -62,6 +62,8 @@ Lrun_script:
   str xzr,[S,POOL_SMALL]
   str xzr,[S,POOL_LARGE]
   str xzr,[S,POOL_LARGE_END]
+  str xzr,[S,TEXT_TOP]
+  str xzr,[S,TEXT_END]
   // Shape transitions use only compiled keys. Keep their identity across
   // runs in the last 16 MiB of the pool, beyond the mark queue.
   mov B,POOL_SPACE-0x1000000
@@ -113,6 +115,8 @@ Lrun_script:
   st(B,S,POOL_SMALL)
   st(B,S,POOL_LARGE)
   st(B,S,POOL_LARGE_END)
+  st(B,S,TEXT_TOP)
+  st(B,S,TEXT_END)
 #endif
   imm(B,POOL_BYTES)
   plus(B,A)

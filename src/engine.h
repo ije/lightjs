@@ -325,7 +325,12 @@
 #else
 #define POOL_COPY 0
 #endif
-#if POOL_BYTES + POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000 > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
+// One bit for each 32 bytes of the pool, behind the mark stacks: the cell that starts
+// there has no references. A mark does not read it. No two cells start in 32 bytes.
+// Short texts have a run of their own from TEXT_TOP to TEXT_END, with all bits set.
+#define POOL_LEAF (POOL_TAGS + POOL_RANGES + POOL_BYTES/4 + POOL_WORKERS*0x100000) // from POOL_MARK
+#define POOL_AREAS (POOL_LEAF + POOL_BYTES/256)
+#if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28
@@ -434,6 +439,10 @@
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
+#define TEXT_TOP 0x2e70  // see POOL_LEAF
+#define TEXT_END 0x2e78
+#define TEXT_RUN_MIN 256
+#define TEXT_RUN_MAX 8192
 // Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
 #define INTL_VERSION "1"
 #define TABLE_SUPPORTED 0

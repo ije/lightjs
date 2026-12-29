@@ -296,6 +296,8 @@ pool_scan copy,8,0,x17
   st(A,S,POOL_SMALL)
   st(A,S,POOL_LARGE)
   st(A,S,POOL_LARGE_END)
+  st(A,S,TEXT_TOP)
+  st(A,S,TEXT_END)
   st(A,S,POOL_TOP)
   st(A,S,POOL_END)
   st(A,S,POOL_FREE)
@@ -484,6 +486,25 @@ Lrealm_roots:
   invoke(Lrealm_pool)
   leave
 
+.macro realm_leaf index,tags,tmp,label
+#ifdef __aarch64__
+  mov x9,POOL_LEAF
+  add \tags,\tags,x9
+  lsr \tmp,\index,8
+  ldr \tmp,[\tags,\tmp,lsl 3]
+  lsr \index,\index,2
+  lsr \tmp,\tmp,\index
+  tbnz \tmp,0,\label
+#else
+  mov \tmp,\index
+  shr \tmp,8
+  mov \tmp,[\tags+\tmp*8+POOL_LEAF]
+  shr \index,2
+  bt \tmp,\index
+  jc \label
+#endif
+.endm
+
 // Scan the live cells of realm K.
 // In: A = 0 for references to this pool, else for those to the guests of S
 // Clobbers: A, B, G, H, T
@@ -546,6 +567,11 @@ Lrealm_cell:
   cmp P,T
   hs Lrealm_flush
 1:
+  // Text has no references.
+  ld(T,K,POOL_MARK)
+  mov A,P
+  minus(A,T)
+  realm_leaf A,T,B,Lrealm_flush
   invoke(Lrealm_address)
   cmp J,0
   ne 2f

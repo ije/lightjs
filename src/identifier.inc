@@ -359,7 +359,7 @@ Ltext_own:
   ls 1f
   keep(A,C)
   imm(C,EVAL_TEXT_BYTES)
-  invoke(Lallocate_cell)
+  invoke(Lallocate_text)
   ld(A,SP,0)
   // A full pool gives linear memory after the text. Leave the text there.
   cmp C,A

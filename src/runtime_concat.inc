@@ -278,15 +278,11 @@ Lconcat_pair:
   mov x12,32
   cmp B,x12
   csel B,B,x12,HS
-  reserve_cell 2f
+  reserve_cell 2f,,TEXT_TOP,TEXT_END
   add C,C,STR_HEAD
   join_counts E,G,H,F
   stur E,[C,STR_COUNTS]
-  // The last word has the NUL, and no old words stay behind the text.
-  add x11,C,x11
-  and x11,x11,-8
-  clear_words C,3
-  str xzr,[x11]
+  strb wzr,[C,x11]
   mov x17,x30
   mov A,x9
   mov wd,wg

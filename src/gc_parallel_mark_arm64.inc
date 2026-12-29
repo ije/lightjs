@@ -136,10 +136,11 @@ Lpool_next:
   ldrb wb,[A]
 Lpool_visit:
   and B,B,127
+  sub x9,A,E
+  if_leaf x9,x11,x12,x13,Lpool_leaf
   cmp B,127
   b.EQ Lpool_part
-  sub A,A,E
-  add A,x17,A,lsl 3
+  add A,x17,x9,lsl 3
   add J,J,B,lsl 3
   add B,A,B,lsl 3
   // Skip four words only when all are below the pool.
@@ -200,6 +201,15 @@ Lpool_visit:
   b Lpool_trace
 2:
   bl Lpool_shared
+  b Lpool_trace
+
+// Count the bytes of a cell without references.
+Lpool_leaf:
+  cmp B,127
+  b.NE 1f
+  ldr B,[x17,x9,lsl 3]
+1:
+  add J,J,B,lsl 3
   b Lpool_trace
 
 // Trace a part of the large block at tag A. X10 is not zero for later parts.

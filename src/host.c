@@ -1305,6 +1305,11 @@ static void free_code(ljs_script *s) {
 #define REALM_SPAN SCRIPT_MAPPING
 #define REALM_GIBS 4  // a realm reaches into this many GiB at most
 
+// Say if the cell at tag I has no references.
+static inline int is_leaf(const unsigned char *tags, size_t i) {
+  return ((const uint64_t *)(tags + POOL_LEAF))[i >> 8] >> (i >> 2 & 63) & 1;
+}
+
 // A major mark does not scan the shadow realms up front. It scans one when it
 // finds a word that points into it, and frees the ones that it never reached.
 struct realm_trace {
@@ -1364,7 +1369,7 @@ static void realm_scan(struct realm_trace *t, ljs_script *s, int pool) {
     if (!size) { i++; continue; }
     char *p = start + i * 8;
     if (size == 127) size = *(uint32_t *)p;
-    if (tags[i] & 128 || !sweep || tags + i < sweep) realm_words(t, p, p + size * 8, 8);
+    if ((tags[i] & 128 || !sweep || tags + i < sweep) && !is_leaf(tags, i)) realm_words(t, p, p + size * 8, 8);
     i += size;
   }
 }
@@ -1383,6 +1388,7 @@ static void realm_blocks(struct realm_trace *t, ljs_script *s) {
     t->seen[i / 8] |= bits;
     for (; bits; bits &= bits - 1) {
       size_t block = i + __builtin_ctz(bits), size = tags[block] & 127;
+      if (is_leaf(tags, block)) continue;
       char *p = start + block * 8;
       if (size == 127) size = *(uint32_t *)p;
       realm_words(t, p, p + size * 8, 8);
@@ -1422,6 +1428,17 @@ REALM_CALL void js_cache_site(ljs_script *s, uintptr_t at) {
 }
 #endif
 
+// Set or clear the bits of POOL_LEAF for the cells from FROM to TO.
+REALM_CALL void js_leaf(ljs_script *s, uintptr_t from, uintptr_t to, uintptr_t set) {
+  uintptr_t start = REALM_WORD(s, POOL_START);
+  uint64_t *map = (void *)(REALM_WORD(s, POOL_MARK) + POOL_LEAF);
+  for (size_t i = (from - start) / 32, end = (to - start) / 32; i < end; i = (i | 63) + 1) {
+    uint64_t bits = ~0ull << (i & 63);
+    if (end - (i & ~63ull) < 64) bits &= (1ull << (end & 63)) - 1;
+    map[i / 64] = set ? map[i / 64] | bits : map[i / 64] & ~bits;
+  }
+}
+
 // See GC_SHARE. PAUSE is the time of the mark that found LIVE bytes.
 REALM_CALL size_t js_gc_budget(ljs_script *s, size_t live, uint64_t pause) {
   size_t low = live / 4 + GC_MIN_BUDGET, high = live / 2 + GC_GROWTH;
@@ -1457,7 +1474,7 @@ _Static_assert(offsetof(struct heap_copy, tags) == COPY_TAGS && offsetof(struct 
   offsetof(struct heap_copy, live) == COPY_LIVE && offsetof(struct heap_copy, weak) == COPY_WEAK, "heap copy layout");
 
 // The tags, then the areas behind them that Lpool_roots and the workers use.
-#define COPY_WORK (POOL_TAGS + POOL_RANGES + POOL_BYTES / 4 + POOL_WORKERS * 0x100000)
+#define COPY_WORK POOL_AREAS
 
 extern void js_copy_mark(struct heap_copy *c) __attribute__((visibility("hidden")));
 
@@ -1547,7 +1564,7 @@ static void copy_pool(struct heap_copy *c, uintptr_t p, uintptr_t delta) {
   size_t i = 0;
   while (i < count) {
     size_t size = tags[i] & 127;
-    if (size && (tags[i] & 128 || i < swept)) {
+    if (size && (tags[i] & 128 || i < swept) && !is_leaf(tags, i)) {
       if (!run) run = start + i * 8;
       i += size == 127 ? *(uint32_t *)(start + i * 8) : size;
       continue;
@@ -1578,6 +1595,7 @@ static void copy_mark(void *data) {
   uintptr_t tags = REALM_WORD(c->script, POOL_MARK) + c->script - (uintptr_t)c->owner;
   struct merge m = {(uint8_t *)c->tags, (uint8_t *)tags, c->size / 8};
   dispatch_apply_f((m.count + MERGE_STEP - 1) / MERGE_STEP, DISPATCH_APPLY_AUTO, &m, copy_tags);
+  memcpy((char *)c->tags + POOL_LEAF, (char *)tags + POOL_LEAF, c->size / 256 + 8);
   // The script changes tags whenever it allocates. Let it have these pages again.
   uintptr_t page = getpagesize(), first = (tags + page - 1) & -page, end = (tags + c->size / 8) & -page;
   if (first < end) mmap((void *)first, end - first, PROT_NONE, MAP_FLAGS | MAP_FIXED, -1, 0);
@@ -1701,7 +1719,7 @@ REALM_CALL int js_copy_begin(ljs_script *s, const char *sp, const char *top) {
     for (size_t i = 0; w && i < w->count; i++) copy_guest(c, w->maps[i]);
   }
   // Free space must not keep the first cell in it.
-  static const unsigned clear[] = {POOL_TOP, POOL_END, POOL_SMALL, POOL_LARGE, POOL_LARGE_END, POOL_COLD, POOL_GAP, POOL_FREE, POOL_WEAK};
+  static const unsigned clear[] = {POOL_TOP, POOL_END, POOL_SMALL, POOL_LARGE, POOL_LARGE_END, TEXT_TOP, TEXT_END, POOL_COLD, POOL_GAP, POOL_FREE, POOL_WEAK};
   for (size_t i = 0; i < sizeof clear / sizeof *clear; i++) REALM_WORD(c->script, clear[i]) = 0;
   REALM_WORD(c->script, WEAK_EPOCH) = REALM_WORD(root, WEAK_EPOCH);
   // Objects of code that is live for sure are roots.
@@ -1920,7 +1938,7 @@ static void refs_scan(void *data, size_t step) {
     size_t size = tag & 127;
     if (size == 127) size = *(const uint32_t *)p;
     // The sweep has not freed the dead blocks from here on.
-    int live = tag & 128 || !r->sweep || r->tags + i < r->sweep;
+    int live = (tag & 128 || !r->sweep || r->tags + i < r->sweep) && !is_leaf(r->tags, i);
     i += size;
     if (!live) continue;
     for (const uintptr_t *stop = p + size; p < stop; p++) {

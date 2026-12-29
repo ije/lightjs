@@ -114,7 +114,7 @@ Lappend_string:
   jump 31b
 32:
   mov C,E
-  invoke(Lallocate_cell)
+  invoke(Lallocate_text)
   plus(E,C)
   plus(C,STR_HEAD)
   st(E,S,APPEND_END)

@@ -199,15 +199,22 @@ Lregexp_reuse_failed:
   ldr G,[H,24]
   cmn G,1
   eq Lregexp_cached_miss
-  // Stay on the allocation fast path until all captures have roots.
   ldr G,[K,32]
   add G,G,1
   mov B,32+160
   add B,B,G,lsl 3
   reserve_cell 31f
+34:
   bl Lregexp_cached_array
   b Lregexp_done
 31:
+  mov C,B
+  invoke(Lallocate_cell)
+  // A collection ends the row.
+  ldr E,[H,16]
+  ldr F,[S,REGEXP_EPOCH]
+  cmp E,F
+  eq 34b
   ldr C,[K,64]
   ldr D,[K,40]
 32:

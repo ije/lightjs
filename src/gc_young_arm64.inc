@@ -48,6 +48,11 @@ Lyoung_open:
   mov B,0
   mov C,YOUNG_BYTES/8
   system(memset)
+  mov A,S
+  mov B,P
+  mov C,K
+  mov D,0
+  system(js_leaf)
 Lyoung_cell:
   str S,[S,YOUNG_CLEAN]
   str P,[S,YOUNG_START]
@@ -259,7 +264,17 @@ Lyoung_copy:
   add B,B,255
   and B,B,-256
   add A,A,B
+  ldr B,[S,POOL_FRESH]
+  stp A,C,[sp,-32]!
+  stp D,E,[sp,16]
   str A,[S,POOL_FRESH]
+  mov C,A
+  mov A,S
+  mov D,0
+  system(js_leaf)
+  ldp D,E,[sp,16]
+  ldp A,C,[sp],32
+  ldr x16,[S,POOL_TAG_BASE]
   add B,x16,J,lsr 3
 5:
   cmp J,A
