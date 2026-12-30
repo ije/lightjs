@@ -20,6 +20,7 @@ Lengine_start:
 #include "js_run.inc"
 #include "parser.inc"
 #include "ops.inc"
+#include "native_place.inc"
 #include "compile.inc"
 #include "gen.inc"
 #include "bigint.inc"

@@ -6,15 +6,10 @@
 #define VIEW_COUNT   11      // getters or setters of a DataView
 #define ID_VIEW_SET  (ID_VIEW_GET+VIEW_COUNT)
 #define ID_VIEW_END  (ID_VIEW_SET+VIEW_COUNT)
-#define ID_MATH      (NativeRef+Abs)
-#define ID_MATH_END  (NativeRef+Exp)
-#define ID_UNARY     (NativeRef+MathBase+7)
-#define ID_UNARY_END (NativeRef+Clz32)
 #define ID_CHAR_CODE (StringMethods+STRING_METHOD_charCodeAt)
 #define ID_CHAR_AT   (StringMethods+STRING_METHOD_at)
 #define ID_PUSH      ArrayMethods
 #define ID_POP       (ArrayMethods+2)
-#define SETS_END     (CollectionMethods+32)   // of Set and Map
 #define CALL_ADD     0       // or set
 #define CALL_DELETE  2
 #define CALL_GET     8
@@ -26,39 +21,22 @@
 Lflow_is_native:
   mov T,Tag
   sub C,T
-  cmp C,NativeRef+Imul
-  je 9f
-  cmp C,ID_PUSH
-  je 9f
-  cmp C,ID_POP
-  je 9f
   call Lflow_is_each
   je 9f
-  lea A,[C-CollectionMethods]
-  cmp A,SETS_END-CollectionMethods
-  jb 2f
-  .macro native_range first,last
-    lea A,[C-(\first)]
-    cmp A,\last-(\first)
-    jbe 1f
+  .macro flow_place_row first,last,arm64,x64
+    .if \x64
+      lea A,[C-(\first)]
+      cmp A,(\last)-(\first)
+      jbe 1f
+    .endif
   .endm
-  native_range StringMethods,ID_CHAR_AT
-  native_range ID_VIEW_GET,ID_VIEW_END-1
-  native_range ID_MATH,ID_MATH_END
-  native_range ID_UNARY,ID_UNARY_END
-  native_range NativeRef+Min,NativeRef+Max
-  .purgem native_range
+  native_place_list flow_place_row
+  .purgem flow_place_row
   test SP,SP
   ret
 1:
   cmp A,A
 9:
-  ret
-2:
-  and A,15
-  cmp A,CALL_DELETE
-  jbe 1b
-  cmp A,CALL_GET
   ret
 
 // Load the property in the descriptor of record G. A function that

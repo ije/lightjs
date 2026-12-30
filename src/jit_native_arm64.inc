@@ -1,42 +1,30 @@
 // Both tiers require exactly the arguments consumed by the operation.
-.macro jit_native id,count,tmp,match,miss
-  cmp \id,ArrayCtor
-  ccmp \count,0,0,EQ
+// Branch to match if machine code runs the call of the built-in function id with count arguments in place.
+// Clobbers: x0-x3 and flags
+.macro jit_native id,count,match,miss
+  mov w0,\id
+  mov w1,\count
+  mov x3,x30
+  bl Ljit_native_place
+  mov x30,x3
   b.EQ \match
-  cmp \id,ArrayMethods+2
-  ccmp \count,0,0,EQ
-  b.EQ \match
-  cmp \count,1
-  b.NE 994f
-  cmp \id,ArrayMethods
-  b.EQ \match
-  cmp \id,ArrayMethods+11
-  b.EQ \match
-  sub \tmp,\id,StringMethods
-  cmp \tmp,STRING_METHOD_at
-  b.LS \match
-  cmp \id,NativeRef+FromChar
-  b.EQ \match
-  cmp \id,NativeRef+Fround
-  b.EQ \match
-  cmp \id,NativeRef+Clz32
-  b.EQ \match
-  cmp \id,NativeRef+ParseInt
-  b.EQ \match
-  sub \tmp,\id,NativeRef+Abs
-  cmp \tmp,Exp-Abs
-  b.LS \match
-  b \miss
-994:
-  cmp \count,2
-  b.NE \miss
-  cmp \id,NativeRef+Imul
-  b.EQ \match
-  sub \tmp,\id,NativeRef+Pow
-  cmp \tmp,Max-Pow
-  b.LS \match
   b \miss
 .endm
+// In: w0 = id of a built-in function, w1 = count of arguments
+// Out: EQ if a row of native_place_list has this call. Clobbers: x2 and flags
+Ljit_native_place:
+  .macro jit_place_row first,last,count,x64
+    .if \count != NO_PLACE
+      sub w2,w0,\first
+      cmp w2,(\last)-(\first)
+      ccmp w1,\count,0,LS
+      b.EQ 9f
+    .endif
+  .endm
+  native_place_list jit_place_row
+  .purgem jit_place_row
+9:
+  ret
 
 // w0 = native id, w1 = destination, w2/w3 = arguments.
 Ljit_intrinsic:
@@ -193,7 +181,7 @@ Ljit_call_native:
   sub w11,w10,NativeRef+ViewMethods+6
   cmp w11,20
   b.LO Ljit_view_call
-  jit_native w10,w12,w11,9f,Ljit_call_plain
+  jit_native w10,w12,9f,Ljit_call_plain
 8:
   sub x0,x9,3
   mov x1,SLOT_SIZE

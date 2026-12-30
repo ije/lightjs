@@ -875,7 +875,7 @@ Lopt_native:
   opt_number_test w4,w9
   b.EQ Lopt_native_target
 1:
-  jit_native w4,w8,w9,Lopt_native_target,Lopt_invoke
+  jit_native w4,w8,Lopt_native_target,Lopt_invoke
 Lopt_native_target:
   ldrsh x9,[BCP,2]
   neg x9,x9
