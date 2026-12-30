@@ -2757,6 +2757,8 @@ static void intl(void) {
   s = start("0");
   CHECK(!eval(s, german, &out) && is_text(out, "1.234,5Januar"));
   CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a\xe5\xa4\xa9|\xe5\x8e\xbb"));
+  CHECK(!eval(s, "['lv', 'sl', 'ka', 'ar', 'ro', 'si', 'fr'].map(l => [[1, 10], [100, 101], [0, 2]].map(r => new Intl.PluralRules(l).selectRange(...r))).join(' ')", &out));
+  CHECK(is_text(out, "other,one,other other,few,two one,other,other few,other,zero few,few,few other,other,other other,other,other"));
 #endif
   ljs_free(s);
 }

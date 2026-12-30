@@ -15,6 +15,7 @@ Lintl_plural_defaults:
   cmp B,111
   ne 2f
   plus(A,1)
+  // The rule "other" is the first one.
   imm(C,1)
 2:
   st(C,R,480)
@@ -31,8 +32,8 @@ Lintl_plural_defaults:
 
 // Find the plural rules of the formatter's language.
 // In: R = formatter
-// Out: A = numbers of the cardinal and ordinal rule, then 1 if ranges are
-//      always other and 2 if they take the category of their end
+// Out: A = numbers of the cardinal and ordinal rule, then the offset of the
+//      rule for ranges in Lintl_plural_ranges
 // Clobbers: B, C, D, E, F, H
 // Preserves: G, T, P, K, J, S, R
 Lintl_plural_rule:
@@ -92,17 +93,41 @@ Lintl_plural:
   shlq(A,1)
   cmp A,C
   hi Lthrow_range_number
-  // A range takes the category of its end or is always other.
   ld(A,R,112)
-  ld(B,R,0)
+  invoke(Lintl_plural_select)
+  st(A,R,8)
+  ld(A,R,0)
+  ld(B,R,112)
   cmp A,B
-  eq 2f
+  eq 4f
+  invoke(Lintl_plural_select)
+  untag A
+  invoke(Lintl_category_id)
+  mov G,A
+  ld(A,R,8)
+  untag A
+  invoke(Lintl_category_id)
+  mov H,A
   ld(B,R,64)
   ld(B,B,480)
-  cmp B,2
-  ne Lintl_plural_other
+  addr(A,Lintl_plural_ranges)
+  plus(B,A)
+  byte(d,B,0)
+  shlq(G,3)
+  plus(G,H)
+1:
+  byte(a,B,1)
+  cmp A,PLURAL_END
+  eq 2f
+  plus(B,2)
+  cmp A,G
+  ne 1b
+  byte(h,B,0)
+  jump Lintl_plural_result
 2:
-  invoke(Lintl_plural_select)
+  jz(D,Lintl_plural_other)
+4:
+  ld(A,R,8)
   jump Lintl_result
 Lintl_plural_select:
   entry
@@ -110,6 +135,26 @@ Lintl_plural_select:
   imm(G,34)
   imm(C,IntlPlural)
   jump Lintl_call
+
+// In: A = name of a category
+// Out: A = its PLURAL_* number
+// Clobbers: B, C
+Lintl_category_id:
+  // The third letters of the names differ.
+  byte(a,A,2)
+  addr(B,Lintl_plural_names)
+1:
+  byte(c,B,2)
+  cmp A,C
+  eq 2f
+  plus(B,8)
+  jump 1b
+2:
+  mov A,B
+  addr(B,Lintl_plural_names)
+  minus(A,B)
+  shrq(A,3)
+  ret
 
 // Read the digits from A up to D as an operand in B, and without trailing
 // zeros in C. Digits from E on are zero. Clobbers A, F, G.

@@ -60,10 +60,12 @@ Lintl_range:
   mov R,B
   invoke(Lintl_plural_rule)
   byte(c,A,2)
+  addr(B,Lintl_plural_ranges)
+  plus(C,B)
+  byte(c,C,0)
   mov B,R
   take(A,R)
-  cmp C,2
-  eq 2f
+  jnz(C,2f)
   minus(SP,INTL_SIZE)
   mov C,SP
   st(C,R,64)
