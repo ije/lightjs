@@ -87,9 +87,9 @@
   \row OP_TestNeAny,2,1,1,162,Ljit_equal_any,2
   \row OP_TestSeqAny,2,1,1,163,Ljit_equal_any,2
   \row OP_TestSneAny,2,1,1,164,Ljit_equal_any,2
-  \row OP_RegExp,2,0,2,0,Ljit_op_interp,0
+  \row OP_RegExp,2,0,2,0,Ljit_op_RegExp,0
   \row OP_DefineOwn,6,1,1,0,Ljit_op_interp,0
-  \row OP_CreateArguments,4,0,1,0,Ljit_op_interp,0
+  \row OP_CreateArguments,4,0,1,0,Ljit_op_CreateArguments,0
   \row OP_SetNamedStrict,IC_SET,1,1,0,0,0
   \row OP_SetKeyedStrict,4,2,1,0,Ljit_op_interp,2
   \row OP_GetNamedChain,IC_GET,1,2,0,Ljit_op_GetNamedChain,3
@@ -180,7 +180,7 @@
   \row OP_AsyncClosed,2,7,1,0,Ljit_op_interp,0
   \row OP_Import,4,1,1,0,Ljit_op_interp,0
   \row OP_Indirect,0,0,1,0,Ljit_op_interp,0
-  \row OP_ResetIteration,4,0,0,0,Ljit_op_interp,0
+  \row OP_ResetIteration,4,0,0,0,Ljit_op_ResetIteration,0
   \row OP_LdaCell,4,0,2,0,Ljit_op_LdaCell,0
   \row OP_StaCell,4,0,1,0,Ljit_op_StaCell,0
   \row OP_ResourceOpen,2,1,0,0,Ljit_op_RecordOpen,0
@@ -206,7 +206,7 @@
   \row OP_SuperBase,2,0,2,0,Ljit_op_interp,3
   \row OP_SuperNew,IC_SUPER,3,2,0,Ljit_op_interp,1
   \row OP_SuperForward,IC_SUPER,0,1,0,Ljit_op_interp,1
-  \row OP_BindThis,2,0,1,0,Ljit_op_interp,1
+  \row OP_BindThis,2,0,1,0,Ljit_op_BindThis,1
   \row OP_CheckThis,0,0,1,0,Ljit_op_interp,3
   \row OP_ClassFields,0,0,2,0,Ljit_op_interp,1
   \row OP_IsType,2,0,1,0,Ljit_op_IsType,3

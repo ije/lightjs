@@ -736,6 +736,38 @@ Ljit_default:
   mov w3,0
   jit_ins and v0.8b,v0.8b,v30.8b
   b Ljit_put
+Ljit_op_BindThis:
+  str x30,[sp,-16]!
+  bl Ljit_op_NewResult
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  str x0,[sp,8]
+  mov w2,w0
+  mov w1,0
+  mov w3,0
+  jit_rrr cmp x0,x26
+  mov w0,3
+  bl Ljit_guard
+  // An unbound this is undefined or a number of the engine, as in this_unbound.
+  jit_emit ldr x17,[x20,FRAME_THIS]
+  jit_emit lsr x30,x17,48
+  jit_emit cmp x17,x25
+  jit_emit ccmp x30,0,4,NE
+  mov w0,1
+  bl Ljit_guard
+  ldr x1,[sp,8]
+  jit_ins str x0,[x20,FRAME_THIS]
+  orr w0,w0,w1
+  str w0,[J],4
+  // Other instructions read this from the frame.
+  ldr x0,[CTX,JIT_NREGS]
+  add x0,x0,FRAME_THIS/8
+  mov x1,SLOT_SIZE
+  madd x1,x0,x1,STA
+  str xzr,[x1,STATE_SLOTS+SLOT_VALUE]
+  jit_epoch
+  ldr x30,[sp],16
+  ret
 Ljit_op_NewResult:
   str x30,[sp,-32]!
   ldr x0,[CTX,JIT_NREGS]

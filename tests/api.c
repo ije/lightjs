@@ -722,7 +722,11 @@ static void refills(void) {
   static char source[1 << 14];
   size_t size = read_file("tests/refill.js", source, sizeof source);
   ljs_value out;
+#ifdef __aarch64__
   ljs_script *s = start("");
+#else
+  ljs_script *s = start("var x64 = true");
+#endif
   CHECK(!ljs_eval(s, "refill.js", source, size, &out) && is_text(out, "ok"));
   ljs_free(s);
 }

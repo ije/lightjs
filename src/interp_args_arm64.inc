@@ -331,19 +331,28 @@ Linterp_create_arguments:
   ldrh w1,[PC],2
 Linterp_create_arguments_wide:
   interp_save
-  // Arguments past the parameters lie below sp. Cover them while allocating.
+  bl Linterp_cover_arguments
+  interp_next
+// In: x9 = context slots, x10 = mapped parameters
+// Out: x0 = accumulator
+Linterp_jit_arguments:
+  mov x0,x9
+  mov x1,x10
+// Arguments past the parameters lie below sp. Cover them while allocating.
+Linterp_cover_arguments:
   ldr x9,[K,FRAME_ARGC]
   sub x10,K,x9,lsl 3
-  sub x10,x10,16
   and x10,x10,-16
   mov x11,sp
   cmp x10,x11
   csel x10,x10,x11,LO
   mov sp,x10
+  stp x30,x11,[sp,-16]!
   bl Linterp_arguments_object
-  ldr x9,[K,FRAME_SP]
-  mov sp,x9
-  interp_next
+  ldp x30,x11,[sp]
+  mov sp,x11
+  mov x0,ACC
+  ret
 Linterp_arguments_object:
   mov x13,K
 Linterp_arguments_from:
@@ -352,11 +361,14 @@ Linterp_arguments_from:
   add x2,x0,1
   lsl x2,x2,3
   allocate KIND_CONTEXT
-  add x11,x2,8
+  add x11,x2,8+ARGS_SLOTS*8
+  subs x0,x0,ARGS_SLOTS
+  b.EQ 4f
 1:
   str JS_TAG,[x11],8
   subs x0,x0,1
   b.NE 1b
+4:
   ldr x10,[K,FRAME_CONTEXT]
   ldp x11,x12,[K,FRAME_THIS]
   stp x10,x11,[x2]
@@ -384,15 +396,13 @@ Linterp_arguments_from:
   ldr x13,[sp,16]
   ldp x30,x1,[sp],32
   str x1,[x2,ARG_MAPPED]
+  cbz x9,3f
   add x12,x2,ARG_VALUES
-  mov x11,0
 2:
-  cmp x11,x9
-  b.HS 3f
   ldr x14,[x13,-8]!
-  str x14,[x12,x11,lsl 3]
-  add x11,x11,1
-  b 2b
+  str x14,[x12],8
+  subs x9,x9,1
+  b.NE 2b
 3:
   orr x2,x2,OBJECT_TAG
   str x2,[K,FRAME_ARGS]

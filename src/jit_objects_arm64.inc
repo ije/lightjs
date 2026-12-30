@@ -252,15 +252,9 @@ Ljit_op_NewContext:
   b.HI Ljit_op_interp
   str x30,[sp,-16]!
   cbz x10,3f
-  add x9,x10,1
-  lsl x9,x9,3
-  mov x11,32
-  cmp x9,x11
-  csel x9,x9,x11,HS
-  imm32 x17,KIND_CONTEXT
-  bl Ljit_bump
+  bl Ljit_bump_context
   mov w1,17
-  bl Ljit_context_parent
+  bl Ljit_operand_const
   jit_ins str x17,[x16]
   bl Ljit_heap_store
   mov x12,1
@@ -277,10 +271,125 @@ Ljit_op_NewContext:
   b Ljit_result16
 3:
   mov w1,16
-  bl Ljit_context_parent
+  bl Ljit_operand_const
   b 2b
-// Load the constant of a NewContext into register w1.
-Ljit_context_parent:
+// Allocate a context.
+// In: x10 = slots
+// Clobbers: as Ljit_bump
+// Preserves: x10
+Ljit_bump_context:
+  add x9,x10,1
+  lsl x9,x9,3
+  mov x11,32
+  cmp x9,x11
+  csel x9,x9,x11,HS
+  imm32 x17,KIND_CONTEXT
+  b Ljit_bump
+// The next round of a loop has a fresh cell, in a copy of the context if closures keep that.
+Ljit_op_ResetIteration:
+  ldrh w10,[BCP,2]
+  ldrh w11,[BCP]
+  and w11,w11,32767
+  mov w12,4094
+  cmp w10,32
+  ccmp w11,w12,2,LS
+  b.HI Ljit_op_interp
+  str x30,[sp,-16]!
+  cbz w10,1f
+  bl Ljit_bump_context
+  bl Ljit_copy_context
+  // A with object is stored directly in the fresh context.
+  ldrh w10,[BCP,2]
+  ldrh w11,[BCP]
+  and w11,w11,32767
+  cmp w10,w11
+  b.EQ 4f
+1:
+  mov x10,3
+  bl Ljit_bump_context
+  jit_emit ldr x17,[x20,FRAME_CONTEXT]
+  ldrh w11,[BCP]
+  tbz w11,15,2f
+  and w11,w11,32767
+  jit_ins ldr x30,[x17,8]
+  add w0,w0,w11,lsl 10
+  str w0,[J],4
+  jit_emit cmp x30,x25
+  mov w0,0
+  bl Ljit_guard
+  jit_emit ldr x30,[x30]
+  b 3f
+2:
+  jit_emit add x30,x25,ArrayHole
+3:
+  jit_emit str x30,[x16]
+  ldrh w11,[BCP]
+  and w11,w11,32767
+  jit_ins str x16,[x17,8]
+  add w0,w0,w11,lsl 10
+  str w0,[J],4
+4:
+  jit_epoch
+  ldr x30,[sp],16
+  ret
+// Copy the current context to the cell in x16 and make this the current one.
+// In: x10 = slots
+// Clobbers: x0, x9, x10 and flags
+Ljit_copy_context:
+  jit_emit ldr x17,[x20,FRAME_CONTEXT]
+  mov x9,0
+  add x10,x10,1
+1:
+  jit_ins ldp x23,x30,[x17]
+  orr w0,w0,w9,lsl 15
+  str w0,[J],4
+  jit_ins stp x23,x30,[x16]
+  orr w0,w0,w9,lsl 15
+  str w0,[J],4
+  add x9,x9,2
+  sub x0,x10,x9
+  cmp x0,1
+  b.GT 1b
+  b.LT 2f
+  jit_ins ldr x30,[x17]
+  orr w0,w0,w9,lsl 10
+  str w0,[J],4
+  jit_ins str x30,[x16]
+  orr w0,w0,w9,lsl 10
+  str w0,[J],4
+2:
+  jit_emit str x16,[x20,FRAME_CONTEXT]
+  ret
+// The object that Lregexp_new makes. Its last words are the property lastIndex.
+Ljit_op_RegExp:
+  ldr x0,[S,REGEXP_PROTO+8]
+  cbz x0,Ljit_op_interp
+  str x30,[sp,-16]!
+  mov x9,REGEXP_LAST+PROP_SIZE
+  imm32 x17,KIND_OBJECT
+  bl Ljit_bump
+  mov w1,17
+  bl Ljit_operand_const
+  adr x2,Lregexp_last_key
+  mov w1,23
+  bl Ljit_imm
+  jit_emit add x30,x16,REGEXP_LAST
+  jit_emit stp x17,x30,[x16,OBJ_HEADER]
+  jit_emit mov x17,RegExpCtor
+  jit_emit stp x30,x17,[x16]
+  jit_emit add x17,x22,REGEXP_PROTO
+  jit_emit orr x17,x17,x27
+  jit_emit stp x17,xzr,[x16,PROTO]
+  jit_emit stp xzr,x23,[x16,REGEXP_LAST+PROP_NEXT]
+  jit_emit mov x17,WRITABLE
+  jit_emit stp xzr,x17,[x16,REGEXP_LAST+PROP_VALUE]
+  jit_emit str x25,[x16,REGEXP_LAST+PROP_SETTER]
+  jit_emit orr x16,x16,x27
+  mov w0,0
+  ldr x30,[sp],16
+  b Ljit_result16
+// Load the constant of the first operand into register w1.
+Ljit_operand_const:
   ldr x2,[CTX,JIT_DESC]
   ldr x2,[x2,FNDESC_CONSTS]
   ldrh w0,[BCP]
@@ -327,13 +436,7 @@ Ljit_op_PushContext:
   cmp x10,32
   b.HI Ljit_op_interp
   str x30,[sp,-16]!
-  add x9,x10,1
-  lsl x9,x9,3
-  mov x11,32
-  cmp x9,x11
-  csel x9,x9,x11,HS
-  imm32 x17,KIND_CONTEXT
-  bl Ljit_bump
+  bl Ljit_bump_context
   jit_emit ldr x17,[x20,FRAME_CONTEXT]
   jit_ins str x17,[x16]
   bl Ljit_heap_store

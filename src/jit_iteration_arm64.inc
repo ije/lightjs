@@ -103,6 +103,9 @@ Ljit_op_SpreadAppend:
 Ljit_op_SpreadCall:
   adr x2,Linterp_jit_spread_call
   b Ljit_frame_call
+Ljit_op_CreateArguments:
+  adr x2,Linterp_jit_arguments
+  b Ljit_frame_call
 Ljit_op_RestArgs:
   adr x2,Linterp_rest_array
 // Call helper x2 with all values in their homes and the registers of up to
@@ -118,6 +121,8 @@ Ljit_frame_call:
   bl Ljit_imm
   ldurh w0,[BCP,-2]
   cmp w0,OP_SpreadCall
+  mov w1,OP_CreateArguments
+  ccmp w0,w1,4,NE
   b.NE 1f
   ldrsh x2,[BCP,2]
   mov w1,10
