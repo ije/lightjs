@@ -376,21 +376,22 @@ Ltemporal_resolve_zone:
   keep(G,G)
   invoke(Ltemporal_millis)
   take(G,B)
+  ld(B,R,136)
+  // A Z gives the instant for all options.
+  mov D,G
+  mask(D,4)
+  cmp D,0
+  ne Ltemporal_apply_offset
   ld(H,R,TEMPORAL_EPOCH)
   mov C,H
   mask(C,12)
   cmp C,12
   eq 6f
-  ld(B,R,136)
   imm(D,0x8000000000000000)
   cmp B,D
   eq 6f
   cmp C,8
   eq Ltemporal_apply_offset
-  mov D,G
-  mask(D,4)
-  cmp D,0
-  ne Ltemporal_apply_offset
   mov E,A
   literal 8640000000000000
   plus(A,E)

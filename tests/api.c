@@ -2634,6 +2634,23 @@ static void snapshots(void) {
   ljs_free(s);
 }
 
+static void dates(void) {
+  static const char *const cases[][2] = {
+    {"Temporal.ZonedDateTime.from('2020-06-01T12:00Z[+05:30]', {offset: 'ignore'}).toString()", "2020-06-01T17:30:00+05:30[+05:30]"},
+    {"Temporal.ZonedDateTime.from('2020-06-01T12:00+01:00[+05:30]', {offset: 'ignore'}).toString()", "2020-06-01T12:00:00+05:30[+05:30]"},
+#ifndef LJS_NO_INTL
+#endif
+  };
+  ljs_value out;
+  ljs_script *s = start("0");
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+    int same = !eval(s, cases[i][0], &out) && is_text(out, cases[i][1]);
+    if (!same) printf("%s: %s\n", cases[i][0], (char *)out.data);
+    CHECK(same);
+  }
+  ljs_free(s);
+}
+
 static const char *program;
 
 static void intl(void) {
@@ -2680,7 +2697,7 @@ int main(int argc, char **argv) {
 #ifndef _WIN32
     {"signals", signals},
 #endif
-    {"threads", threads}, {"speed", speed}, {"intl", intl}, {"exits", exits},
+    {"threads", threads}, {"speed", speed}, {"dates", dates}, {"intl", intl}, {"exits", exits},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {
