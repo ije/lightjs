@@ -706,6 +706,18 @@ static void finalizers(void) {
   ljs_free(s);
 }
 
+// Each RangeError of a full pool leaves memory for its handler once the old data is dead.
+#ifndef LJS_CHECK_HEAP  // This build collects too often for it.
+static void full_pools(void) {
+  ljs_value out;
+  ljs_script *s = start("let keep = [], seen = [];"
+    "function arrays() { const all = []; for (;;) all.push(new Array(1000).fill(1.5)) } function list() { let l = null; for (;;) l = {l, a: 1, b: 2} }"
+    "for (const f of [arrays, list, list, arrays]) try { f() } catch (e) { for (let i = 0; i < 2000; i++) keep.push({i, e, a: [i, i, i]}); seen.push(e.name) }");
+  CHECK(!eval(s, "seen + ' ' + keep.length", &out) && is_text(out, "RangeError,RangeError,RangeError,RangeError 8000"));
+  ljs_free(s);
+}
+#endif
+
 static void large_numbers(void) {
   static const char *const cases[] = {
     "Number(1n << (1n << 26n)) === Infinity", "Number(-(1n << (1n << 25n))) === -Infinity", "+String(Number(1n << 1023n)) === 2 ** 1023",
@@ -2769,7 +2781,11 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"large numbers", large_numbers}, {"finalizers", finalizers}, {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"large numbers", large_numbers}, {"finalizers", finalizers}, 
+#ifndef LJS_CHECK_HEAP
+    {"full pools", full_pools},
+#endif
+    {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm}, {"tables", tables}, {"full code", full_code},
     {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},
