@@ -1097,35 +1097,6 @@ Lflow_run_math:
   mov D,A
   flow_restore
   ret
-// Out: D = the smaller of the numbers in xmm0 and xmm14, or the larger one
-// if C = 1. Clobbers A, flags
-Lflow_run_extreme:
-  movq A,xmm0
-  movq D,xmm14
-  ucomisd xmm0,xmm14
-  jp 3f
-  je 2f
-  // The carry tells that A is smaller.
-  sbb eax,eax
-  xor eax,edx
-  test al,1
-  jz 1f
-  movq D,xmm0
-1:
-  ret
-2:
-  // Equal numbers differ only in the sign of zero.
-  test C,C
-  jz 1f
-  and D,A
-  ret
-1:
-  or D,A
-  ret
-3:
-  mov D,NaNValue
-  ret
-
 // In: C = string, D = index as a number
 //     A = id of charAt, charCodeAt, codePointAt or at
 // Out: D = result

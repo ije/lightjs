@@ -38,7 +38,7 @@ Ljit_tier:
   .irp name,continue,read_field,array_forward,invoke_this,forward,loop_exit
     \routine Ljit_\name
   .endr
-  .irp name,exit,deep,refresh,construct,literal,run_equal,run_truthy,run_late,run_forward,step_equal,run_math,run_extreme,run_char,run_get,run_has,run_set,run_add,run_delete,run_in,run_text,run_typeof,run_template,run_length,run_element,run_result,run_mapped,run_filtered,run_rest,run_push,run_pop,run_store,run_target,empty
+  .irp name,exit,deep,refresh,construct,literal,run_equal,run_truthy,run_late,run_forward,step_equal,run_math,run_char,run_get,run_has,run_set,run_add,run_delete,run_in,run_text,run_typeof,run_template,run_length,run_element,run_result,run_mapped,run_filtered,run_rest,run_push,run_pop,run_store,run_target,empty
     \routine Lflow_\name
   .endr
   .irp name,Larray_ints,Larray_doubles

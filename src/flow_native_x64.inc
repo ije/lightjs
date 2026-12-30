@@ -296,10 +296,31 @@ Lflow_math_two:
   je 1f
   flow_reg FX_MOVAPD,0,E
   flow_reg FX_MOVAPD,14,F
-  lea C,[H-NativeRef-Min]
-  mov A,RG_C
-  call Lflow_const32
-  flow_call Lflow_run_extreme
+  // Equal numbers differ only in the sign of zero. The sum of a NaN is a NaN.
+  .macro flow_extreme keep,zeros
+    flow_emit
+      ucomisd xmm0,xmm14
+      jp 13f
+      \keep 14f
+      jne 12f
+      \zeros xmm0,xmm14
+      jmp 14f
+12:
+      movapd xmm0,xmm14
+      jmp 14f
+13:
+      addsd xmm0,xmm14
+14:
+      movq D,xmm0
+    flow_done
+  .endm
+  cmp H,NativeRef+Min
+  jne 11f
+  flow_extreme jb,orpd
+  jmp Lflow_number_in_rcx
+11:
+  flow_extreme ja,andpd
+  .purgem flow_extreme
   jmp Lflow_number_in_rcx
 1:
   mov G,RG_C
