@@ -908,6 +908,8 @@
 #define WRITABLE    2
 #define ENUMERABLE  4
 #define CONFIG      8
+#define NATIVE_PINNED 16 // machine code relies on the built-in function in this property, never cached for writes
+#define NATIVE_PINNED_BIT 4
 #define SCRIPT_BINDINGS 3576
 #define RETURNS_CALL 512  // strict code with a tail call, which can replace its frame
 #define NEED_TARGET 1024

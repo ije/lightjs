@@ -627,7 +627,7 @@ Linterp_get_learn_dictionary:
   mov x14,x3
   ldr x3,[x2,8]
   ldr x15,[x14,24]
-  mov x16,-(WRITABLE+ENUMERABLE+CONFIG)-1
+  mov x16,-(WRITABLE+ENUMERABLE+CONFIG+NATIVE_PINNED)-1
   tst x15,x16
   b.EQ 340f
   tbz x15,0,Linterp_get_learn_done
@@ -920,7 +920,7 @@ Linterp_absent_slot:
   cbz x3,5f
   ldr x15,[x3,24]
   tbnz x15,0,206f
-  mov x16,-(WRITABLE+ENUMERABLE+CONFIG)-1
+  mov x16,-(WRITABLE+ENUMERABLE+CONFIG+NATIVE_PINNED)-1
   tst x15,x16
   b.NE Linterp_get_learn_done
   add x16,x3,16

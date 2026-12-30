@@ -345,6 +345,7 @@ Linterp_caught_rethrow:
 #include "interp_slow_arm64.inc"
 #include "interp_call_arm64.inc"
 #include "interp_native_arm64.inc"
+#include "native_quick_arm64.inc"
 #include "interp_new_arm64.inc"
 #include "interp_super_arm64.inc"
 #include "interp_elements_arm64.inc"

@@ -556,8 +556,10 @@ Ljit_restore:
   ret
 // x16 is the new accumulator. w0 = value flags.
 Ljit_result16:
-  stp x30,x0,[sp,-16]!
   jit_epoch
+// The same after code that changes nothing the code knows.
+Ljit_result_kept:
+  stp x30,x0,[sp,-16]!
   bl Ljit_allocg
   mov w24,w0
   mov w1,w24

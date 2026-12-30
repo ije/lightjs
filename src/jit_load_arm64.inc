@@ -832,7 +832,9 @@ Ljit_op_GetNamedStr:
   ret
 // The same for objects of one built-in kind.
 Ljit_op_GetNamedKind:
-  str x30,[sp,-16]!
+  str x30,[sp,-32]!
+  bl Ljit_quick_method
+  str x0,[sp,16]
   ldrsh x0,[BCP]
   jit_idx x0
   bl Ljit_greg
@@ -850,9 +852,80 @@ Ljit_op_GetNamedKind:
   add w0,w0,2
   bl Ljit_bcold
   bl Ljit_get_kind
+  ldr x1,[sp,16]
+  cbnz x1,1f
   bl Ljit_get_guards
   bl Ljit_get_end
-  ldr x30,[sp],16
+  ldr x30,[sp],32
+  ret
+1:
+  // A receiver of another class leaves.
+  bl Ljit_cold_begin
+  bl Ljit_exit_body
+  bl Ljit_cold_end
+  ldr w0,[STA,STATE_EPOCH]
+  ldr w1,[CTX,JIT_WATCH]
+  cmp w0,w1
+  b.EQ 2f
+  str w0,[CTX,JIT_WATCH]
+  // The code is valid only while this is the method. The next code can guess again.
+  bl Ljit_next_stub
+  bl Ljit_valid
+  bl Ljit_cold_begin
+  mov w0,1
+  str x0,[CTX,JIT_LEAVE]
+  bl Ljit_exit_body
+  bl Ljit_cold_end
+2:
+  mov w0,JIT_VAL_FLAG_CONST
+  ldr x1,[sp,16]
+  bl Ljit_newval
+  mov w1,0
+  bl Ljit_setacc
+  // The call finds the receiver whose class is known in the value of the method.
+  ldrsh x1,[BCP]
+  jit_idx x1
+  mov x2,SLOT_SIZE
+  madd x1,x1,x2,STA
+  ldr w1,[x1,STATE_SLOTS+SLOT_VALUE]
+  ldr x2,[CTX,JIT_VALUES]
+  add x2,x2,x0,lsl 4
+  str w1,[x2,JIT_VAL_MERGE]
+  ldr x30,[sp],32
+  ret
+// Find out if GetNamedKind reads a method with a quick entry from a dictionary, and pin the
+// method there.
+// In:  BCP = operands
+// Out: x0 = tagged function, or 0
+// Clobbers: x1-x17 and flags
+Ljit_quick_method:
+  str x30,[sp,-32]!
+  bl Ljit_nospec
+  cbnz w0,9f
+  ldr x9,[BCP,32]
+  ldr x9,[x9]
+  ldr x0,[x9]
+  sub x0,x0,JS_TAG
+  bl Lquick_class
+  ldr x3,[BCP,24]
+  cmp x2,x3
+  b.NE 9f
+  stp x9,x0,[sp,8]
+  bl Ljit_watch_chain
+  cbz x0,9f
+  ldp x9,x0,[sp,8]
+  ldr x1,[x9,PROP_FLAGS-PROP_VALUE]
+  mov x2,-(WRITABLE+ENUMERABLE+CONFIG+NATIVE_PINNED)-1
+  tst x1,x2
+  b.NE 9f
+  orr x1,x1,NATIVE_PINNED
+  str x1,[x9,PROP_FLAGS-PROP_VALUE]
+  add x0,x0,JS_TAG
+  ldr x30,[sp],32
+  ret
+9:
+  mov x0,0
+  ldr x30,[sp],32
   ret
 // Guard the class, the prototype and the lack of own properties of the object
 // at run-time x16. The receiver of a getter can have own symbols.

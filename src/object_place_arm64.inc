@@ -104,7 +104,7 @@ Lproperty_place:
   cbz x11,Lchain_place
 32:
   ldp x12,x13,[x11,PROP_VALUE]
-  bic x14,x13,ENUMERABLE+CONFIG
+  bic x14,x13,ENUMERABLE+CONFIG+NATIVE_PINNED
   add x16,x11,PROP_VALUE+PLACE_PROPERTY
   cmp x14,WRITABLE
   b.NE 34f

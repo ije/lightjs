@@ -665,6 +665,12 @@
 // Optimized code can embed a watched method, prototype or builtin.
 .macro invalidate_method_write object,slot
 #ifdef __aarch64__
+  ldr x16,[\slot,PROP_FLAGS]
+  tbz x16,NATIVE_PINNED_BIT,983f
+  and x16,x16,~NATIVE_PINNED
+  str x16,[\slot,PROP_FLAGS]
+  b 984f
+983:
   ldr x16,[\slot,16]
   cmp x16,OBJECT_TAG
   b.HS 984f

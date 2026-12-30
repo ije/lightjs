@@ -184,7 +184,15 @@ Ljit_call_native:
   cmp w10,NativeOwn
   ccmp w12,1,0,EQ
   b.EQ 9f
-  jit_native w10,w12,9f,Ljit_call_plain
+  jit_native w10,w12,9f,2f
+2:
+  mov w0,w10
+  mov w1,w12
+  mov x3,x30
+  bl Lquick_entry
+  mov x30,x3
+  cbnz x2,9f
+  b Ljit_call_plain
 8:
   sub x0,x9,3
   mov x1,SLOT_SIZE
@@ -219,6 +227,11 @@ Ljit_call_direct:
 1:
   stp x9,x10,[sp,8]
   sub x0,x9,3
+  bl Ljit_const
+  add x1,x10,JS_TAG
+  cmp x0,x1
+  b.EQ 90f
+  sub x0,x9,3
   bl Ljit_greg
   mov w2,w0
   ldr w9,[sp,16]
@@ -230,6 +243,7 @@ Ljit_call_direct:
   str w0,[J],4
   mov w0,1
   bl Ljit_guard
+90:
   ldr w9,[sp,16]
   cmp w9,ArrayCtor
   b.NE 91f
@@ -252,6 +266,10 @@ Ljit_call_direct:
   b.EQ Ljit_from_char
   cmp w9,StringMethods
   b.LO Ljit_call_array
+  mov w0,w9
+  ldrh w1,[BCP,2]
+  bl Lquick_entry
+  cbnz x2,Ljit_quick
   cmp w9,NativeRef
   b.LO Ljit_char_code
   cmp w9,NativeRef+Clz32
@@ -377,6 +395,100 @@ Ljit_own_call:
   bl Ljit_restore
   ldr x30,[sp],16
   ret
+// In: x0 = slot. Out: x0 = its value if this is a constant, or else 0. Clobbers: x1-x3
+Ljit_const:
+  mov x1,SLOT_SIZE
+  madd x1,x0,x1,STA
+  mov x0,0
+  ldr w2,[x1,STATE_SLOTS+SLOT_VALUE]
+  cbz w2,1f
+  ldr x1,[CTX,JIT_VALUES]
+  add x1,x1,x2,lsl 4
+  ldr w2,[x1,JIT_VAL_FLAGS]
+  tbz w2,0,1f
+  ldr x0,[x1,JIT_VAL_BITS]
+1:
+  ret
+// Call the quick entry x2 with the receiver and the arguments from their registers.
+Ljit_quick:
+  str x2,[sp,40]
+  ldr x9,[CTX,JIT_TRY]
+  cbz x9,1f
+  mov w0,1
+  bl Ljit_sync
+1:
+  ldr x0,[sp,8]
+  sub x0,x0,2
+  bl Ljit_greg
+  str x0,[sp,24]
+  ldr x0,[sp,8]
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,17
+  mov w2,0
+  jit_rrr mov x0,x0
+  ldr w2,[sp,24]
+  jit_ins eor x16,x0,x27
+  orr w0,w0,w2,lsl 5
+  str w0,[J],4
+  // The method read has checked the class of this receiver if both values are the same.
+  ldr x0,[sp,8]
+  mov x1,SLOT_SIZE
+  madd x1,x0,x1,STA
+  sub x1,x1,3*SLOT_SIZE
+  ldr w0,[x1,STATE_SLOTS+SLOT_VALUE]
+  ldr w1,[x1,STATE_SLOTS+SLOT_SIZE+SLOT_VALUE]
+  ldr x2,[CTX,JIT_VALUES]
+  add x2,x2,x0,lsl 4
+  ldp w0,w3,[x2,JIT_VAL_FLAGS]
+  and w0,w0,JIT_VAL_FLAG_CONST
+  cmp w3,w1
+  ccmp w0,0,4,EQ
+  ldr x2,[sp,40]
+  add x0,x2,QUICK_CHECKED
+  csel x2,x0,x2,NE
+  mov w1,30
+  bl Ljit_imm
+  jit_emit blr x30
+  bl Ljit_base
+  bl Ljit_next_stub
+  jit_ins b.NE .
+  bl Ljit_bcold
+  bl Ljit_here
+  str x0,[sp,24]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  ldr x0,[sp,8]
+  sub x0,x0,2
+  mov w1,0
+  bl Ljit_argslot
+  ldr x0,[sp,8]
+  mov w1,1
+  bl Ljit_argslot
+  mov w1,3
+  ldr x2,[sp,16]
+  bl Ljit_imm
+  mov w1,4
+  ldrh w2,[BCP,2]
+  bl Ljit_imm
+  mov w1,16
+  adr x2,Lquick_general
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  bl Ljit_here
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  // No script runs in these functions: what the code knows stays true.
+  ldr w1,[sp,16]
+  and w1,w1,15
+  mov w0,JIT_VAL_FLAG_BOOL
+  cmp w1,1
+  csel w0,w0,wzr,EQ
+  ldr x30,[sp],48
+  b Ljit_result_kept
 Ljit_regexp:
   ldr x9,[CTX,JIT_TRY]
   cbz x9,1f

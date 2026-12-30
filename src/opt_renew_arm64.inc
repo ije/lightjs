@@ -79,7 +79,7 @@ Lopt_renew:
   add x0,x3,16
   cmp x0,x11
   ldr x0,[x3,24]
-  bic x0,x0,WRITABLE+ENUMERABLE+CONFIG
+  bic x0,x0,WRITABLE+ENUMERABLE+CONFIG+NATIVE_PINNED
   ccmp x0,0,0,EQ
   b.NE 8f
   stur w8,[BCP,6]
