@@ -366,19 +366,17 @@ Lopt_exit:
   opt_emit mov w17,OPT_LOOP_THRESHOLD
   b 51f
 50:
-  // Only a guard before the loop has no instruction to blame.
+  // Only a guard before the loop has no instruction to blame. A whole function counts
+  // to its next build too, as its baseline may never miss often enough for a new one.
   ldr x0,[CTX,OPT_LOOP]
   cbz x0,501f
   ldr x0,[sp,16]
   orr x0,x0,x14
-  cbnz x0,502f
+  cbnz x0,501f
   opt_emit mov w17,0
   b 51f
-502:
-  opt_emit mov w17,1
-  b 51f
 501:
-  opt_emit mov w17,0x7fffffff
+  opt_emit mov w17,1
 51:
 #ifdef LJS_VM_OPT_DEBUG
   opt_ins mov w13,0
