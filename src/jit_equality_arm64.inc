@@ -293,6 +293,16 @@ Ljit_equal_registers:
   mov w0,0x54000000
   add w0,w0,3
   str w0,[J],4
+  // An object is no other value.
+  ldr x2,[sp,16]
+  mov w1,0
+  mov w3,0
+  jit_rrr cmp x0,x26
+  ldr x2,[sp,24]
+  mov w1,0
+  mov w3,0
+  jit_rrr ccmp x0,x26,2,LO
+  b 41f
 4:
   // Two objects with different bits.
   ldr x2,[sp,16]
@@ -303,6 +313,7 @@ Ljit_equal_registers:
   mov w1,0
   mov w3,0
   jit_rrr ccmp x0,x26,0,HS
+41:
   str J,[sp,80]
   mov w0,0x54000000
   add w0,w0,2

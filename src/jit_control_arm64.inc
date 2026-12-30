@@ -23,11 +23,41 @@ Ljit_op_ForIn:
   jit_ins sub x0,x20,0
   orr w0,w0,w2,lsl 13
   str w0,[J],4
+  bl Ljit_next_stub
+  // The next key that the layout of the object lends, as in Lfor_in_next
+  // A pair would wait for the store of the last cursor.
+  jit_emit ldr x1,[x0]
+  jit_emit ldr x2,[x0,8]
+  jit_emit ldp x3,x4,[x0,16]
+  jit_emit cmp x1,x2
+  jit_emit ccmp x4,x25,2,NE
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit and x3,x3,0xffffffffffff
+  jit_emit ldr x5,[x3,OBJ_KIND]
+  jit_emit cmp x5,x4
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x23,[x1],8
+  jit_emit cmp x23,x25
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit str x1,[x0]
+  jit_emit mov x16,StrTag
+  jit_emit orr x23,x23,x16
+  bl Ljit_here
+  str x0,[sp,16]
+  bl Ljit_cold_begin
   mov w1,16
   adr x2,Lfor_in_next
   bl Ljit_imm
   jit_emit blr x16
   jit_emit mov x23,x0
+  bl Ljit_here
+  ldr x1,[sp,16]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
   // The step can replace any of the four slots in the enumeration record.
   mov x10,4
   bl Ljit_new_homes

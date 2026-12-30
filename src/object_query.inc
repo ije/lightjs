@@ -1,6 +1,8 @@
 // The record holds the key cursor, the end of the keys, the object and the
 // mode: zero before the first key, the object itself while it is the only
 // source of keys, or null for a list with the keys of its prototypes too.
+// On ARM64 the mode is the kind word of the object if its layout lends the
+// keys. While the object keeps this word, it has all of them.
 // In: A = record
 // Out: A = next key, or undefined at the end
 // Clobbers: B, C, D, E, F, G, H, T
@@ -11,20 +13,12 @@ Lfor_in_next:
   ldp x9,x10,[x0]
   ldp x11,x12,[x0,16]
   cmp x9,x10
-  ccmp x11,x12,0,NE
-  b.NE 1f
-  and x12,x11,0xffffffffffff
-  ldr x13,[x12,OBJ_KIND]
-  lsr x14,x13,48
-  compare_shape x14
-  b.NE 1f
-  and x13,x13,0xffffffffffff
-  ldr x14,[x13]
-  shape_keys x13,x14
-  sub x15,x9,x13
-  sub x15,x15,8
-  cmp x15,x14
+  ccmp x12,JS_TAG,2,NE
   b.HS 1f
+  and x11,x11,0xffffffffffff
+  ldr x13,[x11,OBJ_KIND]
+  cmp x13,x12
+  b.NE 1f
   ldr x10,[x9],8
   cmp x10,JS_TAG
   b.HS 1f
@@ -76,6 +70,10 @@ Lfor_next_key:
   ld(C,R,16)
   ld(D,R,24)
   imm(E,Tag)
+#ifdef __aarch64__
+  cmp D,E
+  csel D,C,D,LO
+#endif
   cmp A,E
   hs 7f
   imm(E,StrTag)
@@ -262,6 +260,10 @@ Lfor_next_end:
   lo 7b
   st(D,R,0)
   st(E,R,8)
+#ifdef __aarch64__
+  ldr x9,[C,OBJ_KIND]
+  str x9,[R,24]
+#endif
   jump Lfor_next_key
 6:
   // A plain object without properties
