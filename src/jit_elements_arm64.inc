@@ -338,6 +338,11 @@ Ljit_getkeyed_cold:
   jit_idx x0
   bl Ljit_greg
   str x0,[sp,8]
+  ldrsh x0,[BCP]
+  jit_idx x0
+  ldr x1,[CTX,JIT_NREGS]
+  bl Ljit_forin_site
+  cbnz w0,Ljit_getkeyed_position
   bl Ljit_key_number
   str x0,[sp,16]
   bl Ljit_allocg
@@ -407,6 +412,33 @@ Ljit_keyed_runtime:
   bl Ljit_def_g
   ldr x30,[sp],48
   ret
+// The field at the position of a for-in loop
+Ljit_getkeyed_position:
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  str x0,[sp,16]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldp x0,x1,[sp,8]
+  bl Ljit_forin_key
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x23,[x30]
+  jit_emit add x16,x16,OBJ_HEADER
+  jit_emit tbz x17,49,.+8
+  jit_emit ldr x16,[x16]
+  jit_emit and x17,x17,0xffffffffffff
+  jit_emit sub x23,x23,x17
+  jit_emit sub x23,x23,16
+  // The keys of larger layouts are elsewhere.
+  jit_emit cmp x23,MAX_SHAPE_FIELDS*8
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_ins ldr x0,[x16,x23]
+  orr w0,w0,w24
+  str w0,[J],4
+  b Ljit_keyed_runtime
 // A unit of a string. Another key, receiver or character calls the runtime.
 Ljit_op_GetText:
   str x30,[sp,-48]!

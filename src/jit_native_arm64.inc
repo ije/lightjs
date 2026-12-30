@@ -181,6 +181,9 @@ Ljit_call_native:
   sub w11,w10,NativeRef+ViewMethods+6
   cmp w11,20
   b.LO Ljit_view_call
+  cmp w10,NativeOwn
+  ccmp w12,1,0,EQ
+  b.EQ 9f
   jit_native w10,w12,9f,Ljit_call_plain
 8:
   sub x0,x9,3
@@ -239,6 +242,8 @@ Ljit_call_direct:
   sub w10,w9,NativeRef+ViewMethods+6
   cmp w10,20
   b.LO Ljit_view
+  cmp w9,NativeOwn
+  b.EQ Ljit_own
   cmp w9,NativeRef+RegExpExec
   b.EQ Ljit_regexp
   cmp w9,StringMethods+26
@@ -289,6 +294,65 @@ Ljit_call_direct:
   ldr x30,[sp],48
   ret
 // The guarded native takes the receiver and arguments in registers.
+// object.hasOwnProperty(key). At its position a for-in loop knows the answer.
+Ljit_own:
+  ldr x9,[CTX,JIT_TRY]
+  cbz x9,1f
+  mov w0,1
+  bl Ljit_sync
+1:
+  ldr x1,[sp,8]
+  sub x0,x1,2
+  bl Ljit_forin_site
+  cbz w0,2f
+  ldr x0,[sp,8]
+  bl Ljit_greg
+  str x0,[sp,24]
+  ldr x0,[sp,8]
+  sub x0,x0,2
+  bl Ljit_greg
+  str x0,[sp,32]
+  bl Ljit_next_stub
+  ldr x0,[sp,32]
+  ldr x1,[sp,24]
+  bl Ljit_forin_key
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit add x16,x25,3
+  bl Ljit_here
+  str x0,[sp,24]
+  bl Ljit_cold_begin
+  bl Ljit_own_call
+  bl Ljit_here
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  b 3f
+2:
+  bl Ljit_own_call
+3:
+  mov w0,JIT_VAL_FLAG_BOOL
+  ldr x30,[sp],48
+  b Ljit_result16
+// Emit the call of Linterp_own_entry. Runtime out: x16 = result
+Ljit_own_call:
+  str x30,[sp,-16]!
+  bl Ljit_save
+  ldr x0,[sp,24]
+  sub x0,x0,2
+  mov w1,1
+  bl Ljit_argslot
+  ldr x0,[sp,24]
+  mov w1,0
+  bl Ljit_argslot
+  mov w1,16
+  adr x2,Linterp_own_entry
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  ldr x30,[sp],16
+  ret
 Ljit_regexp:
   ldr x9,[CTX,JIT_TRY]
   cbz x9,1f

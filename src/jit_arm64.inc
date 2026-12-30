@@ -94,6 +94,7 @@
 #define JIT_NDEPS    0x3a08
 #define JIT_DEPS     0x3a10  // JIT_MAX_DEPS pairs of prototype object and key bits, see key_bit
 #define JIT_TRY      0x3310  // innermost handler offset per bytecode unit, or zero
+#define JIT_FORIN    0x3318  // the last ForIn, see Ljit_forin_site
 #define JIT_WATCH    0x3328  // epoch of the last dominating validity check
 #define JIT_RESUMES  0x3330  // loop exits and suspensions in descending bytecode order
 #define JIT_LEAF     0x3338  // tagged direct entry offset, see FNDESC_RESUME

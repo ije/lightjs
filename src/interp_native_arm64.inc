@@ -148,6 +148,24 @@ Linterp_from_char_code:
 #endif
   interp_number A
   b Linterp_from_char
+// hasOwnProperty for machine code
+// In: A = key, B = receiver
+// Out: A = result
+// Clobbers: x0-x17
+// Preserves: other registers
+Linterp_own_entry:
+  str x30,[sp,-16]!
+  own_key B,A,1f
+  ldr x30,[sp],16
+  cmp D,0
+  cset A,NE
+  add A,A,2
+  add A,A,JS_TAG
+  ret
+1:
+  ldr x30,[sp],16
+  mov C,NativeOwn
+  b Lown_property
 Linterp_own:
   cmp x10,1
   b.NE Linterp_call_slow

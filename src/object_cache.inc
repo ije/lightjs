@@ -7,6 +7,20 @@
 #endif
 .endm
 
+// Branch to YES if the raw name KEY is hasOwnProperty.
+// Clobbers: KEY, tmp, c1, c2, flags
+.macro if_own_key key,tmp,c1,c2,yes
+  adr \tmp,Lown_key
+986:
+  ldrb \c1,[\key],1
+  ldrb \c2,[\tmp],1
+  cmp \c1,\c2
+  b.NE 985f
+  cbnz \c1,986b
+  b \yes
+985:
+.endm
+
 // LO if raw KEY is a name in the engine itself, which never changes.
 .macro engine_name key,tmp,tmp2
   native_address \tmp,Lengine_start

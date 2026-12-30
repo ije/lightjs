@@ -385,6 +385,14 @@ Lnative_is_proto:
 Lnative_own:
   mov B,A
   native_first
+  invoke(Lown_property)
+  jump Ldispatch_done
+// In: A = key, B = receiver, C = NativeOwn or NativeEnumerable
+// Out: A = true if the receiver has such an own property, or else false
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lown_property:
+  entry
   imm(E,Tag)
   mov F,B
   minus(F,E)
@@ -400,10 +408,6 @@ Lnative_own:
   eq 8f
   imm(C,Enumerable)
 8:
-  invoke(1f)
-  jump Ldispatch_done
-1:
-  entry
   mov R,C
   jump Lown_key_query
 Lnative_push:

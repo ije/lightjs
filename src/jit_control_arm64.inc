@@ -15,6 +15,8 @@ Ljit_op_Jmp:
 // Dispatch a finally completion token without changing the accumulator.
 Ljit_op_ForIn:
   stp x30,x24,[sp,-32]!
+  sub x0,BCP,2
+  str x0,[CTX,JIT_FORIN]
   mov w0,1
   bl Ljit_sync
   bl Ljit_try_pc
@@ -67,6 +69,101 @@ Ljit_op_ForIn:
   mov w9,w0
   mov w24,OP_ForIn
   b Ljit_cond_jump
+// Tell if a site in a for-in loop probably uses the object and the key of the loop.
+// The code before ForIn copies the object from its variable, and the one behind it
+// stores the key. This is only a guess: Ljit_forin_key tests both.
+// In: x0 = slot of the object, x1 = slot of the key or -1
+// Out: w0 = 1 or 0
+// Clobbers: x1-x6, x7, flags
+// Preserves: other registers
+Ljit_forin_site:
+  ldr x2,[CTX,JIT_FORIN]
+  cbz x2,9f
+  ldur w3,[x2,4]
+  add x3,x2,w3,sxtw 1
+  add x3,x3,8
+  cmp BCP,x2
+  ccmp BCP,x3,2,HI
+  b.HS 9f
+  ldurh w3,[x2,-24]
+  ldurh w4,[x2,-20]
+  ldrh w5,[x2,8]
+  cmp w3,OP_Ldar
+  mov w3,OP_Star
+  ccmp w4,w3,0,EQ
+  ccmp w5,w3,0,EQ
+  b.NE 9f
+  // Values tell more than slots, as calls copy their operands.
+  add x4,STA,STATE_SLOTS
+  ldursh x3,[x2,-22]
+  jit_idx x3
+  add x3,x4,x3,lsl 5
+  add x0,x4,x0,lsl 5
+  ldr w3,[x3,SLOT_VALUE]
+  ldr w0,[x0,SLOT_VALUE]
+  cbz w0,9f
+  cmp w0,w3
+  b.NE 9f
+  mov w0,1
+  tbnz x1,63,8f
+  ldrsh x3,[x2,10]
+  jit_idx x3
+  add x3,x4,x3,lsl 5
+  add x1,x4,x1,lsl 5
+  ldr w3,[x3,SLOT_VALUE]
+  ldr w1,[x1,SLOT_VALUE]
+  cbz w1,9f
+  cmp w1,w3
+  cset w0,EQ
+8:
+  ret
+9:
+  mov w0,0
+  ret
+// Test for the object of the loop with its key while the layout lends the keys.
+// In: x0 = register of the object, x1 = register of the key, or -1 for any key
+// Runtime out: EQ if so, with x16 = raw object, x17 = its kind word and
+//   x30 = the record
+// Clobbers: x0-x9, flags
+// Runtime clobbers: x23
+Ljit_forin_key:
+  stp x30,x0,[sp,-32]!
+  str x1,[sp,16]
+  ldr x2,[CTX,JIT_FORIN]
+  ldrsh x2,[x2,2]
+  neg x2,x2
+  jit_ins sub x30,x20,0
+  orr w0,w0,w2,lsl 13
+  str w0,[J],4
+  ldr x1,[sp,16]
+  tbnz x1,63,1f
+  jit_emit ldr x16,[x30]
+  jit_emit ldur x16,[x16,-8]
+  jit_emit mov x17,StrTag
+  jit_emit orr x16,x16,x17
+  jit_ins cmp x16,x0
+  ldr w1,[sp,16]
+  orr w0,w0,w1,lsl 16
+  str w0,[J],4
+  jit_emit ldr x16,[x30,16]
+  jit_ins ccmp x16,x0,0,EQ
+  b 2f
+1:
+  jit_emit ldr x16,[x30,16]
+  jit_ins cmp x16,x0
+2:
+  ldr w1,[sp,8]
+  orr w0,w0,w1,lsl 16
+  str w0,[J],4
+  // Below the tags, the mode is a kind word.
+  jit_emit ldr x17,[x30,24]
+  jit_emit ccmp x17,x25,2,EQ
+  jit_emit b.HS .+16
+  jit_emit and x16,x16,0xffffffffffff
+  jit_emit ldr x23,[x16,OBJ_KIND]
+  jit_emit cmp x23,x17
+  ldp x30,x0,[sp],32
+  ret
 // The homes of x10 slots, down from the one that the first operand names,
 // have new contents. Clobbers x0-x11 and flags.
 Ljit_new_homes:

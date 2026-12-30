@@ -18,13 +18,78 @@ Ljit_op_GetNamed:
   ret
 Ljit_op_GetNamedMega:
   str x30,[sp,-16]!
+  bl Ljit_forin_own
+  cbnz w0,9f
   bl Ljit_mega_begin
   bl Ljit_get_begin
   bl Ljit_mega_slot
   jit_ins ldr x0,[x16,x23]
   orr w0,w0,w24
   str w0,[J],4
+9:
   bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// The hasOwnProperty method of the object of a for-in loop. A layout that lends its
+// keys has no such key, so only Object.prototype matters, which this code watches.
+// Out: w0 = 1 if the hot path of the load is complete, or 0 without any output
+Ljit_forin_own:
+  str x30,[sp,-16]!
+  bl Ljit_key
+  untag x2
+  if_own_key x2,x3,w4,w5,1f
+  b 9f
+1:
+  ldrsh x0,[BCP]
+  jit_idx x0
+  mov x1,-1
+  bl Ljit_forin_site
+  cbz w0,9f
+  adr x1,Lown_key
+  add x2,S,OBJECT_PROTO
+  bl Lscan_linear
+  cbz x3,9f
+  ldr x5,[x3,PROP_FLAGS]
+  tbnz w5,0,9f
+  adr x0,Lown_key
+  add x10,S,OBJECT_PROTO
+  mov x11,0
+  bl Ljit_depend_key
+  cbz x0,9f
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,8]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x0,[sp,8]
+  mov x1,-1
+  bl Ljit_forin_key
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16,PROTO]
+  jit_emit add x23,x22,OBJECT_PROTO
+  jit_emit eor x23,x23,x27
+  jit_emit cmp x17,x23
+  jit_ins b.NE .
+  bl Ljit_bcold
+  bl Ljit_watch_guard
+  // A plain write of the property does not end the watch.
+  adr x1,Lown_key
+  add x2,S,OBJECT_PROTO
+  bl Lscan_linear
+  add x2,x3,PROP_VALUE
+  mov w1,16
+  bl Ljit_imm
+  jit_ins ldr x0,[x16]
+  orr w0,w0,w24
+  str w0,[J],4
+  mov w0,1
+  ldr x30,[sp],16
+  ret
+9:
+  mov w0,0
   ldr x30,[sp],16
   ret
 // Begin the cold path of a load with the rows of Lchain_place: a receiver whose

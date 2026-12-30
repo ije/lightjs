@@ -145,6 +145,9 @@ region checks, exits and representation choices.
   script. Add a row in the order of the IDs for a new one. `builtin_table` has the names.
 - `Literation_open` makes a record that steps arrays, strings, typed arrays, maps and sets in place, without an iterator
   object. `ITERATION_CHANGED` tells if a script gave a built-in iterator a `return` method, which only then is looked up.
+- A layout lends its keys to a `for-in` loop. On ARM64 the record then has the kind word of the object as its mode, and
+  while the object keeps this word, the baseline steps through the keys and answers `o[k]` and `o.hasOwnProperty(k)`
+  from the position of the loop (`Ljit_forin_site`, `Ljit_forin_key`). Such a layout has no key `hasOwnProperty`.
 - Text is WTF-8. A flat string points to its text, with the bytes, UTF-16 units and edge flags in the word
   before it (`STR_COUNTS` in `engine.h`). Equal counts mean ASCII. A string with bit 47 is a node: a rope, or
   a part of another string (`STR_SPAN`) from `SPAN_MIN` bytes, whose text has no NUL at its end. A tagged string

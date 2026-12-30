@@ -251,6 +251,12 @@ Lfor_next_end:
 #ifdef __aarch64__
   cmp G,HIDDEN_NAME
   eq 5f
+  // Machine code relies on the absence of this key, see Ljit_forin_own.
+  cmp G,'h'
+  ne 9f
+  ldr x9,[F]
+  if_own_key x9,x10,w11,w12,5f
+9:
 #endif
   minus(G,48)
   cmp G,9
