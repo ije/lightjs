@@ -554,19 +554,17 @@ Lquick_flags:
   sub w2,w1,CollectionMethods
   cmp w2,64
   b.HS 1f
+  // has and delete
   and w2,w2,15
+  sub w2,w2,1
   cmp w2,1
-  b 2f
+  mov w0,JIT_VAL_FLAG_BOOL
+  csel w0,w0,wzr,LS
+  ret
 1:
   cmp w1,NativeDeref
-  b.EQ 3f
-  cmp w1,w1
-2:
   mov w0,JIT_VAL_FLAG_BOOL
-  csel w0,w0,wzr,EQ
-  ret
-3:
-  mov w0,0
+  csel w0,w0,wzr,NE
   ret
 // The same from the frame x11 of an ordinary call, for optimized code. Ljit_call_entry has all
 // other cases, and the result comes in the same place.

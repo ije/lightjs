@@ -10,11 +10,19 @@
 
 // Id, count of arguments and entry.
 .macro native_quick_list row
+  \row CollectionMethods,1,Lquick_set_add
   \row CollectionMethods+1,1,Lquick_set_has
+  \row CollectionMethods+2,1,Lquick_set_delete
+  \row CollectionMethods+16,2,Lquick_map_set
   \row CollectionMethods+17,1,Lquick_map_has
+  \row CollectionMethods+18,1,Lquick_map_delete
   \row CollectionMethods+24,1,Lquick_map_get
+  \row CollectionMethods+32,1,Lquick_weak_set_add
   \row CollectionMethods+33,1,Lquick_weak_set_has
+  \row CollectionMethods+34,1,Lquick_weak_set_delete
+  \row CollectionMethods+48,2,Lquick_weak_map_set
   \row CollectionMethods+49,1,Lquick_weak_map_has
+  \row CollectionMethods+50,1,Lquick_weak_map_delete
   \row CollectionMethods+56,1,Lquick_weak_map_get
   \row NativeDeref,0,Lquick_deref
   \row NativeRef+ArrayIs,1,Lquick_is_array
@@ -50,7 +58,11 @@ Lquick_class:
   cmp x2,64
   b.HS 1f
   stp x1,x30,[sp,-16]!
-  mov w1,1
+  // Only set has two arguments.
+  and w2,w2,31
+  cmp w2,16
+  cset w1,EQ
+  add w1,w1,1
   bl Lquick_entry
   cbz x2,2f
   sub x2,x0,CollectionMethods
@@ -72,17 +84,25 @@ Lquick_class:
   cmp x21,\class
   b.NE Lquick_slow
 .endm
+// The lookups are the same for three results.
+#define QUICK_HAS   0  // a boolean
+#define QUICK_GET   1  // the value or undefined
+#define QUICK_FIND  2  // the entry or 0
 .macro quick_found get
-.if \get
+.if \get == QUICK_GET
   ldr x16,[x21,COLLECTION_VALUE]
+.elseif \get == QUICK_FIND
+  mov x16,x21
 .else
   add x16,JS_TAG,3
 .endif
   ret
 .endm
 .macro quick_missed get
-.if \get
+.if \get == QUICK_GET
   mov x16,JS_TAG
+.elseif \get == QUICK_FIND
+  mov x16,0
 .else
   add x16,JS_TAG,2
 .endif
@@ -254,12 +274,94 @@ Lquick_class:
   quick_found \get
 .endm
 
-  quick_strong Lquick_set_has,SetCtor,0
-  quick_strong Lquick_map_has,MapCtor,0
-  quick_strong Lquick_map_get,MapCtor,1
-  quick_weak Lquick_weak_set_has,WeakSetCtor,0
-  quick_weak Lquick_weak_map_has,WeakMapCtor,0
-  quick_weak Lquick_weak_map_get,WeakMapCtor,1
+// The value of a key that is present, or a member that is present. A new entry takes the
+// general call. The result is the receiver.
+.macro quick_put label,class,find,value
+\label:
+  quick_receiver \class
+  stp x16,x30,[sp,-32]!
+  str x23,[sp,16]
+  bl \find+QUICK_CHECKED
+  ldr x23,[sp,16]
+  ldp x17,x30,[sp],32
+  b.NE Lquick_slow
+  cbz x16,Lquick_slow
+.if \value
+  str x23,[x16,COLLECTION_VALUE]
+.endif
+  eor x16,x17,OBJECT_TAG
+  cmp x16,x16
+  ret
+.endm
+
+.macro quick_delete label,class,find,value
+\label:
+  quick_receiver \class
+  stp x16,x30,[sp,-16]!
+  bl \find+QUICK_CHECKED
+  ldp x17,x30,[sp],16
+  b.NE Lquick_slow
+  cbz x16,Lquick_false
+  // The value goes first: the links need the registers.
+.if \value
+  add x23,JS_TAG,ArrayHole
+  str x23,[x16,COLLECTION_VALUE]
+.endif
+  b Lquick_unlink
+.endm
+
+  quick_strong Lquick_set_has,SetCtor,QUICK_HAS
+  quick_strong Lquick_set_find,SetCtor,QUICK_FIND
+  quick_strong Lquick_map_has,MapCtor,QUICK_HAS
+  quick_strong Lquick_map_get,MapCtor,QUICK_GET
+  quick_strong Lquick_map_find,MapCtor,QUICK_FIND
+  quick_weak Lquick_weak_set_has,WeakSetCtor,QUICK_HAS
+  quick_weak Lquick_weak_map_has,WeakMapCtor,QUICK_HAS
+  quick_weak Lquick_weak_map_get,WeakMapCtor,QUICK_GET
+  quick_weak Lquick_weak_find,WeakMapCtor,QUICK_FIND
+  quick_put Lquick_set_add,SetCtor,Lquick_set_find,0
+  quick_put Lquick_map_set,MapCtor,Lquick_map_find,1
+  quick_put Lquick_weak_set_add,WeakSetCtor,Lquick_weak_find,0
+  quick_put Lquick_weak_map_set,WeakMapCtor,Lquick_weak_find,1
+  quick_delete Lquick_set_delete,SetCtor,Lquick_set_find,0
+  quick_delete Lquick_map_delete,MapCtor,Lquick_map_find,1
+  quick_delete Lquick_weak_set_delete,WeakSetCtor,Lquick_weak_find,1
+  quick_delete Lquick_weak_map_delete,WeakMapCtor,Lquick_weak_find,1
+
+// Take the entry x16 out of the collection x17, like Lcollection_hit. Every entry is in the
+// bucket of its hash.
+Lquick_unlink:
+  ldp x21,x23,[x17,COLLECTION_TABLE]
+  fmov d30,x17
+  ldr x17,[x16,COLLECTION_HASH]
+  and x23,x23,x17
+  add x21,x21,x23,lsl 3
+1:
+  ldr x23,[x21]
+  cmp x23,x16
+  b.EQ 2f
+  add x21,x23,COLLECTION_CHAIN
+  b 1b
+2:
+  ldr x23,[x16,COLLECTION_CHAIN]
+  str x23,[x21]
+  add x23,JS_TAG,ArrayHole
+  str x23,[x16,COLLECTION_KEY]
+  // An iterator may keep this entry. Drop its links to later entries.
+  ldr x21,[x16,COLLECTION_PREV]
+  ldr x23,[x16,COLLECTION_NEXT]
+  stp xzr,xzr,[x16,COLLECTION_NEXT]
+  fmov x17,d30
+  str x23,[x21,COLLECTION_NEXT]
+  add x16,x17,COLLECTION_TAIL
+  cmp x23,0
+  add x23,x23,COLLECTION_PREV
+  csel x16,x16,x23,EQ
+  str x21,[x16]
+  ldr x21,[x17,COLLECTION_SIZE]
+  sub x21,x21,1
+  str x21,[x17,COLLECTION_SIZE]
+  b Lquick_true
 
 // WeakRef.prototype.deref. The epoch keeps the target until the end of the task.
 Lquick_deref:
