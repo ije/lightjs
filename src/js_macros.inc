@@ -1137,14 +1137,12 @@
 979:
 .endm
 
-// Set DST to the row of the raw text KEY, see TEXT_HASH_ROWS. Cells of 16 bytes
-// or more get other rows in the next pages. Clobbers: \tmp, flags
+// Set DST to the row of the raw text KEY, see TEXT_HASH_ROWS. The product spreads
+// cells of any size. Clobbers: \tmp, flags
 .macro text_hash_row dst,key,tmp
-  mov \dst,\key
-  shrq(\dst,4)
-  mov \tmp,\dst
-  shrq(\tmp,10)
-  xorq(\dst,\tmp)
+  calendar_const \dst,0x9e3779b1
+  product \dst,\key
+  shrq(\dst,20)
   ld(\tmp,S,TEXT_HASH_MASK)
   mask(\dst,\tmp)
   shlq(\dst,4)

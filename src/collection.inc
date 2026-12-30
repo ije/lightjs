@@ -504,6 +504,16 @@ Lcollection_hash:
   st(F,T,8)
   ret
 
+// The same without a row.
+Lcollection_hash_short:
+  mov H,D
+  hash_text_fast
+  ret
+
+// Collections with as many buckets use no row for text shorter than this.
+#define HASH_ROW_BUCKETS 4095
+#define HASH_ROW_BYTES 64
+
 // Find a flat string without a frame.
 // In:  B = map or set, E = tagged string
 // Out: EQ with H = entry or 0, NE if Lcollection_find has to look
@@ -519,7 +529,18 @@ Lcollection_quick:
 #ifdef __aarch64__
   mov x11,x30
 #endif
+  // The rows of many keys would replace each other. Hashing short text costs less.
+  ld(A,B,COLLECTION_MASK)
+  cmp A,HASH_ROW_BUCKETS
+  lo 1f
+  ld32(a,D,STR_COUNTS)
+  cmp A,HASH_ROW_BYTES
+  hs 1f
+  invoke(Lcollection_hash_short)
+  jump 2f
+1:
   invoke(Lcollection_hash)
+2:
 #ifdef __aarch64__
   mov x30,x11
 #endif

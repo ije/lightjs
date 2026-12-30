@@ -86,6 +86,9 @@ region checks, exits and representation choices.
   counts misses and failed guards. A baseline has at most `BASE_VERSIONS` versions, and each needs eight times the misses
   of the one before. The last one (`FN_CHECKED`) leaves at no guess of types: `jit_checked` has its arithmetic.
   `OPT_TRIES` limits failed optimized code, and `FN_NO_OPT` stops a repeated attempt without new feedback.
+- On ARM64 a getter runs in place (`opt_getters`), also for a receiver whose own properties all have symbols.
+  `Lopt_value_now` guesses a captured callee or key from its current value, and a guard checks the guess.
+  An `OP_LdaContext` with `CONTEXT_CELL_BIT` reads the binding of an iteration through its cell.
 - x64 uses `R`. `opt_loop_build` records live slots. Liveness also runs
   `ssa_uses` after folding immediates. Allocation follows node order.
   Follow `Lopt_assign` → `Lopt_emit_guards` → `Lopt_ready` and `Lopt_bails`.
@@ -148,6 +151,8 @@ region checks, exits and representation choices.
   the whole text (`TEXT_UNITS`, one byte per unit if that is enough). All of this is weak. Machine code reads a unit
   with `interp_char_code` on ARM64 and `Ltext_code` on x64. On ARM64 a `GetKeyed` that saw a string becomes
   `GetText`. `LJS_TEXT_CHECK` checks the counts.
+- Collections find a string by its hash (`Lcollection_hash`), which a weak row keeps by address (`TEXT_HASH_MASK`).
+  `Lcollection_quick` needs no frame. It serves machine code and direct entries.
 - `gen_text` turns a sum with text into one `OP_Concat`, or `OP_Append` for a
   discarded `s += text`. `string_join` writes the operands to one cell or behind
   the open string (`APPEND_OPEN`). Any other read of the variable closes it
