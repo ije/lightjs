@@ -53,17 +53,49 @@ Ljit_type_test:
   jit_emit cmp x16,2
   b 9f
 3:
-  stp xzr,xzr,[sp,24]
-  cmp w9,TYPE_OBJECT
-  ccmp w9,TYPE_FUNCTION,4,NE
-  b.NE 5f
-  // Objects need no call, and only values with Tag do in a test for functions.
-  // Function.prototype is an object with a kind of its own, and so is document.all.
-  jit_rrr eor x16,x0,OBJECT_TAG
-  jit_emit lsr x17,x16,48
-  ldr x9,[sp,8]
+  // Only a built-in without a cell needs the call, or document.all.
+  cbz w9,7f
+  cmp w9,TYPE_FUNCTION
+  b.EQ 5f
   cmp w9,TYPE_OBJECT
   b.EQ 4f
+  jit_rrr sub x16,x0,x25
+  jit_emit lsr x17,x16,47
+  ldr x9,[sp,8]
+  cmp w9,TYPE_BIGINT
+  b.NE 6f
+  jit_emit bfi x17,x16,17,2
+  jit_emit cmp x17,1
+  b 9f
+4:
+  // Function.prototype is an object with a kind of its own, and so is document.all.
+  jit_rrr eor x16,x0,OBJECT_TAG
+  output_begin
+    lsr x17,x16,48
+    cbnz x17,.+32
+    ldr x16,[x16,OBJ_KIND]
+    mov w17,HostDDA
+    cmp x16,FnPrototype
+    ccmp x16,x17,4,NE
+    cset w17,NE
+    cmp w17,1
+    b .+28
+  output_end
+  // null, or a tag from ArrTag to BoxTag
+  ldr w2,[sp,16]
+  mov w1,0
+  jit_rrr sub x16,x0,x25
+  output_begin
+    cmp x16,1
+    b.EQ .+16
+    lsr x17,x16,48
+    sub w17,w17,(ArrTag-Tag)>>48
+    tst w17,-1-((BoxTag-ArrTag)>>48)
+  output_end
+  b 9f
+5:
+  jit_rrr eor x16,x0,OBJECT_TAG
+  jit_emit lsr x17,x16,48
   jit_emit cbnz x17,.+16
   jit_emit ldr x16,[x16,OBJ_KIND]
   jit_emit cmp x16,FnPrototype
@@ -74,18 +106,31 @@ Ljit_type_test:
   jit_emit cmp x17,(FnTag^ObjTag)>>48
   str J,[sp,32]
   jit_emit b .
-  b 5f
-4:
-  jit_emit cbnz x17,.+32
-  jit_emit ldr x16,[x16,OBJ_KIND]
-  jit_emit mov w17,HostDDA
-  jit_emit cmp x16,FnPrototype
-  jit_emit ccmp x16,x17,4,NE
-  jit_emit cset w17,NE
-  jit_emit cmp w17,1
+  // Built-ins start at Error. Cells of symbols and BigInts have bit 47.
+  jit_emit eor x16,x16,Tag^ObjTag
+  jit_emit sub x16,x16,Error
+  jit_emit lsr x17,x16,47
+  jit_emit cmp x17,0
+  str J,[sp,40]
+  jit_emit b.NE .
+  b 8f
+6:
+  jit_emit cbz x17,.+20
+  jit_emit and x16,x16,3
+  jit_emit cmp x17,1
+  jit_emit ccmp x16,SymbolCell,0,EQ
   str J,[sp,24]
   jit_emit b .
-5:
+  // The symbols of the language have numbers like built-ins.
+  jit_emit cmp x16,Primitive
+  str J,[sp,32]
+  jit_emit b.LO .
+  str xzr,[sp,40]
+  b 8f
+7:
+  stp xzr,xzr,[sp,24]
+  str xzr,[sp,40]
+8:
   mov w1,16
   mov w2,0
   ldr w3,[sp,16]
@@ -98,12 +143,11 @@ Ljit_type_test:
   ldr x9,[sp,8]
   orr w0,w0,w9,lsl 10
   str w0,[J],4
-  ldr x0,[sp,24]
-  cbz x0,9f
-  bl Ljit_patch
-  ldr x0,[sp,32]
-  cbz x0,9f
-  bl Ljit_patch
+  .irp at,24,32,40
+    ldr x0,[sp,\at]
+    cbz x0,9f
+    bl Ljit_patch
+  .endr
 9:
   ldp x30,x9,[sp],48
   ret
