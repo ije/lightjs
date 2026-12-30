@@ -346,6 +346,8 @@ Lopt_inline_scan:
   sub w1,w0,OP_JmpIfPresent
   cmp w1,OP_JmpIfNullish-OP_JmpIfPresent
   b.LS 141f
+  cmp w0,OP_LdaCell
+  b.EQ 141f
   cmp w0,OP_JmpIfFalse
   b.HI Lopt_invoke
 12:

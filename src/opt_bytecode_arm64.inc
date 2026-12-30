@@ -81,6 +81,8 @@
   sub w9,w28,OP_LdaContext
   cmp w9,1
   b.LS Lopt_context
+  cmp w28,OP_LdaCell
+  b.EQ Lopt_cell
   cmp w28,OP_GetTypedField
   b.EQ Lopt_array
   sub w9,w28,OP_GetPrivate

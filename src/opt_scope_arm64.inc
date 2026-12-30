@@ -1,5 +1,9 @@
 // Captured bindings, closures and their contexts.
 
+// Marks an OP_LdaContext whose slot points to the cell of an iteration.
+// The bit is above the slot in the upper half of NODE_IMM.
+#define CONTEXT_CELL_BIT 31
+
 // Step from node x5 with opcode w6 at id x9 to an earlier id on every path to
 // it. The caller subtracts one. Zero ends the walk. Clobbers w7 and flags.
 .macro opt_dominator
@@ -191,9 +195,14 @@ Lopt_bound_now:
   subs w1,w1,1
   b.NE 61b
 62:
-  lsr w1,w4,16
+  ubfx w1,w4,16,CONTEXT_CELL_BIT-16
   add x0,x0,x1,lsl 3
   ldr x0,[x0,8]
+  tbz w4,CONTEXT_CELL_BIT,63f
+  cmp x0,JS_TAG
+  b.EQ 8f
+  ldr x0,[x0]
+63:
   ret
 7:
   ldr x30,[sp],32

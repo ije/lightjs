@@ -1180,6 +1180,41 @@ Lopt_closure_scope:
   mov w0,OP_LdaContext
   mov w2,OP_StaContext
   b Lopt_memory
+// Read the binding of an iteration. The slot has its cell, or JS_TAG before the
+// binding is initialized.
+Lopt_cell:
+  ldr x9,[CTX,OPT_MUTABLE]
+  cbz x9,Lopt_mutate
+  ldur w4,[BCP,2]
+  uxth w0,w4
+  cmp w0,32
+  b.HI Lopt_fail
+  lsr w0,w4,16
+  cmp w0,4095
+  b.HS Lopt_fail
+  orr w4,w4,0x80000000
+  mov w1,0
+  ldr x9,[CTX,OPT_DEPTH]
+  cbz x9,1f
+  ldr x9,[CTX,OPT_NREGS]
+  add x9,x9,FRAME_CALLEE/8
+  ldr w1,[STA,x9,lsl 2]
+  cbz w1,Lopt_fail
+  opt_node x5,x1
+  ldrb w0,[x5,NODE_OP]
+  cmp w0,OP_ClosureIn
+  b.EQ Lopt_fail
+1:
+  bl Lopt_known_binding
+  cbnz x0,Lopt_result
+  stp x1,x4,[sp,-16]!
+  bl Lopt_checkpoint
+  ldp x1,x4,[sp],16
+  bl Lopt_scope_node
+  mov w0,OP_LdaContext
+  mov w3,0
+  bl Lopt_node
+  b Lopt_result
 Lopt_global:
   ldur w4,[BCP,2]
   mov w1,0

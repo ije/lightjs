@@ -43,7 +43,12 @@ Lopt_load_memory:
   ldr w0,[STA,NODE_SNAP]
   cbz w0,Lopt_address
   ldrb w1,[STA,NODE_REP]
-  cbz w1,Lopt_address
+  cbnz w1,1f
+  cmp w28,OP_LdaContext
+  b.NE Lopt_address
+  ldr w1,[STA,NODE_IMM]
+  tbz w1,CONTEXT_CELL_BIT,Lopt_address
+1:
   mov w1,0
   bl Lopt_exit
   b Lopt_address
@@ -121,9 +126,17 @@ Lopt_address:
 21:
   mov w2,16
 22:
-  lsr w3,w3,16
+  mov w5,w3
+  ubfx w3,w3,16,CONTEXT_CELL_BIT-16
   add w3,w3,1
   lsl x3,x3,3
+  tbz w5,CONTEXT_CELL_BIT,4f
+  mov w1,16
+  opt_mem ldr x0,[x0]
+  opt_emit cmp x16,x25
+  opt_guard EQ
+  mov w2,16
+  mov w3,0
 4:
 Lopt_memory_form:
   ldrb w0,[STA,NODE_REP]

@@ -179,6 +179,8 @@ Lopt_plain_op:
   sub w0,w28,OP_LdaContext
   cmp w0,1
   b.LS Lopt_context
+  cmp w28,OP_LdaCell
+  b.EQ Lopt_cell
   cmp w28,OP_LdaLate
   b.EQ Lopt_late
   cmp w28,OP_Unary
@@ -372,6 +374,8 @@ Lopt_jump_forward:
   sub w0,w28,OP_LdaContext
   cmp w0,1
   b.LS 801f
+  cmp w28,OP_LdaCell
+  b.EQ 801f
   cmp w28,OP_TDZ
   b.EQ 801f
   cmp w28,OP_Debug
