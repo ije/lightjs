@@ -366,10 +366,9 @@ Lopt_exit:
   opt_emit mov w17,OPT_LOOP_THRESHOLD
   b 51f
 50:
-  // Only a guard before the loop has no instruction to blame. A whole function counts
-  // to its next build too, as its baseline may never miss often enough for a new one.
+  // Only a guard before the loop has no instruction to blame.
   ldr x0,[CTX,OPT_LOOP]
-  cbz x0,501f
+  cbz x0,502f
   ldr x0,[sp,16]
   orr x0,x0,x14
   cbnz x0,501f
@@ -377,6 +376,21 @@ Lopt_exit:
   b 51f
 501:
   opt_emit mov w17,1
+  b 51f
+502:
+  // A whole function counts to its next build, as its baseline may never miss often
+  // enough for a new one. If a loop has code of its own, the hot part runs in that code.
+  // The next build would replace it, with a call for each guess that failed.
+  ldr x0,[CTX,JIT_LOOPS]
+503:
+  cbz x0,501b
+  ldr x1,[x0,JIT_MARK_END]
+  ldr x2,[CTX,JIT_CODE]
+  add x1,x1,x2
+  ldur x1,[x1,10]
+  ldr x0,[x0,JIT_MARK_NEXT]
+  cbz x1,503b
+  opt_emit mov w17,0x7fffffff
 51:
 #ifdef LJS_VM_OPT_DEBUG
   opt_ins mov w13,0
