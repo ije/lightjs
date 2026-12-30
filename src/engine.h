@@ -1532,7 +1532,8 @@ _\name:
 #define NAME_SLOTS        65536    // the table grows when it is half full
 #define ARENA_SCRATCH     0x4000000  // decoded strings past the arena end
 #define ARENA_WIDE        0x1000000  // then constants that LdaWide loads
-#define ARENA_RANGES      0x4000000  // then try ranges, and finally targets from the end
+#define ARENA_RANGES      0x3000000  // then try ranges, and finally targets from the end
+#define ARENA_PLACES      0x1000000  // then source positions, see Lgen_place
 // A function has 65535 constants with a 16-bit index. The last ones are
 // kept for the operands that have no wide form.
 #define SHORT_CONSTS      0xe000

@@ -22,12 +22,12 @@
 // place. Each entry has two varints: the distance in bytecode units and the
 // zigzag distance in source bytes from the entry before. The first position
 // is relative to the start of the function.
-#define GEN_PLACES    0x90000   // arena offset, behind the constants
+#define GEN_PLACES    (ARENA_SIZE-ARENA_PLACES) // arena offset
 #define PLACES_END    0         // next free byte
 #define PLACES_PC     8
 #define PLACES_POS    16
 #define PLACES_SIZE   24
-#define PLACES_LIMIT  0x60000
+#define PLACES_LIMIT  (ARENA_PLACES-16)
 // Record the source position of a node for the instruction that follows.
 .macro gen_at node
   ld32(a,\node,AST_POS)

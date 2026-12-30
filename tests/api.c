@@ -1027,6 +1027,17 @@ static const ljs_module *nothing(const char *from, const char *name, void *conte
 // The frames of errors are the same in all tiers, and as in V8.
 static void stacks(void) {
   ljs_value out;
+  // Places behind many others in one function.
+  size_t lines = 200000, used = 0;
+  char *many = malloc(lines * 5 + 100);
+  used += sprintf(many, "function f(o) {\n");
+  for (size_t i = 0; i < lines; i++, used += 5) memcpy(many + used, "o.a;\n", 5);
+  strcpy(many + used, "try { null.x } catch (e) { return e.stack.match(/:\\d+/)[0] }\n}\nf({a: 1})");
+  ljs_script *far = start("0");
+  CHECK(!eval(far, many, &out));
+  CHECK(is_text(out, ":200002"));
+  ljs_free(far);
+  free(many);
   ljs_script *s = start(
     "let on = false, r\n"
     "const trace = e => __ljsStack(e).map(f => f[0] + ':' + f[2] + ':' + f[3]).join(' ')\n"

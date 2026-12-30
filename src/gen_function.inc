@@ -887,6 +887,12 @@ Lgen_function_return:
   st(J,B,PLACES_PC)
   ld(C,B,PLACES_END)
   plus(B,PLACES_SIZE)
+  mov A,C
+  minus(A,B)
+  plus(A,J)
+  ld(D,S,ARENA_END)
+  cmp A,D
+  hs Lcompile_limit
 1:
   cmp B,C
   hs 2f
