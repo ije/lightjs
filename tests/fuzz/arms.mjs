@@ -15,7 +15,7 @@ export default function (r) {
     () => 'x = o.m.size;',
     () => `y = o.list.concat(${local()}).length;`,
     () => `o.${name()} ??= ${value()};`,
-    () => `const { ${name()}: z = ${value()} } = o; x = z;`,
+    () => `{ const { ${name()}: z = ${value()} } = o; x = z }`,
     () => `x = [${value()}, y];`,
     () => `delete o.${name()};`,
     () => `x = { ...o.${name()}, n };`,

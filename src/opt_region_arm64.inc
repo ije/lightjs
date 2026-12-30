@@ -495,7 +495,12 @@ Lopt_jump_forward:
   // A failed integer specialization can still use double arithmetic.
   sub w1,w28,OP_Add
   cmp w1,OP_Mul-OP_Add
-  b.HI Lopt_fail
+  b.LS Lopt_test_equality
+  // A failed guess without a generic form ends its arm, not the function.
+  ldr x0,[CTX,OPT_DIAMOND]
+  cbz x0,Lopt_fail
+  mov w8,LEAVE_FORM
+  b Lopt_cold_arm
 Lopt_test_equality:
   sub w9,w28,OP_TestEqAny
   cmp w9,OP_TestSneAny-OP_TestEqAny
