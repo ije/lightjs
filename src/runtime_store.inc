@@ -92,11 +92,33 @@ Lset_field:
   tbnz x16,2,Lset_index_full
   and x9,G,0xffffffffffff
   ldr H,[x9]
+  lsr x10,G,48
+  cmp x10,OUTLINE_KIND
+  eq 4f
   str G,[D,OBJ_KIND]
   add D,D,H
   str A,[D,OBJ_HEADER-8]
   mov D,0
   b Lfact_join
+4:
+  // The vector is full when the number of fields is a power of two.
+  sub F,H,8
+  sub x11,F,1
+  tst F,x11
+  eq 5f
+  ldr x10,[D,OBJ_HEADER]
+  str A,[x10,F]
+  str G,[D,OBJ_KIND]
+  mov D,0
+  b Lfact_join
+5:
+  // The full path learns from a named store that new objects need more room.
+  ldr x10,[S,NAMED_STORE]
+  cbnz x10,Lset_index_full
+  entry
+  mov C,D
+  mov G,x9
+  b Lshape_outline
 Lset_index_full:
 #endif
   entry

@@ -373,28 +373,39 @@ Lshape_lookup:
   bl Lshape_child
   cbz G,Lset_add_property
   ldr H,[x9,-16]
-  cmp F,H
-  hs Lshape_outline
-  ldp E,H,[C,OBJ_KIND]
+  ldp E,x13,[C,OBJ_KIND]
+  // The values are in a vector, or move to one now.
+  mov x10,SHAPE_TAG
+  mov x11,OUTLINE_TAG
+  mov x14,OUTLINE_KIND
   lsr T,E,48
-  cmp T,OUTLINE_KIND
-  eq Lshape_append
-  mov T,SHAPE_TAG
-  orr G,G,T
+  cmp F,H
+  ccmp T,x14,4,LO
+  csel x10,x11,x10,EQ
+  orr x10,x10,G
   cmn D,1
   eq 7f
+  // At MAX_SHAPE_FIELDS the object can go to another tree. Longer ones are often maps.
+  cmp F,MAX_SHAPE_FIELDS*8
+  hs 7f
   mov x11,StrTag
   orr x11,x11,B
-  member_bucket T,x9,x11,E,H
+  member_bucket T,x9,x11,E,x13
   sub T,T,ADD_CACHE_OFFSET
   ldr x9,[T]
   cbz x9,6f
   cache_replace x9,x14
 6:
   stp x11,E,[T]
-  stp H,G,[T,16]
+  stp x13,x10,[T,16]
 7:
-  and x9,G,0xffffffffffff
+  cmp F,H
+  hs Lshape_outline
+  lsr T,E,48
+  cmp T,OUTLINE_KIND
+  eq Lshape_append
+  mov x9,G
+  mov G,x10
   bl Lfact_join
   str G,[C,OBJ_KIND]
   add C,C,F
