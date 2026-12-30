@@ -588,10 +588,13 @@ Ljit_call_array:
   str w0,[J],4
   jit_emit ldp x30,x17,[x16]
   jit_emit ldr x23,[x16,24]
+  jit_ins cbnz x23,.
+  bl Ljit_bcold
+  ldr w9,[sp,16]
+  cmp w9,ARRAY_METHOD_at
+  b.EQ 6f
   jit_emit tst x17,-SEALED_FLAG
   jit_ins b.NE .
-  bl Ljit_bcold
-  jit_ins cbnz x23,.
   bl Ljit_bcold
   ldr w9,[sp,16]
   cmp w9,ArrayMethods+2
@@ -654,6 +657,36 @@ Ljit_call_array:
   orr w0,w0,w24
   bl Ljit_heap_store
   jit_emit str x30,[x16]
+  jit_ins mov x0,x23
+  b 3f
+6:
+  // at: a whole index, from the end if it is negative. The helper has the other cases.
+  ldrb w1,[sp,32]
+  jit_ins fmov d31,x0
+  orr w0,w0,w1,lsl 5
+  str w0,[J],4
+  jit_emit fcvtzs x17,d31
+  jit_emit scvtf d30,x17
+  jit_emit fcmp d30,d31
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit cmp x17,0
+  jit_emit add x23,x17,x30
+  jit_emit csel x17,x23,x17,LT
+  jit_emit cmp x17,x30
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit ldr x23,[x16,16]
+  jit_emit ldr x23,[x23,x17,lsl 3]
+  jit_emit sub x17,x23,x25
+  jit_emit cmp x17,ArrayHole
+  jit_ins b.EQ .
+  bl Ljit_bcold
+  jit_emit lsr x17,x17,32
+  jit_emit cmp x17,(IntTag-Tag)>>32
+  jit_emit b.NE .+12
+  jit_emit scvtf d31,w23
+  jit_emit fmov x23,d31
   jit_ins mov x0,x23
   b 3f
 5:

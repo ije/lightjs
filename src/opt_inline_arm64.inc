@@ -958,6 +958,8 @@ Lopt_native_target:
   cmp w0,w1
   b.NE Lopt_fail
   cmp w4,ArrayMethods+11
+  mov w0,ARRAY_METHOD_at
+  ccmp w4,w0,4,NE
   b.EQ 5f
   ldr x0,[CTX,OPT_RESIZE]
   orr x0,x0,1

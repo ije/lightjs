@@ -22,7 +22,9 @@
   \row ArrayMethods+2,ArrayMethods+2,Lnative_array_method,0,Linterp_array_none,Ldirect_array_none
   \row ArrayMethods+3,ArrayMethods+3,Lnative_array_method
   \row ArrayMethods+4,ArrayMethods+4,Lnative_array_method,KEEP_THIS+KEEP_ARGS
-  \row ArrayMethods+5,ArrayMethods+10,Lnative_array_method
+  \row ArrayMethods+5,ArrayMethods+8,Lnative_array_method
+  \row ARRAY_METHOD_at,ARRAY_METHOD_at,Lnative_array_method,0,Linterp_array_one,Ldirect_array_one
+  \row ArrayMethods+10,ArrayMethods+10,Lnative_array_method
   \row ArrayMethods+11,ArrayMethods+11,Lnative_array_method,0,Linterp_array_one,Ldirect_array_one
   \row ArrayMethods+12,StringMethods-1,Lnative_array_method
   \row StringMethods,StringMethods,Lnative_string_method,KEEP_THIS,Linterp_string_method,Ldirect_slow

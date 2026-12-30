@@ -588,6 +588,8 @@ Lopt_array_call:
   ldr w9,[STA,NODE_IMM]
   cmp w9,ArrayMethods+11
   b.EQ 5f
+  cmp w9,ARRAY_METHOD_at
+  b.EQ 8f
   opt_emit tst x14,-SEALED_FLAG
   opt_guard NE
   ldr w9,[STA,NODE_IMM]
@@ -696,6 +698,50 @@ Lopt_array_call:
   opt_rrr fmov d0,x0
   b Lopt_done
 4:
+  mov w2,0
+  mov w3,12
+  opt_rrr mov x0,x0
+  b Lopt_done
+8:
+  // at: a whole index, from the end if it is negative. Any other index, one outside
+  // the array and a hole leave. So does an array that is longer than its elements.
+  opt_emit ldr x17,[x16,24]
+  opt_emit cbz x17,.+20
+  opt_emit and x17,x17,0xffffffffffff
+  opt_emit ldr x17,[x17,SPARSE_LENGTH]
+  opt_emit cmp x17,x13
+  opt_guard HI
+  opt_emit fmov d31,x12
+  opt_emit fcvtzs x15,d31
+  opt_emit scvtf d30,x15
+  opt_emit fcmp d30,d31
+  opt_guard NE
+  opt_emit cmp x15,0
+  opt_emit add x17,x15,x13
+  opt_emit csel x15,x17,x15,LT
+  opt_emit cmp x15,x13
+  opt_guard HS
+  opt_emit ldr x14,[x16,16]
+  opt_emit ldr x12,[x14,x15,lsl 3]
+  opt_emit sub x17,x12,x25
+  opt_emit cmp x17,ArrayHole
+  opt_guard EQ
+  opt_emit lsr x17,x17,32
+  opt_emit cmp x17,(IntTag-Tag)>>32
+  opt_emit b.NE .+12
+  opt_emit scvtf d31,w12
+  opt_emit fmov x12,d31
+  ldrb w9,[STA,NODE_REP]
+  cbz w9,81f
+  opt_emit cmp x12,x25
+  opt_guard HS
+  mov w1,w24
+  mov w2,12
+  mov w3,0
+  opt_rrr fmov d0,x0
+  b Lopt_done
+81:
+  mov w1,w24
   mov w2,0
   mov w3,12
   opt_rrr mov x0,x0

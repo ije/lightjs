@@ -109,6 +109,8 @@ Lopt_forms:
   cmp w0,ArrayCtor
   b.EQ Lopt_tagged_form
   cmp w0,ArrayMethods+2
+  mov w1,ARRAY_METHOD_at
+  ccmp w0,w1,4,NE
   b.NE 96f
   tbz w15,2,Lopt_tagged_form
   b 95f

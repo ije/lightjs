@@ -7,6 +7,7 @@
   \row ArrayCtor,ArrayCtor,0,0
   \row ArrayMethods,ArrayMethods,1,1
   \row ArrayMethods+2,ArrayMethods+2,0,1
+  \row ARRAY_METHOD_at,ARRAY_METHOD_at,1,0
   \row ArrayMethods+11,ArrayMethods+11,1,0
   \row StringMethods,StringMethods+STRING_METHOD_at,1,1
   \row CollectionMethods,CollectionMethods+2,NO_PLACE,1
