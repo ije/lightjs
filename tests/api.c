@@ -1269,6 +1269,12 @@ static void messages(void) {
     {"JSON.parse('{a}')", "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"},
     {"JSON.parse('[1')", "SyntaxError: Expected ',' or ']' after array element in JSON at position 2 (line 1 column 3)"},
     {"JSON.parse('a')", "SyntaxError: Unexpected token 'a', \"a\" is not valid JSON"},
+    {"JSON.parse('\"a\\0b\"')", "SyntaxError: Bad control character in string literal in JSON at position 2 (line 1 column 3)"},
+    {"JSON.parse('\\x01')", "SyntaxError: Unexpected token '\1', \"\1\" is not valid JSON"},
+    {"JSON.parse('\"\\\\')", "SyntaxError: Unexpected end of JSON input"},
+    {"JSON.rawJSON('1 ')", "SyntaxError: Invalid value for JSON.rawJSON"},
+    {"JSON.rawJSON('')", "SyntaxError: Invalid value for JSON.rawJSON"},
+    {"JSON.rawJSON(' 1')", "SyntaxError: Unexpected token ' ', \" 1\" is not valid JSON"},
     {"new RegExp('(')", "SyntaxError: Invalid regular expression: /(/: Unterminated group"},
     // Getters and toString of the values do not run.
     {"var ran = 0; try { [1].map({get name() { ran = 1 }, toString() { ran = 1 }}) } catch { } if (ran) throw 1; null.x",

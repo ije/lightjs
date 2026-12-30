@@ -36,6 +36,7 @@ Ljson_parse:
   invoke(Ljson_space)
   cmp P,J
   ne Ljson_invalid
+  jz(A,Ljson_invalid)
   cmp A,123
   eq Ljson_invalid
   cmp A,91

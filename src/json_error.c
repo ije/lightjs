@@ -12,6 +12,8 @@ typedef struct {
 
 #define FAIL(why) return s->reason = (why), 0
 
+static const char json_trailing[] = "Unexpected non-whitespace character after JSON";
+
 static int json_digit(int c) {
   return c >= '0' && c <= '9';
 }
@@ -20,12 +22,13 @@ static void json_space(json_scan *s) {
   while (*s->at == ' ' || *s->at == '\t' || *s->at == '\n' || *s->at == '\r') s->at++;
 }
 
+// C0 80 is U+0000 in WTF-8.
 static int json_string(json_scan *s) {
   for (s->at++; *s->at != '"'; s->at++) {
     if (!*s->at) FAIL("Unterminated string");
-    if (*s->at < 32) FAIL("Bad control character in string literal");
+    if (*s->at < 32 || *s->at == 0xc0) FAIL("Bad control character in string literal");
     if (*s->at != '\\') continue;
-    if (!*++s->at) FAIL("Unterminated string");
+    if (!*++s->at) return 0;
     if (*s->at == 'u') {
       for (int i = 0; i < 4; i++) {
         int c = *++s->at | 32;
@@ -56,7 +59,8 @@ static int json_number(json_scan *s) {
   return 1;
 }
 
-static int json_word(json_scan *s, const char *word) {
+static int json_word(json_scan *s) {
+  const char *word = *s->at == 't' ? "true" : *s->at == 'f' ? "false" : "null";
   while (*word && *s->at == (unsigned char)*word) s->at++, word++;
   return !*word;
 }
@@ -93,13 +97,13 @@ static int json_text(json_scan *s, char *open, size_t limit) {
       if (!json_string(s)) return 0;
     } else if (c == '-' || json_digit(c)) {
       if (!json_number(s)) return 0;
-    } else if (!json_word(s, c == 't' ? "true" : c == 'f' ? "false" : c == 'n' ? "null" : "\1")) {
+    } else if (!json_word(s)) {
       return 0;
     }
     for (;;) {
       json_space(s);
       if (!depth) {
-        if (*s->at) FAIL("Unexpected non-whitespace character after JSON");
+        if (*s->at) FAIL(json_trailing);
         return 1;
       }
       int object = open[depth - 1] == '{';
@@ -129,10 +133,9 @@ __attribute__((visibility("hidden"))) ENGINE_ABI int js_json_error(const char *s
   char open[1024];
   text_t text = (text_t)source, p;
   json_scan s = {text, NULL};
-  if (raw && (!*text || strchr("\t\n\r ", *text) || strchr("\t\n\r ", text[strlen(source) - 1])))
-    return snprintf(out, 512, "Invalid value for JSON.rawJSON");
-  // Only a primitive is raw JSON. The scan stops at the bracket.
-  if (!raw || (*text != '{' && *text != '[')) json_text(&s, open, sizeof open);
+  // Only a primitive without space around it is raw JSON.
+  int primitive = !raw || !strchr("\t\n\r {[", *text), valid = primitive && json_text(&s, open, sizeof open);
+  if (raw && (!*text || valid || s.reason == json_trailing)) return snprintf(out, 512, "Invalid value for JSON.rawJSON");
   if (s.reason) {
     int position = 0, line = 1, start = 0;
     for (p = text; p < s.at; p++) {
