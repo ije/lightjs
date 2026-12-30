@@ -11,7 +11,21 @@ Lopt_boolean:
   ldrb w0,[x1,NODE_OP]
   cbz w0,1b
   cmp w0,SSAOP_COND
+  b.EQ 3f
+  // The phis of the branch come first. They and constants have no code here.
+  ldrb w3,[x1,NODE_REG]
+  sub w3,w3,NODE_REG_TAG
+  cmp w3,1
+  b.LS 1b
+  cmp w0,SSAOP_SELECT
   b.NE 2f
+  ldr w0,[x1,NODE_A]
+  cbnz w0,2f
+  ssa_interval x3,x27,x2
+  ldr w3,[x3,INTERVAL_SPILL]
+  tbz w3,INTERVAL_HOME,1b
+  b 2f
+3:
   ldr w0,[x1,NODE_BASE]
   cbnz w0,2f
   ldr w0,[x1,NODE_A]
@@ -33,10 +47,10 @@ Lopt_boolean:
   opt_ins b.EQ .
   str w0,[x8]
   ldrb w1,[STA,NODE_FLAGS]
-  tbnz w1,6,3f
+  tbnz w1,6,4f
   str x8,[CTX,OPT_PATCH]
   b Lopt_advance
-3:
+4:
   ldr x1,[CTX,OPT_NMISS]
   add x2,CTX,OPT_MISSES
   str x8,[x2,x1,lsl 3]
@@ -305,3 +319,113 @@ Lopt_join:
 2:
   str x9,[CTX,OPT_NEDGES]
   b Lopt_advance
+
+// x === "text". Any other type differs. The first word decides most tests of strings.
+// In: STA = node, x10 = flat string
+Lopt_equal_literal:
+  sub sp,sp,48
+  str x10,[sp]
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_box
+  mov w2,w0
+  opt_emit mov x17,StrTag
+  mov w1,16
+  mov w3,17
+  opt_rrr eor x0,x0,x0
+  opt_emit tst x16,0xffff000000000000
+  str J,[sp,8]
+  opt_emit b.NE .
+  opt_emit tst x16,0x800000000000
+  opt_guard NE
+  ldr x2,[sp]
+  untag x2
+  bl Ljit_pack_text
+  stp x8,x9,[sp,16]
+  opt_emit and x17,x16,4095
+  opt_emit cmp x17,4088
+  str J,[sp,32]
+  opt_emit b.HI .
+  mov x2,x9
+  tbnz x8,6,1f
+  // A short text and its end fit in one word.
+  mov w0,56
+  sub w0,w0,w8
+  lsl x2,x9,x0
+  opt_emit ldr x16,[x16]
+  mov w1,17
+  bl Ljit_imm
+  opt_ins cmp x17,x16,lsl 0
+  ldr w8,[sp,16]
+  mov w1,56
+  sub w8,w1,w8
+  orr w0,w0,w8,lsl 10
+  str w0,[J],4
+  str J,[sp,40]
+  opt_emit b .
+  b 2f
+1:
+  mov w1,17
+  bl Ljit_imm
+  opt_emit ldr x14,[x16]
+  opt_emit cmp x14,x17
+  str J,[sp,40]
+  opt_emit b.NE .
+2:
+  ldr x0,[sp,32]
+  bl Ljit_patch
+  ldr x2,[sp]
+  mov w1,17
+  bl Ljit_imm
+  opt_emit and x17,x17,0xffffffffffff
+  opt_emit cmp x16,x17
+  str J,[sp,32]
+  opt_emit b.EQ .
+  bl Lopt_equal_texts
+  ldr x0,[sp,8]
+  bl Ljit_patch
+  ldr x0,[sp,32]
+  bl Ljit_patch
+  ldr x0,[sp,40]
+  bl Ljit_patch
+  add sp,sp,48
+  ldr w1,[STA,NODE_IMM]
+  and w1,w1,1
+  b Lopt_compare_boolean
+// Emit code that compares the texts at x16 and x17, words within a page.
+// A difference counts only if no byte below it ends both strings.
+// Out: EQ in the code if they are equal. The code clobbers x12-x17.
+// Clobbers: v0. Preserves: everything else but J
+Lopt_equal_texts:
+  output_begin
+1:
+    orr x14,x16,x17
+    and x14,x14,4095
+    cmp x14,4088
+    b.HI 2f
+    ldr x12,[x16],8
+    ldr x13,[x17],8
+    mov x14,0x0101010101010101
+    sub x14,x12,x14
+    bic x14,x14,x12
+    and x14,x14,0x8080808080808080
+    eor x13,x12,x13
+    sub x15,x13,1
+    bic x15,x15,x13
+    ands x14,x14,x15
+    ccmp x13,0,0,EQ
+    b.EQ 1b
+    cmp x14,0
+    // Swap the result: a terminator below the difference means equal.
+    cset w14,EQ
+    cmp w14,0
+    b 3f
+2:
+    ldrb w14,[x16],1
+    ldrb w15,[x17],1
+    cmp w14,w15
+    b.NE 3f
+    cbnz w15,2b
+3:
+  output_end
+  ret

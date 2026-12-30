@@ -237,8 +237,9 @@ Lopt_sum_term:
   opt_rrr subs w0,w0,w0
 4:
   ldrb w0,[STA,NODE_FLAGS]
-  tbnz w0,6,Lopt_done
+  tbnz w0,6,41f
   opt_guard VS
+41:
   b Lopt_done
 5:
   ldrb w0,[STA,NODE_FLAGS]

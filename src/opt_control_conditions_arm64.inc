@@ -38,7 +38,7 @@ Lopt_not:
   mov w8,1
   opt_node x0,x24
   ldrb w0,[x0,NODE_OP]
-  .irp op,SSAOP_SELECT,SSAOP_UNBOX,SSAOP_BOOL,OP_IsNumber,OP_IsType,OP_InstanceOf
+  .irp op,SSAOP_SELECT,SSAOP_UNBOX,SSAOP_BOOL,SSAOP_EQUAL,OP_Not,OP_IsNumber,OP_IsType,OP_InstanceOf
     cmp w0,\op
     b.EQ 3f
   .endr

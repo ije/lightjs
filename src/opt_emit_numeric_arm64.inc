@@ -31,6 +31,19 @@ Lopt_compare:
   tbnz w10,1,14f
   tst w10,EQUAL_NULLISH
   b.NE Lopt_emit_nullish
+  tst w10,EQUAL_LOOSE
+  b.NE 13f
+  ldr w0,[STA,NODE_B]
+  opt_node x0,x0
+  ldrb w1,[x0,NODE_OP]
+  cmp w1,SSAOP_CONST
+  b.NE 13f
+  ldr x10,[x0,NODE_IMM]
+  mov x1,StrTag
+  eor x1,x1,x10
+  tst x1,0xffff800000000000
+  b.EQ Lopt_equal_literal
+13:
   // Two numbers compare as doubles, including NaN and signed zeros.
   // Equal bits suffice for other values. Compare flat strings here,
   // leaving ropes and distinct BigInts to the interpreter.
@@ -132,39 +145,7 @@ Lopt_compare:
   opt_emit orr x14,x16,x17
   opt_emit tst x14,0xffff800000000000
   opt_guard NE
-  // Compare words within a page. A difference counts only if no byte
-  // below it ends both strings.
-  output_begin
-1:
-    orr x14,x16,x17
-    and x14,x14,4095
-    cmp x14,4088
-    b.HI 2f
-    ldr x12,[x16],8
-    ldr x13,[x17],8
-    mov x14,0x0101010101010101
-    sub x14,x12,x14
-    bic x14,x14,x12
-    and x14,x14,0x8080808080808080
-    eor x13,x12,x13
-    sub x15,x13,1
-    bic x15,x15,x13
-    ands x14,x14,x15
-    ccmp x13,0,0,EQ
-    b.EQ 1b
-    cmp x14,0
-    // Swap the result: a terminator below the difference means equal.
-    cset w14,EQ
-    cmp w14,0
-    b 3f
-2:
-    ldrb w14,[x16],1
-    ldrb w15,[x17],1
-    cmp w14,w15
-    b.NE 3f
-    cbnz w15,2b
-3:
-  output_end
+  bl Lopt_equal_texts
   ldr x0,[sp]
   cbz x0,33f
   bl Ljit_patch

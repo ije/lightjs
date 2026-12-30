@@ -131,16 +131,8 @@ Ljit_equal_flags:
   // The loaded word must stay on the source page.
   ldr x2,[sp,24]
   untag x2
-  mov x8,0
-  mov x9,0
-17:
-  ldrb w10,[x2],1
-  cbz w10,18f
-  lsl x10,x10,x8
-  orr x9,x9,x10
-  add x8,x8,8
-  cmp x8,64
-  b.LO 17b
+  bl Ljit_pack_text
+  tbz x8,6,18f
   jit_ins b.NE .
   bl Ljit_bcold
   ldr x2,[sp,24]
@@ -173,6 +165,22 @@ Ljit_equal_flags:
   str x0,[sp,40]
   bl Ljit_cold_begin
   b Ljit_equal_slow
+// In:  x2 = text
+// Out: x9 = its first bytes, x8 = their number in bits, 64 if the text is longer than 7 bytes
+// Clobbers: x2, x10 and flags
+Ljit_pack_text:
+  mov x8,0
+  mov x9,0
+1:
+  ldrb w10,[x2],1
+  cbz w10,2f
+  lsl x10,x10,x8
+  orr x9,x9,x10
+  add x8,x8,8
+  cmp x8,64
+  b.LO 1b
+2:
+  ret
 42:
   str J,[sp,40]
   jit_emit b .
