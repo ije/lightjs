@@ -22,7 +22,7 @@ Ljit_empty_array:
   str x30,[sp,-16]!
   mov x9,64
   imm32 x17,KIND_OBJECT
-  bl Ljit_bump
+  bl Ljit_bump_open
   jit_emit mov x17,4
   jit_emit add x30,x16,32
   jit_emit stp xzr,x17,[x16]

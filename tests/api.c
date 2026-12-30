@@ -716,6 +716,16 @@ static void full_pools(void) {
   CHECK(!eval(s, "seen + ' ' + keep.length", &out) && is_text(out, "RangeError,RangeError,RangeError,RangeError 8000"));
   ljs_free(s);
 }
+
+// Machine code that has no room for a cell enters the right handler with the right locals.
+static void refills(void) {
+  static char source[1 << 14];
+  size_t size = read_file("tests/refill.js", source, sizeof source);
+  ljs_value out;
+  ljs_script *s = start("");
+  CHECK(!ljs_eval(s, "refill.js", source, size, &out) && is_text(out, "ok"));
+  ljs_free(s);
+}
 #endif
 
 static void large_numbers(void) {
@@ -2966,6 +2976,7 @@ int main(int argc, char **argv) {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"large numbers", large_numbers}, {"finalizers", finalizers}, 
 #ifndef LJS_CHECK_HEAP
     {"full pools", full_pools},
+    {"refills", refills},
 #endif
     {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting}, {"host calls", host_calls},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},

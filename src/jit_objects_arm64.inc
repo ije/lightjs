@@ -1,6 +1,16 @@
 // Allocate x9 bytes for a cell of kind x17. Both tiers use x16 for the raw result. The
-// refill helper keeps all live values visible to the GC.
+// refill helper keeps all live values visible to the GC. A caller of Ljit_bump that has a
+// cold stub open takes Ljit_bump_open, and brings values and pc up to date itself.
+Ljit_bump_open:
+  mov w5,1
+  b 3f
 Ljit_bump:
+  ldr x5,[CTX,JIT_TRY]
+  cmp x5,0
+  ldr x5,[CTX,JIT_OPT]
+  ccmp x5,0,0,NE
+  cset w5,NE
+3:
   cmp x9,1008
   b.HI Ljit_fail
   mov w4,w17
@@ -20,12 +30,20 @@ Ljit_bump:
   orr w0,w0,w9,lsl 10
   str w0,[J],4
   jit_emit cmp x30,x17
+  cbz w5,Ljit_bump_cold
   jit_emit b.HI .+12
   jit_ins str x30,[x22]
   orr w0,w0,w3,lsl 10
   str w0,[J],4
   jit_emit b .+24
+  b Ljit_bump_call
 1:
+  cbnz w5,Ljit_bump_call
+  str x30,[sp,-16]!
+  bl Ljit_cold_state
+  ldr x30,[sp],16
+// In: x9 = bytes, w4 = kind for Lopt_stub_alloc
+Ljit_bump_call:
   jit_ins movz x16,0
   orr w0,w0,w9,lsl 5
   str w0,[J],4
@@ -39,17 +57,61 @@ Ljit_bump:
   jit_emit ldr x30,[x22,RT_ALLOC]
   jit_emit blr x30
   ret
+// Baseline code of a function with handlers. Only the call for the next free run can throw,
+// so the cold path has the stores for a handler.
+// In: x9 = bytes, w3 = offset of the bin / 8, w4 = kind, flags in the code = HI for a call
+Ljit_bump_cold:
+  stp x30,x9,[sp,-48]!
+  stp x3,x4,[sp,16]
+  bl Ljit_next_stub
+  jit_ins b.HI .
+  bl Ljit_bcold
+  ldr x3,[sp,16]
+  jit_ins str x30,[x22]
+  orr w0,w0,w3,lsl 10
+  str w0,[J],4
+  bl Ljit_here
+  str x0,[sp,32]
+  bl Ljit_cold_begin
+  bl Ljit_cold_state
+  ldr x9,[sp,8]
+  ldr x4,[sp,24]
+  bl Ljit_bump_call
+  bl Ljit_here
+  ldr x1,[sp,32]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  ldp x30,x9,[sp],48
+  ret
+// Store the pc, and in a protected range the values that a handler can read. The state of the
+// compiler stays. A pc of an earlier call could be in a range that ended.
+// Clobbers: x0-x9, x12, x26, x27 and flags
+// Preserves: x4, x9, x10, x11, x24
+Ljit_cold_state:
+  stp x30,x4,[sp,-48]!
+  stp x9,x10,[sp,16]
+  stp x11,x24,[sp,32]
+  ldr x9,[CTX,JIT_TRY]
+  ldr x10,[CTX,JIT_POS]
+  add x10,x9,x10,lsl 1
+  ldr w10,[x10]
+  cbz w10,1f
+  mov w0,0
+  bl Ljit_sync
+1:
+  bl Ljit_try_pc
+  ldp x11,x24,[sp,32]
+  ldp x9,x10,[sp,16]
+  ldp x30,x4,[sp],48
+  ret
 
 // A new closure lists one shared entry instead of its first properties.
 Ljit_op_LocalClosure:
-  ldr x9,[CTX,JIT_TRY]
-  cbnz x9,Ljit_op_interp
   ldr x10,[BCP]
   ldr x11,[x10,FLAGS]
   b Ljit_make_closure
 Ljit_op_Closure:
-  ldr x9,[CTX,JIT_TRY]
-  cbnz x9,Ljit_op_interp
   ldr x10,[BCP]
   ldr x11,[x10,FLAGS]
   tst x11,IS_CLASS
@@ -63,6 +125,9 @@ Ljit_op_Closure:
   ldr x0,[CTX,JIT_LOOPS]
   cbz x0,Ljit_make_closure
   ldr x0,[CTX,JIT_CAPTURE]
+  cbnz x0,Ljit_make_closure
+  // A handler reads locals from their homes.
+  ldr x0,[CTX,JIT_TRY]
   cbnz x0,Ljit_make_closure
   ldr x0,[CTX,JIT_END]
   add x1,BCP,12
@@ -166,8 +231,6 @@ Ljit_closure_in:
 
 // A closure in a context that a register has.
 Ljit_op_ClosureIn:
-  ldr x9,[CTX,JIT_TRY]
-  cbnz x9,Ljit_op_interp
   ldur x10,[BCP,2]
   ldr x11,[x10,FLAGS]
   mov w0,IS_CLASS+GENERATOR
@@ -184,8 +247,6 @@ Ljit_op_ClosureIn:
   ldr x11,[x10,FLAGS]
   b Ljit_closure_in
 Ljit_op_NewContext:
-  ldr x9,[CTX,JIT_TRY]
-  cbnz x9,Ljit_op_interp
   ldrh w10,[BCP,2]
   cmp x10,32
   b.HI Ljit_op_interp
@@ -262,8 +323,6 @@ Ljit_op_StaIn:
   ldr x30,[sp],16
   ret
 Ljit_op_PushContext:
-  ldr x9,[CTX,JIT_TRY]
-  cbnz x9,Ljit_op_interp
   ldrh w10,[BCP]
   cmp x10,32
   b.HI Ljit_op_interp
@@ -395,8 +454,6 @@ Ljit_literal_shape:
   add x9,x9,32
   ret
 Ljit_object:
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Ljit_op_interp
   str x30,[sp,-16]!
   imm32 x17,KIND_OBJECT
   bl Ljit_bump
@@ -431,8 +488,6 @@ Ljit_op_CloneArray:
   cmp w10,32
   b.HI Ljit_clone_slow
 Ljit_literal_array:
-  ldr x0,[CTX,JIT_TRY]
-  cbnz x0,Ljit_op_interp
   str x30,[sp,-16]!
   // A flat literal can share its immutable slots until a write.
   cbz x11,5f

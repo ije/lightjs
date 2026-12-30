@@ -363,15 +363,10 @@ Ljit_text:
   stp x30,xzr,[sp,-32]!
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_isnum
-  ldr x1,[CTX,JIT_TRY]
   cbz w0,1f
   ldr x30,[sp],32
   ret
 1:
-  cbz x1,2f
-  ldr x30,[sp],32
-  b Ljit_op_interp
-2:
   ldr x0,[CTX,JIT_NREGS]
   bl Ljit_greg
   mov w3,w0
@@ -388,6 +383,10 @@ Ljit_text:
   bl Ljit_here
   str x0,[sp,8]
   bl Ljit_cold_begin
+  ldr x0,[CTX,JIT_TRY]
+  cbz x0,2f
+  bl Ljit_cold_state
+2:
   bl Ljit_save
   ldr x0,[CTX,JIT_NREGS]
   mov w1,0
