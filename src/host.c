@@ -1469,6 +1469,33 @@ REALM_CALL void js_cache_site(ljs_script *s, uintptr_t at) {
 }
 #endif
 
+#ifdef LJS_CHECK_HEAP
+// Stop if a site of this epoch names a descriptor of OBJECT, see Ldescriptors_changed.
+// Sites are in bytecode and in records of the pool, with the epoch in 32 or 64 bits.
+REALM_CALL void js_check_sites(ljs_script *s, uintptr_t object) {
+  static size_t calls;
+  if (++calls > 256 && calls % 64) return;
+  for (ljs_script *r = (void *)REALM_WORD(s, REALM_ROOT); r; r = (void *)REALM_WORD(r, REALM_NEXT)) {
+    uint32_t epoch = (uint32_t)REALM_WORD(r, MEMBER_EPOCH);
+    uintptr_t ranges[2][2] = {{(uintptr_t)r + COMPACT_SIZE, REALM_WORD(r, HEAP)}, {REALM_WORD(r, POOL_START), REALM_WORD(r, POOL_FRESH)}};
+    if (epoch < CHECK_EPOCH) continue;
+    for (int i = 0; i < 2; i++) {
+      for (uintptr_t at = ranges[i][0]; at + 80 < ranges[i][1]; at += 2) {
+        if (*(uint32_t *)at != epoch) continue;
+        for (uintptr_t near = at - 64; near < at + 64; near += 2) {
+          uintptr_t word = *(uintptr_t *)near & 0xffffffffffff;
+          for (uintptr_t d = REALM_WORD(object, OBJ_HEAD); d; d = REALM_WORD(d, PROP_NEXT)) {
+            if (word - d >= PROP_SIZE) continue;
+            fprintf(stderr, "site at %p uses a property of the unmarked object %p\n", (void *)near, (void *)object);
+            abort();
+          }
+        }
+      }
+    }
+  }
+}
+#endif
+
 #if POOL_COPY
 // A copy-on-write copy of all realms of a group, which other threads mark for one
 // of them. The assembly in gc_copy_arm64.inc uses the first fields.
@@ -1626,33 +1653,6 @@ static size_t copy_room(ljs_script *s) {
   room = room < GC_MAX_BUDGET ? GC_MAX_BUDGET : room > GC_GROWTH ? GC_GROWTH : room;
   return room < rest ? room : rest;
 }
-
-#ifdef LJS_CHECK_HEAP
-// Stop if a site of this epoch names a descriptor of OBJECT, see Ldescriptors_changed.
-// Sites are in bytecode and in records of the pool, with the epoch in 32 or 64 bits.
-REALM_CALL void js_check_sites(ljs_script *s, uintptr_t object) {
-  static size_t calls;
-  if (++calls > 256 && calls % 64) return;
-  for (ljs_script *r = (void *)REALM_WORD(s, REALM_ROOT); r; r = (void *)REALM_WORD(r, REALM_NEXT)) {
-    uint32_t epoch = (uint32_t)REALM_WORD(r, MEMBER_EPOCH);
-    uintptr_t ranges[2][2] = {{(uintptr_t)r + COMPACT_SIZE, REALM_WORD(r, HEAP)}, {REALM_WORD(r, POOL_START), REALM_WORD(r, POOL_FRESH)}};
-    if (epoch < CHECK_EPOCH) continue;
-    for (int i = 0; i < 2; i++) {
-      for (uintptr_t at = ranges[i][0]; at + 80 < ranges[i][1]; at += 2) {
-        if (*(uint32_t *)at != epoch) continue;
-        for (uintptr_t near = at - 64; near < at + 64; near += 2) {
-          uintptr_t word = *(uintptr_t *)near & 0xffffffffffff;
-          for (uintptr_t d = REALM_WORD(object, OBJ_HEAD); d; d = REALM_WORD(d, PROP_NEXT)) {
-            if (word - d >= PROP_SIZE) continue;
-            fprintf(stderr, "site at %#lx uses a property of the unmarked object %#lx\n", (long)near, (long)object);
-            abort();
-          }
-        }
-      }
-    }
-  }
-}
-#endif
 
 // Say if a copy is worth its cost for a script that needs a mark after SPENT ticks. The first
 // write to each page after the copy costs about 1 us. Let that take up to 3% of the time, or
