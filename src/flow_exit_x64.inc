@@ -1271,12 +1271,7 @@ Lflow_run_hash:
   push B
   mov H,A
   untag H
-  mov B,H
-  shr esi,3
-  and esi,TEXT_HASH_COUNT-1
-  shl esi,4
-  add B,[S+MEMBER_TABLE]
-  sub B,TEXT_HASH_OFFSET
+  text_hash_row B,H,A
   mov T,H
   cmp H,[B]
   jne 3f

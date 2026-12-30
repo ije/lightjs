@@ -196,6 +196,21 @@ Ldirect_collection:
   imm(A,Tag)
   jump Ldirect_done
 6:
+  mov A,E
+  shrq(A,48)
+  imm(D,StrTag>>48&65535)
+  cmp A,D
+  ne 7f
+  invoke(Lcollection_quick)
+  ne 7f
+  literal Tag+2
+  jz(H,5b)
+  plus(A,1)
+  cmp C,8
+  ne Ldirect_done
+  ld(A,H,COLLECTION_VALUE)
+  jump Ldirect_done
+7:
   // The key can be a rope, whose text goes to the pool.
 #ifdef __aarch64__
   interp_save

@@ -94,6 +94,14 @@ Lopt_stub_lookup:
   mov H,0
   b 6f
 4:
+  mov x9,StrTag>>48&65535
+  cmp x9,E,lsr 48
+  b.NE 41f
+  mov x10,x30
+  bl Lcollection_quick
+  mov x30,x10
+  b.EQ 6f
+41:
   stp x24,x30,[sp,-64]!
   stp x26,x27,[sp,16]
   stp x28,x17,[sp,32]

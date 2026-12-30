@@ -453,6 +453,145 @@ Lcollection_miss:
   plus(A,2)
   jump Ldispatch_done
 
+// Hash a string. A weak row keeps the hash of text that cannot change.
+// In:  E = tagged flat string, D = its raw text
+// Out: D = hash_text
+// Clobbers: A, F, H, T and flags
+// Preserves: all others
+Lcollection_hash:
+  text_hash_row T,D,F
+  ld(A,T,0)
+  mov H,D
+  cmp A,D
+  ne 31f
+  ld32(a,T,12)
+  ld(F,S,REGEXP_EPOCH)
+  cmp A,F
+  ne 31f
+  ld32(d,T,8)
+4:
+  ret
+31:
+  hash_text_fast
+  // Only sealed pooled text and compiled names keep their contents.
+  ld(A,S,APPEND_OPEN)
+  cmp A,E
+  eq 4b
+  mov A,E
+  untag A
+  ld(F,S,POOL_FRESH)
+  cmp A,F
+  hs 4b
+  ld(F,S,POOL_START)
+  cmp A,F
+  hs 32f
+  place_key A,F,H,4b
+32:
+  mov H,A
+  // Count a row that loses another text of this epoch.
+  ld(A,T,0)
+  jz(A,33f)
+  ld32(a,T,12)
+  ld(F,S,REGEXP_EPOCH)
+  cmp A,F
+  ne 33f
+  cache_replace A,F,TEXT_HASH_MASK,TEXT_HASH_CONFLICTS,TEXT_HASH_MAX
+33:
+  st(H,T,0)
+  ld(F,S,REGEXP_EPOCH)
+  shlq(F,32)
+  bits(F,D)
+  st(F,T,8)
+  ret
+
+// Find a flat string without a frame.
+// In:  B = map or set, E = tagged string
+// Out: EQ with H = entry or 0, NE if Lcollection_find has to look
+// Clobbers: A, D, F, H, T, x9 and x11 on ARM64 and flags
+// Preserves: B, C, E, G
+Lcollection_quick:
+  mov D,E
+  untag D
+  mov A,D
+  shrq(A,47)
+  cmp A,0
+  ne 9f
+#ifdef __aarch64__
+  mov x11,x30
+#endif
+  invoke(Lcollection_hash)
+#ifdef __aarch64__
+  mov x30,x11
+#endif
+  .irp bits,16,8,3
+    mov F,D
+    shrq(F,\bits)
+    xorq(D,F)
+  .endr
+  ld(H,B,COLLECTION_MASK)
+  jz(H,8f)
+  mask(H,D)
+  shlq(H,3)
+  ld(F,B,COLLECTION_TABLE)
+  plus(H,F)
+  ld(H,H,0)
+  jz(H,7f)
+1:
+  ld(A,H,COLLECTION_KEY)
+  cmp A,E
+  eq 9f
+  ld(F,H,COLLECTION_HASH)
+  cmp F,D
+  eq 3f
+2:
+  ld(H,H,COLLECTION_CHAIN)
+  jnz(H,1b)
+7:
+  // The key can have a seeded hash.
+  ld(A,B,COLLECTION_SEEDED)
+  cmp A,0
+  ne 9f
+8:
+  imm(H,0)
+  cmp A,A
+9:
+  ret
+3:
+  // Compare the text from its end. The last step can read a part of the counts.
+  mov F,A
+  shrq(F,48)
+  imm(T,StrTag>>48&65535)
+  cmp F,T
+  ne 9b
+  mov F,E
+  untag F
+  untag A
+  ld(T,F,STR_COUNTS)
+  ld(D,A,STR_COUNTS)
+  cmp T,D
+  ne 9b
+  low32 T
+  plus(F,T)
+  plus(A,T)
+4:
+  ld(D,F,-8)
+#ifdef __aarch64__
+  ldr x9,[A,-8]
+  cmp D,x9
+#else
+  cmp D,[A-8]
+#endif
+  ne 9b
+  minus(F,8)
+  minus(A,8)
+  cmp T,8
+  ls 5f
+  minus(T,8)
+  jump 4b
+5:
+  cmp A,A
+  ret
+
 // Find a key. Its hash and the chain slot help to insert or unlink it.
 // In:  B = map or set, E = key
 // Out: H = entry or 0, E = canonical key, D = hash, F = link to the entry
@@ -515,45 +654,7 @@ Lcollection_find:
   cmp E,H
   hs 4f
   untag D
-  mov T,D
-  shrq(T,3)
-  mask(T,TEXT_HASH_COUNT-1)
-  shlq(T,4)
-  ld(F,S,MEMBER_TABLE)
-  plus(T,F)
-  minus(T,TEXT_HASH_OFFSET)
-  ld(A,T,0)
-  mov H,D
-  cmp A,D
-  ne 31f
-  ld(D,T,8)
-  mov A,D
-  shrq(A,32)
-  ld(F,S,REGEXP_EPOCH)
-  low32 D
-  cmp A,F
-  eq 4f
-31:
-  hash_text_fast
-  // Only sealed pooled text and compiled names keep their contents.
-  ld(A,S,APPEND_OPEN)
-  cmp A,E
-  eq 4f
-  mov A,E
-  untag A
-  ld(F,S,POOL_FRESH)
-  cmp A,F
-  hs 4f
-  ld(F,S,POOL_START)
-  cmp A,F
-  hs 32f
-  place_key A,F,H,4f
-32:
-  st(A,T,0)
-  ld(F,S,REGEXP_EPOCH)
-  shlq(F,32)
-  bits(F,D)
-  st(F,T,8)
+  invoke(Lcollection_hash)
   jump 4f
 3:
   big_test E,F

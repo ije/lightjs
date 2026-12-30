@@ -316,8 +316,9 @@
 #define STRING_CURSOR_MIN 32
 // Weak rows of text that is a key of collections: its address, then its hash and the
 // low half of REGEXP_EPOCH.
-#define TEXT_HASH_COUNT 1024
-#define TEXT_HASH_OFFSET (STRING_CURSOR_OFFSET + 0x4000)
+#define TEXT_HASH_ROWS 1024
+#define TEXT_HASH_MAX 8192
+#define TEXT_HASH_OFFSET (STRING_CURSOR_OFFSET + 0x20000)
 // Marks have the place of each 64th unit: their number, then the bytes before the
 // character with the unit, shifted by one, and 1 if it is the second half of a pair.
 #define MARK_SHIFT 6
@@ -375,6 +376,9 @@
 // The same for the replacements and execs of RegExps in one REGEXP_EPOCH.
 #define REGEXP_MASK 0x2f68
 #define REGEXP_CONFLICTS 0x2f80
+// And for the hashes of text.
+#define TEXT_HASH_MASK 0x2f70
+#define TEXT_HASH_CONFLICTS 0x2f78
 #define REGEXP_ROWS 64
 #define REGEXP_MAX 8192
 #define SHAPE_FIELDS 8

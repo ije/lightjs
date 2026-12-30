@@ -37,6 +37,8 @@ export default function (r) {
     () => `test(() => [...Map.groupBy(${source()}, x => typeof x)]);`,
     () => `test(() => ${r.pick(['Array.from', 'new Set', 'new Map', 'Object.fromEntries', 'Math.max', 'new WeakSet'])}(${source()}));`,
     () => `test(() => Math.max(...${source()}));`,
+    // Text of many lengths, each lookup with the same string, an equal one or a rope.
+    () => { const n = r.pick([3, 40, 1500]), size = r.int(40), tail = r.pick(['x', 'é', '😀', '']); return `test(() => { const at = i => '${tail}'.repeat(i % 3) + 'k'.repeat(${size}) + i, list = Array.from({ length: ${n} }, (_, i) => at(i)); for (let i = 0; i < ${n}; i += ${1 + r.int(3)}) ${r.pick(['m.set(list[i], i)', 's.add(list[i])', 'm.set(at(i), i)'])}; let t = 0; for (let k = 0; k < ${n > 99 ? 2 : 60}; k++) for (let i = 0; i < ${n}; i++) { const key = ${r.pick(['list[i]', 'at(i)', "at(i) + ''", "JSON.parse(JSON.stringify(at(i)))"])}; t += (m.get(key) ?? 7) % 1000 | 0; if (s.has(key)) t += 3 } ${r.chance(0.5) ? `for (const x of list) { m.delete(x); s.delete(x) }` : ''} return [t, m.size, s.size] });` },
     () => `held = m.keys(); held.next();`, () => `test(() => [held.next(), held.next()]);`))
   return `let n = 0, log = [], v = {}, held = [].values();
 const O = {o: 1}, S = Symbol('s'), m = new Map, s = new Set;

@@ -555,6 +555,7 @@ ENGINE_ABI void js_release_tables(ljs_script *s) {
   js_release_pages(s, table - OWN_CACHE_OFFSET, table + CACHE_MAX * 64);
   WORD(s, CACHE_MASK) = CACHE_ROWS - 1;
   WORD(s, REGEXP_MASK) = REGEXP_ROWS - 1;
+  WORD(s, TEXT_HASH_MASK) = TEXT_HASH_ROWS - 1;
 }
 
 static ENGINE_ABI long collect(ljs_script *s, void *data) {

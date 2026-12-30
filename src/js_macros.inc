@@ -769,6 +769,8 @@
   st(\tmp,\script,CACHE_MASK)
   imm(\tmp,REGEXP_ROWS-1)
   st(\tmp,\script,REGEXP_MASK)
+  imm(\tmp,TEXT_HASH_ROWS-1)
+  st(\tmp,\script,TEXT_HASH_MASK)
   ld(\tmp,\script,PROPERTY_EPOCH)
   plus(\tmp,1)
   st(\tmp,\script,PROPERTY_EPOCH)
@@ -1133,6 +1135,22 @@
   ls 979f
   mov \dst,\tmp
 979:
+.endm
+
+// Set DST to the row of the raw text KEY, see TEXT_HASH_ROWS. Cells of 16 bytes
+// or more get other rows in the next pages. Clobbers: \tmp, flags
+.macro text_hash_row dst,key,tmp
+  mov \dst,\key
+  shrq(\dst,4)
+  mov \tmp,\dst
+  shrq(\tmp,10)
+  xorq(\dst,\tmp)
+  ld(\tmp,S,TEXT_HASH_MASK)
+  mask(\dst,\tmp)
+  shlq(\dst,4)
+  ld(\tmp,S,MEMBER_TABLE)
+  plus(\dst,\tmp)
+  minus(\dst,TEXT_HASH_OFFSET)
 .endm
 
 // Find the entry of an object, which is equal only to itself.
