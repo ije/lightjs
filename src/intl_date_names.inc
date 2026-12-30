@@ -112,6 +112,19 @@ Lintl_islamic_months:
   if_word Shawwal
   if_word "Dhuʻl-Qiʻdah"
   if_word "Dhuʻl-Hijjah"
+Lintl_islamic_short:
+  if_word Muh.
+  if_word Saf.
+  if_word "Rab. I"
+  if_word "Rab. II"
+  if_word "Jum. I"
+  if_word "Jum. II"
+  if_word Raj.
+  if_word Sha.
+  if_word Ram.
+  if_word Shaw.
+  if_word "Dhuʻl-Q."
+  if_word "Dhuʻl-H."
 Lintl_hebrew_months:
   if_word Tishri
   if_word Heshvan

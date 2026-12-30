@@ -613,10 +613,35 @@ Lintl_date_year:
   ld(A,A,0)
   cmp F,3
   eq Lintl_date_leap
+  cmp F,1
+  eq Lintl_date_name
+  cmp D,97
+  eq 7f
   cmp F,4
-  lo Lintl_date_name
+  hs 6f
+  // The first letters of these names are not enough.
+  addr(F,Lintl_islamic_months)
+  cmp A,F
+  ne Lintl_date_name
+  cmp D,108
+  eq Lintl_date_name
+  addr(A,Lintl_islamic_short)
+6:
   imm(D,108)
   jump Lintl_date_name
+7:
+  // The narrow form is a number, which counts Adar I in all Hebrew years.
+  addr(F,Lintl_hebrew_months)
+  cmp A,F
+  ne 8f
+  cmp C,5
+  lo 8f
+  plus(C,1)
+8:
+  mov A,C
+  plus(A,1)
+  imm(E,1)
+  jump 3b
 1:
   mov A,C
   plus(A,1)

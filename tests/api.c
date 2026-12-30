@@ -2711,6 +2711,8 @@ static void dates(void) {
 #ifndef LJS_NO_INTL
     {"new Date(0).toLocaleTimeString('en', {timeZone: 'UTC', timeZoneName: 'short'})", "12:00:00 AM UTC"},
     {"new Intl.DateTimeFormat('en', {hour: 'numeric', timeZone: 'UTC'}).formatRange(9 * 36e5, 15 * 36e5)", "9 AM\xe2\x80\x89–\xe2\x80\x89" "3 PM"},
+    {"Array.from({length: 12}, (_, i) => new Intl.DateTimeFormat('en', {calendar: 'islamic-civil', month: 'short', timeZone: 'UTC'}).format((i + 0.5) * 29.5 * 864e5)).filter((x, i, a) => a.indexOf(x) === i).length + ''", "12"},
+    {"new Intl.DateTimeFormat('en', {calendar: 'hebrew', month: 'narrow', timeZone: 'UTC'}).format(Date.UTC(2023, 5, 1))", "10"},
 #endif
   };
   ljs_value out;
