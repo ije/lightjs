@@ -1062,6 +1062,7 @@ Linterp_get_chain_value:
   ldr x10,[sp,80]
   cmp x10,1  // ordinary object or array
   ccmp x10,4,4,HI  // primitive string
+  ccmp x10,5,4,NE  // object of a built-in kind
   add x13,S,FUNCTION_PROTO
   ccmp x9,x13,4,NE
   csel x10,x9,xzr,EQ

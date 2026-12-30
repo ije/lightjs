@@ -878,7 +878,22 @@ Ljit_get_kind:
   ldr x30,[sp],16
   ret
 2:
+  ldr x2,[BCP,24]
+  cmp x2,4095
+  b.HI 3f
+  jit_emit ldp x17,x30,[x16]
+  jit_ins cmp x30,0
+  orr w0,w0,w2,lsl 10
+  str w0,[J],4
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Ljit_bcold
+  b 4f
+3:
+  jit_emit ldr x17,[x16,8]
+  bl Ljit_chain_cmp
   jit_emit ldr x17,[x16]
+4:
   ldr x2,[BCP,8]
   cbz x2,1f
   jit_emit sub x17,x17,x16
@@ -886,9 +901,6 @@ Ljit_get_kind:
   bl Ljit_chain_cmp
   jit_emit ldr x17,[x16,16]
   ldr x2,[BCP,16]
-  bl Ljit_chain_cmp
-  jit_emit ldr x17,[x16,8]
-  ldr x2,[BCP,24]
   bl Ljit_chain_cmp
   ldr x30,[sp],16
   ret
