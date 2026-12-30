@@ -873,24 +873,12 @@ Lgen_switch_numbers:
   jz(R,4f)
   ld(A,R,AST_A)
   jz(A,3f)
-  imm(E,0)
   ld32(b,A,AST_KIND)
-  cmp B,AST_UNARY
-  ne 2f
-  ld(B,A,AST_A)
-  cmp B,45
-  ne 9f
-  ld(A,A,AST_B)
-  ld32(b,A,AST_KIND)
-  imm(E,1)
-  shlq(E,63)
-2:
   cmp B,AST_NUMBER
   ne 9f
   cmp G,H
   hi 9f
   ld(D,A,AST_A)
-  xorq(D,E)
   mov E,D
   shrq(E,63)
   jz(E,21f)

@@ -402,6 +402,18 @@ Lgen_expr_binary:
 12:
   ld(A,S,GEN_TEMP)
   keep(A,A)
+  ld(C,R,AST_A)
+  minus(C,TOK_EQ)
+  cmp C,TOK_SNE-TOK_EQ
+  hi 15f
+  // Both tiers look for a literal on the right. It has no effects, so it can move there.
+  ld(B,R,AST_B)
+  invoke(Lgen_is_literal)
+  ne 15f
+  ld(C,R,AST_C)
+  st(C,R,AST_B)
+  st(B,R,AST_C)
+15:
   ld(A,R,AST_B)
   ld(B,R,AST_C)
   ld(C,R,AST_A)
@@ -438,9 +450,8 @@ Lgen_expr_binary:
   minus(C,TOK_EQ)
   cmp C,TOK_SNE-TOK_EQ
   hi 2f
-  ld32(c,B,AST_KIND)
-  cmp C,AST_STRING
-  hi 2f
+  invoke(Lgen_is_literal)
+  ne 2f
   invoke(Lgen_literal_test)
   jump 3f
 2:

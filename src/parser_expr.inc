@@ -554,7 +554,7 @@ Lparse_unary:
   st(A,R,AST_B)
   ld(B,R,AST_A)
   cmp B,Delete
-  ne 4f
+  ne Lparse_unary_literal
   // Strict code can't delete a variable, and no code a private name.
   ld32(b,A,AST_KIND)
   cmp B,AST_CHAIN
@@ -582,6 +582,37 @@ Lparse_unary:
 4:
   mov A,R
   leave
+// void 0, !0, !1 and -1 are literals too.
+Lparse_unary_literal:
+  ld32(c,A,AST_KIND)
+  cmp C,AST_NUMBER
+  ne 4b
+  imm(D,AST_UNDEFINED)
+  cmp B,Void
+  eq 5f
+  ld(C,A,AST_A)
+  imm(E,Tag)
+  cmp C,E
+  hs 4b
+  cmp B,45
+  eq 6f
+  cmp B,33
+  ne 4b
+  imm(D,AST_FALSE)
+  // This also drops the sign of a zero.
+  shlq(C,1)
+  jnz(C,5f)
+  imm(D,AST_TRUE)
+5:
+  st32(d,R,AST_KIND)
+  jump 4b
+6:
+  imm(E,1)
+  shlq(E,63)
+  xorq(C,E)
+  st(C,R,AST_A)
+  imm(D,AST_NUMBER)
+  jump 5b
 2:
   parse_node AST_UPDATE,40
   st(R,A,AST_A)

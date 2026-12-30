@@ -633,6 +633,27 @@ Lgen_emit_binary:
   plus(J,2)
   leave
 
+// In: B = node
+// Out: flags EQ = a literal of a primitive value
+// Clobbers: C
+// Preserves: everything else
+Lgen_is_literal:
+  ld32(c,B,AST_KIND)
+  cmp C,AST_UNDEFINED
+  eq 1f
+  cmp C,AST_IDENT
+  eq 2f
+  cmp C,AST_THIS
+  eq 2f
+  cmp C,AST_FALSE
+  hi 1f
+  cmp C,C
+1:
+  ret
+2:
+  cmp C,0
+  ret
+
 // Evaluate A into a register and return it in A. A local variable is
 // used in place when evaluating B cannot change it.
 // In: A = node, B = node evaluated later or zero
@@ -675,6 +696,8 @@ Lgen_literal_test:
   eq 1f
   jz(B,2f)
   ld32(d,B,AST_KIND)
+  cmp D,AST_UNDEFINED
+  eq 2f
   cmp D,AST_FALSE
   hi 1f
 2:

@@ -424,7 +424,12 @@ Lopt_child_exit:
   str xzr,[CTX,OPT_SNAPSHOT]
 7:
   ldr x11,[CTX,OPT_RESTART]
-  cbz x11,Lopt_fail
+  cbnz x11,72f
+  // Behind an effect or a join both arms need their own nodes.
+  ldr x11,[CTX,OPT_MUTABLE]
+  cbz x11,Lopt_mutate
+  b Lopt_split
+72:
   ldr x11,[CTX,OPT_BRANCH]
   cbz x11,71f
   // A region with effects can nest conditions.
