@@ -219,6 +219,8 @@ Lintl_de_short_days:
 // Fields in pattern order, from weekday to timeZoneName.
 Lintl_date_mask: .ascii "11111000000"
 Lintl_time_mask: .ascii "00000111110"
+// The options era and timeZoneName keep the defaults of a clock.
+Lintl_clock_mask: .ascii "01000111111"
 Lintl_datetime_mask: .ascii "11111111110"
 Lintl_ym_mask: .ascii "01110000000"
 Lintl_md_mask: .ascii "00011000000"

@@ -261,6 +261,10 @@ Lintl_date_style:
   ld(E,E,16)
   cmp E,4
   eq Lintl_date_field
+  ld(E,R,112)
+  byte(e,E,2)
+  cmp E,48
+  eq Lintl_date_field
   imm(D,115)
   cmp A,B
   ne Lintl_date_include

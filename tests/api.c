@@ -2640,6 +2640,7 @@ static void dates(void) {
     {"Temporal.ZonedDateTime.from('2020-06-01T12:00+01:00[+05:30]', {offset: 'ignore'}).toString()", "2020-06-01T12:00:00+05:30[+05:30]"},
     {"['\\u202f', '\\xa0', '\\u3000', '\\ufeff'].map(c => new Date(`Jan${c}5, 2024, 10:05${c}PM${c}GMT`).toISOString() === '2024-01-05T22:05:00.000Z').join()", "true,true,true,true"},
 #ifndef LJS_NO_INTL
+    {"new Date(0).toLocaleTimeString('en', {timeZone: 'UTC', timeZoneName: 'short'})", "12:00:00 AM UTC"},
 #endif
   };
   ljs_value out;

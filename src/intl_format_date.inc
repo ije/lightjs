@@ -236,7 +236,7 @@ Lintl_time_legacy:
   lo 2b
   jump Lintl_add_time
 1:
-  addr(A,Lintl_time_mask)
+  addr(A,Lintl_clock_mask)
   st(A,R,112)
 Lintl_adjust_default:
   ld(A,B,488)
