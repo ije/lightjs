@@ -410,8 +410,10 @@ Ljit_merge_slot:
   cbz w16,16f
   mov w1,SLOT_FLAG_NUM
 16:
+  // Only w16 tells the kind of the new value: the flags are of the old one.
   ldr w2,[x11,SLOT_FLAGS]
   bic w2,w2,SLOT_FLAG_ARRAY
+  bic w2,w2,SLOT_FLAG_NUM|SLOT_FLAG_BOOL
   orr w1,w1,w2
   str w1,[x11,SLOT_FLAGS]
   str wzr,[x11,SLOT_HOME]
