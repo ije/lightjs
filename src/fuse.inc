@@ -2505,11 +2505,12 @@ Lunfuse:
   ld(D,D,FNDESC_CONSTS)
   st(A,D,CODE_HDR_UNFUSED)
   st(C,R,8)
+  invalidate_prototype R
   ld(B,R,INSTANCE_LIST)
   ld(A,B,FUSE_LIST)
   st(A,R,INSTANCE_LIST)
   ld(B,B,FUSE_CHILDREN)
-  // Machine code depends on the prototype of the instances.
+  // Machine code can also depend on the prototype of the instances only.
   addr(C,Lproto_key)
   ld(D,R,OBJ_HEAD)
 1:

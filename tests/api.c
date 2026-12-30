@@ -645,6 +645,55 @@ static void tail_sites(void) {
   ljs_free(s);
 }
 
+// A new parent of a class takes effect at once, also during a construction.
+static void new_parents(void) {
+  static const char *const places[] = {"A", "M", "L", "O"};
+  static char source[2048];
+  ljs_value out;
+  for (int i = 0; i < 16; i++) {
+    const char *place = places[i & 3];
+#define AT(name) (strcmp(place, name) ? "" : "step(i);")
+    snprintf(source, sizeof source, "let bump = 1; const at = 29997, kept = [];"
+      "class A { constructor(i) { this.a = i; %s this.a2 = bump + i; this.a3 = 5 } }"
+      "class B { constructor(i) { this.b = i; this.bb = 'BB'; this.bbb = 'BBB'; this.b4 = 4 } }"
+      "class Mid extends A { constructor(%s) { super(%s); const i = %s; this.m = i; %s this.m2 = bump + i } }"
+      "class Leaf extends Mid { constructor(i) { super(i); this.leaf = i; %s this.leaf2 = bump + i } }"
+      "function step(i) { if (i === at) { Object.setPrototypeOf(%s, B); bump = 'x' } }"
+      "(function() { for (let i = 0; i < 30000; i++) { %s const o = new Leaf(i); if (i > 29995) kept.push(o) } })();"
+      "kept.map(o => Object.entries(o).join(':')).join(' ')",
+      AT("A"), i & 8 ? "...a" : "j", i & 8 ? "...a" : "j", i & 8 ? "a[0]" : "j", AT("M"), AT("L"), i & 4 ? "Leaf" : "Mid", AT("O"));
+#undef AT
+    ljs_script *s = start("0");
+    CHECK(!eval(s, source, &out));
+    // The construction during the change has the old parents, unless it comes before super().
+    int before = (i & 3) == 3, leaf = i & 4;
+    char expected[1024], *p = expected;
+    for (int n = 29996; n < 30000; n++) {
+      int old = n < 29997 || (n == 29997 && !before), changed = n >= 29997;
+      const char *bump = changed ? "x" : "";
+      int at_a = n == 29997 && (i & 3) > 0 && !before, at_m = n == 29997 && (i & 3) > 1 && !before;
+      if (p != expected) *p++ = ' ';
+#define SUM(name, early) (changed && !(early) ? sprintf(p, ":" name ",%s%d", bump, n) : sprintf(p, ":" name ",%d", n + 1))
+      if (old) {
+        p += sprintf(p, "a,%d", n), p += SUM("a2", at_a), p += sprintf(p, ":a3,5");
+      } else p += sprintf(p, "b,%d:bb,BB:bbb,BBB:b4,4", n);
+      if (old || !leaf) p += sprintf(p, ":m,%d", n), p += SUM("m2", at_m);
+      p += sprintf(p, ":leaf,%d", n), p += SUM("leaf2", 0);
+#undef SUM
+    }
+    if (!is_text(out, expected)) printf("%d\n%s\n%s\n", i, (char *)out.data, expected);
+    CHECK(is_text(out, expected));
+    ljs_free(s);
+  }
+  // Nothing else changes for the optimized loop.
+  ljs_script *s = start("class A { constructor(i) { this.a = i } } class B { constructor(i) { this.b = i } }"
+    "class Mid extends A { constructor(...a) { super(...a); this.m = 1 } } class Leaf extends Mid { constructor(i) { super(i); this.leaf = i } }"
+    "function step(i) { if (i === 29997) Object.setPrototypeOf(Mid, B) } const kept = [];"
+    "for (let i = 0; i < 30000; i++) { step(i); const o = new Leaf(i); if (i > 29995) kept.push(o) }");
+  CHECK(!eval(s, "kept.map(o => Object.keys(o).join('')).join()", &out) && is_text(out, "amleaf,bmleaf,bmleaf,bmleaf"));
+  ljs_free(s);
+}
+
 // Arms that meet in a loop of a handler write their values before the join.
 static void handler_loops(void) {
   static char text[256];
@@ -2624,7 +2673,7 @@ static void intl(void) {
 int main(int argc, char **argv) {
   program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"tail sites", tail_sites}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm}, {"full code", full_code},
     {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},

@@ -237,12 +237,13 @@ Lopt_checkpoint:
   ldur x0,[x8,-16]
 1:
   bl Lopt_frame_live
+  ldr x6,[x0,FNDESC_CONSTS]
   ldr x2,[sp,16]
   ldp x0,x1,[sp],32
   // Bit 0 of the resume position marks a frame entered through f.call.
   opt_forwarded x2,4
   cinc x7,x7,EQ
-  str x7,[x3,-8]!
+  stp x7,x6,[x3,-16]!
   sub x7,x3,CTX
   add x2,x0,x1,lsl 3
   orr w4,w11,SNAP_FRAME<<16
@@ -403,13 +404,13 @@ Lopt_snapshot_slots:
   add x0,x0,2
   ldr x1,[CTX,OPT_DEPTH]
   cbz x1,0f
-  // Reserve the register maps, a marker, this, callee and PC per frame, and one acc.
+  // Reserve the register maps, a marker, this, callee, PC and constants per frame, and one acc.
   add x0,x0,1
   ldr x2,[CTX,OPT_FRAME]
   ldr x3,[CTX,OPT_NREGS]
 11:
   add x0,x0,x3
-  add x0,x0,4
+  add x0,x0,5
   ldr x3,[x2,24]
   add x2,x2,32
   subs x1,x1,1

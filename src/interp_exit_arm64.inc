@@ -24,7 +24,7 @@ Linterp_cold_inline:
   bl Linterp_inline_frames
   add x15,PC,x17
   b Linterp_cold_exit
-// In: x15 = outer Call, PC = depth
+// In: x15 = outer Call, PC = depth. FRAME_CONSTS and FRAME_BCP are set.
 // Out: K, PC and sp of the innermost frame
 // Clobbers: x9-x12, x15 and flags
 Linterp_inline_frames:
@@ -86,16 +86,18 @@ Linterp_inline_frames:
   eor x9,x9,FUNCTION_TAG
   ldr x10,[x9,32]
   str x10,[x11,FRAME_CONTEXT]
-  ldr x9,[x9,8]
+  // The class can have another descriptor since this code was compiled.
+  ldr x9,[x11,FRAME_CONSTS]
+  ldr x9,[x9,CODE_HDR_DESC]
   // Missing arguments count too, as in Linterp_call_adjust.
   ldr x10,[x9,FNDESC_NPARAMS]
   ldr x12,[x11,FRAME_ARGC]
   cmp x12,x10
   csel x10,x12,x10,HI
   str x10,[x11,FRAME_ARGC]
-  ldp x10,x12,[x9,FNDESC_CONSTS]
-  sub x12,x11,x12
-  stp x12,x10,[x11,FRAME_SP]
+  ldr x10,[x9,FNDESC_FRAME]
+  sub x12,x11,x10
+  str x12,[x11,FRAME_SP]
   mov K,x11
   ldr x15,[K,FRAME_BCP]
   subs PC,PC,1

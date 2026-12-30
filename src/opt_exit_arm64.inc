@@ -15,14 +15,19 @@ Lopt_materialize:
   cbz w11,4f
   ldp w13,w0,[x10,SNAP_ENTRIES]
   tbz w13,16,11f
-  ldr x2,[CTX,x0]
-  mov w1,16
-  bl Ljit_imm
+  add x8,CTX,x0
   uxth w13,w13
   opt_ins sub x17,x20,0
   orr w0,w0,w13,lsl 13
   str w0,[J],4
+  ldr x2,[x8]
+  mov w1,16
+  bl Ljit_imm
   opt_emit str x16,[x17,FRAME_BCP]
+  ldr x2,[x8,8]
+  mov w1,16
+  bl Ljit_imm
+  opt_emit str x16,[x17,FRAME_CONSTS]
   add x14,x14,1
   b 3f
 11:
