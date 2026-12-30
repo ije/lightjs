@@ -1,6 +1,7 @@
 // The host API of a started script. Script code runs on the engine stack. A
-// host call switches back to the stack of the embedder and stays suspended
-// until ljs_resume. A nested entry runs above the suspended frames.
+// host call switches back to the stack of the embedder. It calls the callback of
+// ljs_set_host_call there, or stays suspended until ljs_resume. A nested entry
+// runs above the frames that wait.
 #include "embed.h"
 #include "debug.h"
 #include "threads.h"
@@ -27,13 +28,18 @@ struct block {
   ljs_value values[];
 };
 
+enum { WAITS, PAUSED, CALLS };  // for ljs_resume, for ljs_continue, or in the callback
+
 struct frame {
   struct frame *up;
   ljs_script *realm;
   const ljs_value *args;
   size_t count;
-  int paused;  // by the debugger
+  int kind;
+  int status;            // of the callback
   struct block *blocks;  // of the arguments
+  void *stack;           // free below here while the callback runs
+  ljs_value answer;      // of the callback
 };
 
 // What an entry does. The host fills it, then the engine stack keeps a copy.
@@ -56,7 +62,7 @@ struct command {
 
 struct host {
   void *outside, *inside;  // saved stack pointers
-  struct frame *top;       // innermost suspended host call
+  struct frame *top;       // innermost host call or pause
   struct command *evals;   // innermost ljs_frame_eval that runs
   const struct command *command;
   const ljs_value *result;
@@ -67,6 +73,8 @@ struct host {
   void **released;         // external memory that the collector gave up
   size_t release_count, release_capacity;
   int status, running, started;
+  ljs_host_call call;      // or NULL
+  void *context;           // of the callback
   int state;               // atomic
   pthread_mutex_t realms;  // guards the list of realms against ljs_interrupt
 };
@@ -82,6 +90,8 @@ extern ENGINE_ABI long js_begin(ljs_script *);
 extern ENGINE_ABI uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
 extern ENGINE_ABI void js_switch(void **, void *, void (ENGINE_ABI *)(void *), void *);
 extern ENGINE_ABI void js_release_pages(ljs_script *, char *, char *);
+
+extern ENGINE_ABI void js_outside(void **, void *, void (ENGINE_ABI *)(void *), void *);
 
 #define ROUTINE(name) extern __attribute__((visibility("hidden"))) void js_op_##name(void)
 ROUTINE(flat);
@@ -739,13 +749,20 @@ void js_host_pause(ljs_script *s, const uint64_t *error) {
   if (!h || !h->started) return;
   size_t budget = MAX_VALUES;
   ljs_value value;
-  struct frame frame = {h->top, s, error ? &value : NULL, error != NULL, 1, NULL};
+  struct frame frame = {.up = h->top, .realm = s, .args = error ? &value : NULL, .count = error != NULL, .kind = PAUSED};
   if (error) value = to_host(s, *error, &frame.blocks, &budget, 0);
   const ljs_value *result = h->result;
   suspend(h, &frame, LJS_PAUSED);
   h->result = result;
   free_blocks(&frame.blocks);
   if (stopped(s)) ENGINE(s, stop, 0, 0);
+}
+
+// Say if the host can give this result to a call in realm S.
+static int usable(ljs_script *s, const ljs_value *v) {
+  if (v->type == LJS_SCRIPT) return !v->length || v->data;
+  if (v->type == LJS_CODE) return v->data && ((const ljs_code *)v->data)->source;
+  return valid(s, v, 1, 0);
 }
 
 // Convert the result of a host call, or throw its error.
@@ -764,6 +781,23 @@ static __attribute__((noinline)) uint64_t answered(ljs_script *s, const ljs_valu
   return value;
 }
 
+// Run the callback on the stack of the embedder. An entry from there finds the
+// arguments of FRAME and starts on the free part of the engine stack.
+static ENGINE_ABI void consult(void *data) {
+  struct frame *frame = data;
+  struct host *h = host_of(frame->realm);
+  h->running = 0;
+  frame->status = h->call(frame->realm, frame->args, frame->count, &frame->answer, h->context);
+  h->running = 1;
+}
+
+// The result of the callback, if it needs more than `immediate`.
+static __attribute__((noinline)) uint64_t given(ljs_script *s, const ljs_value *result, uintptr_t environment) {
+  if (usable(s, result)) return answered(s, result, environment);
+  if (stopped(s)) ENGINE(s, stop, 0, 0);
+  return js_engine(s, js_op_raise, STRING("The host gave an invalid value"), TypeErr, environment);
+}
+
 // The other direction of js_switch. PAIR points at the function and its
 // receiver. The arguments come before it, the first one last. ENVIRONMENT
 // names the caller in the stack of an error.
@@ -773,7 +807,11 @@ __attribute__((force_align_arg_pointer))
 __attribute__((visibility("hidden")))
 ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t count, uintptr_t environment) {
   struct host *h = host_of(s);
-  struct frame frame = {h->top, s, NULL, count, 0, NULL};
+  struct frame frame;
+  frame.up = h->top;
+  frame.realm = s;
+  frame.count = count;
+  frame.blocks = NULL;
   ljs_value few[8], *args = few;
   if (count > sizeof few / sizeof *few) {
     struct block *b = new_block(&frame.blocks, count);
@@ -783,6 +821,28 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   size_t budget = MAX_VALUES;
   for (size_t i = 0; i < count; i++) args[i] = to_host(s, pair[-2 * (ptrdiff_t)i - 2], &frame.blocks, &budget, 0);
   frame.args = args;
+  if (h->call) {
+    void *outside = h->outside;
+    ljs_value *out = h->out;
+    frame.kind = CALLS;
+    frame.answer = (ljs_value){0};
+    h->top = &frame;
+    js_outside(&frame.stack, outside, consult, &frame);
+    // An entry that still waits has its frames where this one goes on.
+    if (h->top != &frame) abort();
+    h->top = frame.up;
+    h->outside = outside;
+    h->out = out;
+    if (frame.status != LJS_HOST) {
+      if (frame.blocks) {
+        free_blocks(&h->spent);
+        h->spent = frame.blocks;
+      }
+      if (frame.answer.type < LJS_STRING && !stopped(s)) return immediate(&frame.answer);
+      return given(s, &frame.answer, environment);
+    }
+  }
+  frame.kind = WAITS;
   suspend(h, &frame, LJS_HOST);
   // The result can point into the arguments.
   if (frame.blocks) move_blocks(&h->spent, &frame.blocks);
@@ -861,7 +921,8 @@ static int transfer(ljs_script *s, const struct command *c) {
   }
   h->command = c;
   h->running = 1;
-  if (h->top) js_switch(&h->outside, h->inside, NULL, NULL);
+  if (h->top && h->top->kind == CALLS) js_switch(&h->outside, (char *)h->top->stack - 64, launch, h);
+  else if (h->top) js_switch(&h->outside, h->inside, NULL, NULL);
   else js_switch(&h->outside, (void *)(WORD(root, STACK_TOP) - 64), launch, h);
   return arrive(h, root);
 }
@@ -1057,6 +1118,14 @@ void ljs_set_host(ljs_script *s, const char *name) {
   if (ready(s)) transfer(s, &(struct command){.body = install, .script = s, .quiet = 1});
 }
 
+int ljs_set_host_call(ljs_script *s, ljs_host_call call, void *context) {
+  struct host *h = s ? host_create(s) : NULL;
+  if (!h) return s ? LJS_LIMIT : LJS_INVALID;
+  h->call = call;
+  h->context = context;
+  return LJS_OK;
+}
+
 size_t ljs_host_args(ljs_script *s, const ljs_value **args) {
   struct frame *f = waiting(s);
   if (args) *args = f ? f->args : NULL;
@@ -1081,11 +1150,8 @@ int ljs_start(ljs_script *s, ljs_value *out) {
 
 int ljs_resume(ljs_script *s, const ljs_value *result, ljs_value *out) {
   struct frame *f = waiting(s);
-  if (!f || f->paused) return refuse(out, LJS_INVALID);
-  if (result && result->type >= LJS_STRING &&
-      (result->type == LJS_SCRIPT ? result->length && !result->data :
-       result->type == LJS_CODE ? !result->data || !((const ljs_code *)result->data)->source :
-       !valid(f->realm, result, 1, 0))) return refuse(out, LJS_INVALID);
+  if (!f || f->kind != WAITS) return refuse(out, LJS_INVALID);
+  if (result && result->type >= LJS_STRING && !usable(f->realm, result)) return refuse(out, LJS_INVALID);
   struct host *h = host_of(s);
   ljs_script *root = ROOT(s);
   h->result = result;
@@ -1143,7 +1209,7 @@ void *ljs_skeleton(const char *source, size_t length, size_t *skeleton_length) {
 
 ljs_script *js_host_top(ljs_script *s, int *paused) {
   struct frame *f = waiting(s);
-  if (f && paused) *paused = f->paused;
+  if (f && paused) *paused = f->kind == PAUSED;
   return f ? f->realm : NULL;
 }
 

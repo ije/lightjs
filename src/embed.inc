@@ -154,6 +154,84 @@ ext(js_switch):
   jmp rdx
 #endif
 
+// void js_outside(void **free, void *outside, void (*call)(void *), void *data)
+// Run CALL on the stack that js_switch left with OUTSIDE, and come back by a normal
+// return. The stack below *FREE is free meanwhile. The registers of the engine are
+// above it, where the collector finds them.
+.globl ext(js_outside)
+ext(js_outside):
+#ifdef _WIN32
+  stack_save
+#endif
+#ifdef __aarch64__
+  stp x29,x30,[sp,-64]!
+  stp x19,x20,[sp,16]
+  stp x21,x22,[sp,32]
+  stp x23,x24,[sp,48]
+  mov x29,sp
+  str x29,[x0]
+#ifdef _WIN32
+  mov x19,x1
+  ldp x16,x17,[x19,160]
+  stp x16,x17,[x18,8]
+#endif
+  mov sp,x1
+  mov x0,x3
+  blr x2
+#ifdef _WIN32
+  // The stack of the host can have more pages now.
+  ldp x16,x17,[x18,8]
+  stp x16,x17,[x19,160]
+#endif
+  mov sp,x29
+#ifdef _WIN32
+  ldr x19,[sp,16]
+  ldp x16,x17,[sp,64]
+  stp x16,x17,[x18,8]
+#endif
+  ldp x29,x30,[sp],64
+#ifdef _WIN32
+  add sp,sp,16
+#endif
+  ret
+#else
+  push rbp
+  push rbx
+  push r12
+  push r13
+  push r14
+  push r15
+  sub rsp,8
+  mov rbp,rsp
+  mov [rdi],rsp
+#ifdef _WIN32
+  mov rbx,rsi
+  mov rax,[rbx+56]
+  mov gs:[16],rax
+  mov rax,[rbx+64]
+  mov gs:[8],rax
+#endif
+  mov rsp,rsi
+  mov rdi,rcx
+  call rdx
+#ifdef _WIN32
+  // The stack of the host can have more pages now.
+  mov rax,gs:[16]
+  mov [rbx+56],rax
+#endif
+  mov rsp,rbp
+#ifdef _WIN32
+  mov rbx,[rsp+40]
+#endif
+  add rsp,48
+  pop rbp
+#ifdef _WIN32
+  pop qword ptr gs:[16]
+  pop qword ptr gs:[8]
+#endif
+  ret
+#endif
+
 // The routines of js_engine. A, D and E hold the arguments.
 
 // A = string. Return it flat.

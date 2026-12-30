@@ -1001,6 +1001,117 @@ static void nesting(void) {
   ljs_free(s);
 }
 
+// What a callback saw, and what it does for the first argument of each call.
+struct answers {
+  ljs_script *root;
+  int calls, nested, status;
+  ljs_value last;
+  char text[64];
+};
+
+static int answer_call(ljs_script *s, const ljs_value *args, size_t count, ljs_value *result, void *context) {
+  struct answers *a = context;
+  const ljs_value *same;
+  a->calls++;
+  CHECK(ljs_host_args(a->root, &same) == count && same == args && ljs_host_realm(a->root) == s);
+  CHECK(ljs_resume(a->root, NULL, NULL) == LJS_INVALID && ljs_continue(a->root, 0, NULL) == LJS_INVALID);
+  if (!count) return LJS_OK;
+  if (args[0].type != LJS_STRING) {
+    *result = args[0];
+    return LJS_OK;
+  }
+  int kind = args[0].data[0];
+  if (kind == 'e') {  // enter
+    CHECK(!ljs_call(s, "twice", args + 1, 1, result));
+    ljs_gc(a->root);
+    CHECK(!ljs_call(s, "twice", result, 1, &a->last) && ljs_host_args(a->root, &same) == count && same == args);
+    a->nested++;
+  } else if (kind == 'd') {  // deep
+    a->status = ljs_call(s, "deep", args + 1, 1, result);
+    if (a->status) *result = NUMBER(0);
+  } else if (kind == 't') *result = (ljs_value){.type = LJS_ERROR, .data = "no", .length = 2};
+  else if (kind == 'b') *result = (ljs_value){.type = LJS_OBJECT};  // bad
+  else if (kind == 'l') return LJS_HOST;  // later
+  else if (kind == 's') *result = (ljs_value){.type = LJS_SCRIPT, .data = "host(6) * 7", .length = 11};
+  else if (kind == 'i') ljs_interrupt(a->root);
+  else if (kind == 'f') {  // free the realm that calls
+    ljs_free(s);
+    for (int i = 0; i < 3; i++) ljs_gc(a->root);
+    *result = NUMBER(4);
+  }
+  else if (kind == 'w') {  // a nested entry waits
+    CHECK(eval(s, "host('later') + 1", result) == LJS_HOST && ljs_host_args(a->root, &same) == 1 && is_text(same[0], "later"));
+    CHECK(!ljs_resume(a->root, &NUMBER(4), result) && is_number(*result, 5));
+  } else if (kind == 'p') {  // a nested entry pauses
+    CHECK(eval(s, "(function stop(q) { debugger; return q + 1 })(20)", result) == LJS_PAUSED);
+    CHECK(ljs_pause_reason(a->root) == LJS_PAUSE_STATEMENT);
+    CHECK(!ljs_frame_eval(a->root, 0, "q + 1", 5, &a->last) && is_number(a->last, 21));
+    CHECK(!ljs_continue(a->root, LJS_STEP_NONE, result) && is_number(*result, 21));
+    CHECK(ljs_host_args(a->root, &same) == count && same == args);
+  } else *result = args[count - 1];
+  return LJS_OK;
+}
+
+static void host_calls(void) {
+  ljs_value out, other;
+  struct answers a = {0};
+  ljs_set_debug(1);
+  for (int debug = 1; debug >= 0; debug--) {
+    ljs_script *s = a.root = start(
+      "function twice(x) { return typeof x === 'number' ? x * 2 : x + x }\n"
+      "function deep(n) { return n ? host('deep', n - 1) + 1 : 0 }\n"
+      "function tried(...a) { try { return host(...a) } catch (e) { return String(e) } }");
+    ljs_set_debug(0);
+    a.calls = 0;
+    CHECK(ljs_set_host_call(NULL, answer_call, &a) == LJS_INVALID && !ljs_set_host_call(s, answer_call, &a));
+    CHECK(!eval(s, "let sum = 0; for (let i = 0; i < 20000; i++) sum += host(i); sum", &out) && is_number(out, 199990000) && a.calls == 20000);
+    CHECK(!eval(s, "[host(), host(null), host(true)].join()", &out) && is_text(out, ",,true"));
+    CHECK(!eval(s, "host('x', 'a\\u00e9')", &out) && is_text(out, "a\xc3\xa9"));
+    // The result is one of the arguments, in memory that ends with the call.
+    CHECK(!eval(s, "for (let i = 0; i < 300; i++) host([i, ['b']]); host(['a', ['b' + sum], 3]).join('|')", &out) && is_text(out, "a|b199990000|3"));
+    CHECK(!eval(s, "host('x', 1, 2, 3, 4, 5, 6, 7, 8, [9]).length", &out) && is_number(out, 1));
+    // Entries and collections inside the callback.
+    CHECK(!eval(s, "let all = 0; for (let i = 0; i < 20; i++) { const o = {i, t: ['k' + i]}; all += host('enter', i) + o.i; if (o.t[0] !== 'k' + i) throw 1 } all", &out));
+    CHECK(is_number(out, 570) && a.nested == 20 && is_number(a.last, 76));
+    CHECK(!eval(s, "host('enter', 'ab')", &out) && is_text(out, "abab"));
+    a.nested = 0;
+    CHECK(!eval(s, "deep(100)", &out) && is_number(out, 100));
+    CHECK(!eval(s, "host('deep', 1e6); 1", &out) && a.status == 0);
+    // Errors
+    CHECK(!eval(s, "tried('throw')", &out) && is_text(out, "Error: no"));
+    CHECK(!eval(s, "tried('bad')", &out) && is_text(out, "TypeError: The host gave an invalid value"));
+    CHECK(eval(s, "host('throw')", &out) == LJS_THROWN && !strncmp(out.data, "Error: no\n", 10));
+    CHECK(!eval(s, "host('script')", &out) && is_number(out, 42));
+    // An answer that comes later, at the top and in a nested entry
+    CHECK(eval(s, "host('later', 5) + host(1)", &out) == LJS_HOST && !eval(s, "host(3)", &other) && is_number(other, 3));
+    CHECK(!ljs_resume(s, &NUMBER(8), &out) && is_number(out, 9));
+    CHECK(!eval(s, "host('wait') + host(1)", &out) && is_number(out, 6));
+    if (debug) CHECK(!eval(s, "host('pause') + host(1)", &out) && is_number(out, 22));
+    if (debug) CHECK(eval(s, "host(2); debugger; host(3)", &out) == LJS_PAUSED && !ljs_continue(s, LJS_STEP_NONE, &out) && is_number(out, 3));
+    // A profile walks the frames of the script around a callback.
+    size_t length;
+    CHECK(!ljs_profile_start(s, 100) && !eval(s, "for (let i = 0; i < 2000; i++) deep(20)", &out));
+    char *profile = ljs_profile_stop(s, &length);
+    CHECK(profile && strstr(profile, "\"deep\""));
+    free(profile);
+    // An interrupt stops the script when the callback returns.
+    CHECK(eval(s, "var after = 0; try { host('interrupt') } finally { after = 1 }", &out) == LJS_INTERRUPTED && out.type == LJS_UNDEFINED);
+    CHECK(!eval(s, "after", &out) && is_number(out, 0));
+    CHECK(eval(s, "Promise.resolve().then(() => host('interrupt')); 1", &out) == LJS_INTERRUPTED && !eval(s, "host(1)", &out));
+    // Other realms, and microtasks
+    ljs_script *realm = ljs_new_realm(s, "");
+    CHECK(realm);
+    ljs_set_host(realm, "host");
+    CHECK(!eval(realm, "var got = 0; Promise.resolve(3).then(v => { got = host(v) }); host(2)", &out) && is_number(out, 2));
+    CHECK(!eval(realm, "got", &out) && is_number(out, 3));
+    CHECK(!eval(realm, "host('free') + got", &out) && is_number(out, 7));
+    ljs_gc(s);
+    // Without the callback, the call waits again.
+    CHECK(!ljs_set_host_call(s, NULL, NULL) && eval(s, "host(1)", &out) == LJS_HOST && !ljs_resume(s, &NUMBER(2), &out) && is_number(out, 2));
+    ljs_free(s);
+  }
+}
+
 static void errors(void) {
   ljs_value out;
   ljs_script *s = start("var ok = 1; function f() { return missing }");
@@ -2856,7 +2967,7 @@ int main(int argc, char **argv) {
 #ifndef LJS_CHECK_HEAP
     {"full pools", full_pools},
 #endif
-    {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
+    {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting}, {"host calls", host_calls},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm}, {"tables", tables}, {"full code", full_code},
     {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"slack", slack}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"call stops", call_stops},

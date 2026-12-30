@@ -116,7 +116,8 @@ void ljs_free(ljs_script *script);
 // and compiled code until ljs_free. The entries are ljs_start, ljs_call,
 // ljs_eval, ljs_resume and, on a started script, ljs_poll and ljs_run.
 // While the host function runs, each entry returns LJS_HOST. The host then
-// reads the arguments and calls ljs_resume. No C callback is involved.
+// reads the arguments and calls ljs_resume. With ljs_set_host_call, the engine
+// calls the host instead.
 
 enum {
   LJS_UNDEFINED,
@@ -206,6 +207,29 @@ void ljs_fix_prototype(ljs_script *script);
 // between entries for a realm from ljs_new_realm. Only a started script can
 // call the function. During ljs_new_realm a call throws a TypeError.
 void ljs_set_host(ljs_script *script, const char *name);
+
+// Answer host calls in a callback instead: the entry does not return LJS_HOST, and the
+// engine calls CALL on the stack of the thread that made the entry. This is much faster.
+// It applies to all realms of SCRIPT, from the next host call on. NULL ends it.
+//
+// REALM made the call. ARGS and what they point to are valid until CALL returns. The
+// host may write to LJS_BYTES arguments. *RESULT is undefined at first and takes the same
+// values as ljs_resume, also LJS_ERROR to throw. The engine reads it as soon as CALL
+// returned, so what it points to must stay valid until the next call of CALL or
+// until the entry returns. Any other value throws a TypeError. Then its external
+// memory stays with the host.
+//
+// CALL returns LJS_OK, or LJS_HOST to answer later. Then *RESULT is not used, the entry
+// returns LJS_HOST, and the host goes on with ljs_resume as if there was no callback.
+//
+// CALL can make nested entries, which can call it again, and use all functions that are
+// allowed while a host call waits, but not ljs_resume or ljs_continue for its own call.
+// If a nested entry returns LJS_HOST or LJS_PAUSED, finish that entry before CALL returns:
+// the process aborts otherwise. After ljs_interrupt the script stops once CALL returned.
+// CALL must not free the main script and must not leave with longjmp or an exception.
+typedef int (*ljs_host_call)(ljs_script *realm, const ljs_value *args, size_t count, ljs_value *result, void *context);
+// Any time on the thread of the script. LJS_LIMIT without memory.
+int ljs_set_host_call(ljs_script *script, ljs_host_call call, void *context);
 
 // The arguments of the pending host call, or zero without one. They stay valid
 // until the next entry. The host may write to LJS_BYTES arguments.
