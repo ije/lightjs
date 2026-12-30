@@ -395,7 +395,7 @@ Lopt_cold_arm:
     cmp w28,\op
     b.EQ Lopt_invoke
   .endr
-  mov w8,0
+  b Lopt_fail
 5:
   ldr x0,[CTX,JIT_POS]
 4:

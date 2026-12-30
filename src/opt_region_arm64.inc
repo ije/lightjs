@@ -304,7 +304,7 @@ Lopt_jump_forward:
 807:
   cmp w28,OP_Return
   b.EQ Lopt_arm_return
-  .irp op,OP_SetNamedPoly,OP_SetNamedAdd,OP_NewObject,OP_InitField
+  .irp op,OP_SetNamedPoly,OP_SetNamedAdd,OP_NewObject,OP_InitField,OP_CloneArray,OP_CopyFields,OP_Concat,OP_Append
     cmp w28,\op
     b.EQ 801f
   .endr
