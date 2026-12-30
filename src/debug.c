@@ -679,7 +679,8 @@ void ljs_pause(ljs_script *s) {
 }
 
 size_t ljs_sources(ljs_script *s, const ljs_source **sources) {
-  struct debug *d = s ? debug_of(s) : NULL;
+  // Other scripts have sources without a text, for their stacks.
+  struct debug *d = s && WORD(ROOT(s), DEBUG_STATE) ? debug_of(s) : NULL;
   if (sources) *sources = NULL;
   if (!d) return 0;
   ljs_source *list = realloc(d->list, (d->source_count + 1) * sizeof *list);

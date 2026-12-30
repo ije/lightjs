@@ -1709,6 +1709,7 @@ static void debugger(void) {
   ljs_set_debug(0);
   ljs_script *plain = start("");
   CHECK(ljs_set_breakpoint(plain, "a", 1, 0, 1) == LJS_INVALID && !eval(plain, "debugger; 1", &out) && is_number(out, 1));
+  CHECK(!ljs_sources(plain, &sources) && !sources);
   ljs_free(plain);
 
   // A breakpoint can come before its script.
