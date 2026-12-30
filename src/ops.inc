@@ -161,8 +161,8 @@
   \row OP_ClassStart,0,0,1,0,Ljit_op_interp,0
   \row OP_ClassMember,6,2,1,0,Ljit_op_interp,0
   \row OP_ClassFinish,2,1,1,0,Ljit_op_interp,0
-  \row OP_JmpIfPresent,4,5,1,0,Ljit_op_JmpNullish,0
-  \row OP_JmpIfNullish,4,5,1,0,Ljit_op_JmpNullish,0
+  \row OP_JmpIfPresent,4,5,1,0,Ljit_op_JmpNullish,2
+  \row OP_JmpIfNullish,4,5,1,0,Ljit_op_JmpNullish,2
   \row OP_SuperRead,0,0,1,0,Ljit_op_interp,0
   \row OP_SuperPrepare,0,0,1,0,Ljit_op_SuperPrepare,0
   \row OP_SuperCall,2,1,1,0,Ljit_op_SuperCall,0

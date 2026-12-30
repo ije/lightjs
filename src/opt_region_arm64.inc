@@ -362,6 +362,9 @@ Lopt_plain_op:
   sub w0,w28,OP_JmpIfTrue
   cmp w0,1
   b.LS 801f
+  sub w0,w28,OP_JmpIfPresent
+  cmp w0,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS 801f
   sub w0,w28,OP_LdaContext
   cmp w0,1
   b.LS 801f
@@ -526,6 +529,9 @@ Lopt_test_equality:
   b.EQ Lopt_cond
   cmp w28,OP_JmpIfTrue
   b.EQ Lopt_cond
+  sub w0,w28,OP_JmpIfPresent
+  cmp w0,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS Lopt_nullish
   cmp w28,OP_Not
   b.EQ Lopt_not
   cmp w28,OP_Debug

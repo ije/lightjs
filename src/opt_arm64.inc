@@ -491,6 +491,8 @@ Ljit_candidate_scan:
 4:
   sub w4,w3,OP_Jmp
   cmp w4,OP_JmpIfFalse-OP_Jmp
+  sub w4,w3,OP_JmpIfPresent
+  ccmp w4,OP_JmpIfNullish-OP_JmpIfPresent,0,HI
   b.HI 5f
   ldrsw x4,[x0]
   tbnz x4,63,Ljit_candidate_reject

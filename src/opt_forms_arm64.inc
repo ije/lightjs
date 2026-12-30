@@ -35,8 +35,10 @@ Lopt_forms:
   ldrb w15,[x13,NODE_FLAGS]
   mov w16,REP_NONE
   cmp w14,OP_TDZ
+  mov w0,OP_JmpIfNullish
+  ccmp w14,w0,4,NE
   b.NE 87f
-  // Numeric guards already exclude the uninitialized value.
+  // Numeric guards already exclude the uninitialized value and a missing one.
   ldr w1,[x13,NODE_A]
   opt_node x1,x1
   ldrb w0,[x1,NODE_REP]
