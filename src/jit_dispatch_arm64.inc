@@ -79,14 +79,24 @@ Ljit_call_target:
   ldr w5,[sp,24]
   tbnz w5,31,13f
   cbz w24,132f
+  // The call setup overwrites x0 and the registers from x10.
+  sub w0,w5,1
+  cmp w0,9
+  b.LO 134f
   mov w3,w5
-  mov w1,0
+  mov w1,12
   mov w2,0
-  jit_rrr mov x12,x0
-  bl Ljit_cold_begin
-  jit_emit stp x25,x12,[x11,FRAME_THIS]
-  bl Ljit_cold_end
+  jit_rrr mov x0,x0
   mov w5,12
+134:
+  str w5,[sp,24]
+  bl Ljit_cold_begin
+  jit_ins stp x25,x0,[x11,FRAME_THIS]
+  ldr w5,[sp,24]
+  orr w0,w0,w5,lsl 10
+  str w0,[J],4
+  bl Ljit_cold_end
+  ldr w5,[sp,24]
   b 16f
 13:
   mov w5,12
@@ -355,13 +365,16 @@ Ljit_dynamic_frame:
   cbz w24,53f
   ldr x9,[x10,FLAGS]
   tbnz x9,14,52f
-  jit_emit ldr x1,[x22,ROOT_ENV+RECEIVER]
-  jit_emit stp x15,x1,[x11,FRAME_CONTEXT]
+  jit_emit ldr x17,[x22,ROOT_ENV+RECEIVER]
+  jit_emit stp x15,x17,[x11,FRAME_CONTEXT]
   b 54f
 52:
   jit_emit stp x15,x25,[x11,FRAME_CONTEXT]
 54:
-  jit_emit stp x12,xzr,[x11,FRAME_CALLEE]
+  ldr w5,[sp,24]
+  jit_ins stp x0,xzr,[x11,FRAME_CALLEE]
+  orr w0,w0,w5
+  str w0,[J],4
   bl Ljit_enter_ready
   b 21f
 53:
@@ -391,8 +404,8 @@ Ljit_enter_frame:
   jit_emit str xzr,[x11,FRAME_ARGS]
 Ljit_enter_ready:
   str x30,[sp,-16]!
-  jit_emit add x1,x0,STACK_BUDGET
-  jit_emit cmp x1,x29
+  jit_emit add x17,x0,STACK_BUDGET
+  jit_emit cmp x17,x29
   mov w0,0x54000000
   add w0,w0,3
   bl Ljit_bcold

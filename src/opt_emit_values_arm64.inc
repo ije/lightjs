@@ -510,7 +510,7 @@ Lopt_handler_state:
 Lopt_callee:
   ldr w0,[STA,NODE_B]
   cbz w0,0f
-  mov w2,12
+  ldr w2,[CTX,OPT_CALLEE]
   ret
 0:
   ldr w0,[STA,NODE_A]
@@ -828,11 +828,17 @@ Lopt_emit_call:
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_box
-  cmp w0,12
-  b.EQ 19f
+  str w0,[CTX,OPT_CALLEE]
+  // The call setup overwrites x0 and the registers from x10.
+  sub w1,w0,1
+  cmp w1,9
+  b.LO 19f
   mov w3,w0
   mov w1,12
+  str w1,[CTX,OPT_CALLEE]
   mov w2,0
+  cmp w3,12
+  b.EQ 19f
   opt_rrr mov x0,x0
 19:
   opt_restore
@@ -981,7 +987,10 @@ Lopt_emit_call:
   ldr w0,[STA,NODE_B]
   cbz w0,20f
   bl Ljit_cold_begin
-  opt_emit stp x25,x12,[x11,FRAME_THIS]
+  opt_ins stp x25,x0,[x11,FRAME_THIS]
+  ldr w1,[CTX,OPT_CALLEE]
+  orr w0,w0,w1,lsl 10
+  str w0,[J],4
   bl Ljit_cold_end
 20:
   ldr w0,[STA,NODE_A]
@@ -1023,13 +1032,16 @@ Lopt_emit_call:
   str w0,[J],4
   ldr x1,[x11,FLAGS]
   tbnz x1,14,25f
-  opt_emit ldr x1,[x22,ROOT_ENV+RECEIVER]
-  opt_emit stp x15,x1,[x11,FRAME_CONTEXT]
+  opt_emit ldr x17,[x22,ROOT_ENV+RECEIVER]
+  opt_emit stp x15,x17,[x11,FRAME_CONTEXT]
   b 26f
 25:
   opt_emit stp x15,x25,[x11,FRAME_CONTEXT]
 26:
-  opt_emit stp x12,xzr,[x11,FRAME_CALLEE]
+  opt_ins stp x0,xzr,[x11,FRAME_CALLEE]
+  ldr w1,[CTX,OPT_CALLEE]
+  orr w0,w0,w1
+  str w0,[J],4
   b 27f
 24:
   ldr x1,[x11,FLAGS]
