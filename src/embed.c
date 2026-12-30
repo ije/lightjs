@@ -211,8 +211,10 @@ static size_t give_back(ljs_script *s, const ljs_value *v, size_t count, size_t 
 }
 
 static int has_external(const ljs_value *v, size_t count) {
-  for (; count; count--, v++)
+  for (; count; count--, v++) {
+    if (v->type < LJS_ARRAY) continue;
     if (v->type == LJS_EXTERNAL || (v->type == LJS_ARRAY && has_external((const void *)v->data, v->length))) return 1;
+  }
   return 0;
 }
 
@@ -220,8 +222,8 @@ static int has_external(const ljs_value *v, size_t count) {
 static int valid(ljs_script *s, const ljs_value *v, size_t count, int depth) {
   if (count && !v) return 0;
   for (; count; count--, v++) {
-    if (v->type > LJS_SHARED || v->type == LJS_OBJECT || v->type == LJS_SCRIPT) return 0;
     if (v->type < LJS_STRING) continue;
+    if (v->type > LJS_SHARED || v->type == LJS_OBJECT || v->type == LJS_SCRIPT) return 0;
     if (v->type == LJS_REF) {
       if (!held(s, v->length)) return 0;
       continue;
@@ -274,13 +276,17 @@ static uint64_t evaluate_code(ljs_script *s, const ljs_code *c) {
   return ENGINE(s, eval, (uintptr_t)c->source, (uintptr_t)k->data);
 }
 
+// Convert a value that needs no cell: one before LJS_STRING.
+static inline uint64_t immediate(const ljs_value *v) {
+  if (v->type == LJS_NUMBER) return number(v->number);
+  return v->type == LJS_UNDEFINED ? Tag : v->type == LJS_NULL ? Tag + 1 : Tag + 2 + (v->number != 0);
+}
+
 // These run below an entry, so they can throw through this frame. The
 // collector finds the values on the stack.
 static uint64_t to_script(ljs_script *s, const ljs_value *v) {
+  if (v->type < LJS_STRING) return immediate(v);
   switch (v->type) {
-    case LJS_NULL: return Tag + 1;
-    case LJS_BOOLEAN: return Tag + 2 + (v->number != 0);
-    case LJS_NUMBER: return number(v->number);
     case LJS_STRING: return text(s, v->data, v->length, 0);
     case LJS_JSON: return ENGINE(s, json, (uintptr_t)POINTER(text(s, v->data, v->length, 0)), 0);
     case LJS_ERROR: return ENGINE(s, raise, text(s, v->data, v->length, 0), Error);
@@ -352,16 +358,24 @@ static void convert(ljs_script *s, const ljs_value *values, size_t count, uint64
   ENGINE(s, throw, error, 0);
 }
 
-static ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_t *budget, int depth) {
+// The other values.
+static ljs_value to_host_cell(ljs_script *s, uint64_t v, struct block **blocks, size_t *budget, int depth);
+
+static inline __attribute__((always_inline)) ljs_value to_host(ljs_script *s, uint64_t v, struct block **blocks, size_t *budget, int depth) {
+  if (v < Tag) {
+    ljs_value out = {.type = LJS_NUMBER};
+    memcpy(&out.number, &v, sizeof v);
+    return out;
+  }
+  if (v < Tag + 4) return (ljs_value){.type = v == Tag ? LJS_UNDEFINED : v == Tag + 1 ? LJS_NULL : LJS_BOOLEAN, .number = v == Tag + 3};
+  return to_host_cell(s, v, blocks, budget, depth);
+}
+
+static ljs_value to_host_cell(ljs_script *s, uint64_t v, struct block **blocks, size_t *budget, int depth) {
   ljs_value out = {.type = LJS_OBJECT, .data = (const char *)v};
   char *p = POINTER(v);
-  if (v < Tag) {
-    out = (ljs_value){.type = LJS_NUMBER};
-    memcpy(&out.number, &v, sizeof v);
-  } else if (v >> 32 == IntTag >> 32) {
+  if (v >> 32 == IntTag >> 32) {
     out = (ljs_value){.type = LJS_NUMBER, .number = (int32_t)v};
-  } else if (v < Tag + 4) {
-    out = (ljs_value){.type = v == Tag ? LJS_UNDEFINED : v == Tag + 1 ? LJS_NULL : LJS_BOOLEAN, .number = v == Tag + 3};
   } else if (is_string(v)) {
     int node = v >> 47 & 1;
     p = (char *)(v & (CellBase - 1));
@@ -708,13 +722,13 @@ static ENGINE_ABI void launch(void *data) {
 }
 
 // Leave the engine stack until the host resumes FRAME.
-static void suspend(struct host *h, struct frame *frame, int status) {
+static inline void suspend(struct host *h, struct frame *frame, int status) {
   h->top = frame;
   h->status = status;
-  for (;;) {
-    js_switch(&h->inside, h->outside, NULL, NULL);
-    if (!h->command) break;
+  js_switch(&h->inside, h->outside, NULL, NULL);
+  while (h->command) {
     h->status = perform(h);
+    js_switch(&h->inside, h->outside, NULL, NULL);
   }
   h->top = frame->up;
 }
@@ -731,6 +745,22 @@ void js_host_pause(ljs_script *s, const uint64_t *error) {
   h->result = result;
   free_blocks(&frame.blocks);
   if (stopped(s)) ENGINE(s, stop, 0, 0);
+}
+
+// Convert the result of a host call, or throw its error.
+static __attribute__((noinline)) uint64_t answered(ljs_script *s, const ljs_value *result, uintptr_t environment) {
+  if (stopped(s)) {
+    if (result) give_back(s, result, 1, 0);
+    ENGINE(s, stop, 0, 0);
+  }
+  if (!result) return Tag;
+  if (result->type == LJS_ERROR)
+    js_engine(s, js_op_raise, text(s, result->data, result->length, 0), Error, environment);
+  if (result->type == LJS_SCRIPT) return evaluate(s, NULL, result->data, result->length);
+  if (result->type == LJS_CODE) return evaluate_code(s, (const ljs_code *)result->data);
+  uint64_t value = Tag;
+  convert(s, result, 1, &value);
+  return value;
 }
 
 // The other direction of js_switch. PAIR points at the function and its
@@ -754,20 +784,10 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
   frame.args = args;
   suspend(h, &frame, LJS_HOST);
   // The result can point into the arguments.
-  move_blocks(&h->spent, &frame.blocks);
+  if (frame.blocks) move_blocks(&h->spent, &frame.blocks);
   const ljs_value *result = h->result;
-  if (stopped(s)) {
-    if (result) give_back(s, result, 1, 0);
-    ENGINE(s, stop, 0, 0);
-  }
-  if (!result) return Tag;
-  if (result->type == LJS_ERROR)
-    js_engine(s, js_op_raise, text(s, result->data, result->length, 0), Error, environment);
-  if (result->type == LJS_SCRIPT) return evaluate(s, NULL, result->data, result->length);
-  if (result->type == LJS_CODE) return evaluate_code(s, (const ljs_code *)result->data);
-  uint64_t value = Tag;
-  convert(s, result, 1, &value);
-  return value;
+  if (result && result->type < LJS_STRING && !stopped(s)) return immediate(result);
+  return answered(s, result, environment);
 }
 
 // The bodies of __ljsDecode and __ljsEncode. The arguments are below PAIR.
@@ -816,6 +836,18 @@ ENGINE_ABI uint64_t js_host_encode(ljs_script *s, const uint64_t *pair) {
 
 // From here on, the code runs on the stack of the embedder.
 
+// The engine left its stack.
+static int arrive(ljs_script *s) {
+  struct host *h = host_of(s);
+  h->running = 0;
+  if (!h->top && __atomic_exchange_n(&h->state, IDLE, __ATOMIC_SEQ_CST) == STOPPING) {
+    pthread_mutex_lock(&h->realms);
+    set_interrupt(ROOT(s), 0);
+    pthread_mutex_unlock(&h->realms);
+  }
+  return h->status;
+}
+
 static int transfer(ljs_script *s, const struct command *c) {
   struct host *h = host_of(s);
   if (!c || !c->quiet) {
@@ -830,13 +862,7 @@ static int transfer(ljs_script *s, const struct command *c) {
   h->running = 1;
   if (h->top) js_switch(&h->outside, h->inside, NULL, NULL);
   else js_switch(&h->outside, (void *)(WORD(ROOT(s), STACK_TOP) - 64), launch, h);
-  h->running = 0;
-  if (!h->top && __atomic_exchange_n(&h->state, IDLE, __ATOMIC_SEQ_CST) == STOPPING) {
-    pthread_mutex_lock(&h->realms);
-    set_interrupt(ROOT(s), 0);
-    pthread_mutex_unlock(&h->realms);
-  }
-  return h->status;
+  return arrive(s);
 }
 
 void ljs_interrupt(ljs_script *s) {
@@ -872,17 +898,25 @@ void js_host_arm(ljs_script *s, uint32_t *active, uint32_t bits, int on) {
   js_host_unlock(s);
 }
 
+static inline void prepare(struct host *h, ljs_value *out) {
+  h->out = out;
+  // The values that the host passes can be those of the last entry, or *out.
+  if (h->spent) free_blocks(&h->spent);
+  h->spent = h->blocks;
+  h->blocks = NULL;
+}
+
+// Only an entry that ends with a value or an error sets *out.
+static inline int finish(struct host *h, ljs_value *out, int status) {
+  h->out = NULL;
+  if (out && status && status != LJS_THROWN) *out = (ljs_value){0};
+  return status;
+}
+
 static int enter(ljs_script *s, ljs_value *out, const struct command *c) {
   struct host *h = host_of(s);
-  ljs_value value = {0};
-  h->out = out ? &value : NULL;
-  // The values that the host passes can be those of the last entry, or *out.
-  free_blocks(&h->spent);
-  move_blocks(&h->spent, &h->blocks);
-  int status = transfer(s, c);
-  h->out = NULL;
-  if (out) *out = value;
-  return status;
+  prepare(h, out);
+  return finish(h, out, transfer(s, c));
 }
 
 static int refuse(ljs_value *out, int status) {
@@ -893,6 +927,12 @@ static int refuse(ljs_value *out, int status) {
 static int ready(ljs_script *s) {
   struct host *h = s ? host_of(s) : NULL;
   return h && h->started && !h->running;
+}
+
+// The innermost frame that waits for the host, or NULL.
+static inline struct frame *waiting(ljs_script *s) {
+  struct host *h = s ? host_of(s) : NULL;
+  return h && !h->running ? h->top : NULL;
 }
 
 static struct host *host_create(ljs_script *s) {
@@ -1017,13 +1057,13 @@ void ljs_set_host(ljs_script *s, const char *name) {
 }
 
 size_t ljs_host_args(ljs_script *s, const ljs_value **args) {
-  struct frame *f = ready(s) ? host_of(s)->top : NULL;
+  struct frame *f = waiting(s);
   if (args) *args = f ? f->args : NULL;
   return f ? f->count : 0;
 }
 
 ljs_script *ljs_host_realm(ljs_script *s) {
-  struct frame *f = ready(s) ? host_of(s)->top : NULL;
+  struct frame *f = waiting(s);
   return f ? f->realm : NULL;
 }
 
@@ -1039,12 +1079,23 @@ int ljs_start(ljs_script *s, ljs_value *out) {
 }
 
 int ljs_resume(ljs_script *s, const ljs_value *result, ljs_value *out) {
-  if (!ready(s) || !host_of(s)->top || host_of(s)->top->paused) return refuse(out, LJS_INVALID);
-  if (result && (result->type == LJS_SCRIPT ? result->length && !result->data :
-                 result->type == LJS_CODE ? !result->data || !((const ljs_code *)result->data)->source :
-                 !valid(host_of(s)->top->realm, result, 1, 0))) return refuse(out, LJS_INVALID);
-  host_of(s)->result = result;
-  return enter(s, out, NULL);
+  struct frame *f = waiting(s);
+  if (!f || f->paused) return refuse(out, LJS_INVALID);
+  if (result && result->type >= LJS_STRING &&
+      (result->type == LJS_SCRIPT ? result->length && !result->data :
+       result->type == LJS_CODE ? !result->data || !((const ljs_code *)result->data)->source :
+       !valid(f->realm, result, 1, 0))) return refuse(out, LJS_INVALID);
+  struct host *h = host_of(s);
+  h->result = result;
+  prepare(h, out);
+  h->command = NULL;
+  h->running = 1;
+  js_switch(&h->outside, h->inside, NULL, NULL);
+  if (h->status == LJS_HOST) {
+    h->running = 0;
+    return finish(h, out, LJS_HOST);
+  }
+  return finish(h, out, arrive(s));
 }
 
 int ljs_call(ljs_script *s, const char *function, const ljs_value *args, size_t count, ljs_value *out) {
@@ -1089,7 +1140,7 @@ void *ljs_skeleton(const char *source, size_t length, size_t *skeleton_length) {
 }
 
 ljs_script *js_host_top(ljs_script *s, int *paused) {
-  struct frame *f = ready(s) ? host_of(s)->top : NULL;
+  struct frame *f = waiting(s);
   if (f && paused) *paused = f->paused;
   return f ? f->realm : NULL;
 }
