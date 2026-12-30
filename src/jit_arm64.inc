@@ -457,7 +457,6 @@ Lnum_compile:
   jit_emit br x16
 4:
 #endif
-  bl Ljit_base
   mov x9,1
   str x9,[CTX,JIT_LIVE]
   ldr x9,[CTX,JIT_CODE]

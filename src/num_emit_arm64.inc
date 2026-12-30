@@ -2847,7 +2847,7 @@ Lnum_emit_call:
   jit_emit ldr x1,[x22,ROOT_ENV+RECEIVER]
   jit_emit str x1,[x11,FRAME_THIS]
 4:
-  jit_ins sub x0,x11,0
+  jit_ins sub x21,x11,0
   orr w0,w0,w12,lsl 10
   str w0,[J],4
   jit_emit ldr x16,[x13,32]

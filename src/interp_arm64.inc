@@ -6,6 +6,16 @@
 // the stack and the registers saved by the allocator, not x9-x17.
 #define PC x21
 #define ACC x23
+// Enter machine code of the function in the frame K. All such code wants the
+// bottom of the frame in x21.
+// Clobbers: x10
+.macro enter_code code
+  ldr x10,[K,FRAME_CONSTS]
+  ldr x10,[x10,CODE_HDR_DESC]
+  ldr x10,[x10,FNDESC_FRAME]
+  sub PC,K,x10
+  br \code
+.endm
 
 .macro interp_next
   ldrh w9,[PC],2

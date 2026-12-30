@@ -82,6 +82,8 @@ region checks, exits and representation choices.
   rebuilds intervals in scheduled order. Follow `Lopt_regalloc` →
   `Lopt_emit` and `Lopt_exit`. For baseline branches, see `Ljit_arrive`
   in `jit_edges` and `Ljit_merge`.
+- On ARM64 the caller puts the bottom of the new frame in x21, where the code of a function reads its registers.
+  The runtime enters such code with `enter_code`.
 - On ARM64 a miss of a named access reads the record of its site (`interp_site`) and the code stays. `Linterp_exit_any`
   counts misses and failed guards. A baseline has at most `BASE_VERSIONS` versions, and each needs eight times the misses
   of the one before. The last one (`FN_CHECKED`) leaves at no guess of types: `jit_checked` has its arithmetic.

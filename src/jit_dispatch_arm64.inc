@@ -79,9 +79,8 @@ Ljit_call_target:
   ldr w5,[sp,24]
   tbnz w5,31,13f
   cbz w24,132f
-  // The call setup overwrites x0 and the registers from x10.
-  sub w0,w5,1
-  cmp w0,9
+  // The call setup overwrites the registers from x10.
+  cmp w5,10
   b.LO 134f
   mov w3,w5
   mov w1,12
@@ -271,7 +270,7 @@ Ljit_dynamic_frame:
   bl Ljit_bcold
   jit_emit ldr x15,[x13,32]
   jit_emit str x15,[x11,FRAME_CONTEXT]
-  jit_emit sub x0,x11,x17
+  jit_emit sub x21,x11,x17
   ldr x30,[sp],16
   ret
 12:
@@ -329,7 +328,7 @@ Ljit_dynamic_frame:
   orr x11,x11,x13,lsl 32
   str x11,[CTX,JIT_FILL]
   ldr x12,[x10,FNDESC_FRAME]
-  jit_ins sub x0,x11,0
+  jit_ins sub x21,x11,0
   orr w0,w0,w12,lsl 10
   str w0,[J],4
   ldr w11,[x10,FNDESC_RESUME]
@@ -355,7 +354,6 @@ Ljit_dynamic_frame:
   jit_ins add x16,x16,0
   orr w0,w0,w11,lsl 10
   str w0,[J],4
-  jit_emit mov x21,x0
   jit_emit blr x16
   bl Ljit_here
   bl Ljit_cold_call
@@ -406,7 +404,7 @@ Ljit_enter_ready:
   str x30,[sp,-16]!
   // The generic call tells an interrupt from a deep stack.
   jit_emit ldr x17,[x22,CALL_LIMIT]
-  jit_emit cmp x0,x17
+  jit_emit cmp x21,x17
   mov w0,0x54000000
   add w0,w0,3
   bl Ljit_bcold
@@ -415,9 +413,9 @@ Ljit_enter_fit:
   str x30,[sp,-16]!
 1:
   jit_emit ldp x16,x30,[x14,FNDESC_JIT]
-  jit_emit stp x10,x0,[x11,FRAME_ARGC]
+  jit_emit stp x10,x21,[x11,FRAME_ARGC]
   jit_emit str x30,[x11,FRAME_CONSTS]
-  jit_emit mov sp,x0
+  jit_emit mov sp,x21
   // Write missing arguments when they are above sp.
   ldr x1,[CTX,JIT_FILL]
   lsr x2,x1,32

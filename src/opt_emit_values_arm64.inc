@@ -829,9 +829,8 @@ Lopt_emit_call:
   mov w1,12
   bl Lopt_box
   str w0,[CTX,OPT_CALLEE]
-  // The call setup overwrites x0 and the registers from x10.
-  sub w1,w0,1
-  cmp w1,9
+  // The call setup overwrites the registers from x10.
+  cmp w0,10
   b.LO 19f
   mov w3,w0
   mov w1,12
@@ -910,7 +909,7 @@ Lopt_emit_call:
   mov w0,0x54000000
   add w0,w0,1
   bl Ljit_bcold
-  opt_ins sub x0,x11,0
+  opt_ins sub x21,x11,0
   orr w0,w0,w12,lsl 10
   str w0,[J],4
   opt_emit ldr x16,[x13,32]
@@ -1027,7 +1026,7 @@ Lopt_emit_call:
 22:
   ldr w1,[STA,NODE_B]
   cbz w1,24f
-  opt_ins sub x0,x11,0
+  opt_ins sub x21,x11,0
   orr w0,w0,w12,lsl 10
   str w0,[J],4
   ldr x1,[x11,FLAGS]
@@ -1057,7 +1056,7 @@ Lopt_emit_call:
   opt_emit ldr x0,[x22,ROOT_ENV+RECEIVER]
   opt_emit str x0,[x11,FRAME_THIS]
 1:
-  opt_ins sub x0,x11,0
+  opt_ins sub x21,x11,0
   orr w0,w0,w12,lsl 10
   str w0,[J],4
   opt_emit str x15,[x11,FRAME_CONTEXT]
@@ -1136,7 +1135,7 @@ Lopt_new_known:
   orr x3,x3,x4,lsl 32
   str x3,[CTX,JIT_FILL]
   bl Ljit_next_stub
-  opt_ins sub x0,x11,0
+  opt_ins sub x21,x11,0
   orr w0,w0,w12,lsl 10
   str w0,[J],4
   opt_emit ldr x16,[x13,32]

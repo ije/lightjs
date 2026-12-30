@@ -76,7 +76,6 @@ Lopt_emit:
   str w0,[x1]
 91:
   bl Ljit_deep_start
-  bl Ljit_base
   // The caller already put the arguments and receiver in their homes.
   // A spill-free leaf reads them through x21 and keeps its native
   // return address in x11. Only an interior exit needs the VM frame.

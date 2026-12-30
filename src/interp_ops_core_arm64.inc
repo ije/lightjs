@@ -247,4 +247,4 @@ interp_op JmpLoop,OP_JmpLoop
   b.EQ Linterp_osr
   interp_next
 1:
-  br x11
+  enter_code x11

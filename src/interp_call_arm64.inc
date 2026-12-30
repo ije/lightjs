@@ -55,6 +55,8 @@ Linterp_jit_enter:
   ldr w1,[S,DEBUG_ARMED]
   cbz x9,1f
   cbnz w1,3f
+  ldr x10,[x14,FNDESC_FRAME]
+  sub PC,K,x10
   br x9
 1:
   ldr PC,[x14,FNDESC_CODE]
@@ -139,7 +141,7 @@ Linterp_deep:
   ldr w10,[x9,JIT_BLOCK_VALID]
   cbz w10,1f
   ldr x9,[x9,JIT_BLOCK_START]
-  br x9
+  enter_code x9
 1:
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_CODE]
@@ -203,7 +205,7 @@ Linterp_tier:
   ldr x14,[x14,CODE_HDR_DESC]
   cbz x0,2f
   str x0,[x14,FNDESC_JIT]
-  br x0
+  enter_code x0
 2:
   mov x0,x14
   mov x1,PC
@@ -229,7 +231,7 @@ Linterp_tier:
   tst w12,FN_NO_OPT
   csel w11,w11,w13,EQ
   str w11,[x10,FNDESC_COUNTER]
-  br x0
+  enter_code x0
 3:
   // Count again. The debugger can let go of the code later.
   mov w1,JIT_CALL_THRESHOLD
@@ -257,7 +259,7 @@ Linterp_osr:
   ldr x10,[x10,CODE_HDR_DESC]
   bl Linterp_loop_count
   str w10,[x12,4]
-  br x0
+  enter_code x0
 1:
   // A later whole-function baseline shares this countdown. Keep a
   // rejected loop out of its tier-up path until feedback changes.
@@ -330,7 +332,7 @@ Linterp_opt_tier:
   ldr x9,[x15]
   cbz x9,3f
   str wzr,[x12]
-  br x9
+  enter_code x9
 2:
   // A loop without a fallback comes back at once after each exit.
   ldr w9,[x0,FNDESC_RECOMPILES]
@@ -363,7 +365,7 @@ Linterp_opt_tier:
   mov w10,1
   str w10,[x9,FNDESC_COUNTER]
 21:
-  br x0
+  enter_code x0
 3:
   add x9,x12,FNDESC_JIT-FNDESC_COUNTER
   cmp x9,x15
@@ -387,9 +389,9 @@ Linterp_opt_tier:
   ldr x15,[sp],16
   cbz x0,Linterp_dispatch
   str x0,[x15]
-  br x0
+  enter_code x0
 4:
-  br x9
+  enter_code x9
 Linterp_dispatch:
   interp_next
 Linterp_stop:
