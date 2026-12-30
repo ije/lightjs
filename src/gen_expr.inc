@@ -383,42 +383,16 @@ Lgen_expr_binary:
   ld(C,A,AST_B)
   jz(C,12f)
 13:
-  // Look the string up in the names that typeof can return.
   keep(A,A)
-  ld(A,D,AST_A)
-  untag A
-  imm(D,0)
-15:
-  keep(A,D)
-  addr(B,Ltype_names)
-  shlq(D,TEXT_ROW_SHIFT)
-  plus(B,D)
-  system(strcmp)
-#ifdef __aarch64__
-  mov w4,w0
-#else
-  mov r8d,eax
-#endif
-  take(A,D)
-  jz(E,16f)
-  plus(D,1)
-  cmp D,TYPE_COUNT
-  lo 15b
-  take(B,C)
-  jump 12f
-16:
+  mov A,D
+  invoke(Lgen_type_of_name)
   take(A,C)
+  cmp D,TYPE_COUNT
+  eq 12f
   keep(D,D)
   invoke(Lgen_expr)
   take(B,C)
-  cmp B,TYPE_NUMBER
-  ne 17f
-  gen_op OP_IsNumber
-  jump 18f
-17:
-  imm(A,OP_IsType)
-  invoke(Lgen_op_u16)
-18:
+  invoke(Lgen_type_test)
   ld(A,R,AST_A)
   mask(A,1)
   jnz(A,14f)

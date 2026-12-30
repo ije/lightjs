@@ -586,13 +586,112 @@ Lgen_unwind_next_exit:
   plus(SP,16+CONTROL_SIZE+16)
   leave
 
+// Look a string up in the names that typeof can return.
+// In: A = AST_STRING
+// Out: D = TYPE_*, or TYPE_COUNT if it is none
+// Clobbers: A, B, C, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_type_of_name:
+  entry
+  ld(A,A,AST_A)
+  untag A
+  imm(D,0)
+1:
+  keep(A,D)
+  addr(B,Ltype_names)
+  shlq(D,TEXT_ROW_SHIFT)
+  plus(B,D)
+  system(strcmp)
+#ifdef __aarch64__
+  mov w4,w0
+#else
+  mov r8d,eax
+#endif
+  take(A,D)
+  jz(E,2f)
+  plus(D,1)
+  cmp D,TYPE_COUNT
+  lo 1b
+2:
+  leave
+
+// Test the type of the accumulator.
+// In: B = TYPE_*
+// Out: J advanced
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, S, R
+Lgen_type_test:
+  entry
+  cmp B,TYPE_NUMBER
+  ne 1f
+  gen_op OP_IsNumber
+  leave
+1:
+  imm(A,OP_IsType)
+  invoke(Lgen_op_u16)
+  leave
+
+// Find a switch over typeof that has only names of types as cases.
+// In: R = AST_SWITCH
+// Out: A = operand of typeof, or zero
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lgen_typeof_operand:
+  entry
+  ld(A,R,AST_A)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_UNARY
+  ne 9f
+  ld(B,A,AST_A)
+  cmp B,Typeof
+  ne 9f
+  ld(A,A,AST_B)
+  ld32(c,A,AST_KIND)
+  cmp C,AST_IDENT
+  ne 1f
+  // Unbound names need the non-throwing typeof lookup.
+  ld(C,A,AST_B)
+  jz(C,9f)
+1:
+  keep(A,A)
+  ld(R,R,AST_B)
+2:
+  jz(R,4f)
+  ld(A,R,AST_A)
+  jz(A,3f)
+  ld32(b,A,AST_KIND)
+  cmp B,AST_STRING
+  ne 8f
+  invoke(Lgen_type_of_name)
+  cmp D,TYPE_COUNT
+  eq 8f
+3:
+  ld(R,R,AST_NEXT)
+  jump 2b
+4:
+  take(A,B)
+  leave
+8:
+  plus(SP,16)
+9:
+  imm(A,0)
+  leave
+
+#define SWITCH_TYPES 0x100000000  // the cases test the type of the discriminant
+
 // Keep the discriminant in the switch record while compiling cases.
 Lgen_switch:
   invoke(Lgen_reset_completion)
   ld(A,S,GEN_TEMP)
   keep(A,A)
   gen_loop_begin CONTROL_SWITCH
+  invoke(Lgen_typeof_operand)
+  imm(B,SWITCH_TYPES)
+  jnz(A,5f)
   ld(A,R,AST_A)
+  imm(B,0)
+5:
+  st(B,SP,CONTROL_DISCRIMINANT)
   ld(B,R,AST_C)
   jnz(B,8f)
   ld(B,R,AST_B)
@@ -612,6 +711,8 @@ Lgen_switch:
 8:
   invoke(Lgen_to_temp)
 9:
+  ld(B,SP,CONTROL_DISCRIMINANT)
+  bits(A,B)
   st(A,SP,CONTROL_DISCRIMINANT)
   ld(A,R,AST_C)
   invoke(Lgen_statements)
@@ -635,17 +736,35 @@ Lgen_switch:
   jump 1b
 2:
   ld(R,SP,16)
+  ld(B,SP,32+CONTROL_DISCRIMINANT)
+  shrq(B,32)
+  jnz(B,20f)
   invoke(Lgen_switch_numbers)
   jnz(A,3f)
+20:
   ld(R,R,AST_B)
 21:
   jz(R,22f)
   ld(A,R,AST_A)
   jz(A,23f)
+  ld(B,SP,32+CONTROL_DISCRIMINANT)
+  mov C,B
+  shrq(C,32)
+  jz(C,24f)
+  ld32(b,SP,32+CONTROL_DISCRIMINANT)
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  ld(A,R,AST_A)
+  invoke(Lgen_type_of_name)
+  mov B,D
+  invoke(Lgen_type_test)
+  jump 25f
+24:
   invoke(Lgen_expr)
   ld(B,SP,32+CONTROL_DISCRIMINANT)
   imm(A,OP_TestSeq)
   invoke(Lgen_op_reg)
+25:
   imm(A,OP_JmpIfTrue)
   invoke(Lgen_jump)
   st(A,R,AST_C)

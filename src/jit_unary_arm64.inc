@@ -24,7 +24,7 @@ Ljit_op_IsType:
 // Out: EQ in the code for a match. The code clobbers x16, x17 and x30.
 // Clobbers: x0-x4 and x9. Preserves: x5-x8 and x10-x29 except J
 Ljit_type_test:
-  stp x30,x9,[sp,-32]!
+  stp x30,x9,[sp,-48]!
   str x0,[sp,16]
   mov w2,w0
   mov w1,0
@@ -53,6 +53,39 @@ Ljit_type_test:
   jit_emit cmp x16,2
   b 9f
 3:
+  stp xzr,xzr,[sp,24]
+  cmp w9,TYPE_OBJECT
+  ccmp w9,TYPE_FUNCTION,4,NE
+  b.NE 5f
+  // Objects need no call, and only values with Tag do in a test for functions.
+  // Function.prototype is an object with a kind of its own, and so is document.all.
+  jit_rrr eor x16,x0,OBJECT_TAG
+  jit_emit lsr x17,x16,48
+  ldr x9,[sp,8]
+  cmp w9,TYPE_OBJECT
+  b.EQ 4f
+  jit_emit cbnz x17,.+16
+  jit_emit ldr x16,[x16,OBJ_KIND]
+  jit_emit cmp x16,FnPrototype
+  str J,[sp,24]
+  jit_emit b .
+  jit_emit cmp x17,(Tag^ObjTag)>>48
+  jit_emit b.EQ .+12
+  jit_emit cmp x17,(FnTag^ObjTag)>>48
+  str J,[sp,32]
+  jit_emit b .
+  b 5f
+4:
+  jit_emit cbnz x17,.+32
+  jit_emit ldr x16,[x16,OBJ_KIND]
+  jit_emit mov w17,HostDDA
+  jit_emit cmp x16,FnPrototype
+  jit_emit ccmp x16,x17,4,NE
+  jit_emit cset w17,NE
+  jit_emit cmp w17,1
+  str J,[sp,24]
+  jit_emit b .
+5:
   mov w1,16
   mov w2,0
   ldr w3,[sp,16]
@@ -65,8 +98,14 @@ Ljit_type_test:
   ldr x9,[sp,8]
   orr w0,w0,w9,lsl 10
   str w0,[J],4
+  ldr x0,[sp,24]
+  cbz x0,9f
+  bl Ljit_patch
+  ldr x0,[sp,32]
+  cbz x0,9f
+  bl Ljit_patch
 9:
-  ldp x30,x9,[sp],32
+  ldp x30,x9,[sp],48
   ret
 Ljit_op_InstanceOf:
   str x30,[sp,-48]!
