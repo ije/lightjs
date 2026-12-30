@@ -322,9 +322,7 @@ Lopt_new:
   ldr x1,[CTX,OPT_DEPTH]
   cbnz x1,Lopt_fail
   ldr x1,[CTX,OPT_DIAMOND]
-  cbz x1,Lopt_fail
-  bl Lopt_cold_spent
-  cbz w0,Lopt_untrained_arm
+  cbnz x1,Lopt_untrained_arm
   b Lopt_fail
 1:
   // Array() and new Array() use the same guard on the evaluated callee.

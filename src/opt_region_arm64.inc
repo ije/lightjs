@@ -304,10 +304,10 @@ Lopt_jump_forward:
 807:
   cmp w28,OP_Return
   b.EQ Lopt_arm_return
-  cmp w28,OP_SetNamedPoly
-  b.EQ 801f
-  cmp w28,OP_SetNamedAdd
-  b.EQ 801f
+  .irp op,OP_SetNamedPoly,OP_SetNamedAdd,OP_NewObject,OP_InitField
+    cmp w28,\op
+    b.EQ 801f
+  .endr
   cmp w28,OP_New
   b.EQ 801f
   sub w0,w28,OP_GetNamedArray
@@ -418,6 +418,9 @@ Lopt_jump_forward:
   cbnz x0,Lopt_test_equality
   b Lopt_mutate
 7:
+  sub w0,w28,OP_JmpIfPresent
+  cmp w0,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS Lopt_nullish_split
   // An object comparison may have replaced a numeric test.
   sub w1,w28,OP_TestEqAny
   cmp w1,1

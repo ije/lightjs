@@ -93,6 +93,8 @@
 #define EXIT_COUNTED 16
 #define EXIT_EXPIRED 18
 // NODE_IMM of SSAOP_EQUAL: bit 0 negates, bit 1 compares with the tag above.
+#define NIL_TAGS_BIT  5       // of SSAOP_NIL: an object that equals null is present
+#define NIL_TAGS      (1<<NIL_TAGS_BIT)
 #define EQUAL_NULLISH 16      // == null
 #define EQUAL_LOOSE   32
 #define OPT_LIMIT    0x1e18
@@ -426,6 +428,9 @@ Ljit_candidate_scan:
   b.LS 3f
   sub w4,w3,OP_Add
   cmp w4,OP_Mul-OP_Add
+  b.LS 3f
+  sub w4,w3,OP_JmpIfPresent
+  cmp w4,OP_JmpIfNullish-OP_JmpIfPresent
   b.LS 3f
   // A call whose inlined body left stays out of line.
   cmp w3,OP_Call

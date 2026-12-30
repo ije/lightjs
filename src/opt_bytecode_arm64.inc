@@ -393,6 +393,38 @@ Lopt_nullish:
   b.EQ Lopt_jump_forward
   b Lopt_next
 
+// The value was missing before, so both edges stay in the graph.
+// In: w28 = JmpIfPresent or JmpIfNullish outside of inlined functions
+Lopt_nullish_split:
+  cbz x24,Lopt_fail
+  opt_node x0,x24
+  ldrb w1,[x0,NODE_OP]
+  cmp w1,SSAOP_CONST
+  b.EQ Lopt_nullish
+  ldr x0,[CTX,OPT_BRANCH]
+  ldr x1,[CTX,OPT_ARMS]
+  orr x0,x0,x1
+  cbnz x0,Lopt_fail
+  ldrsw x10,[BCP,2]
+  tbnz x10,63,Lopt_fail
+  add x10,BCP,x10,lsl 1
+  add x10,x10,6
+  // The jump must stay in its loop.
+  ldr x0,[CTX,OPT_LOOP]
+  ldr x1,[CTX,JIT_OPT]
+  ldr x2,[CTX,JIT_END]
+  cmp x0,0
+  csel x1,x1,x2,NE
+  ldr x0,[CTX,OPT_CHILD]
+  cbz x0,1f
+  ldr x2,[x0,LOOP_HEADER]
+  cbz x2,1f
+  ldr x1,[x0,LOOP_LATCH]
+1:
+  cmp x10,x1
+  b.LO Lopt_split
+  b Lopt_fail
+
 // Leave while the debugger can stop. One test is enough up to the next effect.
 Lopt_debug:
   ldr x0,[CTX,OPT_RESTART]

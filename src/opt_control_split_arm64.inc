@@ -100,6 +100,20 @@ Lopt_split:
   ldr x1,[CTX,OPT_DIAMOND]
   str x0,[x1,DIAMOND_MERGE]
   str x0,[CTX,OPT_RESULT]
+  // Both arms keep the tested value.
+  sub w4,w28,OP_JmpIfPresent
+  cmp w4,OP_JmpIfNullish-OP_JmpIfPresent
+  b.HI 6f
+  ldr x2,[CTX,OPT_NREGS]
+  add x1,x1,DIAMOND_STATE
+  str w24,[x1,x2,lsl 2]
+  eor w4,w4,1
+  orr w4,w4,NIL_TAGS
+  mov w0,SSAOP_NIL
+  mov x1,x24
+  bl Lopt_unary
+  b Lopt_next
+6:
   sub w0,w28,OP_JmpIfTrue
   cmp w0,1
   b.HI 4f
@@ -313,7 +327,16 @@ Lopt_cold_tail:
   orr x0,x0,x1
   ldur x1,[BCP,10]
   orr x0,x0,x1
+  cbz x0,2f
+  // A read that ran without a guess is a call.
+  cbz x1,Lopt_fail
+  ldr x0,[CTX,OPT_DEPTH]
   cbnz x0,Lopt_fail
+  ldr x0,[CTX,JIT_CODE]
+  sub x0,BCP,x0
+  stp x0,x0,[CTX,JIT_POS]
+  b Lopt_invoke
+2:
   ldr x9,[CTX,OPT_CHILD]
   cbz x9,1f
   ldr x0,[x9,LOOP_HEADER]
@@ -330,7 +353,7 @@ Lopt_cold_loop:
   b Lopt_restart
 1:
   ldr x10,[CTX,OPT_DIAMOND]
-  cbnz x10,Lopt_fail
+  cbnz x10,Lopt_untrained_arm
   ldr x0,[CTX,OPT_COUNT]
 2:
   opt_node x1,x0
@@ -372,7 +395,7 @@ Lopt_cold_arm:
     cmp w28,\op
     b.EQ Lopt_invoke
   .endr
-  b Lopt_fail
+  mov w8,0
 5:
   ldr x0,[CTX,JIT_POS]
 4:

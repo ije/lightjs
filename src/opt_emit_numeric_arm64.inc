@@ -234,10 +234,12 @@ Lopt_emit_nullish:
   mov w1,w0
   b Lopt_compare_boolean
 16:
+  tbnz w10,NIL_TAGS_BIT,162f
   // Only a realm host can create an object that compares equal to null.
   ldr x0,[S,REALM_ROOT]
   ldr x0,[x0,HAS_DDA]
   cbnz x0,161f
+162:
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_src
@@ -245,6 +247,7 @@ Lopt_emit_nullish:
   mov w2,w0
   bl Ljit_null_tags
   ldr w0,[STA,NODE_IMM]
+  and w0,w0,1
   b Lopt_compare_branch
 161:
   // The HTMLDDA test reads the shape. A following object check can
