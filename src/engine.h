@@ -276,6 +276,7 @@
 // row stays until another one takes its place. FIELD_AT is the offset of the
 // value in the object plus FIELD_INLINE, or in its vector plus FIELD_OUTLINE,
 // or zero if the layout has no such field. A frozen layout adds FIELD_FIXED.
+// The row for Llent_keys has the range of the keys instead.
 #define FIELD_KEY     0
 #define FIELD_LAYOUT  8
 #define FIELD_NAME    16  // address of the key in the layout, or zero

@@ -5,7 +5,7 @@
 // keys. While the object keeps this word, it has all of them.
 // In: A = record
 // Out: A = next key, or undefined at the end
-// Clobbers: B, C, D, E, F, G, H, T
+// Clobbers: B, C, D, E, F, G, H, T, on ARM64 also x9-x17
 // Preserves: P, K, J, S, R
 Lfor_in_next:
 #ifdef __aarch64__
@@ -13,7 +13,8 @@ Lfor_in_next:
   ldp x9,x10,[x0]
   ldp x11,x12,[x0,16]
   cmp x9,x10
-  ccmp x12,JS_TAG,2,NE
+  b.EQ 2f
+  cmp x12,JS_TAG
   b.HS 1f
   and x11,x11,0xffffffffffff
   ldr x13,[x11,OBJ_KIND]
@@ -26,6 +27,52 @@ Lfor_in_next:
   mov x0,StrTag
   orr x0,x0,x10
   ret
+2:
+  cbz x12,3f
+  mov x0,JS_TAG
+  ret
+3:
+  // Start with the keys that the row of the layout has, see Llent_keys. The only
+  // prototype must be Object.prototype, and FORIN_CLEAN tells that no key there
+  // is enumerable.
+  eor x13,x11,OBJECT_TAG
+  sub x14,x13,S
+  cmp x14,SCRIPT_SIZE
+  b.HS 1f
+  ldp x14,x15,[x13,OBJ_KIND]
+  add x16,S,OBJECT_PROTO
+  eor x17,x16,OBJECT_TAG
+  cmp x15,x17
+  b.NE 1f
+  ldp x15,x17,[x16]
+  cbnz x17,1f
+  ldr x16,[S,REALM_ROOT]
+  add x16,x16,FORIN_CLEAN&~4095
+  ldr x17,[x16,FORIN_CLEAN&4095]
+  ldr x16,[x16,(FORIN_CLEAN&4095)+8]
+  cmp x15,x17
+  ccmp x15,x16,4,NE
+  b.NE 1f
+  ldr x15,[S,MEMBER_TABLE]
+  cbz x15,1f
+  adr x9,Llent_keys
+  field_row x10,x9,x14,x15
+  ldp x15,x16,[x10,FIELD_KEY]
+  cmp x15,x9
+  ccmp x16,x14,0,EQ
+  b.NE 1f
+  ldp x9,x10,[x10,FIELD_NAME]
+  ldr x11,[x9],8
+  stp x9,x10,[x0]
+  str x14,[x0,24]
+  mov x0,StrTag
+  orr x0,x0,x11
+  ret
+// The key of a row of Lshape_find for a layout that lends its keys to for-in and
+// starts with a string. FIELD_NAME is the address of the first key and FIELD_AT
+// the end of the keys.
+.p2align 3
+Llent_keys: .quad 0
 1:
 #else
   mov B,[A]
@@ -269,6 +316,19 @@ Lfor_next_end:
 #ifdef __aarch64__
   ldr x9,[C,OBJ_KIND]
   str x9,[R,24]
+  ldr x10,[D]
+  cmp x10,JS_TAG
+  b.HS Lfor_next_key
+  ldr x10,[S,MEMBER_TABLE]
+  cbz x10,Lfor_next_key
+  adr x10,Llent_keys
+  field_row x11,x10,x9,x12
+  ldr x12,[x11,FIELD_KEY]
+  cbz x12,8f
+  cache_replace x12,x13
+8:
+  stp x10,x9,[x11,FIELD_KEY]
+  stp D,E,[x11,FIELD_NAME]
 #endif
   jump Lfor_next_key
 6:

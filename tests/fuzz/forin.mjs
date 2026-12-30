@@ -16,7 +16,9 @@ export default function (r) {
   const key = () => r.any(text, text, () => 'k', () => 'last', () => `'n' + n`)
   // V8 still visits a deleted key that a prototype has.
   const gone = () => { const k = key(); return k === '"hasOwnProperty"' ? '"hidden"' : k }
-  const change = () => r.any(
+  // The engines differ in which changes a loop with keys of prototypes notices.
+  const roots = r.chance(0.3)
+  const change = () => roots ? r.pick(['o = list[(i + 1) % list.length];', 'gc();']) : r.any(
     () => `delete o[${gone()}];`, () => `delete o[${gone()}];`, () => `o[${key()}] = n;`,
     () => `{ const q = ${gone()}, v = o[q]; delete o[q]; o[q] = v; }`,
     () => `Object.defineProperty(o, ${key()}, { value: n, enumerable: true, configurable: true, writable: true });`,
@@ -28,6 +30,7 @@ export default function (r) {
     () => `delete Object.prototype.hasOwnProperty;`,
     () => `for (let j = 0; j < ${r.pick([3, 20, 70])}; j++) o['m' + j] = j;`,
     () => `o = list[(i + 1) % list.length];`, () => 'gc();')
+  const root = () => r.pick(['Object.prototype.up = 1;', 'delete Object.prototype.up;', `Object.defineProperty(Object.prototype, 'up', { value: 2, enumerable: ${r.chance(0.5)}, configurable: true, writable: true });`])
   const value = () => r.pick(['o', 'k', 'last', 'n', 'undefined', 'null', 'true', '1', 'NaN', '5n', 'BigInt(n)', 'S', 'list', 'C', 'parseInt', '"a"', "'' + k", 'list[0]'])
   const body = () => r.any(
     () => `if (n === ${r.int(4)} && i % ${r.pick([1, 3, 17])} === 0) { ${change()} }`,
@@ -37,7 +40,7 @@ export default function (r) {
     () => `if (Object.prototype.hasOwnProperty.call(o, k)) out.push(o[k]);`,
     () => `if (o.hasOwnProperty(k)) out.push(typeof o[k]);`,
     () => `out.push(o.hasOwnProperty(k), o[k]);`,
-    () => `out.push(${r.pick(['o', 'list[0]', 'null'])}.hasOwnProperty(${r.pick(['k', 'last', "'a'", 'n'])}));`,
+    () => `out.push(${r.pick(['o', 'list[0]', 'list[(i + n) % list.length]', 'null'])}.hasOwnProperty(${r.pick(['k', 'last', "'a'", 'n'])}));`,
     () => `try { out.push(o.hasOwnProperty(k)) } catch (e) { out.push(e.name) }`,
     () => `out.push(o[last], k in o);`,
     () => `if (n === 3) ${r.pick(['break', 'continue'])};`,
@@ -55,6 +58,7 @@ ${r.times(fns, n => `const f${n} = ${r.chance(0.25) ? `o => { const it = (functi
 for (i = 0; i < ${r.pick([60, 200, 600])}; i++) {
   if (i % ${r.pick([5, 23, 61])} === 0) list = makers.map(f => f());
   Object.defineProperty(Object.prototype, 'hasOwnProperty', own);
+  ${roots ? `if (i % ${r.pick([7, 40, 90])} === 5) { ${root()} }` : ''}
   ${r.times(fns, n => `const r${n} = run(f${n});`).join(' ')}
   if (i % ${r.pick([3, 7, 13])} === 0) show(i, ${r.times(fns, n => `r${n}`).join(', ')});
 }

@@ -112,7 +112,9 @@ region checks, exits and representation choices.
 - Reads follow `runtime_index` → `object_lookup`. `Lfind_own` normalizes keys,
   `Lscan_own` searches one object and `Lfind_property` walks prototypes.
 - Sites share two caches. The rows of `Lshape_find` tell where a layout keeps a field (`FIELD_*`), and
-  `ADD_CACHE_OFFSET` has the next layout for an added one. Layouts and compiled names never move or die, so these
+  `ADD_CACHE_OFFSET` has the next layout for an added one. The row for
+  `Llent_keys` has the range of the keys of a layout, so that for-in on ARM64 starts without a walk while `FORIN_CLEAN`
+  has the list head of `Object.prototype`. Layouts and compiled names never move or die, so these
   rows stay. `Lproperty_place` in `object_place` tells where a receiver gets a name from, also when no
   object has it (`PLACE_*`). Such a row holds the first two words of each object up to the holder. What these
   don't notice, like a deleted property, moves `PROPERTY_EPOCH`, but only if a row can depend on the object
