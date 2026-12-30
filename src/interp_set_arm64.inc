@@ -65,8 +65,11 @@ Linterp_jit_setter:
 1:
   bl Linterp_set_learn
   tbnz w15,0,Linterp_jit_setter
+  b 3f
 2:
+  // The record knew this receiver, but the code did not.
   mov w15,0x80000000
+3:
   bl Linterp_exit_any
   ldp PC,x30,[sp],16
   ret
@@ -77,6 +80,7 @@ Linterp_set_miss:
   mov x0,ACC
   bl Linterp_set_learn
   tbnz w15,0,1f
+  bl Linterp_code_stale
   add PC,PC,IC_SET
   interp_next
 1:

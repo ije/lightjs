@@ -1,4 +1,5 @@
-// Named accesses in warm code whose records go stale: prototypes change between rounds, and sites meet new layouts.
+// Named accesses in warm code whose records go stale: prototypes change between rounds, sites meet new layouts,
+// and proxies and arrays teach a site nothing.
 export default function (r) {
   const names = ['a', 'b', 'c', 'd', 'm']
   const name = () => r.pick(names)
@@ -22,13 +23,13 @@ const p0 = { a: 1 }, p1 = Object.create(p0), p2 = Object.create(p1)
 class Base { constructor(i) { ${fields()} } }
 class Item extends Base { constructor(i) { super(i); ${fields()}; this.e = i } }
 class Other { constructor(i) { ${fields()} } }
-const makers = [i => new Base(i), i => new Item(i), i => new Other(i), i => { const o = Object.create(p2); ${r.times(3, () => `o.${name()} = ${value()};`).join(' ')} return o }, i => ({ b: i })]
+const makers = [i => new Base(i), i => new Item(i), i => new Other(i), i => { const o = Object.create(p2); ${r.times(3, () => `o.${name()} = ${value()};`).join(' ')} return o }, i => ({ b: i }), () => new Proxy({}, {}), () => [1]]
 const use = (o, i) => { ${r.times(2, write).join('; ')}; return [${r.times(4, read).join(', ')}] }
 const changes = [${r.times(4, () => `() => { ${change()} }`).join(', ')}]
 for (round = 0; round < ${r.pick([12, 40])}; round++) {
   for (let i = 0; i < 90; i++) {
     let o, v
-    try { o = makers[${r.pick(['i % 5', 'round % 5', 'i & 1', '(round >> 2) % 5'])}](i); v = use(o, i) } catch (e) { v = e.constructor.name }
+    try { o = makers[${r.pick(['i % 5', 'i % 7', 'round % 7', 'i & 1', '(round >> 2) % 5'])}](i); v = use(o, i) } catch (e) { v = e.constructor.name }
     if (i === 3 || i > 88) show(v, count, o && Object.getOwnPropertyDescriptors(o))
   }
   try { changes[round & 3]() } catch (e) { show(e.constructor.name) }

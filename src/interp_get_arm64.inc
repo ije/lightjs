@@ -78,7 +78,8 @@ Linterp_get_miss:
   b.EQ 1f
   bl Linterp_get_accessor
   b.EQ 1f
-  bl Linterp_get_learn
+  bl Linterp_get_teach
+  bl Linterp_code_stale
 1:
   mov ACC,x0
   add PC,PC,IC_GET
@@ -207,6 +208,31 @@ Linterp_shape_offset:
   sub x3,x3,32
 1:
   ret
+// The baseline reads dictionary epochs and slot addresses dynamically.
+// A refreshed epoch alone changes none of the code it emits.
+.macro interp_get_feedback
+  ldurh w9,[PC,-2]
+  cmp w9,OP_GetTypedField
+  mov w10,OP_GetNamedOutline
+  ccmp w9,w10,4,NE
+  b.NE 980f
+  ldr x10,[PC,8]
+  b 984f
+980:
+  cmp w9,OP_GetNamedProto
+  b.NE 981f
+  ldr x10,[PC,24]
+  b 984f
+981:
+  ldp x10,x11,[PC,32]
+  cbz x10,982f
+  ldr w10,[x10,IC_CHAIN_VERSION]
+982:
+  cbz x11,984f
+  ldr x11,[x11]
+  orr x10,x10,x11,lsl 32
+984:
+.endm
 // From machine code: x0 = receiver, x1 = the operands of the instruction.
 Linterp_jit_get:
   ldurh w9,[x1,-2]
@@ -275,13 +301,31 @@ Linterp_jit_get:
   b.EQ 1f
   bl Linterp_get_accessor
   b.EQ 1f
-  bl Linterp_get_learn
+  bl Linterp_get_teach
+  b 6f
 5:
+  // The record knew this receiver, but the code did not.
   mov w15,0x80000000
+6:
   bl Linterp_exit_any
 1:
   ldp PC,x30,[sp],16
   ret
+// Linterp_get_learn that sets bit 31 in w15 when the feedback changed.
+Linterp_get_teach:
+  stp x30,x0,[sp,-32]!
+  interp_get_feedback
+  stp x9,x10,[sp,16]
+  bl Linterp_get_learn
+  interp_get_feedback
+  ldp x11,x12,[sp,16]
+  cmp w9,w11
+  ccmp x10,x12,0,EQ
+  cset w15,NE
+  lsl w15,w15,31
+  ldr x30,[sp],32
+  ret
+
 #include "interp_invalidate_arm64.inc"
 #include "interp_get_learn_arm64.inc"
 #include "interp_get_shared_arm64.inc"
