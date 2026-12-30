@@ -27,80 +27,34 @@ Lset_property:
   cmp B,F
   lo Lset_expand_index
 #ifdef __aarch64__
-  // A row of (key, layout, prototype) tells the next layout, which never
-  // changes. The receiver has to be extensible, and the prototypes must not
-  // have a setter or a read-only property.
+  // Lset_index_value had no row. Make one if the layout has the field.
   lsr F,E,48
-  sub F,F,SHAPE_KIND
-  cmp F,1
-  hi 7f
-  mov R,B
-  // A run-time key can share a compiled name and its cached additions.
+  compare_shape F
+  ne 7f
   mov F,StrTag
-  eor H,F,B
-  permanent_name H,G
-  lsr G,H,47
-  ccmp G,0,0,HS
-  ne 2f
-  keep(A,B)
-  keep(C,D)
-  mov B,H
-  bl Lfind_name
-  mov F,StrTag
-  orr F,F,D
-  cmp D,0
-  take(C,D)
-  take(A,B)
-  csel B,B,F,EQ
-  ldr E,[D,OBJ_KIND]
-2:
-  ldr H,[D,PROTO]
-  member_bucket T,x9,B,E,H
-  sub T,T,ADD_CACHE_OFFSET
-  // Keep the original key for a miss.
-  ldr x30,[SP,8]
-  str R,[SP,8]
-  ldr R,[SP]
-Lshape_probe:
-  ldp F,G,[T]
-  cmp F,B
-  ccmp G,E,0,EQ
-  ne Lshape_slow
-  ldp F,G,[T,16]
-  cmp F,H
-  ne Lshape_slow
-  ldr x10,[D,NONEXT]
-  ldr x11,[D,OBJ_HEAD]
-  // A private record does not affect other properties.
-  and x10,x10,7
-  orr x10,x10,x11
-  cbnz x10,Lshape_slow
-  untag_key B
-  mov x10,H
-  str x30,[SP]
-  bl Lchain_place
-  ldr x30,[SP]
-  ne Lshape_slow
-  tbnz x16,0,Lshape_slow
-  tbnz x16,2,Lshape_slow
-  and x9,G,0xffffffffffff
-  ldr H,[x9]
-  str G,[D,OBJ_KIND]
-  add D,D,H
-  str A,[D,24]
-  str x30,[SP]
-  bl Lfact_join
-  ldr x30,[SP]
+  eor F,F,B
+  lsr G,F,47
+  cbnz G,Lset_property_receiver
+  keep(B,D)
+  mov B,F
+  mov D,E
+  bl Lshape_find
+  take(B,F)
+  cbz D,Lset_property_receiver
+  tbnz E,2,Lset_property_receiver
+  tbnz E,0,1f
+  ldr F,[F,OBJ_HEADER]
+1:
+  and E,E,-8
+  add D,F,E
+  str A,[D]
+  bl Lfact_slot
   mov D,0
-  add SP,SP,16
-  ret
-Lshape_slow:
-  ldr B,[SP,8]
-  stp R,x30,[SP]
-  mov R,C
+  leave
 7:
-#endif
+#else
   shape_access B,write
+#endif
   minus(E,INLINE_BASE)
   cmp E,INLINE_BYTES
   hi Lset_property_receiver

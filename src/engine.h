@@ -320,6 +320,12 @@
 #define TEXT_HASH_ROWS 1024
 #define TEXT_HASH_MAX 8192
 #define TEXT_HASH_OFFSET (STRING_CURSOR_OFFSET + 0x20000)
+// ARM64: weak rows of keys made at run time: the address of the text, then the compiled
+// name with the same bytes, relative to the realm, and the low half of REGEXP_EPOCH.
+#define NAME_ROW_BITS 10
+#define NAME_ROW_OFFSET (TEXT_HASH_OFFSET + 0x4000)
+#define NAME_SEEN 0  // the key came once, nobody looked for a name
+#define NAME_NONE 1
 // Marks have the place of each 64th unit: their number, then the bytes before the
 // character with the unit, shifted by one, and 1 if it is the second half of a pair.
 #define MARK_SHIFT 6
@@ -358,7 +364,7 @@
 #define STATE_TAIL 4     // continues a large cell
 #define STATE_WAITING 8  // the row of POOL_WAITS is in use
 #define ROW_KINDS 32
-#if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - TEXT_HASH_OFFSET
+#if POOL_BYTES + POOL_AREAS > POOL_SPACE - 0x1040000 - NAME_ROW_OFFSET
 #error Mark queue overlaps member caches
 #endif
 #define MEMBER_EPOCH 0x2f28

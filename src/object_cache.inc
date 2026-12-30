@@ -131,6 +131,17 @@
   ccmp \key,\tmp,2,HS
 .endm
 
+// Set ROW to the row of the run-time KEY, see NAME_ROW_BITS. The table exists.
+.macro name_row row,key,tmp
+  eor \row,\key,\key,lsr NAME_ROW_BITS
+  ubfx \row,\row,4,NAME_ROW_BITS
+  ldr \tmp,[S,MEMBER_TABLE]
+  add \row,\tmp,\row,lsl 4
+  mov \tmp,NAME_ROW_OFFSET&0xffff
+  movk \tmp,NAME_ROW_OFFSET>>16,lsl 16
+  sub \row,\row,\tmp
+.endm
+
 // A primitive cell as a key, like a symbol: the sign bits of Tag+CellBase,
 // negated.
 #define CELL_SIGN 13

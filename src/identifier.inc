@@ -475,6 +475,77 @@ Lfind_name:
   take(A,x30)
   ret
 
+// Find the compiled name with the bytes of a run-time key, as caches hold only
+// compiled names. A key that comes once costs no hash. A row without a name can
+// be out of date, so NE only means that the full path has to compare the text.
+// In: x9 = raw key that is not a compiled name. The member table exists.
+// Out: EQ with x9 = compiled name, or NE
+// Clobbers: x9, x11, x13, x14 and flags
+// Preserves: all others
+Lrow_name:
+  name_row x11,x9,x13
+  ldp x13,x14,[x11]
+  cmp x13,x9
+  ne 1f
+  ldr w13,[S,REGEXP_EPOCH]
+  cmp x13,x14,lsr 32
+  ne 1f
+  cmp w14,NAME_NONE
+  eq 3f
+  lo 4f
+  add x9,S,w14,uxtw
+  cmp S,S
+  ret
+1:
+  // Only sealed text of the pool keeps its bytes until the next collection.
+  ldr x13,[S,POOL_START]
+  ldr x14,[S,POOL_FRESH]
+  cmp x9,x13
+  ccmp x9,x14,2,HS
+  hs 3f
+  ldr x13,[S,APPEND_OPEN]
+  and x13,x13,0xffffffffffff
+  cmp x13,x9
+  eq 3f
+  ldr w14,[S,REGEXP_EPOCH]
+  lsl x14,x14,32
+  stp x9,x14,[x11]
+3:
+  cmp S,0
+  ret
+4:
+  stp x0,x1,[sp,-128]!
+  stp x2,x3,[sp,16]
+  stp x4,x5,[sp,32]
+  stp x6,x7,[sp,48]
+  stp x8,x30,[sp,64]
+  stp x9,x10,[sp,80]
+  stp x11,x12,[sp,96]
+  stp x16,x17,[sp,112]
+  mov B,x9
+  bl Lfind_name
+  mov F,NAME_NONE
+  cbz D,5f
+  permanent_name D,E
+  hs 5f
+  str D,[sp,80]
+  sub F,D,S
+5:
+  ldr x11,[sp,96]
+  str wf,[x11,8]
+  cmp F,NAME_NONE
+  cset w13,EQ
+  ldp x2,x3,[sp,16]
+  ldp x4,x5,[sp,32]
+  ldp x6,x7,[sp,48]
+  ldp x8,x30,[sp,64]
+  ldp x9,x10,[sp,80]
+  ldp x11,x12,[sp,96]
+  ldp x16,x17,[sp,112]
+  ldp x0,x1,[sp],128
+  cmp w13,0
+  ret
+
 // Share a short run-time key with the compiled names.
 // In: B = raw key
 // Out: B = permanent name, or zero
@@ -492,6 +563,11 @@ Lintern_key:
   mov E,G
   mov G,RUNTIME_NAMES
   bl Lname_save
+  // Its row can say that there is no name.
+  ldr x9,[S,MEMBER_TABLE]
+  cbz x9,1f
+  name_row x9,B,x10
+  str xzr,[x9]
 1:
   mov B,D
   take(D,E)

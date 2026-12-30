@@ -11,6 +11,94 @@ Larray_append_body:
 // Clobbers: A, B, C, E, F, G, H, T
 // Preserves: P, K, J, S, R
 Lset_index_value:
+#ifdef __aarch64__
+  // A row answers a store to an object with a layout without a frame.
+  // Everything else takes the full path.
+  mov x9,StrTag
+  eor x9,B,x9
+  lsr x10,x9,47
+  cbnz x10,Lset_index_full
+  eor x10,C,OBJECT_TAG
+  sub x11,x10,S
+  cmp x11,SCRIPT_SIZE
+  hs Lset_index_full
+  ldr x11,[S,MEMBER_TABLE]
+  cbz x11,Lset_index_full
+  ldr x12,[x10,OBJ_KIND]
+Lset_field:
+  field_row x11,x9,x12,x13
+  ldp x13,x14,[x11,FIELD_KEY]
+  cmp x13,x9
+  ccmp x14,x12,0,EQ
+  ne 2f
+  ldr x13,[x11,FIELD_AT]
+  cbz x13,3f
+  tbnz x13,2,Lset_index_full
+  and x9,x12,0xffffffffffff
+  and x14,x13,-8
+  tbz x13,0,1f
+  str A,[x10,x14]
+  sub x10,x14,OBJ_HEADER
+  mov D,0
+  b Lfact_store
+1:
+  ldr x10,[x10,OBJ_HEADER]
+  str A,[x10,x14]
+  mov x10,x14
+  mov D,0
+  b Lfact_store
+2:
+  lsr x13,x12,48
+  sub x13,x13,SHAPE_KIND
+  cmp x13,OUTLINE_KIND-SHAPE_KIND
+  hi Lset_index_full
+  permanent_name x9,x13
+  lo 3f
+  str x30,[sp,-16]!
+  bl Lrow_name
+  ldr x30,[sp],16
+  ne Lset_index_full
+  mov B,StrTag
+  orr B,B,x9
+  b Lset_field
+3:
+  // A row of (key, layout, prototype) tells the next layout, which never
+  // changes. The receiver has to be extensible, and the prototypes must not
+  // have a setter or a read-only property.
+  mov D,x10
+  ldr H,[D,PROTO]
+  member_bucket T,x11,B,x12,H
+  sub T,T,ADD_CACHE_OFFSET
+  ldp F,G,[T]
+  cmp F,B
+  ccmp G,x12,0,EQ
+  ne Lset_index_full
+  ldp F,G,[T,16]
+  cmp F,H
+  ne Lset_index_full
+  // A private record does not affect other properties.
+  ldr x10,[D,NONEXT]
+  ldr x11,[D,OBJ_HEAD]
+  and x10,x10,7
+  orr x10,x10,x11
+  cbnz x10,Lset_index_full
+  stp B,x30,[sp,-16]!
+  mov B,x9
+  mov x10,H
+  bl Lchain_place
+  ldp B,x30,[sp],16
+  ne Lset_index_full
+  tbnz x16,0,Lset_index_full
+  tbnz x16,2,Lset_index_full
+  and x9,G,0xffffffffffff
+  ldr H,[x9]
+  str G,[D,OBJ_KIND]
+  add D,D,H
+  str A,[D,OBJ_HEADER-8]
+  mov D,0
+  b Lfact_join
+Lset_index_full:
+#endif
   entry
   rope_test B,D
   ne Lset_flat

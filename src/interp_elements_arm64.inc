@@ -83,11 +83,12 @@ Lkeyed_get:
   ldr x12,[S,MEMBER_TABLE]
   cbz x12,Lbinary
   ldr x12,[x10,OBJ_KIND]
+0:
   field_row x11,x9,x12,x13
   ldp x13,x14,[x11,FIELD_KEY]
   cmp x13,x9
   ccmp x14,x12,0,EQ
-  b.NE Lbinary
+  b.NE 2f
   ldr x11,[x11,FIELD_AT]
   cbz x11,Lbinary
   tbnz x11,0,1f
@@ -96,6 +97,21 @@ Lkeyed_get:
   and x11,x11,-8
   ldr x0,[x10,x11]
   ret
+2:
+  // Look again with the compiled name of a key made at run time.
+  lsr x13,x12,48
+  sub x13,x13,SHAPE_KIND
+  cmp x13,OUTLINE_KIND-SHAPE_KIND
+  b.HI Lbinary
+  permanent_name x9,x13
+  b.LO Lbinary
+  str x30,[sp,-16]!
+  bl Lrow_name
+  ldr x30,[sp],16
+  b.NE Lbinary
+  mov x0,StrTag
+  orr x0,x0,x9
+  b 0b
 // Array elements for optimized code. A miss has no effect.
 .macro dense_index receiver,key,miss,other
   fmov d31,\key
@@ -344,9 +360,20 @@ Linterp_text_get:
   ldr x23,[x16,x23]
   b Linterp_dense_hit
 5:
-  ldr x23,[S,HEAP_START]
-  cmp x15,x23
-  b.HS 3f
+  permanent_name x15,x23
+  b.LO 51f
+  stp x9,x11,[sp,-32]!
+  stp x14,x30,[sp,16]
+  mov x9,x15
+  str x13,[sp,-16]!
+  bl Lrow_name
+  ldr x13,[sp],16
+  mov x15,x9
+  ldp x14,x30,[sp,16]
+  ldp x9,x11,[sp],32
+  b.EQ 4b
+  b 3f
+51:
   stp x0,x1,[sp,-128]!
   stp x2,x3,[sp,16]
   stp x4,x5,[sp,32]

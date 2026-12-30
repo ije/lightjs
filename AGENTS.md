@@ -120,7 +120,9 @@ region checks, exits and representation choices.
   don't notice, like a deleted property, moves `PROPERTY_EPOCH`, but only if a row can depend on the object
   (`Lplace_changed`). After a mark, `Lplace_forget` drops the rows with dead cells and keeps the others.
   A row for a method gives its holder a descriptor list, as the optimizer inlines only methods with a descriptor.
-  `Lkeyed_get` reads the field rows for `o[k]`. On x64, `Lmethod_place` finds a method in one row.
+  `Lkeyed_get` reads the field rows for `o[k]`, and `Lset_index_value` starts with the rows of fields and additions.
+  Rows hold only compiled names. On ARM64, `Lrow_name` turns a key made at run time into its name through a weak row
+  (`NAME_ROW_OFFSET`), which a collection ends. On x64, `Lmethod_place` finds a method in one row.
   `Lplace_read` serves other built-in lookups, like the methods of iterators.
   On ARM64 the code of a `GetNamedMega` reads the rows itself (`Ljit_mega_slot`, `Ljit_mega_begin`). It calls the
   runtime for a missing row, a getter and a receiver without a layout.
