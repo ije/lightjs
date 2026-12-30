@@ -181,9 +181,16 @@ Linterp_retire_block:
 2:
   str x16,[x15]
   str w17,[x11]
-  add x11,x11,FNDESC_JIT-FNDESC_COUNTER
-  cmp x11,x15
+  add x16,x11,FNDESC_JIT-FNDESC_COUNTER
+  cmp x16,x15
   b.NE 3f
-  str w12,[x11,FNDESC_RESUME-FNDESC_JIT]
+  str w12,[x16,FNDESC_RESUME-FNDESC_JIT]
+  // With no try left, the next call gives up and removes the counter. Code that is
+  // final for another reason keeps it, since a new baseline may try again.
+  ldr w12,[x11,FNDESC_RECOMPILES-FNDESC_COUNTER]
+  cmp w12,OPT_TRIES
+  b.LO 3f
+  mov w17,1
+  str w17,[x11]
 3:
   ret

@@ -373,6 +373,10 @@ Linterp_opt_tier:
   ldr w9,[x15,FNDESC_DEOPTS-FNDESC_JIT]
   orr w9,w9,FN_NO_OPT
   str w9,[x15,FNDESC_DEOPTS-FNDESC_JIT]
+  stp x12,x15,[sp,-16]!
+  ldr x0,[x15]
+  system(js_vm_final)
+  ldp x12,x15,[sp],16
 31:
   mov w10,0x7fffffff
   str w10,[x12]

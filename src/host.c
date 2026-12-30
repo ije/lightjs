@@ -502,6 +502,25 @@ static void vm_sweep(ljs_script *s, const uintptr_t *sp, uintptr_t slot_limit) {
   m->published = 0;
 }
 
+#ifdef __aarch64__
+// The optimizer gave up the function of the baseline START: skip its call counter.
+void js_vm_final(char *start) {
+  static const uint32_t counter[] = {
+    0xb9400211,  // ldr w17,[x16]
+    0x71000631,  // subs w17,w17,1
+    0xb9000211,  // str w17,[x16]
+    0x54000081,  // b.ne .+16
+  };
+  // The first instruction loads the address of the counter.
+  const uint32_t skip = 0x14000008;  // b .+32
+  if (!start || memcmp(start + sizeof skip, counter, sizeof counter)) return;
+  char *page = jit_append(start, start + sizeof skip);
+  if (!page) return;
+  memcpy(start, &skip, sizeof skip);
+  jit_end(page, start + sizeof skip, LJS_OK);
+}
+#endif
+
 ENGINE_ABI char *js_vm_publish(ljs_script *s, const char *bytes, size_t size, char *slot, const uintptr_t *sp,
                     const struct vm_plan *plan, char *counter) {
   if (!size || size > JIT_CHUNK_SIZE || plan->count > JIT_MAX_DEPS ||

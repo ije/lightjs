@@ -436,6 +436,11 @@ Lnum_compile:
 #ifndef LJS_VM_NOOPT
   ldr x9,[CTX,JIT_ENTRY]
   cbnz x9,4f
+  // This baseline is final if the optimizer gave up. See js_vm_final.
+  ldr x9,[CTX,JIT_DESC]
+  ldr w9,[x9,FNDESC_DEOPTS]
+  tst w9,FN_NO_OPT
+  b.NE 4f
   ldr x0,[CTX,JIT_CODE]
   ldr x1,[CTX,JIT_END]
   bl Ljit_candidate
