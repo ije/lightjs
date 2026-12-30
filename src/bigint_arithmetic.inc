@@ -1,8 +1,7 @@
 Lbigint_unary:
   cmp R,ToNumber
   ne 1f
-  invoke(Lbigint_text)
-  invoke(Lread_decimal)
+  invoke(Lbigint_number)
   leave
 1:
   cmp R,43

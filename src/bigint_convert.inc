@@ -13,6 +13,124 @@
 #define POWER_MIN 16
 #define RADIX_SPLIT 32*8
 
+// The nearest number, ties to even.
+// In: A = tagged BigInt
+// Out: A = number
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lbigint_number:
+  entry
+  cell_ptr A
+  ld(G,A,0)
+  ld(E,A,8)
+  plus(A,16)
+  // F = offset of the lowest word with a bit
+  imm(F,0)
+1:
+  cmp F,G
+  hs 2f
+  mov C,A
+  plus(C,F)
+  ld(C,C,0)
+  jnz(C,2f)
+  plus(F,8)
+  jump 1b
+2:
+  invoke(Lbigint_word)
+  jnz(C,3f)
+  jz(G,8f)
+  minus(G,8)
+  jump 2b
+3:
+  // H = the highest 64 bits and B = the next ones
+  mov H,C
+  shlq(H,32)
+  imm(B,0)
+  mov T,G
+  jz(G,4f)
+  minus(G,8)
+  invoke(Lbigint_word)
+  bits(H,C)
+  jz(G,4f)
+  minus(G,8)
+  invoke(Lbigint_word)
+  mov B,C
+4:
+#ifdef __aarch64__
+  clz D,H
+#else
+  bsr D,H
+  xor D,63
+#endif
+  shl_d H
+  shl_d B
+  mov C,B
+  shrq(C,32)
+  bits(H,C)
+  // The lowest bit also stands for all that follow.
+  low32 B
+  mov C,H
+  mask(C,1)
+  shrq(H,1)
+  bits(H,C)
+  cmp F,G
+  lo 5f
+  jz(B,6f)
+5:
+  imm(C,1)
+  bits(H,C)
+6:
+  imm(A,Inf)
+  cmp T,256
+  hs 7f
+  shlq(T,2)
+  plus(T,992)
+  minus(T,D)
+  shlq(T,52)
+  to_double H
+#ifdef __aarch64__
+  fmov d1,T
+  fmul d0,d0,d1
+  fmov A,d0
+#else
+  movq xmm1,T
+  mulsd xmm0,xmm1
+  movq A,xmm0
+#endif
+7:
+  shlq(E,63)
+  bits(A,E)
+  leave
+8:
+  imm(A,0)
+  leave
+// In: A = words of a BigInt, G = offset of one or their end, E = sign word,
+//     F = offset of the lowest word with a bit
+// Out: C = word of the absolute value
+// Clobbers: D
+Lbigint_word:
+  mov C,E
+  cmp G,F
+  lo 2f
+  ld(D,A,-16)
+  cmp G,D
+  eq 1f
+  mov C,A
+  plus(C,G)
+  ld(C,C,0)
+1:
+  xorq(C,E)
+  cmp G,F
+  ne 3f
+  mov D,E
+  mask(D,1)
+  plus(C,D)
+3:
+  ret
+2:
+  imm(C,0)
+  ret
+
 Lbigint_text:
   imm(F,10)
 // Return the text of the BigInt in A in radix F.
@@ -22,7 +140,6 @@ Lbigint_radix:
   keep(A,A)
   big_words C,A
   plus(C,2)
-  shlq(C,1)
   invoke(Lbigint_size)
   mov R,A
   mov B,A
@@ -42,7 +159,13 @@ Lbigint_radix:
   mov C,E
   shlq(E,1)
   plus(E,C)
+  // A word has up to 32 digits.
+  shlq(E,1)
   plus(E,R)
+  mov C,S
+  plus(C,SCRIPT_SIZE)
+  cmp E,C
+  hi Lthrow_limit
   minus(E,1)
   imm(C,0)
   put(c,E,0)
