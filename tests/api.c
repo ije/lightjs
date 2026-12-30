@@ -1882,6 +1882,19 @@ static void debugger(void) {
   ljs_free(s);
 }
 
+// An imported table can have a type without null.
+static void tables(void) {
+  ljs_value out;
+  ljs_script *s = start("const sec = (id, ...b) => [id, b.length, ...b], type = sec(1, 1, 0x60, 0, 1, 0x7f);"
+    "const load = (imports, ...s) => new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, ...s.flat()])), imports).exports;"
+    "const {t} = load({}, type, sec(3, 1, 0), sec(4, 1, 0x40, 0, 0x64, 0x70, 0, 2, 0xd2, 0, 0x0b), sec(7, 1, 1, 116, 1, 0), sec(10, 1, 4, 0, 0x41, 7, 0x0b));"
+    "const call = t => load({a: {t}}, type, sec(2, 1, 1, 97, 1, 116, 1, 0x64, 0x70, 0, 1), sec(3, 1, 0), sec(7, 1, 1, 102, 0, 0), sec(10, 1, 7, 0, 0x41, 1, 0x11, 0, 0, 0x0b)).f();"
+    "const name = f => { try { return f() } catch (e) { return e.name } }");
+  CHECK(!eval(s, "[call(t), name(() => call(new WebAssembly.Table({element: 'anyfunc', initial: 2}))), name(() => load({}, type, sec(4, 1, 0x64, 0x70, 0, 1)))].join()", &out));
+  CHECK(is_text(out, "7,LinkError,CompileError"));
+  ljs_free(s);
+}
+
 static void wasm(void) {
   // (import "m" "f" (func (param i32) (result i32))) (func (export "g") (param i32) (result i32) local.get 0 call 0)
   ljs_value out;
@@ -2717,7 +2730,7 @@ int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"finalizers", finalizers}, {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
-    {"wasm", wasm}, {"full code", full_code},
+    {"wasm", wasm}, {"tables", tables}, {"full code", full_code},
     {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},
 #ifndef _WIN32
     {"signals", signals},

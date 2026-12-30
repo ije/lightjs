@@ -34,7 +34,9 @@ Ltable_type:
   cmp B,0x74
   hi Lbad
   st(A,S,TableType)
+  // A table without null needs a first value, unless it is imported.
   ld(B,S,TableInit)
+  bits(B,T)
   cmp B,0
   ne 7f
   mask(A,128)
