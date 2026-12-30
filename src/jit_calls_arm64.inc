@@ -155,10 +155,8 @@ Ljit_check_leaf:
   bl Ljit_next_stub
   mov w1,16
   mov w3,28
-  jit_rrr eor x0,x0,x0
-  jit_emit sub x17,x16,x22
-  jit_emit cmp x17,x24
-  jit_ins b.HS .
+  jit_rrr subs x0,x0,x0
+  jit_ins b.LO .
   bl Ljit_bcold
   jit_emit ldr x16,[x16,8]
   mov w1,17

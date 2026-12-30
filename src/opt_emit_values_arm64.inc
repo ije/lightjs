@@ -1011,18 +1011,9 @@ Lopt_emit_call:
   b 22f
 21:
   bl Lopt_callee
-  opt_ins eor x13,x0,x28
-  orr w0,w0,w2,lsl 5
-  str w0,[J],4
-  opt_emit sub x14,x13,x22
-  opt_emit cmp x14,x24
-  opt_guard HS
-  opt_emit ldr x14,[x13,8]
-  mov w1,16
+  mov w5,w2
   mov x2,x11
-  bl Ljit_imm
-  opt_emit cmp x14,x16
-  opt_guard NE
+  bl Ljit_known_callee
   opt_emit ldr x15,[x13,32]
 22:
   ldr w1,[STA,NODE_B]

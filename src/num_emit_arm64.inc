@@ -2694,13 +2694,10 @@ Lnum_emit_callee:
   bl Lnum_box
   mov w8,w0
   jit_emit mov x17,FnTag
-  jit_ins eor x16,x0,x17
+  jit_ins subs x16,x0,x17
   orr w0,w0,w8,lsl 5
   str w0,[J],4
-  jit_emit sub x17,x16,x22
-  jit_emit mov x30,SCRIPT_BYTES
-  jit_emit cmp x17,x30
-  mov w0,2
+  mov w0,3
   bl Lnum_guard
   jit_emit ldr x17,[x16,8]
   mov w1,30
@@ -2842,18 +2839,9 @@ Lnum_emit_call:
   cbnz w1,6f
 3:
   bl Ljit_next_stub
-  jit_emit eor x13,x12,x28
-  jit_emit sub x14,x13,x22
-  jit_emit cmp x14,x24
-  jit_ins b.HS .
-  bl Ljit_bcold
-  jit_emit ldr x14,[x13,8]
-  mov w1,16
+  mov w5,12
   mov x2,x11
-  bl Ljit_imm
-  jit_emit cmp x14,x16
-  jit_ins b.NE .
-  bl Ljit_bcold
+  bl Ljit_known_callee
   ldr x1,[x11,FLAGS]
   tbnz x1,14,4f
   jit_emit ldr x1,[x22,ROOT_ENV+RECEIVER]

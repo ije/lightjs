@@ -86,24 +86,24 @@ Ljit_call_target:
   bl Ljit_cold_begin
   jit_emit stp x25,x12,[x11,FRAME_THIS]
   bl Ljit_cold_end
-  jit_emit eor x13,x12,x28
+  mov w5,12
   b 16f
-132:
-  jit_ins eor x13,x0,x28
-  orr w0,w0,w5,lsl 5
-  str w0,[J],4
-  b 14f
 13:
+  mov w5,12
   jit_emit ldr x12,[x11,FRAME_CALLEE]
-  jit_emit eor x13,x12,x28
-14:
+132:
+  str w5,[sp,24]
   ldr x1,[sp,16]
   cbz x1,16f
   ldr x0,[sp,8]
   sub x0,x0,3
   bl Ljit_method_target
+  ldr w5,[sp,24]
   cbz x0,16f
   and x2,x0,0xffffffffffff
+  jit_ins eor x13,x0,x28
+  orr w0,w0,w5,lsl 5
+  str w0,[J],4
   mov w1,30
   bl Ljit_imm
   jit_emit cmp x13,x30
@@ -114,15 +114,42 @@ Ljit_call_target:
   bl Ljit_imm
   b 17f
 16:
+  ldr x2,[sp,16]
+  cbnz x2,161f
+  jit_ins eor x13,x0,x28
+  orr w0,w0,w5,lsl 5
+  str w0,[J],4
   jit_emit sub x14,x13,x22
   jit_emit cmp x14,x24
   jit_ins b.HS .
   bl Ljit_bcold
   jit_emit ldr x14,[x13,8]
-  ldr x2,[sp,16]
-  cbnz x2,12f
   bl Ljit_dynamic_frame
   b Ljit_call_enter_frame
+161:
+  bl Ljit_known_callee
+  b 17f
+// Emit a miss unless a register holds a closure of a known function. Only
+// functions have the highest tag, and all of them, also those of another realm
+// and proxies, have a word for the descriptor.
+// In: w5 = register, x2 = descriptor. The code gets x13 = closure and x14 = x2.
+// Clobbers: x0-x5. The code clobbers x30 and flags.
+Ljit_known_callee:
+  stp x30,x2,[sp,-16]!
+  jit_ins subs x13,x0,x28
+  orr w0,w0,w5,lsl 5
+  str w0,[J],4
+  jit_ins b.LO .
+  bl Ljit_bcold
+  jit_emit ldr x14,[x13,8]
+  mov w1,30
+  ldr x2,[sp,8]
+  bl Ljit_imm
+  jit_emit cmp x14,x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  ldr x30,[sp],16
+  ret
 // Out: w0 = 1 if only a Return follows the call at BCP in a function whose
 // frame can be replaced
 // Clobbers: x1, x2, x15-x17, flags
