@@ -39,10 +39,22 @@ export default function (r) {
     () => `test(() => Math.max(...${source()}));`,
     // Text of many lengths, each lookup with the same string, an equal one or a rope.
     () => { const n = r.pick([3, 40, 1500]), size = r.int(40), tail = r.pick(['x', 'é', '😀', '']); return `test(() => { const at = i => '${tail}'.repeat(i % 3) + 'k'.repeat(${size}) + i, list = Array.from({ length: ${n} }, (_, i) => at(i)); for (let i = 0; i < ${n}; i += ${1 + r.int(3)}) ${r.pick(['m.set(list[i], i)', 's.add(list[i])', 'm.set(at(i), i)'])}; let t = 0; for (let k = 0; k < ${n > 99 ? 2 : 60}; k++) for (let i = 0; i < ${n}; i++) { const key = ${r.pick(['list[i]', 'at(i)', "at(i) + ''", "JSON.parse(JSON.stringify(at(i)))"])}; t += (m.get(key) ?? 7) % 1000 | 0; if (s.has(key)) t += 3 } ${r.chance(0.5) ? `for (const x of list) { m.delete(x); s.delete(x) }` : ''} return [t, m.size, s.size] });` },
+    // Built-in iterators with other methods, before or during a loop
+    () => {
+      const p = r.pick(['protos[0]', 'protos[1]', 'protos[2]', 'protos[3]', 'protos[4]', 'Object.prototype']), k = r.pick(["'return'", "'return'", "'next'", 'Symbol.iterator'])
+      const with_ = r.pick(["value: function () { log.push(typeof this); return old ? old.value.call(this) : {} }", "get() { log.push('get'); return old?.value }"])
+      const source = r.pick(['m', 's', '[1, 2, 3]', "'abc'", 'm.keys()', '[1, 2].entries()'])
+      return `test(() => { const p = ${p}, old = Object.getOwnPropertyDescriptor(p, ${k}), a = [], set = () => Object.defineProperty(p, ${k}, { configurable: true, ${with_} }); ${r.chance(0.5) ? 'set();' : ''} try { let i = 0; for (const x of ${source}) { a.push(x); if (i++ === ${r.int(3)}) { set(); break } } } finally { if (old) Object.defineProperty(p, ${k}, old); else delete p[${k}] } return a });`
+    },
+    () => `test(() => { const a = []; for (const x of through(${r.pick(['m', 's', 's.values()'])})) { a.push(x, Array.from({ length: ${r.pick([1, 400])} }, (_, i) => ({ i })).length); ${change()} if (a.length > 90) break } return a });`,
+    () => `test(() => { const [a, , b = 1, ...c] = ${r.pick(['m', 's'])}; return [a, b, c] });`,
     () => `held = m.keys(); held.next();`, () => `test(() => [held.next(), held.next()]);`))
   return `let n = 0, log = [], v = {}, held = [].values();
 const O = {o: 1}, S = Symbol('s'), m = new Map, s = new Set;
 function* items(k) { try { for (let i = 0; i < k; i++) yield i } finally { log.push('end') } }
+function* through(i) { ${r.pick(['for (const x of i) yield x', 'yield* i'])} }
+const protos = [new Set().values(), new Map().keys(), [].keys(), ''[Symbol.iterator]()].map(Object.getPrototypeOf);
+protos.push(Object.getPrototypeOf(protos[0]));
 const take = i => { const a = []; for (const x of i) a.push(x); return a.values() };
 const odd = k => ({__proto__: {[Symbol.iterator]() { log.push('iterator'); return this }}, get next() { log.push('get'); return () => ({get done() { log.push('done'); return k-- <= 0 }, get value() { log.push('value'); return k }}) }, return() { log.push('return'); return ${r.pick(['{}', '1', '{done: true}'])} }});
 function test(f) {

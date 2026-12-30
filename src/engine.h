@@ -446,7 +446,8 @@
 #define ITER_METHOD_EPOCH 0x2dd0  // MEMBER_EPOCH when it was found
 #define PROMISE_SPECIES_CACHE 0x2dd8  // like ARRAY_SPECIES_CACHE, then the epoch
 #define LIMIT_ERROR 0x2de8  // spare RangeError, or 0
-#define ITERATION_CHANGED 0x2df0  // set once a script changed how arrays iterate
+#define ITERATION_CHANGED 0x2df0  // set once a script changed how arrays iterate or gave a built-in iterator a return method
+#define ITERATION_ENTRIES 7 // kind of a record that steps a Map or a Set in place
 #define CURRENCY_NAMES 0x2df8  // decoded names of currencies, newest first
 #define FUSED_CLOSURES 0x2e00  // cells that keep the closures in fused constants alive
 // x64: 32-bit indices of slots that stopped a scan for numeric elements.

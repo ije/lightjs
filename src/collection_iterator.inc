@@ -85,6 +85,16 @@ Lcollection_each:
   jump Ldispatch_done
 
 Lcollection_iterator:
+  invoke(Lcollection_open)
+  jump Ldispatch_done
+
+// In: B = raw Map or Set, C = 6 for its values, 7 for entries, 9 for keys,
+//   H = its kind
+// Out: A = new iterator
+// Clobbers: B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+Lcollection_open:
+  entry
   // The iterator of a Set adds 16 to its kind.
   plus(C,16)
   mov D,S
@@ -128,7 +138,7 @@ Lcollection_iterator:
   st(E,C,40)
   addr(D,Lcollection_next)
   st(D,C,8)
-  jump Ldispatch_done
+  leave
 
 Lcollection_next:
   imm(B,ObjTag)

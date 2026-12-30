@@ -23,8 +23,10 @@ Literation_rethrow:
 // In: B = record (cursor, next method, source, kind)
 // Out: the record is ready for Literation_next. Kind 0 steps an array, 1 a
 //   string and 4 a typed array in place, when @@iterator is the built-in
-//   method and `next` of its iterator prototype is untouched. Kind 2 calls
-//   the cached next method. Literation_next reads the source each time, so
+//   method and `next` of its iterator prototype is untouched. The same goes
+//   for ITERATION_ENTRIES: its cursor is the last entry of a Map or a Set and
+//   its next method the kind of the iterator, as in the cell of a collection
+//   iterator from byte 32 on. Kind 2 calls the cached next method. Literation_next reads the source each time, so
 //   the array can change during the loop.
 // Clobbers: A, B, C, D, E, F, G, H, T
 // Preserves: P, K, J, S, R
@@ -196,15 +198,67 @@ Literation_method:
   st(C,R,24)
   leave
 5:
+  // A Map with its entries or a Set with its values
+  imm(C,ObjTag)
+  cmp B,C
+  lo Literation_custom
+  mov C,B
+  untag C
+  ld(E,C,OBJ_KIND)
+  imm(H,22)
+  tagged D,CollectionMethods+6
+  imm(F,SetCtor)
+  ld(G,S,SET_ITER_PROTO)
+  cmp A,D
+  eq 5f
+  imm(H,7)
+  plus(D,17)
+  imm(F,MapCtor)
+  ld(G,S,MAP_ITER_PROTO)
+  cmp A,D
+  ne Literation_custom
+5:
+  cmp E,F
+  ne Literation_custom
+  mov E,C
+  minus(E,S)
+  cmp E,SCRIPT_SIZE
+  hs Literation_custom
+  mov T,C
+  mov C,G
+  tagged D,CollectionNext
+  invoke(Literation_untouched)
+  ne Literation_custom
+  plus(T,COLLECTION_HEAD)
+  st(T,R,0)
+  st(H,R,8)
+  imm(C,ITERATION_ENTRIES)
+  st(C,R,24)
+  leave
 Literation_custom:
+  // The method of built-in iterators returns its receiver.
+  tagged C,NativeIterator
+  cmp A,C
+  ne 4f
+  imm(C,ObjTag)
+  cmp B,C
+  lo 4f
+  mov A,B
+  jump 5f
+4:
   invoke(Literation_begin)
+5:
   st(A,R,16)
+  invoke(Literation_known)
   mov B,A
+  mov A,D
+  eq 5f
   addr(A,Literation_next_key)
   imm(C,StrTag)
   bits(A,C)
   imm(C,At)
   invoke(Lbinary)
+5:
   st(A,R,8)
   imm(A,2)
   st(A,R,24)
@@ -294,6 +348,45 @@ Larray_untouched:
   imm(A,0)
   leave
 
+// Test for an iterator of an array, a map or a set without changes by a script.
+// In: A = tagged iterator
+// Out: EQ with D = its next method, or NE
+// Clobbers: C, E, F, G
+// Preserves: A, B, H, T, P, K, J, S, R
+Literation_known:
+  imm(C,ObjTag)
+  cmp A,C
+  lo 3f
+  mov G,A
+  untag G
+  mov E,G
+  minus(E,S)
+  cmp E,SCRIPT_SIZE
+  hs 3f
+  ld(E,G,OBJ_HEAD)
+  jnz(E,3f)
+  ld(E,G,OBJ_KIND)
+  ld(G,G,PROTO)
+  tagged D,NativeRef+ArrayNext
+  ld(C,S,ITER_ARRAY_PROTO)
+  cmp E,ArrayNext
+  eq 1f
+  addr(F,Lcollection_next)
+  cmp E,F
+  ne 3f
+  tagged D,CollectionNext
+  ld(C,S,SET_ITER_PROTO)
+  cmp G,C
+  eq Literation_untouched
+  ld(C,S,MAP_ITER_PROTO)
+1:
+  cmp G,C
+  eq Literation_untouched
+  ret
+3:
+  cmp SP,0
+  ret
+
 // In: C = iterator prototype or zero, D = its built-in next method
 // Out: EQ if no script changed the prototype or it does not exist yet
 // Clobbers: C, E, F
@@ -326,8 +419,8 @@ Literation_untouched:
   ret
 
 // In: C = raw object that gets property B or, if B is zero, a new prototype
-// Out: the change is recorded if array iterators inherit from the object and
-//   can find another `return` method
+// Out: the change is recorded if iterators of arrays, strings, maps or sets
+//   inherit from the object and can find another `return` method
 // Clobbers: D, E, F
 // Preserves: A, B, C, G, H, T, P, K, J, S, R
 Literation_inherit:
@@ -342,9 +435,11 @@ Literation_inherit:
   ld(F,E,ITER_PROTO)
   cmp F,D
   eq 2f
-  ld(F,E,ITER_ARRAY_PROTO)
+.irp proto,ITER_ARRAY_PROTO,ITER_STRING_PROTO,SET_ITER_PROTO,MAP_ITER_PROTO
+  ld(F,E,\proto)
   cmp F,D
   eq 2f
+.endr
   ld(E,E,REALM_NEXT)
   jnz(E,1b)
   leave
@@ -415,10 +510,13 @@ Literation_next:
   entry
   mov R,B
   ld(A,R,24)
+  jz(A,1f)
   cmp A,2
   eq Literation_object
   cmp A,1
   eq Literation_string
+  cmp A,ITERATION_ENTRIES
+  eq Literation_entries
   cmp A,4
   ne 1f
   ld(C,R,16)
@@ -516,6 +614,15 @@ Literation_string:
   plus(E,B)
   st(E,R,0)
   invoke(Ltext_piece)
+  jump Literation_yield
+
+Literation_entries:
+  mov C,R
+  minus(C,32)
+  invoke(Lcollection_step)
+  tagged C,3
+  cmp B,C
+  eq Literation_done
   jump Literation_yield
 
 Literation_object:
@@ -642,14 +749,15 @@ Literation_return:
   eq 2f
   cmp A,2
   eq 2f
-  cmp A,1
-  ls 3f
-  cmp A,4
-  ne 1f
-3:
+  cmp A,3
+  eq 1f
   // A fast iterator may acquire an inherited return during the loop.
   // Build its receiver with the current cursor only for such a method.
+  ld(C,S,ITERATION_CHANGED)
+  jz(C,1f)
   mov R,B
+  cmp A,ITERATION_ENTRIES
+  eq Literation_entries_return
   mov E,S
   jnz(A,3f)
   // An iterator that did not start has no source to close.
@@ -726,10 +834,28 @@ Literation_return:
 6:
   st(D,C,32)
   mov R,A
-  jump 7f
+  jump Literation_return_lookup
+Literation_entries_return:
+  ld(B,R,16)
+  untag B
+  ld(H,B,OBJ_KIND)
+  ld(C,R,8)
+  mask(C,15)
+  invoke(Lcollection_open)
+  mov C,A
+  untag C
+  ld(D,R,0)
+  st(D,C,32)
+  mov R,A
+  jump Literation_return_lookup
 2:
   ld(R,B,16)
-7:
+  ld(C,S,ITERATION_CHANGED)
+  jnz(C,Literation_return_lookup)
+  mov A,R
+  invoke(Literation_known)
+  eq 1f
+Literation_return_lookup:
   mov B,R
   addr(A,Literation_return_key)
   imm(C,StrTag)

@@ -143,6 +143,8 @@ region checks, exits and representation choices.
   built-in by its immediate ID, and `Lnative_method` in `native_call` goes there. A direct entry
   (`native_direct`) reads the arguments in the frame of the caller and runs no code of the
   script. Add a row in the order of the IDs for a new one. `builtin_table` has the names.
+- `Literation_open` makes a record that steps arrays, strings, typed arrays, maps and sets in place, without an iterator
+  object. `ITERATION_CHANGED` tells if a script gave a built-in iterator a `return` method, which only then is looked up.
 - Text is WTF-8. A flat string points to its text, with the bytes, UTF-16 units and edge flags in the word
   before it (`STR_COUNTS` in `engine.h`). Equal counts mean ASCII. A string with bit 47 is a node: a rope, or
   a part of another string (`STR_SPAN`) from `SPAN_MIN` bytes, whose text has no NUL at its end. A tagged string

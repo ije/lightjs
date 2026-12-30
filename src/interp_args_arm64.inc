@@ -118,18 +118,16 @@ Linterp_jit_iter_close:
   ldr x16,[x17,24]
   cmp x16,3
   b.EQ 1f
-  cmp x16,1
-  ccmp x16,4,4,HI
-  b.NE 1f
+  cmp x16,2
+  ccmp x16,5,4,NE
+  b.EQ 2f
   // Only the prototypes of the built-in iterators could have one.
-  stp x0,x1,[sp,-16]!
-  ldr x16,[S,ITER_PROTO]
-  ldr x0,[S,OBJECT_PROTO]
-  ldr x1,[S,INITIAL_PROTO_HEAD]
+  ldr x16,[S,ITERATION_CHANGED]
   cmp x16,0
-  ccmp x0,x1,0,EQ
-  ldp x0,x1,[sp],16
 1:
+  ret
+2:
+  cmp sp,0
   ret
 
 // Collect the rest arguments. Both tiers call this with the frame's values
