@@ -296,6 +296,9 @@ Lmake_holes:
   take(D,F)
   leave
 1:
+// In: D = length, G = 0 for holes or the end of the arguments
+// Out, Preserves and Frame: as Lmake_array
+Lmake_dense:
   dense_array
   tagged H,ArrayHole
 #ifdef __aarch64__

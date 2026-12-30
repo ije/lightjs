@@ -294,10 +294,15 @@ wasm_entry js_op_string
   invoke(Lsymbol_string)
   leave
 
-// Return a new array.
+// A = length. Return an array of so many holes, which the caller fills at once.
 wasm_entry js_op_array
-  imm(C,91)
-  jump Lunary
+  entry
+  imm(D,DENSE_MAX)
+  cmp A,D
+  hs Lthrow_array_length
+  mov D,A
+  imm(G,0)
+  jump Lmake_dense
 
 // A = value, D = array.
 wasm_entry js_op_push
