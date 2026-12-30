@@ -228,6 +228,17 @@ Lmodule_resume:
   entry
   mov R,C
   minus(R,MODREC_PENDING)
+  // A member has the error of its cycle, whatever its own body did later.
+  mov D,R
+1:
+  ld(D,D,MODREC_CYCLE)
+  jz(D,2f)
+  ld(E,D,MODREC_SEEN)
+  cmp E,MODREC_FAILED
+  ne 1b
+  ld(A,D,MODREC_ERROR)
+  jump Lmodule_rejected
+2:
   cmp B,2
   eq Lmodule_rejected
   invoke(Lmodule_evaluated)

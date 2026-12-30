@@ -1167,6 +1167,9 @@ static const ljs_module *load(const char *from, const char *name, void *context)
     {"a", "export let a = 1; export function up() { return ++a }", 0},
     {"b", "import { up } from 'a'; export default up() + 40; await 0", 0},
     {"c", "syntax error", 0},
+    {"cycle", "import 'member'; import 'broken'", 0},
+    {"member", "import 'cycle'; await new Promise(r => globalThis.go = r); throw new Error('member')", 0},
+    {"broken", "throw new Error('broken')", 0},
   };
   (void)from;
   CHECK(context == load);
@@ -1203,6 +1206,13 @@ static void modules(void) {
   CHECK(!eval(s, "log.join()", &out) && is_text(out, "v1,43,43,SyntaxError,TypeError"));
   CHECK(!eval(s, "import('b').then(m => log.push(m.default)); 0", &out));
   CHECK(!eval(s, "log.length", &out) && is_number(out, 6));
+  ljs_free(s);
+
+  // A member that waits has the error of its cycle, not its own later one.
+  main.source = "globalThis.log = []; globalThis.get = n => import(n).catch(e => { log.push(e.message) }); get('cycle')";
+  CHECK(!ljs_compile_module(&s, &main, NULL, load, load, NULL));
+  CHECK(!ljs_start(s, NULL) && !eval(s, "get('member'); 0", &out) && !eval(s, "go(); 0", &out) && !eval(s, "get('member'); 0", &out));
+  CHECK(!eval(s, "log.join()", &out) && is_text(out, "broken,broken,broken"));
   ljs_free(s);
 
   // Top-level await waits for a timer, then for a call.
