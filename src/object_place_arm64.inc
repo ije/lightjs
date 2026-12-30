@@ -152,11 +152,11 @@ Lproperty_place:
   // Most functions have only their first properties. The prototypes of
   // functions know that a name can be one of these.
   ldr x11,[x9,OBJ_HEAD]
+  ldr x10,[x9,PROTO]
   cbz x11,4b
   ldr x11,[x11,PROP_SETTER]
   cmp x11,FIRST_OWN
   b.NE 4b
-  ldr x10,[x9,PROTO]
   add x11,S,FUNCTION_PROTO
   orr x11,x11,OBJECT_TAG
   cmp x10,x11
