@@ -12,6 +12,7 @@
 #define INTL_hourCycle 152
 #define INTL_timeZone 160
 #define INTL_weekday 168
+#define INTL_unitText 168  // NumberFormat only, see Lintl_unit_join
 #define INTL_era 176
 #define INTL_year 184
 #define INTL_month 192

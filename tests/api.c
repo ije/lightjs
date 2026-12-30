@@ -2713,6 +2713,9 @@ static void dates(void) {
     {"new Intl.DateTimeFormat('en', {hour: 'numeric', timeZone: 'UTC'}).formatRange(9 * 36e5, 15 * 36e5)", "9 AM\xe2\x80\x89–\xe2\x80\x89" "3 PM"},
     {"Array.from({length: 12}, (_, i) => new Intl.DateTimeFormat('en', {calendar: 'islamic-civil', month: 'short', timeZone: 'UTC'}).format((i + 0.5) * 29.5 * 864e5)).filter((x, i, a) => a.indexOf(x) === i).length + ''", "12"},
     {"new Intl.DateTimeFormat('en', {calendar: 'hebrew', month: 'narrow', timeZone: 'UTC'}).format(Date.UTC(2023, 5, 1))", "10"},
+    {"['megabit-per-second', 'liter-per-minute', 'mile-per-hour'].map(unit => ['short', 'narrow', 'long'].map(unitDisplay => new Intl.NumberFormat('en', {style: 'unit', unit, unitDisplay}).format(5)).join()).join()",
+      "5 Mb/s,5Mb/s,5 megabits per second,5 L/min,5L/min,5 liters per minute,5 mph,5mph,5 miles per hour"},
+    {"new Intl.NumberFormat('en', {style: 'unit', unit: 'foot-per-minute', unitDisplay: 'long'}).formatToParts(1).map(p => p.type + ':' + p.value).join()", "integer:1,literal: ,unit:foot per minute"},
 #endif
   };
   ljs_value out;

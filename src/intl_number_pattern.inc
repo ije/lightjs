@@ -40,6 +40,15 @@ Lintl_pattern:
   addr(B,Lintl_currency)
   jump 11f
 1:
+  ld(C,H,INTL_unitText)
+  cmp C,B
+  eq 12f
+  mov A,C
+  untag A
+  invoke(Lintl_unit_joined)
+  addr(B,Lintl_unit)
+  jump 11f
+12:
   untag A
   ld(B,H,464)
   ld(C,H,INTL_unitDisplay)

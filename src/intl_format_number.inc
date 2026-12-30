@@ -94,6 +94,129 @@ Lintl_unit_table:
   st(B,R,496)
   leave
 
+// Join the texts of a unit like "megabit-per-second" that has no row.
+// In: R = formatter with its unit table
+// Out: slot INTL_unitText = singular and plural in the style, or undefined
+// Clobbers: A, B, C, D, E, F, G, H, T
+// Preserves: P, K, J, S, R
+#define JOIN_TEXT 64
+#define JOIN_SIZE 512
+Lintl_unit_join:
+  entry
+  keep(P,K)
+  imm(A,Tag)
+  st(A,R,INTL_unitText)
+  ld(P,R,INTL_unit)
+  untag P
+  mov A,P
+  calendar_const C,0x2d726570
+1:
+  byte(b,A,0)
+  jz(B,9f)
+  plus(A,1)
+  cmp B,45
+  ne 1b
+  ld32(b,A,0)
+  cmp B,C
+  ne 1b
+  mov K,A
+  mov A,P
+  imm(D,PLURAL_ONE)
+  invoke(Lintl_unit_label)
+  jnz(E,9f)
+  minus(SP,JOIN_SIZE)
+  check_stack
+  mov B,SP
+2:
+  byte(c,P,0)
+  put(c,B,0)
+  plus(P,1)
+  plus(B,1)
+  cmp P,K
+  lo 2b
+  imm(C,0)
+  put(c,B,-1)
+  mov A,K
+  imm(D,PLURAL_ONE)
+  invoke(Lintl_unit_label)
+  mov G,A
+  mov H,E
+  mov K,SP
+  plus(K,JOIN_TEXT)
+  imm(F,PLURAL_ONE)
+3:
+  mov A,SP
+  mov D,F
+  invoke(Lintl_unit_label)
+  byte(b,H,-1)
+  cmp B,64
+  ne 6f
+  // The second unit goes before the number, which the first one can place.
+  mov P,A
+  mov D,E
+  mov A,G
+  mov E,H
+  invoke(Lintl_unit_copy)
+  mov A,P
+  mov E,D
+4:
+  byte(b,P,0)
+  plus(P,1)
+  cmp B,64
+  eq 5f
+  cmp P,E
+  lo 4b
+  jump 7f
+5:
+  minus(K,1)
+  jump 7f
+6:
+  invoke(Lintl_unit_copy)
+  mov A,G
+  mov E,H
+7:
+  invoke(Lintl_unit_copy)
+  cmp F,PLURAL_OTHER
+  eq 8f
+  imm(F,PLURAL_OTHER)
+  imm(B,126)
+  put(b,K,0)
+  plus(K,1)
+  jump 3b
+8:
+  imm(B,0)
+  put(b,K,0)
+  mov A,SP
+  plus(A,JOIN_TEXT)
+  invoke(Lcopy_cstring)
+  imm(B,StrTag)
+  bits(A,B)
+  st(A,R,INTL_unitText)
+  plus(SP,JOIN_SIZE)
+9:
+  take(P,K)
+  leave
+
+// Append the text A..E at K. It is not empty.
+// Out: K = end of the copy
+// Clobbers: A, B
+Lintl_unit_copy:
+  byte(b,A,0)
+  put(b,K,0)
+  plus(A,1)
+  plus(K,1)
+  cmp A,E
+  lo Lintl_unit_copy
+  ret
+
+// In: A = unit name, D = plural category, R = formatter
+// Out: A..E = its text in the style of the formatter, E = 0 without a row
+// Clobbers: B, C, D
+Lintl_unit_label:
+  ld(B,R,464)
+  ld(C,R,INTL_unitDisplay)
+  untag C
+  byte(c,C,0)
 // A unit name, B locale table, C style initial, D plural category.
 // Return the raw pattern span A..E, including an optional prefix.
 Lintl_unit_pattern:
@@ -127,6 +250,9 @@ Lintl_unit_pattern:
   imm(E,0)
   leave
 
+// Pick the text of plural category D in A.
+Lintl_unit_joined:
+  entry
 Lintl_unit_form:
   mov E,A
 4:
@@ -409,6 +535,9 @@ Lintl_number_locale:
   ne 1f
   mov A,G
   invoke(Lintl_unit_table)
+  keep(G,G)
+  invoke(Lintl_unit_join)
+  take(G,A)
 1:
   mov A,G
   addr(B,Lintl_nan_local)

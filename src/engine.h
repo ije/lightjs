@@ -458,7 +458,7 @@
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
 #define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
 // Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
-#define INTL_VERSION "1"
+#define INTL_VERSION "2"
 #define TABLE_SUPPORTED 0
 #define TABLE_REGION 1
 #define TABLE_LANGUAGE 2

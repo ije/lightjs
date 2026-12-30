@@ -238,6 +238,7 @@ node scripts/decimal.mjs | cmp - src/decimal_data.inc
 node scripts/english.mjs | cmp - src/intl_english.inc
 node scripts/numbers.mjs | cmp - src/intl_number_data.inc
 node scripts/segmenter.mjs | cmp - src/intl_segmenter_data.inc
+node scripts/units.mjs | cmp - src/intl_units.inc
 node scripts/words.mjs --check
 node scripts/zones.mjs | cmp - src/zones.inc
 ```
