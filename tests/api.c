@@ -2641,6 +2641,7 @@ static void dates(void) {
     {"['\\u202f', '\\xa0', '\\u3000', '\\ufeff'].map(c => new Date(`Jan${c}5, 2024, 10:05${c}PM${c}GMT`).toISOString() === '2024-01-05T22:05:00.000Z').join()", "true,true,true,true"},
 #ifndef LJS_NO_INTL
     {"new Date(0).toLocaleTimeString('en', {timeZone: 'UTC', timeZoneName: 'short'})", "12:00:00 AM UTC"},
+    {"new Intl.DateTimeFormat('en', {hour: 'numeric', timeZone: 'UTC'}).formatRange(9 * 36e5, 15 * 36e5)", "9 AM\xe2\x80\x89–\xe2\x80\x89" "3 PM"},
 #endif
   };
   ljs_value out;

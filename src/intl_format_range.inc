@@ -173,6 +173,7 @@ Lintl_range_dates:
   lo 1b
   st(C,B,INTL_dateStyle)
   st(C,B,INTL_timeStyle)
+  st(C,B,INTL_hour12)
   addr(A,Lintl_numeric)
   imm(E,StrTag)
   bits(A,E)
