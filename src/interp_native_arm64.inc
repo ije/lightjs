@@ -4,7 +4,7 @@ Linterp_forward_native:
   eor x13,x12,FUNCTION_TAG
   sub x14,x13,S
   cmp x14,x24
-  b.HS Linterp_call_slow
+  b.HS Linterp_forward_direct
   ldr x14,[x13,8]
   ldr x15,[x14,ENTRY_PC]
   adr x16,Linterp_enter
@@ -75,7 +75,23 @@ Linterp_forward_native:
   b 1b
 // f.call(thisArg, ...args) reuses the outgoing frame. Shift arguments
 // toward its header, preserving the stack alignment and return PC.
+// call with a built-in function reaches the direct entry of that function.
+Linterp_forward_direct:
+  cmp C,NativeCall
+  b.NE Linterp_call_slow
+  sub x14,x12,JS_TAG
+  cmp x14,NATIVE_COUNT
+  b.HS Linterp_call_slow
+  bl Linterp_shift_call
+  b Linterp_call_generic
 Linterp_native_call:
+  bl Linterp_shift_call
+  b Linterp_call
+// Turn the frame of f.call(this, ...) into the one of f.
+// In: x10 = argc, x11 = callee frame, x12 = f
+// Out: x10 = argc of f
+// Clobbers: x0-x3, x30 and flags
+Linterp_shift_call:
   str x12,[x11,FRAME_CALLEE]
   mov x0,JS_TAG
   cbz x10,2f
@@ -91,7 +107,7 @@ Linterp_native_call:
   b.NE 1b
 2:
   str x0,[x11,FRAME_THIS]
-  b Linterp_call
+  ret
 // The call target word holds a descriptor, a tagged native, or -1.
 Linterp_record_native:
   sub x13,x12,JS_TAG
