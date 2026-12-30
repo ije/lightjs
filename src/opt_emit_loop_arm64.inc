@@ -354,6 +354,7 @@ Lopt_loop_registers:
   ldrb w1,[x1,x10]
   opt_node x2,x13
   strb w1,[x2,NODE_REG]
+  str w10,[x9,x10,lsl 2]
   ssa_interval x2,x27,x13
   ldr w3,[x2,INTERVAL_SPILL]
   mov w2,31

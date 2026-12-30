@@ -36,8 +36,15 @@ Lopt_unbox:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
+  // A lookup runs no script.
+  ldr w0,[STA,NODE_A]
+  opt_node x0,x0
+  ldrb w0,[x0,NODE_OP]
+  cmp w0,SSAOP_LOOKUP
+  b.EQ 1f
   bl Ljit_valid
   bl Lopt_check_globals
+1:
   ldr w0,[STA,NODE_A]
   mov w1,12
   bl Lopt_src

@@ -158,23 +158,79 @@ Lopt_emit_lookup:
   ldr w0,[STA,NODE_SNAP]
   mov w1,0
   bl Lopt_exit
+  mov w10,0
   ldr w0,[STA,NODE_A]
   cbz w0,1f
-  mov w1,17
+  mov w1,12
   bl Lopt_box
-  mov w3,w0
-  mov w1,17
-  mov w2,0
-  opt_rrr mov x0,x0
+  mov w10,w0
 1:
   ldr w0,[STA,NODE_B]
   mov w1,13
   bl Lopt_box
-  mov w3,w0
+  mov w11,w0
+  ldr w0,[STA,NODE_A]
+  cbz w0,2f
+  // A loop without effects can have values in the registers of the quick entry.
+  add x1,CTX,4096
+  add x1,x1,OPT_REGS-4096+OPT_GP_COUNT*4
+  ldp x2,x3,[x1]
+  ldr x1,[x1,16]
+  orr x1,x1,x2
+  orr x1,x1,x3
+  cbz x1,3f
+2:
+  bl Lopt_lookup_call
+  b Lopt_tagged
+3:
+  opt_ins eor x16,x0,x27
+  orr w0,w0,w10,lsl 5
+  str w0,[J],4
+  mov w1,17
+  mov w2,0
+  mov w3,w11
+  opt_rrr mov x0,x0
+  ldr w0,[STA,NODE_IMM]
+  mov w1,1
+  bl Lquick_entry
+  mov w1,30
+  bl Ljit_imm
+  opt_emit blr x30
+  bl Ljit_base
+  ldr x1,[CTX,JIT_STUB]
+  str x1,[sp,-16]!
+  bl Ljit_next_stub
+  opt_guard NE
+  bl Ljit_here
+  str x0,[sp,8]
+  bl Ljit_cold_begin
+  ldr x1,[sp]
+  str x1,[CTX,JIT_STUB]
+  bl Lopt_lookup_call
+  bl Ljit_here
+  ldr x1,[sp,8]
+  bl Ljit_fix
+  opt_emit b .
+  bl Ljit_cold_end
+  add sp,sp,16
+  b Lopt_tagged
+
+// Emit the lookup with the live registers on the stack. A receiver of another class leaves.
+// In: w10 = register of the receiver, w11 = register of the key
+// Runtime out: x16 = result
+Lopt_lookup_call:
+  str x30,[sp,-16]!
+  ldr w0,[STA,NODE_A]
+  cbz w0,1f
+  mov w1,12
+  mov w2,0
+  mov w3,w10
+  opt_rrr mov x0,x0
+1:
   mov w1,13
   mov w2,0
+  mov w3,w11
   opt_rrr mov x0,x0
-  opt_emit mov x12,x17
   opt_ins str x0,[sp]
   bl Lopt_call_regs
   mov w1,17
@@ -192,7 +248,8 @@ Lopt_emit_lookup:
   opt_ins ldr x0,[sp]
   bl Lopt_call_regs
   opt_guard NE
-  b Lopt_tagged
+  ldr x30,[sp],16
+  ret
 
 // Guard an array without its own way to iterate while no script changed the
 // common one.
