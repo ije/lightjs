@@ -58,7 +58,7 @@
   cmp w28,OP_SetNamedOwn
   b.EQ Lopt_field
   cmp w28,OP_SetNamed
-  b.EQ Lopt_dict_store
+  b.EQ Lopt_set_accessor
   cmp w28,OP_SetNamedAdd
   b.EQ Lopt_last_add
   cmp w28,OP_SetNamedPoly

@@ -464,6 +464,8 @@ Lopt_lower:
   opt_guard LS
   b Lopt_advance
 157:
+  cmp w28,SSAOP_SETTER
+  b.EQ Lopt_emit_setter
   cmp w28,OP_TDZ
   b.NE 15f
   ldr w0,[STA,NODE_SNAP]

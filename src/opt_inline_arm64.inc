@@ -425,6 +425,8 @@ Lopt_inline_receiver:
   b.EQ Lopt_super_receiver
   cmp w0,OP_GetNamed
   b.EQ Lopt_find_getter
+  cmp w0,OP_SetNamed
+  b.EQ Lopt_find_setter
   opt_forwarded BCP,0
   b.EQ Lopt_forward_receiver
   ldrsh x10,[BCP,2]
@@ -599,11 +601,13 @@ Lopt_inline:
   lsr x11,x11,3
   str x11,[CTX,OPT_NREGS]
   ldr x12,[x4,FNDESC_NPARAMS]
-  // The read of a getter passes no arguments.
+  // The read of a getter passes no arguments, and a setter gets the value.
   ldrh w0,[BCP]
   ldrh w13,[BCP,4]
   cmp w0,OP_GetNamed
   csel w13,wzr,w13,EQ
+  cmp w0,OP_SetNamed
+  csinc w13,w13,wzr,NE
   opt_forwarded BCP,0
   cset w14,EQ
   sub w13,w13,w14
@@ -1355,6 +1359,8 @@ Lopt_invoke:
   ldp STA,BCP,[sp],16
   ldrh w0,[BCP]
   cmp w0,OP_GetNamed
+  mov w1,OP_SetNamed
+  ccmp w0,w1,4,NE
   csel w28,w0,w28,EQ
   ldp x0,x1,[sp],16
   str x0,[CTX,OPT_DESC]

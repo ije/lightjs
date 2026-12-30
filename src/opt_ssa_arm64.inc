@@ -187,6 +187,8 @@ Lopt_checkpoint:
   ldr x2,[x8,8]
   ldrh w5,[x2]
   cmp w5,OP_GetNamed
+  mov w4,OP_SetNamed
+  ccmp w5,w4,4,NE
   b.NE 27f
   ldr x4,[x8,24]
   add x11,x11,x4
@@ -250,13 +252,15 @@ Lopt_checkpoint:
   stp w4,w7,[x2,SNAP_ENTRIES]
   add x1,x1,1
   // The object of a New is not an input that is live in the caller, and
-  // f.call has another receiver and callee. So has the read of a getter.
+  // f.call has another receiver and callee. So have the read of a getter and the store of a setter.
   ldr x4,[x8,8]
   opt_forwarded x4,7
   b.EQ 25f
   ldrh w4,[x4]
   cmp w4,OP_GetNamed
   mov w6,OP_SuperForward
+  ccmp w4,w6,4,NE
+  mov w6,OP_SetNamed
   ccmp w4,w6,4,NE
   b.EQ 25f
   cmp w4,OP_New
@@ -732,6 +736,14 @@ Lopt_rebuild:
   cbz x1,72f
   b 79f
 78:
+  // A store with the epoch of a cached setter can be a call too.
+  cmp w0,OP_SetNamed
+  b.NE 781f
+  ldur w1,[x10,4]
+  ldr x2,[S,MEMBER_EPOCH]
+  cmp x1,x2
+  b.EQ 79f
+781:
   cmp w0,OP_Call
   mov w1,OP_GetNamedMega
   ccmp w0,w1,4,NE

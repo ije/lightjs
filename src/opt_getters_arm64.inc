@@ -104,3 +104,87 @@ Lopt_getter_found:
   ldr x14,[CTX,OPT_MUTABLE]
   cbnz x14,Lopt_inline_target
   b Lopt_inline_hoisted
+
+// A store that the site has resolved to a setter of the direct prototype, as Linterp_cached_setter
+// tests it. The body runs in place like that of a method with one argument, in a frame below the
+// registers too. An exit in the body returns without the value, so nothing may read the
+// accumulator after the store.
+// In: BCP = SetNamed, x24 = value
+Lopt_set_accessor:
+  cbz x24,Lopt_fail
+  ldur w0,[BCP,6]
+  ldr x1,[S,MEMBER_EPOCH]
+  cmp x0,x1
+  b.NE Lopt_dict_store
+  ldur x0,[BCP,10]
+  lsr x0,x0,48
+  cmp x0,SHAPE_KIND
+  b.EQ 2f
+  cmp x0,OUTLINE_KIND
+  b.NE Lopt_dict_store
+2:
+  ldur x0,[BCP,26]
+  sub x1,x0,S
+  mov x2,SCRIPT_BYTES
+  cmp x1,x2
+  b.HS Lopt_dict_store
+  ldr x1,[x0,PROP_FLAGS]
+  tbz x1,0,Lopt_dict_store
+  ldr x0,[x0,PROP_SETTER]
+  bl Lopt_function_target
+  cbz x11,Lopt_dict_store
+  // Strict code takes the receiver as it is.
+  ldr x0,[x11,FNDESC_NPARAMS]
+  ldr x1,[x11,FLAGS]
+  cmp x0,1
+  b.NE Lopt_dict_store
+  tbz x1,14,Lopt_dict_store
+  ldr x0,[CTX,OPT_DESC]
+  ldr x5,[CTX,OPT_NREGS]
+  add x7,BCP,IC_SET+2
+  bl Lopt_frame_live
+  lsr x1,x5,6
+  ldr x1,[x12,x1,lsl 3]
+  lsr x1,x1,x5
+  tbnz x1,0,Lopt_dict_store
+  mov x0,BCP
+  bl Lopt_excluded
+  b.EQ Lopt_dict_store
+  ldr x9,[CTX,OPT_DEPTH]
+  cmp x9,4
+  b.HS Lopt_dict_store
+  cbnz x9,1f
+  bl Ljit_nospec
+  cbnz w0,Lopt_dict_store
+1:
+  bl Lopt_checkpoint
+  ldr x14,[CTX,OPT_MUTABLE]
+  cbz x14,Lopt_mutate
+  mov x4,x11
+  b Lopt_inline_body
+
+// The body can run in place: guard the site and enter the body with the value.
+// In: x4 = descriptor, x16 = loop in the body
+Lopt_find_setter:
+  cbnz x16,Lopt_invoke
+  mov x9,x4
+  bl Lopt_operand
+  mov x10,x0
+  mov x1,x0
+  mov w0,SSAOP_SETTER
+  add x4,BCP,2
+  bl Lopt_unary
+  mov x0,16
+  bl Ljit_alloc
+  mov x8,x0
+  ldur x4,[BCP,26]
+  ldr x4,[x4,PROP_SETTER]
+  bl Lopt_new_constant
+  // Lopt_inline finds the setter and the receiver below the value at this index.
+  stp w0,w10,[x8]
+  str w24,[x8,12]
+  add x10,x8,12
+  sub x10,x10,STA
+  asr x10,x10,2
+  mov x4,x9
+  b Lopt_inline

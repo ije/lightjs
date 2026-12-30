@@ -30,16 +30,21 @@ Linterp_cold_inline:
 Linterp_inline_frames:
 1:
   ldrh w9,[x15]
+  mov x10,0
+  mov x12,IC_GET+2
   cmp w9,OP_GetNamed
+  b.EQ 10f
+  cmp w9,OP_SetNamed
   b.NE 11f
-  // The frame of a getter lies below that of its reader.
+  mov x10,1
+  mov x12,IC_SET+2
+10:
+  // The frame of a getter or a setter lies below that of the function with the property.
   ldr x9,[K,FRAME_CONSTS]
   ldr x9,[x9,CODE_HDR_DESC]
   ldr x9,[x9,FNDESC_FRAME]
   sub x11,K,x9
   sub x11,x11,FRAME_BYTES
-  mov x10,0
-  mov x12,IC_GET+2
   b 12f
 11:
   cmp w9,OP_SuperForward

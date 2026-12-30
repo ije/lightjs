@@ -34,6 +34,8 @@ Lopt_forms:
   ldrb w14,[x13,NODE_OP]
   ldrb w15,[x13,NODE_FLAGS]
   mov w16,REP_NONE
+  cmp w14,SSAOP_SETTER
+  b.EQ Lopt_set_rep
   cmp w14,OP_TDZ
   mov w0,OP_JmpIfNullish
   ccmp w14,w0,4,NE

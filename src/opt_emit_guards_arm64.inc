@@ -140,6 +140,56 @@ Lopt_getter:
   bl Lopt_exit
   bl Ljit_valid
   b Lopt_advance
+// Leave unless the receiver, the epoch and the property are those of the site, and the setter is the
+// function whose body follows.
+Lopt_emit_setter:
+  ldr w0,[STA,NODE_SNAP]
+  mov w1,0
+  bl Lopt_exit
+  ldr w0,[STA,NODE_A]
+  mov w1,12
+  bl Lopt_src
+  cbnz w1,Lopt_fail
+  mov w2,w0
+  mov w1,0
+  mov w3,0
+  opt_emit mov x17,ObjTag
+  opt_rrr eor x16,x0,x17
+  opt_emit sub x15,x16,x22
+  opt_emit mov x14,SCRIPT_BYTES
+  opt_emit cmp x15,x14
+  opt_guard HS
+  mov w1,15
+  ldr x2,[STA,NODE_IMM]
+  bl Ljit_imm
+  opt_emit ldurh w12,[x15,-2]
+  opt_emit ldr x30,[x16]
+  opt_emit cmp w12,OP_SetNamed
+  opt_emit ldp x12,x13,[x16,8]
+  opt_emit ldp x14,x17,[x15,8]
+  opt_emit ccmp x30,0,0,EQ
+  opt_emit ccmp x12,x14,0,EQ
+  opt_emit ccmp x13,x17,0,EQ
+  opt_guard NE
+  opt_emit ldr w12,[x15,4]
+  opt_emit ldr x13,[x22,MEMBER_EPOCH]
+  opt_emit cmp x12,x13
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Lopt_expired
+  opt_emit ldr x12,[x15,24]
+  opt_emit ldr x13,[x12,PROP_FLAGS]
+  opt_emit ldr x14,[x12,PROP_SETTER]
+  mov w1,17
+  ldr x2,[STA,NODE_IMM]
+  ldr x2,[x2,24]
+  ldr x2,[x2,PROP_SETTER]
+  bl Ljit_imm
+  opt_emit cmp x14,x17
+  opt_guard NE
+  opt_emit tst x13,ACCESSOR
+  opt_guard EQ
+  b Lopt_advance
 // Store a field that the builder proved to be new. x16 gets the receiver.
 Lopt_known_store:
   ldr w0,[STA,NODE_A]

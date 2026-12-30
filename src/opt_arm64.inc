@@ -107,6 +107,7 @@
 #define NODE_REG_INT  254      // integer literal
 #define NODE_REG_SPILL 255     // stack offset in INTERVAL_SPILL
 #define REP_CURSOR   6        // integer index in a post-indexed address register
+#define SSAOP_SETTER OP_SetNamedStrict // leave unless the SetNamed with the operands NODE_IMM calls its cached setter for A
 #define OPT_SUM_LEVELS 20      // sums of sums that stay exact below 2^53
 #define JS_WORD_BIAS (1<<31)   // x + bias < 2^33 for signed and unsigned words
 #define NODE_UNSIGNED 128      // compare low words as unsigned
@@ -235,12 +236,16 @@
   ssa_mark x26,\idx,\bits
 .endm
 
-// x\dst = size of the call or getter read at pc. Clobbers x\tmp and flags.
+// x\dst = size of the call, getter read or setter store at pc. Clobbers x\tmp and flags.
 .macro opt_call_size dst,pc,tmp
   ldrh w\dst,[\pc]
   cmp w\dst,OP_GetNamed
   mov w\dst,14
   mov w\tmp,IC_GET+2
+  csel w\dst,w\tmp,w\dst,EQ
+  ldrh w\tmp,[\pc]
+  cmp w\tmp,OP_SetNamed
+  mov w\tmp,IC_SET+2
   csel w\dst,w\tmp,w\dst,EQ
 .endm
 
