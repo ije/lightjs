@@ -2613,10 +2613,10 @@ static void slack(void) {
   ljs_gc(s);
   size_t live = ljs_heap_bytes(s), calls = 0, turns = 0;
   CHECK(!ljs_slack(s) && !ljs_call(s, "churn", NULL, 0, NULL) && !ljs_slack(s));
-  while (ljs_heap_bytes(s) < live + live / 2 + 0x100000 && ++calls < 8) CHECK(!ljs_call(s, "churn", NULL, 0, NULL));
+  while (ljs_heap_bytes(s) < live + live / 3 + 0x100000 && ++calls < 8) CHECK(!ljs_call(s, "churn", NULL, 0, NULL));
   if (getenv("SLACK_TRACE")) printf("live %zu now %zu calls %zu\n", live, ljs_heap_bytes(s), calls);
   // The check build marks during the calls and leaves nothing for the host.
-  if (ljs_heap_bytes(s) < live + live / 2) ljs_gc(s);
+  if (ljs_heap_bytes(s) < live + live / 3) ljs_gc(s);
   else CHECK(ljs_slack(s) && ljs_heap_bytes(s) < live + 0x800000 && !ljs_slack(s));
   for (double due; isfinite(due = ljs_next_event(s)); turns++) {
     CHECK(due <= 5000 && turns < 100);

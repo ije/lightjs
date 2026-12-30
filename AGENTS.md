@@ -174,7 +174,7 @@ region checks, exits and representation choices.
   memory. `js_gc_budget` allows more to a script that allocates fast or fills many RegExp rows again. Host memory
   (`ljs_charge`) counts as cells. The free space that survivors leave in their pages is about as large.
 - That budget is the limit inside a task. A host calls `ljs_slack` where a stop delays nothing: after it showed a
-  frame, or before its loop waits. A realm marks there once it opened half of its live bytes and at least
+  frame, or before its loop waits. A realm marks there once it opened a third of its live bytes and at least
   `GC_SLACK_LEAST`, in cells and in mapped buffers (`js_opened`). `ljs_next_event` also reports the idle time
   (`idle_time` in `threads.c`), so that the `ljs_poll` of a host runs `Lcollect_idle` once the script
   rested for `GC_IDLE_MS`. It marks the realms that opened memory (`js_idle_marks`) and gives all free pages back.

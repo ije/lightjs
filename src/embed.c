@@ -1173,7 +1173,7 @@ int ljs_slack(ljs_script *s) {
     size_t used = js_opened(r);
     // Threads that mark a copy need no stop until they are done.
     if (WORD(r, HEAP_COPY) ? __atomic_load_n(&WORD(r, GC_COPY_AT), __ATOMIC_RELAXED) != 1
-                           : used < GC_SLACK_LEAST || used < (WORD(r, POOL_LIVE) + WORD(r, POOL_CHARGED)) / 2) continue;
+                           : used < GC_SLACK_LEAST || used < (WORD(r, POOL_LIVE) + WORD(r, POOL_CHARGED)) / 3) continue;
     transfer(s, &(struct command){.body = slack, .script = r, .quiet = 1});
     marked = 1;
   }
