@@ -15,11 +15,14 @@ Lweak_deref:
   jump Ldispatch_done
 
 // R is a registry job. Call the callback once for each cell whose target
-// was collected. The collector marks those targets undefined.
+// was collected. The collector marks those targets undefined. After an error
+// the job goes back to the queue for the other cells.
 Lfinal_job:
   entry
   imm(A,0)
   st(A,R,24)
+  addr(A,Lfinal_failed)
+  protect
   keep(R,R)
 1:
   ld(R,SP,0)
@@ -63,7 +66,19 @@ Lfinal_job:
   jump 2b
 9:
   plus(SP,16)
+  take(B,C)
+  st(B,S,HANDLER)
+  plus(SP,32)
   leave
+Lfinal_failed:
+  ld(B,R,24)
+  jnz(B,1f)
+  imm(B,1)
+  st(B,R,24)
+  mov D,R
+  invoke(Lenqueue_job)
+1:
+  jump Lraise_status
 
 // Cells store next, target, held value, unregister token and the next cell
 // of the same bucket. The registry finds tokens in a table of buckets after
