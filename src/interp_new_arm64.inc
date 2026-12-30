@@ -77,6 +77,11 @@ Linterp_new_generic:
   mov ACC,A
   interp_next
 0:
+  // Tell the optimizer that this site has run.
+  ldur x14,[PC,4-IC_NEW]
+  cbnz x14,1f
+  stur JS_TAG,[PC,12-IC_NEW]
+1:
   interp_save
   stp x12,JS_TAG,[sp,-16]!
   mov x13,x10

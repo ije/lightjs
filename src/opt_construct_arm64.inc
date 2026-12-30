@@ -316,10 +316,20 @@ Lopt_new:
   b.NE Lopt_fail
   ldur x4,[BCP,6]
   cbnz x4,6f
-  // Array() and new Array() use the same guard on the evaluated callee.
-  ldrh w0,[BCP,4]
-  cbnz w0,Lopt_fail
   ldur x0,[BCP,14]
+  cbnz x0,1f
+  // In a conditional arm that has not run, leave at the site like at a call.
+  ldr x1,[CTX,OPT_DEPTH]
+  cbnz x1,Lopt_fail
+  ldr x1,[CTX,OPT_DIAMOND]
+  cbz x1,Lopt_fail
+  bl Lopt_cold_spent
+  cbz w0,Lopt_untrained_arm
+  b Lopt_fail
+1:
+  // Array() and new Array() use the same guard on the evaluated callee.
+  ldrh w1,[BCP,4]
+  cbnz w1,Lopt_fail
   add x1,JS_TAG,ArrayCtor
   cmp x0,x1
   b.NE Lopt_fail
