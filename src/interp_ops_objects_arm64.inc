@@ -703,6 +703,15 @@ Linterp_join:
   bl Ljoin_values
   mov ACC,A
   interp_next
+interp_op CaseIndex,OP_CaseIndex
+  ldrh w9,[PC],2
+  ldr x10,[K,FRAME_CONSTS]
+  add x1,x10,x9,lsl 3
+  interp_save
+  mov x0,ACC
+  bl Lcase_index
+  mov ACC,x0
+  interp_next
 interp_op CopyFields,OP_CopyFields
   interp_save
   mov A,ACC

@@ -561,6 +561,14 @@ Lopt_emit_access:
   add x2,x2,2+8
   bl Ljit_imm
 11:
+  ldr x0,[sp]
+  cmp w0,OP_CaseIndex
+  b.NE 12f
+  opt_emit mov x23,x14
+  bl Lopt_case_table
+  mov w1,17
+  bl Ljit_imm
+12:
   ldr x2,[sp,16]
   mov w1,16
   bl Ljit_imm
@@ -583,6 +591,16 @@ Lopt_emit_access:
   mov w2,OP_SetKeyed
   ccmp w11,w2,4,NE
   b.EQ 4f
+  cmp w11,OP_CaseIndex
+  b.NE 40f
+  bl Lopt_case_table
+  mov w1,1
+  bl Ljit_imm
+  far_addr x2,Lcase_index
+  mov w1,16
+  bl Ljit_imm
+  b 6f
+40:
   opt_emit mov x1,x13
   bl Lopt_access_token
   mov w1,2
@@ -635,6 +653,17 @@ Lopt_emit_access:
 8:
   add sp,sp,32
   b Lopt_call_result
+// In: BCP = node id and STA = node of a CaseIndex
+// Out: x2 = its table
+// Clobbers: x0, x1
+Lopt_case_table:
+  add x0,CTX,OPT_KEYS
+  ldr x0,[x0,BCP,lsl 3]
+  ldr x2,[x0,FNDESC_CONSTS]
+  ldr x1,[STA,NODE_IMM]
+  ldrh w1,[x1,2]
+  add x2,x2,x1,lsl 3
+  ret
 .macro quick_access op,routine
   far_addr x1,\routine
   cmp w0,\op
@@ -661,6 +690,7 @@ Lopt_quick_access:
   mov x2,0
   quick_access OP_GetKeyed,Linterp_dense_get
   quick_access OP_GetText,Linterp_dense_get
+  quick_access OP_CaseIndex,Linterp_case_quick
   quick_access OP_SetKeyed,Linterp_dense_set
   quick_access OP_AddAny,Lquick_AddAny
   quick_access OP_SubAny,Lquick_SubAny

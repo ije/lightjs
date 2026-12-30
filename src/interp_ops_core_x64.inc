@@ -290,6 +290,15 @@ Linterp_op_IsType:
   sete dl
   add J,2
   jmp Linterp_bool
+Linterp_op_CaseIndex:
+  movzx esi,word ptr [J]
+  add J,2
+  mov H,[K+FRAME_CONSTS]
+  lea B,[H+B*8]
+  mov A,R
+  call Lcase_index
+  mov R,A
+  jmp Linterp_dispatch
 Linterp_op_ToNumeric:
   mov C,ToNumeric
   jmp Linterp_unary

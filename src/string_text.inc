@@ -316,6 +316,150 @@ Lsearch_units:
   eq Lsearch_missing
   jump Lsearch_found
 
+// The slot of a value in the table of a CaseIndex.
+// In: A = value, B = table
+// Out: A = slot as a number, or -1
+// Clobbers: B, C, D, E, F, G, H, T, v0, v1 and x16
+// Preserves: P, K, J, S, R
+Lcase_index:
+  entry
+  mov C,A
+  shrq(C,48)
+  imm(D,StrTag>>48&65535)
+  cmp C,D
+  ne 1f
+  keep(B,B)
+  invoke(Ltext_span)
+  take(C,D)
+  invoke(Lcase_find)
+  jz(D,1f)
+  to_double A
+  leave
+1:
+  imm(A,1)
+  to_double A
+  imm(B,1)
+  shlq(B,63)
+  bits(A,B)
+  leave
+// Add the name B to the table C. The first one of equal names stays.
+// In: B = tagged name, C = table
+// Out: A = its slot
+// Clobbers: B, C, D, E, F, G, H, T, v0, v1 and x16
+// Preserves: P, K, J, S, R
+Lcase_insert:
+  entry
+  keep(B,C)
+  mov A,B
+  untag A
+  ld(B,A,STR_COUNTS)
+  mov D,B
+  low32 D
+  ld32(e,C,CASE_LONGEST)
+  cmp D,E
+  ls 2f
+  st32(d,C,CASE_LONGEST)
+2:
+  invoke(Lcase_find)
+  take(B,C)
+  jnz(D,1f)
+  mov D,A
+  shlq(D,3)
+  plus(D,C)
+  st(B,D,CASE_SLOTS)
+1:
+  leave
+// Search a table of names.
+// In: A = flat text, B = its counts, C = table
+// Out: A = slot, D = its name, or 0 if the text is not in the table
+// Clobbers: B, C, E, F, G, H, T, v0, v1 and x16
+// Preserves: P, K, J, S, R
+Lcase_find:
+  entry
+  mov R,A
+  mov G,B
+  mov H,C
+  mov T,B
+  low32 T
+  imm(D,0)
+  ld32(e,H,CASE_LONGEST)
+  cmp T,E
+  hi 9f
+#ifdef __aarch64__
+  case_hash R,8,4,5,16,2
+#else
+  // The same as case_hash with E, C and D as AT, WORD and HIGH
+  mov A,T
+  mov F,CASE_HASH
+  mov E,T
+  sub E,8
+  jb 2f
+  je 3f
+1:
+  xor A,[R+E]
+  mul F
+  xor A,C
+  sub E,8
+  ja 1b
+3:
+  mov C,[R]
+  jmp 5f
+2:
+  add E,4
+  js 4f
+  mov ecx,[R+E]
+  shl D,32
+  mov edx,[R]
+  or C,D
+  jmp 5f
+4:
+  movzx edx,byte ptr [R]
+  mov E,T
+  shr E,1
+  movzx ecx,byte ptr [R+E]
+  shl D,8
+  or C,D
+  sub T,E
+  movzx ecx,byte ptr [R+T]
+  shl D,32
+  or C,D
+5:
+  xor A,C
+  mul F
+  xor A,C
+  mov T,A
+#endif
+1:
+  ld32(c,H,CASE_MASK)
+  mask(T,C)
+  mov D,T
+  shlq(D,3)
+  plus(D,H)
+  ld(D,D,CASE_SLOTS)
+  jz(D,9f)
+  mov B,D
+  untag B
+  cmp B,R
+  eq 9f
+  ld(E,B,STR_COUNTS)
+  xorq(E,G)
+  shlq(E,1)
+  jnz(E,2f)
+  mov D,G
+  low32 D
+  jz(D,3f)
+  mov A,R
+  invoke(Lbytes_equal)
+  eq 3f
+2:
+  plus(T,1)
+  jump 1b
+3:
+  imm(D,1)
+9:
+  mov A,T
+  leave
+
 // In: A, B = bytes, D = their number, at least 1
 // Out: flags = eq if they are the same
 // Clobbers: A, B, C, D, E, v0, v1

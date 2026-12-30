@@ -69,6 +69,55 @@ Ljit_op_ForIn:
   mov w9,w0
   mov w24,OP_ForIn
   b Ljit_cond_jump
+// The slot of a string in a table of names among the constants
+Ljit_op_CaseIndex:
+  str x30,[sp,-32]!
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,23
+  mov w2,0
+  jit_rrr mov x0,x0
+  bl Ljit_case_table
+  mov w1,17
+  bl Ljit_imm
+  adr x2,Linterp_case_quick
+  mov w1,16
+  bl Ljit_imm
+  bl Ljit_next_stub
+  jit_emit blr x16
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit mov x16,x23
+  bl Ljit_here
+  str x0,[sp,16]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,0
+  bl Ljit_argslot
+  bl Ljit_case_table
+  mov w1,1
+  bl Ljit_imm
+  adr x2,Lcase_index
+  mov w1,16
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  bl Ljit_here
+  ldr x1,[sp,16]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  mov w0,0
+  ldr x30,[sp],32
+  b Ljit_result16
+Ljit_case_table:
+  ldr x2,[CTX,JIT_DESC]
+  ldr x2,[x2,FNDESC_CONSTS]
+  ldrh w1,[BCP]
+  add x2,x2,x1,lsl 3
+  ret
 // Tell if a site in a for-in loop probably uses the object and the key of the loop.
 // The code before ForIn copies the object from its variable, and the one behind it
 // stores the key. This is only a guess: Ljit_forin_key tests both.

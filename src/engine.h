@@ -1407,6 +1407,7 @@ _\name:
 #define TOK_NL            0x1758
 #define PARSE_FUNCTIONS   0x1760  // all functions in source order: head, tail
 #define PARSE_FN_TAIL     0x1768
+#define GEN_CASES         TOK_START // code generation: table of the current CaseIndex
 #define GEN_CODE_BASE     0x1770  // bytecode buffer of the current function
 #define PRELUDE_DESC      0x1778  // optional descriptor run before the script
 #define GEN_CONSTS        0x1780  // constants of the current function: base, count
@@ -2299,12 +2300,16 @@ _\name:
 #define OP_Suppress (OP_UNOPTIMIZED+5)      // r value, r completion token: error in acc, wrapped if the token is a throw
 #define OP_Concat (OP_UNOPTIMIZED+6)        // r first, i count: acc = joined text of primitives
 #define OP_Append (OP_UNOPTIMIZED+7)        // the same, but only this instruction can still read the first one
+#define OP_CaseIndex (OP_UNOPTIMIZED+8)     // k table: acc = the slot of the string acc in it, or -1
+#define CASE_MASK    0        // number of slots minus 1, 32 bits
+#define CASE_LONGEST 4        // bytes of the longest name, 32 bits
+#define CASE_SLOTS   8
 #ifdef __aarch64__
-#define OP_CopyFields (OP_UNOPTIMIZED+8)    // k names, i flags, cache: object spread or rest of acc
-#define OP_GetText (OP_UNOPTIMIZED+9)      // GetKeyed that saw a string
-#define OP_COUNT (OP_UNOPTIMIZED+10)
+#define OP_CopyFields (OP_UNOPTIMIZED+9)    // k names, i flags, cache: object spread or rest of acc
+#define OP_GetText (OP_UNOPTIMIZED+10)     // GetKeyed that saw a string
+#define OP_COUNT (OP_UNOPTIMIZED+11)
 #else
-#define OP_COUNT (OP_UNOPTIMIZED+8)
+#define OP_COUNT (OP_UNOPTIMIZED+9)
 #endif
 
 // Results of typeof, in the order of Ltype_names.

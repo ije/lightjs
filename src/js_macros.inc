@@ -679,6 +679,53 @@
 #endif
 .endm
 
+// Hash a flat text for the table of a CaseIndex: words from its end, then the first one.
+// Two halves or three bytes overlap in a short text. Lcase_hash has the same for x64.
+// HASH is the number of bytes at first. The others are the numbers of free registers.
+#define CASE_HASH 0x9e3779b97f4a7c15
+#ifdef __aarch64__
+.macro case_hash text,hash,at,word,high,factor
+  mov x\factor,CASE_HASH&0xffff
+  movk x\factor,CASE_HASH>>16&0xffff,lsl 16
+  movk x\factor,CASE_HASH>>32&0xffff,lsl 32
+  movk x\factor,CASE_HASH>>48&0xffff,lsl 48
+  subs x\at,x\hash,8
+  b.LO 962f
+  b.EQ 963f
+961:
+  ldr x\word,[\text,x\at]
+  eor x\hash,x\hash,x\word
+  umulh x\high,x\hash,x\factor
+  mul x\hash,x\hash,x\factor
+  eor x\hash,x\hash,x\high
+  subs x\at,x\at,8
+  b.HI 961b
+963:
+  ldr x\word,[\text]
+  b 965f
+962:
+  subs x\at,x\hash,4
+  b.LO 964f
+  ldr w\word,[\text]
+  ldr w\high,[\text,x\at]
+  orr x\word,x\word,x\high,lsl 32
+  b 965f
+964:
+  ldrb w\word,[\text]
+  lsr x\at,x\hash,1
+  ldrb w\high,[\text,x\at]
+  orr x\word,x\word,x\high,lsl 8
+  sub x\at,x\hash,x\at
+  ldrb w\high,[\text,x\at]
+  orr x\word,x\word,x\high,lsl 32
+965:
+  eor x\hash,x\hash,x\word
+  umulh x\high,x\hash,x\factor
+  mul x\hash,x\hash,x\factor
+  eor x\hash,x\hash,x\high
+.endm
+#endif
+
 // Give the key if nothing else changes, in a register or in memory.
 .macro invalidate_prototype object,key:vararg
 #ifdef __aarch64__

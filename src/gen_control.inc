@@ -682,13 +682,17 @@ Lgen_switch:
   st(A,S,GEN_TEMP)
   leave
 
-// Find the case of a switch over many number literals by binary search.
+// Find the case of a switch over many number literals, or many string literals, by
+// binary search. CaseIndex turns a string into the slot of its case in a table among
+// the constants of the function (CASE_*), which Lcase_find searches. Free slots are 0.
 // In: R = AST_SWITCH whose control record starts 32 bytes above SP,
 //   K = head of the jumps to the default
 // Out: A = 0 if the cases need a test one by one, J advanced otherwise
 // Clobbers: B, C, D, E, F, G, H, T, P
 // Preserves: K, S, R
 #define SWITCH_SEARCH_MIN 24
+#define SWITCH_NAMES_MIN 12
+#define CASE_SLOTS_MAX 16384 // slots are operands of LdaSmi
 Lgen_switch_numbers:
 #ifdef __aarch64__
   ld(P,SP,32+CONTROL_DISCRIMINANT)
@@ -705,6 +709,47 @@ Lgen_switch_numbers:
   mov G,C
   ld(H,S,GEN_EXIT_POS)
   minus(H,16)
+  mov A,R
+  imm(T,0)
+11:
+  jz(A,12f)
+  ld(B,A,AST_A)
+  ld(A,A,AST_NEXT)
+  jz(B,11b)
+  ld32(b,B,AST_KIND)
+  cmp B,AST_STRING
+  ne 1f
+  plus(T,1)
+  jump 11b
+12:
+  cmp T,SWITCH_NAMES_MIN
+  lo 9f
+  keep(C,H)
+  invoke(Lgen_case_table)
+  take(C,H)
+  jz(A,9f)
+  st(A,S,GEN_CASES)
+2:
+  jz(R,Lgen_switch_sort)
+  ld(A,R,AST_A)
+  jz(A,3f)
+  cmp G,H
+  hi 9f
+  keep(C,H)
+  keep(G,G)
+  ld(A,A,AST_A)
+  invoke(Lgen_string)
+  mov B,A
+  ld(C,S,GEN_CASES)
+  invoke(Lcase_insert)
+  take(G,E)
+  take(C,H)
+  st(A,G,0)
+  st(R,G,8)
+  plus(G,16)
+3:
+  ld(R,R,AST_NEXT)
+  jump 2b
 1:
   jz(R,4f)
   ld(A,R,AST_A)
@@ -750,6 +795,9 @@ Lgen_switch_numbers:
   minus(T,C)
   cmp T,SWITCH_SEARCH_MIN*16
   lo 9b
+Lgen_switch_sort:
+  mov T,G
+  minus(T,C)
   // Shell sort. Equal values stay in source order.
 5:
   shrq(T,5)
@@ -808,6 +856,36 @@ Lgen_switch_unique:
 2:
   plus(D,16)
   keep(C,D)
+  ld(A,C,8)
+  ld(A,A,AST_A)
+  ld32(a,A,AST_KIND)
+  cmp A,AST_STRING
+  ne 3f
+  mov B,P
+  imm(A,OP_Ldar)
+  invoke(Lgen_op_reg)
+  ld(B,S,GEN_CASES)
+  ld(C,S,GEN_CONSTS)
+  minus(B,C)
+  shrq(B,3)
+  imm(A,OP_CaseIndex)
+  invoke(Lgen_op_u16)
+  invoke(Lgen_temp)
+  mov P,A
+  mov B,A
+  imm(A,OP_Star)
+  invoke(Lgen_op_reg)
+  imm(A,OP_LdaSmi)
+  imm(B,0)
+  invoke(Lgen_op_u16)
+  mov B,P
+  imm(A,OP_TestLt)
+  invoke(Lgen_op_reg)
+  mov B,K
+  imm(A,OP_JmpIfTrue)
+  invoke(Lgen_chain_jump)
+  jump 4f
+3:
   // The comparisons must not convert an object.
   mov B,P
   imm(A,OP_Ldar)
@@ -816,9 +894,73 @@ Lgen_switch_unique:
   mov B,K
   imm(A,OP_JmpIfFalse)
   invoke(Lgen_chain_jump)
+4:
   take(A,B)
   invoke(Lgen_switch_range)
   imm(A,1)
+  leave
+
+// Reserve an empty table for CaseIndex among the constants.
+// In: T = number of names
+// Out: A = its address, or 0 if there is no room
+// Clobbers: B, C, D, E, F
+// Preserves: G, H, T, P, K, J, S, R
+Lgen_case_table:
+  imm(E,16)
+1:
+  cmp E,CASE_SLOTS_MAX
+  hi 9f
+  mov F,E
+  shrq(F,1)
+  cmp F,T
+  hs 2f
+  shlq(E,1)
+  jump 1b
+2:
+  ld(D,S,GEN_NCONSTS)
+  mov F,D
+  plus(F,E)
+  plus(F,1)
+  imm(B,SHORT_CONSTS)
+  cmp F,B
+  hs 9f
+  st(F,S,GEN_NCONSTS)
+  shlq(D,3)
+  ld(A,S,GEN_CONSTS)
+  plus(A,D)
+  minus(E,1)
+  st(E,A,0)
+  plus(E,1)
+  imm(B,0)
+  mov C,A
+3:
+  plus(C,8)
+  st(B,C,0)
+  minus(E,1)
+  jnz(E,3b)
+  ret
+9:
+  imm(A,0)
+  ret
+
+// Load the value of a pair of Lgen_switch_range.
+// In: R = pair
+// Out: J advanced
+// Preserves: P, K, S, R
+Lgen_switch_value:
+  entry
+  ld(B,R,0)
+  ld(R,R,8)
+  ld(R,R,AST_A)
+  ld32(a,R,AST_KIND)
+  cmp A,AST_STRING
+  eq 1f
+  mov A,R
+  invoke(Lgen_expr)
+  leave
+1:
+  imm(A,OP_LdaSmi)
+  invoke(Lgen_op_u16)
   leave
 
 // In: A..B = sorted pairs, P = register of the number to find, K = head of
@@ -838,9 +980,7 @@ Lgen_switch_range:
   shlq(C,4)
   plus(R,C)
   keep(A,R)
-  ld(A,R,8)
-  ld(A,A,AST_A)
-  invoke(Lgen_expr)
+  invoke(Lgen_switch_value)
   mov B,P
   imm(A,OP_TestLt)
   invoke(Lgen_op_reg)
@@ -860,9 +1000,7 @@ Lgen_switch_range:
   invoke(Lgen_switch_range)
   leave
 2:
-  ld(A,R,8)
-  ld(A,A,AST_A)
-  invoke(Lgen_expr)
+  invoke(Lgen_switch_value)
   mov B,P
   imm(A,OP_TestSeq)
   invoke(Lgen_op_reg)

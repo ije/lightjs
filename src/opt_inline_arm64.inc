@@ -1235,6 +1235,8 @@ Lopt_invoke:
   b.EQ 39f
   mov w0,0
   cmp w28,OP_Unary
+  mov w1,OP_CaseIndex
+  ccmp w28,w1,4,NE
   b.EQ 38f
   bl Lopt_operand
 38:

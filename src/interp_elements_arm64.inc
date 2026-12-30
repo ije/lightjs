@@ -195,6 +195,66 @@ Lquick_text:
   cmp x0,x0
 1:
   ret
+// Lcase_index for machine code. A string without text of its own is a miss.
+// In: x23 = value, x17 = table
+// Out: x23 = slot as a number and EQ, or NE
+// Clobbers: x16, x17, d30
+// Preserves: other registers
+Linterp_case_quick:
+  stp x12,x13,[sp,-48]!
+  stp x14,x15,[sp,16]
+  stp x0,x1,[sp,32]
+  mov x12,StrTag
+  eor x12,x23,x12
+  lsr x13,x12,47
+  cbnz x13,7f
+  ldur x13,[x12,STR_COUNTS]
+  ldr w16,[x17,CASE_LONGEST]
+  mov w23,w13
+  cmp w23,w16
+  b.HI 6f
+  case_hash x12,23,1,14,16,15
+  ldr w15,[x17],CASE_SLOTS
+1:
+  and x23,x23,x15
+  ldr x14,[x17,x23,lsl 3]
+  cbz x14,6f
+  and x14,x14,0xffffffffffff
+  cmp x14,x12
+  b.EQ 8f
+  ldur x16,[x14,STR_COUNTS]
+  eor x16,x16,x13
+  lsl x16,x16,1
+  cbnz x16,2f
+  // The same counts: compare the bytes from the end.
+  mov w16,w13
+3:
+  cbz w16,8f
+  sub w16,w16,1
+  ldrb w0,[x12,x16]
+  ldrb w1,[x14,x16]
+  cmp w0,w1
+  b.EQ 3b
+2:
+  add x23,x23,1
+  b 1b
+7:
+  // A value of another type is in no table.
+  lsr x13,x12,48
+  cbnz x13,6f
+  cmp x12,0
+  b 9f
+6:
+  mov w23,-1
+8:
+  scvtf d30,w23
+  fmov x23,d30
+  cmp x0,x0
+9:
+  ldp x0,x1,[sp,32]
+  ldp x14,x15,[sp,16]
+  ldp x12,x13,[sp],48
+  ret
 #define SYMBOL_SCAN 4  // properties to compare before the runtime looks
 // In: x13 = receiver, x14 = key
 // Out: x23 = element and EQ, or NE

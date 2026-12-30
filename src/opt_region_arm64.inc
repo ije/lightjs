@@ -143,6 +143,8 @@ Lopt_plain_op:
   b.EQ Lopt_array
   cmp w28,OP_GetText
   b.EQ Lopt_text_index
+  cmp w28,OP_CaseIndex
+  b.EQ Lopt_invoke
   cmp w28,OP_Undefs
   b.EQ Lopt_undefs
   cmp w28,OP_Jmp
@@ -348,6 +350,8 @@ Lopt_jump_forward:
   cmp w28,OP_GetKeyed
   mov w0,OP_GetText
   ccmp w28,w0,4,NE
+  mov w0,OP_CaseIndex
+  ccmp w28,w0,4,NE
   b.EQ 801f
   sub w0,w28,OP_GetTyped
   cmp w0,2*SSA_TYPED_KINDS
@@ -435,6 +439,8 @@ Lopt_jump_forward:
 70:
   cmp w28,OP_GetKeyed
   mov w0,OP_GetText
+  ccmp w28,w0,4,NE
+  mov w0,OP_CaseIndex
   ccmp w28,w0,4,NE
   b.EQ Lopt_invoke
   cmp w28,OP_SetKeyed

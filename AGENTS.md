@@ -148,6 +148,9 @@ region checks, exits and representation choices.
 - A layout lends its keys to a `for-in` loop. On ARM64 the record then has the kind word of the object as its mode, and
   while the object keeps this word, the baseline steps through the keys and answers `o[k]` and `o.hasOwnProperty(k)`
   from the position of the loop (`Ljit_forin_site`, `Ljit_forin_key`). Such a layout has no key `hasOwnProperty`.
+- A switch over `SWITCH_NAMES_MIN` or more string literals and no other cases (`Lgen_switch_numbers`) has a table of the names
+  among the constants of its function (`CASE_*`). `OP_CaseIndex` hashes the text of the value and gives a slot, or -1, and
+  a binary search over the slots follows. The hash is in `case_hash` and, for x64, in `Lcase_find`: change both.
 - Text is WTF-8. A flat string points to its text, with the bytes, UTF-16 units and edge flags in the word
   before it (`STR_COUNTS` in `engine.h`). Equal counts mean ASCII. A string with bit 47 is a node: a rope, or
   a part of another string (`STR_SPAN`) from `SPAN_MIN` bytes, whose text has no NUL at its end. A tagged string

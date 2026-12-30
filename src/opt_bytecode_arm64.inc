@@ -22,6 +22,8 @@
   b.EQ Lopt_copy_fields
   cmp w28,OP_GetText
   b.EQ Lopt_text_index
+  cmp w28,OP_CaseIndex
+  b.EQ Lopt_invoke
   cmp w28,OP_PushContext
   b.EQ Lopt_scope
   cmp w28,OP_LocalClosure

@@ -390,6 +390,7 @@ Linterp_ops:
   interp_case OP_Require,Linterp_require
   interp_case OP_Suppress,Linterp_suppress
   interp_case OP_Concat,Linterp_op_Concat,2
+  interp_case OP_CaseIndex,Linterp_op_CaseIndex
   .rept OP_COUNT-Linterp_seq
     .long Linterp_bad-Linterp_ops
   .endr
