@@ -112,6 +112,159 @@ Lkeyed_get:
   mov x0,StrTag
   orr x0,x0,x9
   b 0b
+// The rows of Lchain_place in machine code.
+// In: x16 = raw receiver, x30 = its row of Lshape_find
+// Out: EQ with x16 + x23 = address of the value plus PLACE_* bits, or NE
+// Clobbers: x17, x21, x30
+.macro chain_row
+  ldr x23,[x30,FIELD_KEY]
+  ldr x21,[x16,PROTO]
+  eor x17,x23,x21,lsr 3
+  eor x17,x17,x17,lsr 12
+  ldr x30,[x22,CACHE_MASK]
+  and x17,x17,x30
+  ldr x30,[x22,MEMBER_TABLE]
+  add x30,x30,x17,lsl PLACE_SHIFT
+  sub x30,x30,PLACE_OFFSET
+  ldp x16,x17,[x30,PLACE_KEY]
+  cmp x16,x23
+  ccmp x17,x21,0,EQ
+  ldr w16,[x30,PLACE_EPOCH]
+  ldr w17,[x22,PROPERTY_EPOCH]
+  ccmp w16,w17,0,EQ
+  b.NE 3f
+  // A row starts at a multiple of its size, so x30 also counts the guards.
+  ldr w23,[x30,PLACE_COUNT]
+  add x30,x30,x23
+1:
+  tst x30,(1<<PLACE_SHIFT)-1
+  b.EQ 2f
+  ldr x16,[x30,PLACE_GUARDS-PLACE_GUARD]
+  ldp x21,x23,[x30,PLACE_GUARDS-PLACE_GUARD+8]
+  ldp x16,x17,[x16]
+  cmp x16,x21
+  ccmp x17,x23,0,EQ
+  b.NE 3f
+  sub x30,x30,PLACE_GUARD
+  b 1b
+2:
+  // A getter and a place that only the full lookup can tell have bit 0.
+  ldrsw x23,[x30,PLACE_AT]
+  mov x16,RT_UNDEFINED
+  cmp x23,0
+  csel x23,x16,x23,EQ
+  mov x16,x22
+  tst x23,PLACE_ACCESSOR
+3:
+.endm
+// Where machine code finds the property of a key made at run time: the rows of
+// Lshape_find, then those of Lchain_place.
+// In: x16 = receiver, x17 = key
+// Out: EQ with x16 + x23 = address of the value plus low bits, CS if the property
+//      exists. Without it the value is undefined. NE if only the runtime can tell.
+// Clobbers: x16, x17, x23, x30
+// Preserves: all others
+Linterp_key_place:
+  stp x30,x21,[sp,-16]!
+  mov x30,StrTag
+  eor x17,x17,x30
+  lsr x30,x17,47
+  cbnz x30,9f
+  eor x16,x16,x27
+  sub x30,x16,x22
+  cmp x30,x24
+  b.HS 9f
+  ldr x23,[x16,OBJ_KIND]
+  // A dictionary
+  cbz x23,9f
+4:
+  field_row x21,x17,x23,x30
+  ldr x30,[x21,FIELD_KEY]
+  cmp x30,x17
+  ldr x30,[x21,FIELD_LAYOUT]
+  ccmp x30,x23,0,EQ
+  b.NE 6f
+  ldr x23,[x21,FIELD_AT]
+  cbz x23,5f
+  ldp x30,x21,[sp],16
+  tbnz x23,0,41f
+  ldr x16,[x16,OBJ_HEADER]
+41:
+  // EQ and CS
+  cmp x16,x16
+  ret
+5:
+  // An index can be an element of a prototype.
+  ldrb w30,[x17]
+  sub w30,w30,'0'
+  cmp w30,10
+  b.LO 9f
+  mov x30,x21
+  chain_row
+  b.NE 7f
+  // CC if the lookup found nothing
+  mov x17,RT_UNDEFINED
+  cmp x17,x23
+  ccmp x16,x16,4,NE
+7:
+  ldp x30,x21,[sp],16
+  ret
+6:
+  // Look again with the compiled name of a key made at run time.
+  lsr x30,x23,48
+  sub x30,x30,SHAPE_KIND
+  cmp x30,OUTLINE_KIND-SHAPE_KIND
+  b.HI 9f
+  permanent_name x17,x30
+  b.LO 9f
+  stp x9,x11,[sp,-32]!
+  stp x13,x14,[sp,16]
+  mov x9,x17
+  bl Lrow_name
+  mov x17,x9
+  ldp x13,x14,[sp,16]
+  ldp x9,x11,[sp],32
+  b.EQ 4b
+9:
+  cmp sp,0
+  b 7b
+// The in operator behind Linterp_key_place. It fills the rows of Lchain_place.
+// In: A = object, B = key
+// Out: A = boolean
+// Clobbers: B, C, D, E, F, G, H, T, x9-x17, the FP registers. Preserves: P, K, J, S, R
+Lkey_in:
+  mov C,InOp
+  mov x9,StrTag
+  eor x9,B,x9
+  lsr x10,x9,47
+  cbnz x10,Lbinary
+  eor x11,A,OBJECT_TAG
+  sub x12,x11,S
+  cmp x12,SCRIPT_SIZE
+  b.HS Lbinary
+  ldr x12,[x11,OBJ_KIND]
+  cbz x12,Lbinary
+  // An index can be an element.
+  ldrb w10,[x9]
+  sub w10,w10,'0'
+  cmp w10,10
+  b.LO Lbinary
+  stp x30,B,[sp,-16]!
+  permanent_name x9,x13
+  b.LO 1f
+  bl Lrow_name
+  b.NE 2f
+1:
+  mov B,x9
+  bl Lproperty_place
+2:
+  ldp x30,B,[sp],16
+  b.NE Lbinary
+  cmp x16,0
+  cset A,NE
+  add A,A,2
+  add A,A,JS_TAG
+  ret
 // Array elements for optimized code. A miss has no effect.
 .macro dense_index receiver,key,miss,other
   fmov d31,\key

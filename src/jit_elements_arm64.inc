@@ -379,11 +379,39 @@ Ljit_getkeyed_cold:
   jit_rrr mov x0,x0
   ldr x0,[sp,40]
   bl Ljit_patch
-// All misses went to Ljit_bcold and the result is in x24.
+// All misses went to Ljit_bcold and the result is in x24. [sp,8] = register of the
+// receiver, [sp,16] = 64 + register of the key, or another number from Ljit_key_number.
 Ljit_keyed_runtime:
   bl Ljit_here
   str x0,[sp,24]
   bl Ljit_cold_begin
+  ldr w1,[sp,16]
+  sub w1,w1,64
+  cmp w1,16
+  b.HS 1f
+  mov w3,w1
+  mov w2,0
+  mov w1,17
+  jit_rrr mov x0,x0
+  ldr w3,[sp,8]
+  mov w2,0
+  mov w1,16
+  jit_rrr mov x0,x0
+  jit_emit ldr x30,[x22,RT_KEY]
+  jit_emit blr x30
+  str J,[sp,32]
+  jit_emit b.NE .
+  jit_emit and x23,x23,-8
+  jit_ins ldr x0,[x16,x23]
+  orr w0,w0,w24
+  str w0,[J],4
+  bl Ljit_here
+  ldr x1,[sp,24]
+  bl Ljit_fix
+  jit_emit b .
+  ldr x0,[sp,32]
+  bl Ljit_patch
+1:
   bl Ljit_save
   ldrsh x0,[BCP]
   jit_idx x0
@@ -438,6 +466,9 @@ Ljit_getkeyed_position:
   jit_ins ldr x0,[x16,x23]
   orr w0,w0,w24
   str w0,[J],4
+  ldr x0,[sp,16]
+  add x0,x0,64
+  str x0,[sp,16]
   b Ljit_keyed_runtime
 // A unit of a string. Another key, receiver or character calls the runtime.
 Ljit_op_GetText:

@@ -190,6 +190,74 @@ Ljit_op_Concat:
   bl Ljit_imm
   jit_emit blr x16
   b Ljit_text_end
+// Call Linterp_key_place. A miss goes to Ljit_bcold.
+// In: w0 = register of the receiver, w1 = register of the key
+Ljit_key_place:
+  stp x30,x1,[sp,-16]!
+  mov w3,w0
+  mov w2,0
+  mov w1,16
+  jit_rrr mov x0,x0
+  ldr x3,[sp,8]
+  mov w2,0
+  mov w1,17
+  jit_rrr mov x0,x0
+  jit_emit ldr x30,[x22,RT_KEY]
+  jit_emit blr x30
+  jit_ins b.NE .
+  ldr x30,[sp],16
+  b Ljit_bcold
+// key in object. The frame is the one of Ljit_generic_binary.
+Ljit_in:
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,16]
+  ldr x0,[CTX,JIT_NREGS]
+  bl Ljit_greg
+  str x0,[sp,24]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x0,[sp,24]
+  ldr x1,[sp,16]
+  bl Ljit_key_place
+  jit_emit cset x16,CS
+  jit_emit add x16,x16,2
+  mov w1,w24
+  mov w2,0
+  mov w3,0
+  jit_rrr add x0,x25,x16
+  bl Ljit_here
+  str x0,[sp,8]
+  bl Ljit_cold_begin
+  bl Ljit_save
+  ldrsh x0,[BCP]
+  jit_idx x0
+  mov w1,1
+  bl Ljit_argslot
+  ldr x0,[CTX,JIT_NREGS]
+  mov w1,0
+  bl Ljit_argslot
+  mov w1,16
+  adr x2,Lkey_in
+  bl Ljit_imm
+  jit_emit blr x16
+  bl Ljit_restore
+  mov w1,w24
+  mov w2,0
+  mov w3,16
+  jit_rrr mov x0,x0
+  bl Ljit_here
+  ldr x1,[sp,8]
+  bl Ljit_fix
+  jit_emit b .
+  bl Ljit_cold_end
+  jit_epoch
+  mov w0,JIT_VAL_FLAG_BOOL
+  bl Ljit_def_g
+  ldr x30,[sp],32
+  ret
 Ljit_generic_binary:
   str x30,[sp,-32]!
   str xzr,[sp,8]
@@ -202,6 +270,8 @@ Ljit_generic_binary:
   cmp w9,OP_Binary
   b.NE 1f
   ldrh w10,[BCP,2]
+  cmp w10,InOp
+  b.EQ Ljit_in
   cmp w10,TOK_APPEND
   b.NE Ljit_binary_slow
   b 11f

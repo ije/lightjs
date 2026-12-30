@@ -60,6 +60,8 @@ ext(js_compile):
   str A,[S,RT_RETIRE]
   adr A,Lopt_stub_alloc
   str A,[S,RT_ALLOC]
+  adr A,Linterp_key_place
+  str A,[S,RT_KEY]
   adr A,Lopt_stub_replan
   str A,[S,RT_REPLAN]
   adr A,Lopt_stub_grow

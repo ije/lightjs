@@ -191,45 +191,7 @@ Ljit_mega_begin:
   bl Ljit_root_value
   str x0,[sp,8]
   output_begin
-    ldr x23,[x30,FIELD_KEY]
-    ldr x21,[x16,PROTO]
-    eor x17,x23,x21,lsr 3
-    eor x17,x17,x17,lsr 12
-    ldr x30,[x22,CACHE_MASK]
-    and x17,x17,x30
-    ldr x30,[x22,MEMBER_TABLE]
-    add x30,x30,x17,lsl PLACE_SHIFT
-    sub x30,x30,PLACE_OFFSET
-    ldp x16,x17,[x30,PLACE_KEY]
-    cmp x16,x23
-    ccmp x17,x21,0,EQ
-    ldr w16,[x30,PLACE_EPOCH]
-    ldr w17,[x22,PROPERTY_EPOCH]
-    ccmp w16,w17,0,EQ
-    b.NE 3f
-    // A row starts at a multiple of its size, so x30 also counts the guards.
-    ldr w23,[x30,PLACE_COUNT]
-    add x30,x30,x23
-  1:
-    tst x30,(1<<PLACE_SHIFT)-1
-    b.EQ 2f
-    ldr x16,[x30,PLACE_GUARDS-PLACE_GUARD]
-    ldp x21,x23,[x30,PLACE_GUARDS-PLACE_GUARD+8]
-    ldp x16,x17,[x16]
-    cmp x16,x21
-    ccmp x17,x23,0,EQ
-    b.NE 3f
-    sub x30,x30,PLACE_GUARD
-    b 1b
-  2:
-    // A getter and a place that only the full lookup can tell have bit 0.
-    ldrsw x23,[x30,PLACE_AT]
-    mov x16,RT_UNDEFINED
-    cmp x23,0
-    csel x23,x16,x23,EQ
-    mov x16,x22
-    tst x23,PLACE_ACCESSOR
-  3:
+    chain_row
   output_end
   ldr x0,[sp,8]
   cbz x0,1f
