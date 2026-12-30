@@ -48,10 +48,11 @@
 #define COPY_ROOTS 40   // from, to and step of each range, then their number
 #define COPY_CODE 56    // word and slot of machine code that keeps the word, then their number
 #define COPY_WEAK 72    // weak containers whose entries were traced
-// Collect while the event loop waits, after a second with less allocation than GC_IDLE_BYTES.
+// Collect while the event loop waits, after GC_IDLE_MS with less allocation than GC_IDLE_BYTES.
 // The cells opened since the last mark and the free pages that still have memory must be
-// GC_IDLE_LEAST bytes and an eighth of the live ones.
-#define GC_IDLE_MS 1000
+// GC_IDLE_LEAST bytes and an eighth of the live ones. A task that comes sooner would pay for
+// it: a mark drops the weak rows, and the pages that went back have to come again.
+#define GC_IDLE_MS 5000
 #define GC_IDLE_BYTES 0x100000
 #define GC_IDLE_LEAST 0x200000
 // Where the host has time for a mark (ljs_slack), one is worth it once the script opened half of the

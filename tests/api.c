@@ -2602,7 +2602,7 @@ static void charges(void) {
   ljs_free(s);
 }
 
-// A host says where a collection hurts nobody, and its loop gives the free pages back a second later.
+// A host says where a collection hurts nobody, and its loop gives the free pages back after GC_IDLE_MS.
 static void slack(void) {
   ljs_script *s = start(
     "var keep = [], refs = [], log = ''; const registry = new FinalizationRegistry(x => log = x);\n"
@@ -2619,7 +2619,7 @@ static void slack(void) {
   if (ljs_heap_bytes(s) < live + live / 2) ljs_gc(s);
   else CHECK(ljs_slack(s) && ljs_heap_bytes(s) < live + 0x800000 && !ljs_slack(s));
   for (double due; isfinite(due = ljs_next_event(s)); turns++) {
-    CHECK(due <= 1000 && turns < 100);
+    CHECK(due <= 5000 && turns < 100);
     if (due) usleep(due * 1000);
     else CHECK(ljs_poll(s, NULL) >= 0);
   }

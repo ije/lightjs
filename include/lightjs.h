@@ -310,7 +310,7 @@ int ljs_drain(ljs_script *script, ljs_value *out);
 // Milliseconds until ljs_poll has work for a started main script: 0 for now and
 // INFINITY without timers, timeouts, jobs and events. Then it has work again only
 // after an entry, a collection or a wake. A script that left garbage or free pages
-// and then stays idle for a second is work too: ljs_poll collects and gives the
+// and then stays idle for five seconds is work too: ljs_poll collects and gives the
 // free memory back to the system.
 double ljs_next_event(ljs_script *script);
 // Call WAKE when another thread adds an event, by Atomics.notify, ljs_resolve or
