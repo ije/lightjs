@@ -2017,6 +2017,12 @@ static void realms(void) {
   }
   CHECK(most < 32 << 20 && ljs_poll(s, NULL) == LJS_OK);
   CHECK(!eval(page, "id", &out) && is_number(out, 5));
+  // ljs_free charges the memory of a realm, and that alone can collect this realm.
+  for (int i = 0; i < 60; i++) {
+    CHECK(!eval(page, "var big = new Array(1e5).fill(0).map((_, i) => ({i})); 0", NULL));
+    ljs_free(page);
+    CHECK((page = ljs_new_realm(s, "var id = 5")));
+  }
   // A realm that is released while its host call waits.
   ljs_set_host(page, "bridge");
   CHECK(eval(page, "bridge(); id + 1", &out) == LJS_HOST);
