@@ -377,6 +377,36 @@ Ljit_own:
   mov w0,JIT_VAL_FLAG_BOOL
   ldr x30,[sp],48
   b Ljit_result16
+// The same with the receiver, the key and the function in the frame x11 of an ordinary call.
+// The code gets the result as from Ljit_call_entry, which has all other cases.
+Ljit_own_frame:
+  str x30,[sp,-16]!
+  bl Ljit_next_stub
+  jit_emit ldp x16,x12,[x11,FRAME_THIS]
+  jit_emit add x17,x25,NativeOwn
+  jit_emit cmp x12,x17
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit eor x16,x16,x27
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit ldur x23,[x11,-8]
+  jit_emit mov x17,StrTag
+  jit_emit eor x23,x23,x17
+  jit_emit ldr x17,[x16,OBJ_KIND]
+  bl Ljit_field_row
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit cmp x23,0
+  jit_emit cset x23,NE
+  jit_emit add x23,x23,2
+  jit_emit add x23,x23,x25
+  bl Ljit_here
+  bl Ljit_cold_call
+  ldr x30,[sp],16
+  ret
 // Emit the call of Linterp_own_entry. Runtime out: x16 = result
 Ljit_own_call:
   str x30,[sp,-16]!

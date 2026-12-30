@@ -1070,6 +1070,21 @@ Lopt_emit_call:
   bl Ljit_enter_ready
   b Lopt_after_call
 4:
+  sub x0,x11,JS_TAG
+  cmp x0,NATIVE_COUNT
+  b.HS 41f
+  ldrh w2,[x10,4]
+  cmp x0,NativeOwn
+  ccmp w2,1,0,EQ
+  b.EQ 42f
+  mov x0,x11
+  mov w1,0
+  bl Ljit_native_call
+  b Lopt_after_call
+42:
+  bl Ljit_own_frame
+  b Lopt_after_call
+41:
   opt_emit ldr x16,[x22,RT_CALL]
   opt_emit blr x16
   b Lopt_after_call

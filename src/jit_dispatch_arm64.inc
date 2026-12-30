@@ -450,31 +450,89 @@ Ljit_enter_fit:
   bl Ljit_cold_end
   ldr x30,[sp],16
   ret
+// Call the direct entry of a built-in function that the site has learned.
+// In: x0 = function, w1 = 1 if the callee is a constant. The code has the frame in x11 and
+//   the count of arguments in x10, and gets the result as from Ljit_call_entry.
+// Clobbers: x0-x6, x13 and flags
+Ljit_native_call:
+  stp x30,x0,[sp,-32]!
+  str x1,[sp,16]
+  bl Ljit_next_stub
+  ldp x0,x1,[sp,8]
+  cbnz x1,1f
+  sub x2,x0,JS_TAG
+  jit_emit ldr x12,[x11,FRAME_CALLEE]
+  jit_ins add x16,x25,0
+  orr w0,w0,w2,lsl 10
+  str w0,[J],4
+  jit_emit cmp x12,x16
+  jit_ins b.NE .
+  bl Ljit_bcold
+1:
+  ldr x2,[sp,8]
+  sub x2,x2,JS_TAG
+  mov w1,2
+  bl Ljit_imm
+  ldr x2,[sp,8]
+  sub x2,x2,JS_TAG
+  far_addr x13,Lnative_direct
+  ldrsw x2,[x13,x2,lsl 2]
+  add x2,x2,x13
+  mov w1,16
+  bl Ljit_imm
+  // The odd return pc of machine code, see Linterp_return_jit
+  jit_emit adr x21,.+9
+  jit_emit blr x16
+  ldr x1,[sp,16]
+  cbnz x1,2f
+  bl Ljit_here
+  bl Ljit_cold_call
+2:
+  ldr x30,[sp],32
+  ret
 Ljit_call_generic:
   ldr x9,[CTX,JIT_NEWFIX]
   cbnz x9,201f
+  ldrsh x0,[BCP]
+  neg x0,x0
+  sub x0,x0,3
+  bl Ljit_const
+  ldur x9,[BCP,4]
+  cmp x0,x9
+  cset w24,EQ
   bl Ljit_new_frame
   bl Ljit_tail_check
   ldur x9,[BCP,4]
   add x0,JS_TAG,ArrayMethods+25
   cmp x9,x0
-  b.NE 201f
+  b.NE 203f
   ldurh w0,[BCP,-2]
   cmp w0,OP_Call
-  b.NE 201f
+  b.NE 203f
   ldrh w0,[BCP,2]
   cmp w0,2
-  b.LO 201f
+  b.LO 203f
   ldr x0,[CTX,JIT_NREGS]
   ldr x1,[CTX,JIT_CODE]
   sub x2,BCP,x1
   add x2,x2,12
   bl Ljit_live_at
-  cbnz w0,201f
+  cbnz w0,203f
   mov w1,16
   adr x2,Linterp_splice
   bl Ljit_imm
   b 202f
+203:
+  ldurh w0,[BCP,-2]
+  cmp w0,OP_Call
+  b.NE 201f
+  ldur x0,[BCP,4]
+  sub x1,x0,JS_TAG
+  cmp x1,NATIVE_COUNT
+  b.HS 201f
+  mov w1,w24
+  bl Ljit_native_call
+  b 21f
 201:
   bl Ljit_call_entry
 202:
