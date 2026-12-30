@@ -187,6 +187,8 @@ Ldate_token:
   byte(b,G,0)
   cmp B,0
   eq Ldate_legacy_end
+  cmp B,128
+  hs Ldate_wide
   mov A,B
   minus(A,48)
   cmp A,9
@@ -202,6 +204,19 @@ Ldate_token:
   eq Ldate_sign
   cmp B,45
   eq Ldate_sign
+  jump Ldate_token
+
+// A character that is not ASCII is a space or starts an unknown word.
+Ldate_wide:
+  mov A,G
+  invoke(Lspace_utf8)
+  cmp B,2
+  eq 1f
+  byte(b,G,0)
+  plus(G,1)
+  jump Ldate_parse_word
+1:
+  mov G,A
   jump Ldate_token
 
 Ldate_comment:
@@ -269,6 +284,15 @@ Ldate_parse_number:
   eq Ldate_token
   cmp B,45
   eq Ldate_token
+  cmp B,128
+  lo 1f
+  mov A,G
+  invoke(Lspace_utf8)
+  cmp B,2
+  ne Ldate_bad
+  mov G,A
+  jump Ldate_token
+1:
   bits(B,32)
   cmp B,122
   ne Ldate_bad
@@ -302,6 +326,16 @@ Ldate_parse_word:
   byte(b,G,0)
   cmp B,65
   lo 3f
+  cmp B,128
+  lo 21f
+  keep(A,A)
+  mov A,G
+  invoke(Lspace_utf8)
+  take(A,C)
+  cmp B,2
+  eq 3f
+  byte(b,G,0)
+21:
   plus(G,1)
   jump 1b
 3:
