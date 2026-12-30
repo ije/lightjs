@@ -352,8 +352,12 @@ Lopt_cold_loop:
   ldr x0,[CTX,OPT_RETRY]
   b Lopt_restart
 1:
+  mov w8,LEAVE_FEEDBACK
+// Leave at BCP, the end of the graph if no arm is open. A path before it must return or loop.
+// In: w8 = LEAVE_*
+Lopt_last_arm:
   ldr x10,[CTX,OPT_DIAMOND]
-  cbnz x10,Lopt_untrained_arm
+  cbnz x10,Lopt_cold_arm
   ldr x0,[CTX,OPT_COUNT]
 2:
   opt_node x1,x0
@@ -361,7 +365,7 @@ Lopt_cold_loop:
   cmp w1,OP_Return
   mov w2,SSAOP_REPEAT
   ccmp w1,w2,4,NE
-  b.EQ Lopt_untrained_arm
+  b.EQ Lopt_cold_arm
   subs x0,x0,1
   b.NE 2b
   b Lopt_fail

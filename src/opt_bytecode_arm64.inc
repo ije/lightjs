@@ -528,19 +528,24 @@ Lopt_is_number:
   mov w0,w28
   bl Lopt_unary
   b Lopt_result
-// An arm of an inlined function that throws leaves for the interpreter.
+// An arm of an inlined function that throws leaves for the interpreter,
+// and so does the throw at the end of a function.
 Lopt_throw_arm:
   ldr x10,[CTX,OPT_MUTABLE]
   cbz x10,Lopt_mutate
+  mov w8,LEAVE_FORM
+  ldr x1,[CTX,OPT_DEPTH]
+  cbz x1,1f
   ldr x10,[CTX,OPT_DIAMOND]
   cbz x10,Lopt_fail
   ldr x0,[x10,DIAMOND_DEPTH]
-  ldr x1,[CTX,OPT_DEPTH]
-  cbz x1,Lopt_fail
   cmp x0,x1
   b.NE Lopt_fail
-  mov w8,LEAVE_FORM
   b Lopt_cold_arm
+1:
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,Lopt_last_arm
+  b Lopt_fail
 Lopt_op_unary:
   cbz x24,Lopt_fail
   ldrh w0,[BCP,2]
