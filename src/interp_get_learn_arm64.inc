@@ -135,6 +135,24 @@ Linterp_call_getter:
   sub x14,C,RegExpSource
   cmp x14,RegExpMatch-RegExpSource
   b.LO 6f
+  // The size of a set or a map
+  add x13,JS_TAG,CollectionMethods+4
+  sub x13,x11,x13
+  tst x13,-17
+  b.NE 5f
+  eor x9,x0,OBJECT_TAG
+  sub x10,x9,S
+  cmp x10,x24
+  b.HS 5f
+  ldr x10,[x9,OBJ_KIND]
+  sub x10,x10,SetCtor
+  cmp x10,x13,lsr 4
+  b.NE 5f
+  ldr x10,[x9,COLLECTION_SIZE]
+  ucvtf d0,x10
+  fmov x0,d0
+  cmp x0,x0
+  ret
 5:
   eor x13,x11,FUNCTION_TAG
   sub x14,x13,S

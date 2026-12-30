@@ -1,10 +1,11 @@
 // Quick entries: built-in functions that machine code of both tiers calls without a frame. A
 // site knows the function when it is compiled, so each function has its own entry.
-// In:  x16 = receiver ^ OBJECT_TAG, x17 = first argument
+// In:  x16 = receiver ^ OBJECT_TAG (any value for a static function), x17 = first argument,
+//      x23 = second argument
 // Out: EQ and x16 = result, or NE if the general call has to run (see Lquick_general)
 // Clobbers: x16, x17, x21, x23, x30, d30 and d31
 // Preserves: all others
-// A site that has checked the class of the receiver starts QUICK_CHECKED bytes behind the entry.
+// A site that has checked the class of the receiver (Lquick_class) starts QUICK_CHECKED bytes behind the entry.
 #define QUICK_CHECKED 20
 
 // Id, count of arguments and entry.
@@ -15,6 +16,10 @@
   \row CollectionMethods+33,1,Lquick_weak_set_has
   \row CollectionMethods+49,1,Lquick_weak_map_has
   \row CollectionMethods+56,1,Lquick_weak_map_get
+  \row NativeDeref,0,Lquick_deref
+  \row NativeRef+ArrayIs,1,Lquick_is_array
+  \row NativeRef+Is,2,Lquick_is
+  \row ARRAY_METHOD_includes,1,Lquick_includes
 .endm
 
 // In:  w0 = id of a built-in function, w1 = count of arguments
@@ -38,6 +43,9 @@ Lquick_entry:
 // Out: x2 = class of the receivers its quick entry serves, or 0
 // Clobbers: flags
 Lquick_class:
+  mov x2,WeakRefCtor
+  cmp x0,NativeDeref
+  b.EQ 3f
   sub x2,x0,CollectionMethods
   cmp x2,64
   b.HS 1f
@@ -53,6 +61,7 @@ Lquick_class:
   ret
 1:
   mov x2,0
+3:
   ret
 
 // Go to Lquick_slow if the receiver has another class. This code has QUICK_CHECKED bytes.
@@ -251,6 +260,200 @@ Lquick_class:
   quick_weak Lquick_weak_set_has,WeakSetCtor,0
   quick_weak Lquick_weak_map_has,WeakMapCtor,0
   quick_weak Lquick_weak_map_get,WeakMapCtor,1
+
+// WeakRef.prototype.deref. The epoch keeps the target until the end of the task.
+Lquick_deref:
+  quick_receiver WeakRefCtor
+  ldr x21,[S,REALM_ROOT]
+  ldr x21,[x21,WEAK_EPOCH]
+  str x21,[x16,40]
+  ldr x16,[x16,32]
+  cmp x16,x16
+  ret
+
+// Array.isArray
+Lquick_is_array:
+  cmp x17,ARRAY_TAG
+  b.LO Lquick_false
+  cmp x17,OBJECT_TAG
+  b.HS 1f
+  mov x16,ErrorTag
+  cmp x17,x16
+  b.LO Lquick_true
+  b Lquick_false
+1:
+  // A proxy, or the prototype of arrays
+  and x16,x17,0xffffffffffff
+  ldr x17,[x16,OBJ_KIND]
+  far_addr x21,Lproxy_marker
+  cmp x17,x21
+  b.EQ Lquick_slow
+  sub x16,x16,S
+  cmp x16,ARRAY_PROTO
+  b.NE Lquick_false
+Lquick_true:
+  add x16,JS_TAG,3
+  cmp x16,x16
+  ret
+Lquick_false:
+  add x16,JS_TAG,2
+  cmp x16,x16
+  ret
+
+// Object.is. Two strings or two BigInts that are not the same cell need the general call.
+Lquick_is:
+  cmp x17,x23
+  b.EQ Lquick_true
+  eor x16,x17,x23
+  lsr x16,x16,48
+  cbnz x16,1f
+  cmp x17,JS_TAG
+  b.LO 1f
+  lsr x16,x17,47
+  tbnz x16,0,Lquick_slow
+  sub x16,x17,JS_TAG
+  lsr x16,x16,48
+  cmp x16,(StrTag-Tag)>>48
+  b.EQ Lquick_slow
+  b Lquick_false
+1:
+  // Only NaN has more than one value.
+  cmp x17,JS_TAG
+  b.HS Lquick_false
+  cmp x23,JS_TAG
+  b.HS Lquick_false
+  fmov d30,x17
+  fmov d31,x23
+  fcmp d30,d30
+  b.VC Lquick_false
+  fcmp d31,d31
+  b.VC Lquick_false
+  b Lquick_true
+
+// Array.prototype.includes of a dense array. A hole counts as undefined.
+Lquick_includes:
+  eor x16,x16,x26
+  eor x16,x16,x27
+  sub x21,x16,S
+  cmp x21,x24
+  b.HS Lquick_slow
+  ldr x21,[x16,8]
+  tbnz x21,30,Lquick_slow
+  ldr x21,[x16,24]
+  ldr x23,[S,INDEXED_PROTO]
+  orr x21,x21,x23
+  cbnz x21,Lquick_slow
+  // x16 = next element, x21 = end
+  ldr x21,[x16]
+  ldr x16,[x16,16]
+  add x21,x16,x21,lsl 3
+  cmp x17,JS_TAG
+  b.LO 3f
+  b.EQ 6f
+  lsr x23,x17,47
+  tbnz x23,0,Lquick_slow
+  sub x23,x17,JS_TAG
+  lsr x23,x23,48
+  cmp x23,(StrTag-Tag)>>48
+  b.EQ 7f
+1:
+  cmp x16,x21
+  b.HS Lquick_false
+  ldr x23,[x16],8
+  cmp x23,x17
+  b.NE 1b
+  b Lquick_true
+3:
+  fmov d30,x17
+  fcmp d30,d30
+  b.VS 5f
+4:
+  cmp x16,x21
+  b.HS Lquick_false
+  ldr d31,[x16],8
+  fcmp d30,d31
+  b.NE 4b
+  b Lquick_true
+5:
+  // A number that is not equal to itself. All other tagged values are above.
+  cmp x16,x21
+  b.HS Lquick_false
+  ldr x23,[x16],8
+  cmp x23,JS_TAG
+  b.HS 5b
+  fmov d31,x23
+  fcmp d31,d31
+  b.VC 5b
+  b Lquick_true
+6:
+  cmp x16,x21
+  b.HS Lquick_false
+  ldr x23,[x16],8
+  subs x23,x23,JS_TAG
+  b.EQ Lquick_true
+  cmp x23,ArrayHole
+  b.NE 6b
+  b Lquick_true
+7:
+  // A flat string: the same cell, or another one with the same counts and text.
+  stp x0,x1,[sp,-48]!
+  stp x2,x3,[sp,16]
+  str x30,[sp,32]
+  mov x0,StrTag
+  eor x1,x17,x0
+  ldur x2,[x1,STR_COUNTS]
+8:
+  cmp x16,x21
+  b.HS 13f
+  ldr x23,[x16],8
+  cmp x23,x17
+  b.EQ 12f
+  eor x23,x23,x0
+  lsr x3,x23,47
+  cbz x3,9f
+  // The text of a rope is not in one place.
+  cmp x3,1
+  b.NE 8b
+  b 14f
+9:
+  ldur x3,[x23,STR_COUNTS]
+  cmp x3,x2
+  b.NE 8b
+  // From the end. The last step can read a part of the counts.
+  add x23,x23,w2,uxtw
+  add x17,x1,w2,uxtw
+  fmov d30,x21
+  mov w3,w2
+10:
+  cmp w3,0
+  b.LE 12f
+  ldr d31,[x23,-8]!
+  fmov x30,d31
+  ldr x21,[x17,-8]!
+  sub w3,w3,8
+  cmp x21,x30
+  b.EQ 10b
+  fmov x21,d30
+  eor x17,x1,x0
+  b 8b
+12:
+  mov x16,3
+  b 15f
+13:
+  mov x16,2
+  b 15f
+14:
+  ldr x30,[sp,32]
+  ldp x2,x3,[sp,16]
+  ldp x0,x1,[sp],48
+  b Lquick_slow
+15:
+  add x16,x16,JS_TAG
+  ldr x30,[sp,32]
+  ldp x2,x3,[sp,16]
+  ldp x0,x1,[sp],48
+  cmp x16,x16
+  ret
 Lquick_slow:
   cmp JS_TAG,0
   ret

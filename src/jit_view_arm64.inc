@@ -43,8 +43,8 @@ Ljit_view_call:
   ldp x9,x10,[sp,16]
   ldr x12,[sp,32]
   ldr x30,[sp],48
-  tbz w1,31,Ljit_call_direct
-  b Ljit_call_plain
+  tbnz w1,31,Ljit_call_plain
+  b Ljit_call_direct
 9:
   ldr x30,[sp],48
   b Ljit_call_plain

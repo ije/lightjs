@@ -765,6 +765,24 @@ Lopt_emit_mega:
   ldr x2,[sp]
   mov w1,16
   bl Lopt_decode_object
+  ldr x9,[STA,NODE_IMM]
+  ldrh w0,[x9]
+  cmp w0,OP_GetNamed
+  b.NE 1f
+  // The size of a map or a set
+  str BCP,[sp,-16]!
+  add BCP,x9,2
+  bl Ljit_size_site
+  cbz x0,10f
+  bl Ljit_size_read
+  bl Ljit_valid
+  opt_emit ucvtf d31,x23
+  opt_emit fmov x23,d31
+  ldr BCP,[sp],16
+  b 2f
+10:
+  ldr BCP,[sp],16
+1:
   opt_ins cbnz x17,.
   bl Ljit_bcold
   opt_emit ldr x17,[x16,8]
@@ -773,6 +791,7 @@ Lopt_emit_mega:
   ldr x2,[x2]
   bl Ljit_mega_probe
   opt_emit ldr x23,[x16,x23]
+2:
   bl Ljit_here
   str x0,[sp,8]
   bl Ljit_cold_begin
@@ -1077,6 +1096,12 @@ Lopt_emit_call:
   cmp x0,NativeOwn
   ccmp w2,1,0,EQ
   b.EQ 42f
+  mov w1,w2
+  bl Lquick_entry
+  cbz x2,43f
+  bl Ljit_quick_frame
+  b Lopt_after_call
+43:
   mov x0,x11
   mov w1,0
   bl Ljit_native_call

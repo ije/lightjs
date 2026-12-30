@@ -1,5 +1,30 @@
 // Named properties through the generic helpers.
 Ljit_op_GetNamed:
+  str x30,[sp,-32]!
+  bl Ljit_size_site
+  cbz x0,1f
+  ldrsh x0,[BCP]
+  jit_idx x0
+  bl Ljit_greg
+  str x0,[sp,16]
+  bl Ljit_allocg
+  mov w24,w0
+  bl Ljit_next_stub
+  ldr x2,[sp,16]
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x27
+  bl Ljit_size_read
+  bl Ljit_watch_guard
+  jit_emit ucvtf d31,x23
+  jit_ins fmov x0,d31
+  orr w0,w0,w24
+  str w0,[J],4
+  bl Ljit_get_end
+  ldr x30,[sp],32
+  ret
+1:
+  ldr x30,[sp],32
   str x30,[sp,-16]!
   bl Ljit_save
   ldrsh x0,[BCP]
@@ -14,6 +39,67 @@ Ljit_op_GetNamed:
   bl Ljit_restore
   mov w0,0
   bl Ljit_result16
+  ldr x30,[sp],16
+  ret
+// Find out if a GetNamed has learned the getter for the size of a map or a set: the accessor in
+// its case holds the built-in function. The code watches the prototypes up to the accessor.
+// In:  BCP = operands
+// Out: x0 = 0 if not
+// Clobbers: x1-x17 and flags
+Ljit_size_site:
+  str x30,[sp,-16]!
+  ldr x0,[CTX,JIT_OPT]
+  cbnz x0,1f
+  bl Ljit_nospec
+  cbnz w0,9f
+1:
+  ldp x9,x10,[BCP,24]
+  cbz x9,9f
+  cbz x10,9f
+  ldp x1,x2,[x9,PROP_VALUE]
+  tbz x2,0,9f
+  // The class of the receivers, and the getter that serves it
+  ldr x3,[BCP,8]
+  sub x3,x3,SetCtor
+  cmp x3,MapCtor-SetCtor
+  b.HI 9f
+  add x2,JS_TAG,CollectionMethods+4
+  add x2,x2,x3,lsl 4
+  cmp x1,x2
+  b.NE 9f
+  bl Ljit_watch_chain
+  ldr x30,[sp],16
+  ret
+9:
+  mov x0,0
+  ldr x30,[sp],16
+  ret
+// Guard the receiver x16 = value ^ OBJECT_TAG of a size and read it to x23 as an integer.
+// In: BCP = operands of Ljit_size_site
+// Runtime clobbers: x17 and flags
+Ljit_size_read:
+  str x30,[sp,-16]!
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  jit_ins b.HS .
+  bl Ljit_bcold
+  // The class, no own properties and the prototype
+  jit_emit ldp x17,x23,[x16]
+  ldr w1,[BCP,8]
+  jit_ins cmp x23,0
+  orr w0,w0,w1,lsl 10
+  str w0,[J],4
+  jit_emit ccmp x17,0,0,EQ
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16,PROTO]
+  ldr x2,[BCP,16]
+  mov w1,23
+  bl Ljit_imm
+  jit_emit cmp x17,x23
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit ldr x23,[x16,COLLECTION_SIZE]
   ldr x30,[sp],16
   ret
 Ljit_op_GetNamedMega:

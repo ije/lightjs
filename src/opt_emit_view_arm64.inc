@@ -169,8 +169,6 @@ Lopt_emit_lookup:
   mov w1,13
   bl Lopt_box
   mov w11,w0
-  ldr w0,[STA,NODE_A]
-  cbz w0,2f
   // A loop without effects can have values in the registers of the quick entry.
   add x1,CTX,4096
   add x1,x1,OPT_REGS-4096+OPT_GP_COUNT*4
@@ -178,14 +176,15 @@ Lopt_emit_lookup:
   ldr x1,[x1,16]
   orr x1,x1,x2
   orr x1,x1,x3
-  cbz x1,3f
-2:
+  cbz x1,2f
   bl Lopt_lookup_call
   b Lopt_tagged
-3:
+2:
+  cbz w10,3f
   opt_ins eor x16,x0,x27
   orr w0,w0,w10,lsl 5
   str w0,[J],4
+3:
   mov w1,17
   mov w2,0
   mov w3,w11

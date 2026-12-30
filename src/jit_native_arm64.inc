@@ -264,12 +264,12 @@ Ljit_call_direct:
   b.EQ Ljit_regexp
   cmp w9,NativeRef+FromChar
   b.EQ Ljit_from_char
-  cmp w9,StringMethods
-  b.LO Ljit_call_array
   mov w0,w9
   ldrh w1,[BCP,2]
   bl Lquick_entry
   cbnz x2,Ljit_quick
+  cmp w9,StringMethods
+  b.LO Ljit_call_array
   cmp w9,NativeRef
   b.LO Ljit_char_code
   cmp w9,NativeRef+Clz32
@@ -452,16 +452,32 @@ Ljit_quick:
   bl Ljit_greg
   str x0,[sp,24]
   ldr x0,[sp,8]
+  ldrh w1,[BCP,2]
+  cbz w1,3f
   bl Ljit_greg
   mov w3,w0
   mov w1,17
   mov w2,0
   jit_rrr mov x0,x0
+  ldrh w1,[BCP,2]
+  cmp w1,2
+  b.LO 3f
+  ldr x0,[sp,8]
+  add x0,x0,1
+  bl Ljit_greg
+  mov w3,w0
+  mov w1,23
+  mov w2,0
+  jit_rrr mov x0,x0
+3:
   ldr w2,[sp,24]
   jit_ins eor x16,x0,x27
   orr w0,w0,w2,lsl 5
   str w0,[J],4
   // The method read has checked the class of this receiver if both values are the same.
+  ldr w0,[sp,16]
+  bl Lquick_class
+  mov x4,x2
   ldr x0,[sp,8]
   mov x1,SLOT_SIZE
   madd x1,x0,x1,STA
@@ -474,6 +490,7 @@ Ljit_quick:
   and w0,w0,JIT_VAL_FLAG_CONST
   cmp w3,w1
   ccmp w0,0,4,EQ
+  ccmp x4,0,4,NE
   ldr x2,[sp,40]
   add x0,x2,QUICK_CHECKED
   csel x2,x0,x2,NE
@@ -492,9 +509,19 @@ Ljit_quick:
   sub x0,x0,2
   mov w1,0
   bl Ljit_argslot
+  ldrh w1,[BCP,2]
+  cbz w1,4f
   ldr x0,[sp,8]
   mov w1,1
   bl Ljit_argslot
+  ldrh w1,[BCP,2]
+  cmp w1,2
+  b.LO 4f
+  ldr x0,[sp,8]
+  add x0,x0,1
+  mov w1,2
+  bl Ljit_argslot
+4:
   mov w1,3
   ldr x2,[sp,16]
   bl Ljit_imm
@@ -511,14 +538,71 @@ Ljit_quick:
   bl Ljit_fix
   jit_emit b .
   bl Ljit_cold_end
-  // No script runs in these functions: what the code knows stays true.
-  ldr w1,[sp,16]
-  and w1,w1,15
-  mov w0,JIT_VAL_FLAG_BOOL
-  cmp w1,1
-  csel w0,w0,wzr,EQ
+  ldr w0,[sp,16]
+  bl Lquick_flags
   ldr x30,[sp],48
+  // Only an array that is not dense can run a script here. What the code knows stays true
+  // after all other functions.
+  cmp w1,ARRAY_METHOD_includes
+  b.EQ Ljit_result16
   b Ljit_result_kept
+// In:  w0 = id of a function with a quick entry
+// Out: w0 = flags of its result, w1 = id
+// Clobbers: w2 and flags
+Lquick_flags:
+  mov w1,w0
+  sub w2,w1,CollectionMethods
+  cmp w2,64
+  b.HS 1f
+  and w2,w2,15
+  cmp w2,1
+  b 2f
+1:
+  cmp w1,NativeDeref
+  b.EQ 3f
+  cmp w1,w1
+2:
+  mov w0,JIT_VAL_FLAG_BOOL
+  csel w0,w0,wzr,EQ
+  ret
+3:
+  mov w0,0
+  ret
+// The same from the frame x11 of an ordinary call, for optimized code. Ljit_call_entry has all
+// other cases, and the result comes in the same place.
+// In: w0 = id, w1 = count of arguments, x2 = entry
+Ljit_quick_frame:
+  stp x30,x2,[sp,-32]!
+  stp x0,x1,[sp,16]
+  bl Ljit_next_stub
+  jit_emit ldp x16,x12,[x11,FRAME_THIS]
+  ldr w1,[sp,16]
+  jit_ins add x17,x25,0
+  orr w0,w0,w1,lsl 10
+  str w0,[J],4
+  jit_emit cmp x12,x17
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit eor x16,x16,x27
+  ldr w1,[sp,24]
+  cbz w1,1f
+  jit_emit ldur x17,[x11,-8]
+  ldr w1,[sp,24]
+  cmp w1,2
+  b.LO 1f
+  jit_emit ldur x23,[x11,-16]
+1:
+  ldr x2,[sp,8]
+  mov w1,30
+  bl Ljit_imm
+  jit_emit blr x30
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit mov x23,x16
+  bl Ljit_here
+  bl Ljit_cold_call
+  ldr x30,[sp],32
+  ret
 Ljit_regexp:
   ldr x9,[CTX,JIT_TRY]
   cbz x9,1f
