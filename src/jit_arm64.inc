@@ -71,6 +71,7 @@
 #define JIT_LWORDS   360   // words of a live set
 #define JIT_LIVESETS 368   // a live set per code unit
 #define JIT_FIXED    376   // bit 3: signed integer before any branch, never overwritten
+#define JIT_PROBE    384   // Ljit_mega_begin: positions of its code and of the branch back
 #define JIT_CHECKED  392   // 1: a failed check takes a cold path instead of leaving
 #define JIT_NEWFIX   400   // nonzero in a call that New checked: its branch over it
 #define JIT_FILL     464   // parameters << 32 | arguments of a direct call, if some are missing

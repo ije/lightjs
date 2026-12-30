@@ -18,12 +18,72 @@ Ljit_op_GetNamed:
   ret
 Ljit_op_GetNamedMega:
   str x30,[sp,-16]!
+  bl Ljit_mega_begin
   bl Ljit_get_begin
   bl Ljit_mega_slot
   jit_ins ldr x0,[x16,x23]
   orr w0,w0,w24
   str w0,[J],4
   bl Ljit_get_end
+  ldr x30,[sp],16
+  ret
+// Begin the cold path of a load with the rows of Lchain_place: a receiver whose
+// layout lacks the name gets it from its prototypes, or undefined. The slow path
+// must follow directly in the cold buffer. Emit this before the first guard.
+// Runtime in: x16 = raw receiver, x30 = its row of Lshape_find
+// Runtime out: x16 + x23 = address of the value plus PLACE_* bits, on the way back
+Ljit_mega_begin:
+  str x30,[sp,-16]!
+  bl Ljit_cold_begin
+  bl Ljit_here
+  str w0,[CTX,JIT_PROBE]
+  output_begin
+    ldr x23,[x30,FIELD_KEY]
+    ldr x21,[x16,PROTO]
+    eor x17,x23,x21,lsr 3
+    eor x17,x17,x17,lsr 12
+    ldr x30,[x22,CACHE_MASK]
+    and x17,x17,x30
+    ldr x30,[x22,MEMBER_TABLE]
+    add x30,x30,x17,lsl PLACE_SHIFT
+    sub x30,x30,PLACE_OFFSET
+    ldp x16,x17,[x30,PLACE_KEY]
+    cmp x16,x23
+    ccmp x17,x21,0,EQ
+    ldr w16,[x30,PLACE_EPOCH]
+    ldr w17,[x22,PROPERTY_EPOCH]
+    ccmp w16,w17,0,EQ
+    b.NE 3f
+    // A row starts at a multiple of its size, so x30 also counts the guards.
+    ldr w23,[x30,PLACE_COUNT]
+    add x30,x30,x23
+  1:
+    tst x30,(1<<PLACE_SHIFT)-1
+    b.EQ 2f
+    ldr x16,[x30,PLACE_GUARDS-PLACE_GUARD]
+    ldp x21,x23,[x30,PLACE_GUARDS-PLACE_GUARD+8]
+    ldp x16,x17,[x16]
+    cmp x16,x21
+    ccmp x17,x23,0,EQ
+    b.NE 3f
+    sub x30,x30,PLACE_GUARD
+    b 1b
+  2:
+    // A getter and a place that only the full lookup can tell have bit 0.
+    ldrsw x23,[x30,PLACE_AT]
+    mov x16,RT_UNDEFINED
+    cmp x23,0
+    csel x23,x16,x23,EQ
+    mov x16,x22
+    tst x23,PLACE_ACCESSOR
+  3:
+  output_end
+  bl Ljit_base
+  bl Ljit_here
+  str w0,[CTX,JIT_PROBE+4]
+  mov w0,0x54000000
+  str w0,[J],4
+  bl Ljit_cold_end
   ldr x30,[sp],16
   ret
 // Resolve a load through the rows of Lshape_find. Restore
@@ -36,6 +96,19 @@ Ljit_mega_slot:
 Ljit_mega_probe:
   str x30,[sp,-16]!
   bl Ljit_mega_row
+  bl Ljit_base
+  mov w0,0x54000000
+  add w0,w0,1
+  bl Ljit_bcold
+  bl Ljit_here
+  ldr w1,[CTX,JIT_PROBE]
+  bl Ljit_fix
+  jit_emit cbz x23,.
+  bl Ljit_mega_vector
+  bl Ljit_here
+  mov x1,x0
+  ldr w0,[CTX,JIT_PROBE+4]
+  bl Ljit_fix
   jit_emit and x23,x23,-8
   ldr x30,[sp],16
   ret
@@ -44,6 +117,11 @@ Ljit_mega_store:
   str x30,[sp,-16]!
   bl Ljit_key
   bl Ljit_mega_row
+  jit_emit ccmp x23,0,4,EQ
+  bl Ljit_base
+  mov w0,0x54000000
+  bl Ljit_bcold
+  bl Ljit_mega_vector
   jit_emit tst x23,FIELD_FIXED
   mov w0,0x54000000
   add w0,w0,1
@@ -51,6 +129,7 @@ Ljit_mega_store:
   jit_emit and x23,x23,-8
   ldr x30,[sp],16
   ret
+// Runtime out: x23 = FIELD_AT and EQ if the layout x17 of x16 has a row for the key
 Ljit_mega_row:
   str x30,[sp,-16]!
   and x2,x2,0xffffffffffff
@@ -68,13 +147,11 @@ Ljit_mega_row:
   jit_emit ldr x21,[x30,8]
   jit_emit ccmp x17,x21,0,EQ
   jit_emit ldr x23,[x30,FIELD_AT]
-  jit_emit ccmp x23,0,4,EQ
-  bl Ljit_base
-  mov w0,0x54000000
-  bl Ljit_bcold
+  ldr x30,[sp],16
+  ret
+Ljit_mega_vector:
   jit_emit tbnz x23,0,.+8
   jit_emit ldr x16,[x16,OBJ_HEADER]
-  ldr x30,[sp],16
   ret
 Ljit_op_GetArrayLength:
   str x30,[sp,-16]!

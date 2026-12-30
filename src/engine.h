@@ -1526,6 +1526,7 @@ _\name:
 #define RT_GROW           0x1928  // grow a plain dense array in optimized code
 #define RT_INTS           0x1930
 #define RT_DOUBLES        0x1938
+#define RT_UNDEFINED      0x1940  // ARM64: undefined, for machine code that reads an absent property
 #define JIT_TAGS          0x1940  // x64: tags of objects, arrays and functions, see jit_x64.inc
 // The mark lists here what can still die, from the end of its stack downwards, 16 bytes each. No
 // cell is also on the stack, so there is room. The low half of the first word is the place of the cell in

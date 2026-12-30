@@ -120,6 +120,8 @@ region checks, exits and representation choices.
   A row for a method gives its holder a descriptor list, as the optimizer inlines only methods with a descriptor.
   `Lkeyed_get` reads the field rows for `o[k]`. On x64, `Lmethod_place` finds a method in one row.
   `Lplace_read` serves other built-in lookups, like the methods of iterators.
+  On ARM64 the code of a `GetNamedMega` reads the rows itself (`Ljit_mega_slot`, `Ljit_mega_begin`). It calls the
+  runtime for a missing row, a getter and a receiver without a layout.
 - A layout also tells how far its objects are fixed. `Object.preventExtensions`, `seal` and `freeze` move an
   object to a child layout with the same keys and a level behind them (`Llayout_integrity` and `Llayout_fix`
   in `layout_integrity`, `LEVEL_*`, `layout_level`). The rows of a frozen layout have `FIELD_FIXED`. Only an

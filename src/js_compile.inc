@@ -39,6 +39,7 @@ ext(js_compile):
   str A,[S,RT_SET]
   adr A,Linterp_get_mega
   str A,[S,RT_MEGA]
+  str JS_TAG,[S,RT_UNDEFINED]
   adr A,Linterp_deopt
   str A,[S,RT_DEOPT]
   adr A,Linterp_loop_end

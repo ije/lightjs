@@ -726,6 +726,7 @@ Lopt_access_inputs:
   ret
 // Probe the shared cache of own fields. Only a miss calls the runtime.
 Lopt_emit_mega:
+  bl Ljit_mega_begin
   ldr w0,[STA,NODE_B]
   mov w1,12
   bl Lopt_box
