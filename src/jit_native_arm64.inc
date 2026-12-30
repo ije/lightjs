@@ -294,7 +294,8 @@ Ljit_call_direct:
   ldr x30,[sp],48
   ret
 // The guarded native takes the receiver and arguments in registers.
-// object.hasOwnProperty(key). At its position a for-in loop knows the answer.
+// object.hasOwnProperty(key). At its position a for-in loop knows the answer. The
+// rows of Lshape_find have it for the other layouts.
 Ljit_own:
   ldr x9,[CTX,JIT_TRY]
   cbz x9,1f
@@ -304,7 +305,7 @@ Ljit_own:
   ldr x1,[sp,8]
   sub x0,x1,2
   bl Ljit_forin_site
-  cbz w0,2f
+  str x0,[sp,16]
   ldr x0,[sp,8]
   bl Ljit_greg
   str x0,[sp,24]
@@ -313,12 +314,39 @@ Ljit_own:
   bl Ljit_greg
   str x0,[sp,32]
   bl Ljit_next_stub
+  ldr x0,[sp,16]
+  cbz x0,2f
   ldr x0,[sp,32]
   ldr x1,[sp,24]
   bl Ljit_forin_key
   jit_ins b.NE .
   bl Ljit_bcold
   jit_emit add x16,x25,3
+  b 3f
+2:
+  ldr x2,[sp,32]
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x16,x0,x27
+  jit_emit sub x17,x16,x22
+  jit_emit cmp x17,x24
+  jit_ins b.HS .
+  bl Ljit_bcold
+  jit_emit mov x23,StrTag
+  ldr x2,[sp,24]
+  mov w1,0
+  mov w3,0
+  jit_rrr eor x23,x0,x23
+  jit_emit ldr x17,[x16,OBJ_KIND]
+  bl Ljit_field_row
+  bl Ljit_base
+  jit_ins b.NE .
+  bl Ljit_bcold
+  jit_emit cmp x23,0
+  jit_emit cset x16,NE
+  jit_emit add x16,x16,2
+  jit_emit add x16,x16,x25
+3:
   bl Ljit_here
   str x0,[sp,24]
   bl Ljit_cold_begin
@@ -328,10 +356,6 @@ Ljit_own:
   bl Ljit_fix
   jit_emit b .
   bl Ljit_cold_end
-  b 3f
-2:
-  bl Ljit_own_call
-3:
   mov w0,JIT_VAL_FLAG_BOOL
   ldr x30,[sp],48
   b Ljit_result16

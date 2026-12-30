@@ -102,6 +102,8 @@ Ljit_mega_begin:
   bl Ljit_cold_begin
   bl Ljit_here
   str w0,[CTX,JIT_PROBE]
+  bl Ljit_root_value
+  str x0,[sp,8]
   output_begin
     ldr x23,[x30,FIELD_KEY]
     ldr x21,[x16,PROTO]
@@ -143,6 +145,10 @@ Ljit_mega_begin:
     tst x23,PLACE_ACCESSOR
   3:
   output_end
+  ldr x0,[sp,8]
+  cbz x0,1f
+  bl Ljit_patch
+1:
   bl Ljit_base
   bl Ljit_here
   str w0,[CTX,JIT_PROBE+4]
@@ -150,6 +156,61 @@ Ljit_mega_begin:
   str w0,[J],4
   bl Ljit_cold_end
   ldr x30,[sp],16
+  ret
+// Names like hasOwnProperty come from Object.prototype. If it is the next object,
+// read its property, which this code watches.
+// Out: x0 = address of the branch behind the lookup, or 0 without any output
+// Runtime in and out: see Ljit_mega_begin, EQ
+Ljit_root_value:
+  stp x30,xzr,[sp,-32]!
+  ldr x0,[CTX,JIT_OPT]
+  cbnz x0,9f
+  bl Ljit_key
+  untag x2
+  str x2,[sp,16]
+  mov x1,x2
+  add x2,S,OBJECT_PROTO
+  bl Lscan_linear
+  cbz x3,9f
+  ldr x5,[x3,PROP_FLAGS]
+  tbnz w5,0,9f
+  ldr x0,[sp,16]
+  add x10,S,OBJECT_PROTO
+  mov x11,0
+  bl Ljit_depend_key
+  cbz x0,9f
+  jit_emit ldr x17,[x16,PROTO]
+  jit_emit add x21,x22,OBJECT_PROTO
+  jit_emit eor x21,x21,x27
+  jit_emit cmp x17,x21
+  str J,[sp,24]
+  jit_emit b.NE .
+  jit_emit mov x17,x16
+  bl Ljit_word
+  jit_emit ldr w23,[x16]
+  jit_emit mov x16,x17
+  str J,[sp,8]
+  jit_emit cbz w23,.
+  // A plain write of the property does not end the watch.
+  ldr x1,[sp,16]
+  add x2,S,OBJECT_PROTO
+  bl Lscan_linear
+  add x2,x3,PROP_VALUE
+  mov w1,16
+  bl Ljit_imm
+  jit_emit mov x23,0
+  str J,[sp,16]
+  jit_emit b .
+  ldr x0,[sp,24]
+  bl Ljit_patch
+  ldr x0,[sp,8]
+  bl Ljit_patch
+  ldr x0,[sp,16]
+  ldr x30,[sp],32
+  ret
+9:
+  mov x0,0
+  ldr x30,[sp],32
   ret
 // Resolve a load through the rows of Lshape_find. Restore
 // the frame base in x21 before taking the slow path.
@@ -200,6 +261,10 @@ Ljit_mega_row:
   and x2,x2,0xffffffffffff
   mov w1,23
   bl Ljit_imm
+  ldr x30,[sp],16
+// The same for the raw key in x23.
+Ljit_field_row:
+  str x30,[sp,-16]!
   jit_emit eor x30,x23,x17,lsr 3
   jit_emit eor x30,x30,x30,lsr 12
   jit_emit ldr x21,[x22,CACHE_MASK]
