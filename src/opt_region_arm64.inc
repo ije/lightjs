@@ -183,6 +183,9 @@ Lopt_plain_op:
   b.EQ Lopt_late
   cmp w28,OP_Unary
   b.EQ Lopt_op_unary
+  sub w0,w28,OP_JmpIfPresent
+  cmp w0,OP_JmpIfNullish-OP_JmpIfPresent
+  b.LS Lopt_nullish
   adr x9,Lopt_inline_ops
   ldrb w0,[x9,x28]
   tbz w0,0,Lopt_fail
@@ -224,6 +227,7 @@ Lopt_plain_op:
   cmp w28,OP_Jmp
   b.NE 801f
 791:
+Lopt_jump_forward:
   bl Lopt_jump_target
   b.LO Lopt_jump
   b Lopt_fail

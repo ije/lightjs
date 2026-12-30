@@ -195,6 +195,7 @@ Lquick_text:
   cmp x0,x0
 1:
   ret
+#define SYMBOL_SCAN 4  // properties to compare before the runtime looks
 // In: x13 = receiver, x14 = key
 // Out: x23 = element and EQ, or NE
 // Clobbers: x15-x17, d30, d31. x23 on a miss.
@@ -225,13 +226,34 @@ Linterp_dense_hit:
 Linterp_dense_miss:
   cmp x25,0
   ret
+// A symbol among the first own properties of an object without a layout.
+Linterp_symbol_get:
+  tbnz x14,49,Linterp_dense_other
+  local_object x13,Linterp_dense_other
+  ldp x15,x17,[x16]
+  cbnz x17,Linterp_dense_other
+  mov w23,SYMBOL_SCAN
+1:
+  cbz x15,Linterp_dense_other
+  ldp x16,x17,[x15]
+  cmp x17,x14
+  b.EQ 2f
+  mov x15,x16
+  subs w23,w23,1
+  b.NE 1b
+  b Linterp_dense_other
+2:
+  ldp x23,x17,[x15,PROP_VALUE]
+  bic x17,x17,WRITABLE+ENUMERABLE+CONFIG
+  cbnz x17,Linterp_dense_other
+  b Linterp_dense_hit
 Linterp_text_get:
   tbz x14,63,Linterp_dense_miss
   // An own field of a layout is often in the cache of Lshape_find.
   mov x15,StrTag
   eor x15,x14,x15
   lsr x16,x15,47
-  cbnz x16,3f
+  cbnz x16,Linterp_symbol_get
   local_object x13,3f
   ldr x17,[x16,OBJ_KIND]
   cbz x17,3f
@@ -321,6 +343,7 @@ Linterp_text_get:
   ldp x0,x1,[sp],128
   ret
 3:
+Linterp_dense_other:
   stp x0,x1,[sp,-112]!
   stp x2,x3,[sp,16]
   stp x4,x5,[sp,32]

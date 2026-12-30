@@ -308,6 +308,17 @@ Lopt_text_length:
 Lssa_typed:
 Lssa_element:
 Lopt_array:
+  // A key that is a name or a symbol now reads no element.
+  cmp w28,OP_GetKeyed
+  b.NE 1f
+  ldr x0,[CTX,OPT_HAS]
+  cbnz x0,1f
+  cbz x24,Lopt_fail
+  mov x0,x24
+  bl Lopt_value_now
+  cmp x0,JS_TAG
+  b.HI Lopt_invoke
+1:
   bl Lopt_element_key
   bl Lopt_element_receiver
   mov x1,x0

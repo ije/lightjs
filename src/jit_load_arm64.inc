@@ -648,9 +648,29 @@ Ljit_op_GetNamedKind:
   ldr x30,[sp],16
   ret
 // Guard the class, the prototype and the lack of own properties of the object
-// at run-time x16. In: BCP = operands of GetNamedKind
+// at run-time x16. The receiver of a getter can have own symbols.
+// In: BCP = operands of GetNamedKind, or of GetNamed with a getter
 Ljit_get_kind:
   str x30,[sp,-16]!
+  ldurh w0,[BCP,-2]
+  cmp w0,OP_GetNamed
+  b.NE 2f
+  jit_emit ldp x17,x30,[x16]
+  jit_ins cbnz x30,.
+  bl Ljit_bcold
+  // Each own key is a symbol.
+  jit_emit cbz x17,.+20
+  jit_emit ldr x30,[x17,PROP_KEY]
+  jit_emit ldr x17,[x17,PROP_NEXT]
+  jit_emit tbnz x30,63,.-12
+  jit_ins b .
+  bl Ljit_bcold
+  jit_emit ldr x17,[x16,16]
+  ldr x2,[BCP,16]
+  bl Ljit_chain_cmp
+  ldr x30,[sp],16
+  ret
+2:
   jit_emit ldr x17,[x16]
   ldr x2,[BCP,8]
   cbz x2,1f

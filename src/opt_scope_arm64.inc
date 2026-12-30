@@ -87,8 +87,47 @@ Lopt_scope_node:
   ldp x30,x4,[sp],32
   ret
 
+// Read what a node would give now: a constant, a global, an inherited property
+// that a site has cached or a captured binding. The code can only use it as a guess.
+// In:  w0 = id
+// Out: x0 = value or 0
+// Clobbers: x1-x9, x11, x13-x17 and flags
+Lopt_value_now:
+  opt_node x5,x0
+  ldrb w1,[x5,NODE_OP]
+  ldr x4,[x5,NODE_IMM]
+  cmp w1,SSAOP_CONST
+  b.EQ 3f
+  cmp w1,OP_LdaGlobal
+  b.EQ 2f
+  .irp op,SSAOP_CHAIN,OP_GetNamedChain,OP_GetNamedOne,OP_GetNamedKind
+    cmp w1,\op
+    b.EQ 1f
+  .endr
+  b Lopt_bound_now
+1:
+  ldr w0,[x4,4]
+  ldr w1,[S,MEMBER_EPOCH]
+  cmp w0,w1
+  b.NE 4f
+  ldr x0,[x4,32]
+  ldr x0,[x0]
+  ldr x0,[x0]
+  ret
+2:
+  ldr x0,[CTX,JIT_SP]
+  ldr x0,[x0]
+  ldr x0,[x0,x4,lsl 3]
+  ret
+3:
+  mov x0,x4
+  ret
+4:
+  mov x0,0
+  ret
+
 // Read the current value of a captured binding through the closure that was
-// last constructed. The code can only use it as a guess.
+// last constructed or read. The code can only use it as a guess.
 // In:  w0 = id
 // Out: x0 = value or 0
 // Clobbers: x1-x9, x11, x13-x17 and flags
@@ -117,7 +156,7 @@ Lopt_bound_now:
 2:
   ldr x1,[x5,NODE_IMM]
   str x1,[sp,16]
-  bl Lopt_bound_now
+  bl Lopt_value_now
   b 5f
 3:
   // Contexts of blocks would change the depth of a binding.

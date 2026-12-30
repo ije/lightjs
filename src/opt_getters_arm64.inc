@@ -1,5 +1,6 @@
 // Reads of a property with a bytecode getter. The lookup has the form of a
-// GetNamedChain or GetNamedOne that finds the getter. Its body then runs in
+// GetNamedChain, a GetNamedOne or, for a receiver without own strings, a
+// GetNamedKind that finds the getter. Its body then runs in
 // place like that of a method without arguments. The frame of the body lies
 // below the registers of the function that reads.
 #define ACCESS_DESC   0
@@ -21,7 +22,6 @@ Lopt_accessor_at:
   b.NE 1f
   ldur x1,[x0,10]
   ldur x0,[x0,26]
-  // Receivers with only symbols have no layout. Their read is a call.
   cbz x1,2f
   sub x2,x1,ACCESSOR_ONE
   cmp x2,ACCESSOR_HOME-ACCESSOR_ONE
@@ -37,8 +37,6 @@ Lopt_accessor_at:
 
 // In: BCP = GetNamed, x0 = accessor cell
 Lopt_get_accessor:
-  ldur x1,[BCP,10]
-  cbz x1,Lopt_invoke
   ldr x0,[x0,16]
   bl Lopt_function_target
   cbz x11,Lopt_invoke
@@ -74,8 +72,10 @@ Lopt_find_getter:
   cmp w0,NODE_PRE
   b.NE Lopt_mutate
 1:
-  mov w28,OP_GetNamedOne
   ldur x0,[BCP,10]
+  mov w28,OP_GetNamedKind
+  cbz x0,Lopt_same
+  mov w28,OP_GetNamedOne
   cmp x0,ACCESSOR_HOME
   b.LS Lopt_same
   mov w28,OP_GetNamedChain

@@ -365,11 +365,10 @@ Lopt_over_slow:
   b Lopt_bytecode
 
 // The test of ?. or ??. The code takes the way of a present value and leaves
-// with any other. Ljit_nospec then keeps the loop from this form.
+// with any other. Ljit_nospec then keeps the loop from this form, or the
+// function with this test out of line.
 Lopt_nullish:
   cbz x24,Lopt_fail
-  ldr x0,[CTX,OPT_DEPTH]
-  cbnz x0,Lopt_fail
   opt_node x0,x24
   ldrb w1,[x0,NODE_OP]
   cmp w1,SSAOP_CONST
@@ -379,7 +378,7 @@ Lopt_nullish:
   cmp x0,1
   b.HI 2f
   cmp w28,OP_JmpIfNullish
-  b.EQ Lopt_jump
+  b.EQ Lopt_jump_forward
   b Lopt_next
 1:
   bl Lopt_checkpoint
@@ -389,7 +388,7 @@ Lopt_nullish:
   bl Lopt_unary
 2:
   cmp w28,OP_JmpIfPresent
-  b.EQ Lopt_jump
+  b.EQ Lopt_jump_forward
   b Lopt_next
 
 // Leave while the debugger can stop. One test is enough up to the next effect.

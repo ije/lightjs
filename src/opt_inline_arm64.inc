@@ -43,6 +43,22 @@ Lopt_call:
   ldr x4,[x0,NODE_IMM]
   b 75f
 73:
+  // Closures of one function can call different functions, so the site does
+  // not know the one of this closure. The guard of the target checks it.
+  cmp w1,OP_LdaContext
+  b.NE 731f
+  stp x2,x4,[sp,-16]!
+  mov x0,x2
+  bl Lopt_bound_now
+  bl Lopt_function_target
+  ldp x0,x4,[sp],16
+  ldr x9,[CTX,OPT_DEPTH]
+  ldr x14,[CTX,OPT_MUTABLE]
+  cmp x11,0
+  csel x4,x4,x11,EQ
+  opt_node x0,x0
+  ldrb w1,[x0,NODE_OP]
+731:
   // The site never records a method made by eval, but the load knows it.
   mov w2,OP_GetNamedChain
   cmp w1,SSAOP_CHAIN
@@ -326,6 +342,9 @@ Lopt_inline_scan:
   b.LS 141f
   sub w1,w0,OP_BitOrAny
   cmp w1,OP_ShrAny-OP_BitOrAny
+  b.LS 141f
+  sub w1,w0,OP_JmpIfPresent
+  cmp w1,OP_JmpIfNullish-OP_JmpIfPresent
   b.LS 141f
   cmp w0,OP_JmpIfFalse
   b.HI Lopt_invoke
