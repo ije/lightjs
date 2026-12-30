@@ -308,28 +308,19 @@ Lflow_op_get:
   jnz Lflow_op_generic
   jmp Lflow_cold
 1:
+  // An own property is in the list of the receiver, whatever its kind is.
+  cmp qword ptr [K+26],0
+  je 2f
   test C,C
-  jz Lflow_get_dictionary
-  call Lflow_inherits
-  jnz Lflow_op_generic
+  jz Lflow_op_generic
+  cmp qword ptr [K+18],0
+  jne Lflow_op_generic
   call Lflow_get_inherited
   jmp Lflow_get_slot
-Lflow_get_dictionary:
-  cmp qword ptr [K+26],0
-  jne Lflow_op_generic
+2:
   call Lflow_get_listed
   jmp Lflow_get_slot
 
-// Out: ZF = 1 if an object without a list inherits what K has cached. Its
-// kind then tells that it has no such property, like in interp_descriptor.
-Lflow_inherits:
-  cmp qword ptr [K+26],0
-  je 2f
-  cmp qword ptr [K+18],0
-  ret
-2:
-  test SP,SP
-  ret
 // Guard the receiver of the access at K and find the record of the property.
 // Out: G = record. Clobbers E and F.
 Lflow_get_inherited:
