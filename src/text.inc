@@ -479,19 +479,32 @@ Lreturn_text:
   invoke(Lcopy_cstring)
   leave
 
-// Make a string of a name. Those in tables of the engine have no counts.
-// In: A = raw name
+// Make a string of a name. Those in tables of the engine have no counts, and
+// neither have the keys of an index run, which end at a multiple of 8 in the pool.
+// In: A = raw name, or a tagged string or symbol to keep
 // Out: A = tagged string
 // Clobbers: x16, vector registers
 // Preserves: all other registers
 Lkey_value:
   entry
 #ifdef __aarch64__
+  ldr R,[S,POOL_START]
+  sub R,A,R
+  tst A,7
+  ccmp R,SCRIPT_SIZE,2,NE
+  lo 2f
   far_addr R,Lengine_start
   far_addr x16,Lengine_end
   cmp A,R
   ccmp A,x16,2,HS
 #else
+  test A,7
+  jz 3f
+  mov R,A
+  sub R,[S+POOL_START]
+  cmp R,SCRIPT_BYTES
+  jb 2f
+3:
   addr(R,Lengine_start)
   cmp A,R
   jb 1f
