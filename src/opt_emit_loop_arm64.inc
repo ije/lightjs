@@ -557,6 +557,9 @@ Lopt_loop_body:
   opt_emit b .
   mov STA,x1
 2:
+  // Without a loop, the calls and the entry have the only tests that are needed.
+  ldr x0,[CTX,OPT_LOOP]
+  cbz x0,Lopt_advance
   bl Ljit_poll
   b Lopt_advance
 

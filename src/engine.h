@@ -620,6 +620,10 @@
 #define RT_DEEP          (RUN_FIELDS + 0x20)  // ARM64: Linterp_deep
 #define FUNCTION_RECORDS (RUN_FIELDS + 0x28)  // ARM64: what functions outside the script learned, struct function_records
 #define KEY_COUNT        (RUN_FIELDS + 0x30)  // ARM64: slots of the table at KEY_MORE
+// ARM64: machine code opens no frame that ends below. This is the end of the stack that
+// runs, or the maximum while INTERRUPT is set, so that a call needs one test for both.
+#define CALL_LIMIT       (RUN_FIELDS + 0x38)
+#define CALL_MARGIN      4096    // for the frames that optimized code opens without a test
 #define INTERRUPTED      2       // in the root realm once code has stopped
 // Weak entries for reads by index in text that is not ASCII: its address, its
 // decoded units and their number. Units below 256 take a byte each, at an odd address.

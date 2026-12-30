@@ -130,8 +130,10 @@ static int stopped(ljs_script *s) {
 
 // Call this with the lock on the list.
 static void set_interrupt(ljs_script *root, uint32_t value) {
-  for (ljs_script *r = root; r; r = (void *)WORD(r, REALM_NEXT))
+  for (ljs_script *r = root; r; r = (void *)WORD(r, REALM_NEXT)) {
     __atomic_store_n((uint32_t *)((char *)r + INTERRUPT), value, __ATOMIC_RELAXED);
+    js_limit_calls(r, WORD(root, STACK_TOP));
+  }
 }
 
 static uint64_t number(double n) {

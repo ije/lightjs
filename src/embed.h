@@ -16,6 +16,7 @@ void js_host_cancel(ljs_script *s);
 void js_host_free(ljs_script *s);
 void js_host_lock(ljs_script *s);
 void js_host_unlock(ljs_script *s);
+void js_limit_calls(ljs_script *s, uintptr_t top);
 void js_host_release(ljs_script *s, void *memory);
 void js_release_arenas(ljs_script *s);
 ENGINE_ABI void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes);

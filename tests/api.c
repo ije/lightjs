@@ -2392,6 +2392,45 @@ static void races(void) {
   ljs_free(s);
 }
 
+static void *stopper(void *script) {
+  for (unsigned i = 1; __atomic_load_n(&racing, __ATOMIC_RELAXED); i = i * 48271u % 0x7fffffff) {
+    usleep(i % 1500);
+    ljs_interrupt(script);
+  }
+  return NULL;
+}
+
+// Stop code that has calls but no loop. In all tiers only the test of the stack limit sees that.
+static void call_stops(void) {
+  static const char *const names[] = {"fib", "method", "mixed", "closure"};
+  ljs_value out, depth;
+  ljs_script *s = start("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) }\n"
+    "class C { constructor() { this.n = 1 } m(n) { return n ? this.m(n - 1) + this.m(n - 1) : this.n } }\n"
+    "var c = new C, id = x => x; function method(n) { return c.m(n) }\n"
+    "function mixed(n) { return n ? id(mixed(id(n - 1))) + mixed(n - 1, 0) : 1 }\n"
+    "function closure(n) { const f = k => k ? f(k - 1) + f(k - 1) : n; return f(n) }\n"
+    "function deep(n) { try { return deep(n + 1) } catch (e) { return e instanceof RangeError ? n : -1 } }");
+  CHECK(!ljs_call(s, "deep", &NUMBER(0), 1, &depth) && depth.number > 5000);
+  pthread_t t;
+  racing = 1;
+  CHECK(!pthread_create(&t, NULL, stopper, s));
+  for (int i = 0; i < 400; i++) CHECK(ljs_call(s, names[i % 4], &NUMBER(90), 1, &out) == LJS_INTERRUPTED);
+  __atomic_store_n(&racing, 0, __ATOMIC_RELAXED);
+  pthread_join(t, NULL);
+  // Nothing is left of the stops: calls work, and the stack is as deep as before.
+  CHECK(!ljs_call(s, "fib", &NUMBER(20), 1, &out) && is_number(out, 6765));
+  for (int i = 0; i < 100; i++) CHECK(!ljs_call(s, "deep", &NUMBER(0), 1, &out) && out.number > 5000);
+  ljs_free(s);
+  // The setup of a realm runs on a stack of its own, and later calls into it do not.
+  static const char deep[] = "function deep(n) { try { return deep(n + 1) } catch { return n } } var depth = deep(0); globalThis";
+  char source[400];
+  snprintf(source, sizeof source, "%s; var page = createRealm(), all = [depth, deep(0), page.eval('depth'), page.eval('deep')(0), deep(0)]", deep);
+  CHECK(!ljs_compile(&s, source, NULL));
+  ljs_set_realm_host(s, deep);
+  CHECK(!ljs_start(s, &out) && !eval(s, "all.every(n => n > 5000)", &out) && out.type == LJS_BOOLEAN && out.number);
+  ljs_free(s);
+}
+
 #ifndef _WIN32
 // A host can handle signals on the stack of the script, where only the memory below sp is free.
 static int signals_seen, signaling;
@@ -2814,7 +2853,7 @@ int main(int argc, char **argv) {
     {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting},
     {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
     {"wasm", wasm}, {"tables", tables}, {"full code", full_code},
-    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"slack", slack}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races},
+    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"slack", slack}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"call stops", call_stops},
 #ifndef _WIN32
     {"signals", signals},
 #endif

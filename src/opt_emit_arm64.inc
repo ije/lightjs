@@ -201,20 +201,28 @@ Lopt_emit:
   opt_ins sub x16,sp,0
   orr w0,w0,w1,lsl 10
   str w0,[J],4
-  // One stack check covers every direct call that passed opt_frame_fit.
-  ldr x0,[CTX,OPT_AREA]
-  cbz x0,11f
-  opt_emit add x17,x16,STACK_BUDGET-4096
+  // One stack check covers every direct call that passed opt_frame_fit. It also
+  // sends a function that has to stop to its baseline. A loop must not count that
+  // as a failed guard.
+  ldr x0,[CTX,OPT_LOOP]
+  cmp x0,1
+  b.EQ 11f
+  opt_emit ldr x17,[x22,CALL_LIMIT]
+  opt_emit cmp x16,x17
   b 12f
 11:
-  opt_emit add x17,x16,STACK_BUDGET
-12:
+  opt_emit add x17,x16,STACK_BUDGET-CALL_MARGIN
   opt_emit cmp x17,x29
+12:
   opt_guard LO
   opt_emit mov sp,x16
   ldr x0,[CTX,OPT_AREA]
   cbz x0,1f
+  ldr x0,[CTX,OPT_LOOP]
+  cmp x0,1
+  b.NE 121f
   bl Ljit_poll
+121:
   opt_emit str x16,[x20,FRAME_SP]
   // Calls write neither all argument slots nor FRAME_BCP. An object that an
   // earlier frame left there would stay alive, with all that it refers to.

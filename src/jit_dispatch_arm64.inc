@@ -404,14 +404,11 @@ Ljit_enter_frame:
   jit_emit str xzr,[x11,FRAME_ARGS]
 Ljit_enter_ready:
   str x30,[sp,-16]!
-  jit_emit add x17,x0,STACK_BUDGET
-  jit_emit cmp x17,x29
+  // The generic call tells an interrupt from a deep stack.
+  jit_emit ldr x17,[x22,CALL_LIMIT]
+  jit_emit cmp x0,x17
   mov w0,0x54000000
   add w0,w0,3
-  bl Ljit_bcold
-  // The generic call stops the script.
-  jit_emit ldr w17,[x22,INTERRUPT]
-  jit_ins cbnz w17,.
   bl Ljit_bcold
   b 1f
 Ljit_enter_fit:

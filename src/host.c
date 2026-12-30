@@ -2365,6 +2365,7 @@ static int compile(ljs_script **out, const char *source, struct module_host *hos
 #endif
   *(ljs_script **)((char *)s + REALM_ROOT) = owner ? owner : s;
   *(char **)((char *)s + STACK_TOP) = base + size;
+  js_limit_calls(s, (uintptr_t)base + size);
   uint64_t *seed = (void *)((char *)s + HASH_SEED);
   if (owner) {
     memcpy(seed, (char *)owner + HASH_SEED, 16);
@@ -2482,6 +2483,24 @@ void ljs_set_async_op(ljs_script *s, ljs_async_op callback, void *context) {
   *(void **)((char *)s + ASYNC_CONTEXT) = context;
 }
 
+// Set the end of the stack below TOP for calls in machine code. Every write of the
+// limit holds the lock of ljs_interrupt and reads INTERRUPT, so no stop gets lost.
+void js_limit_calls(ljs_script *s, uintptr_t top) {
+#ifdef __aarch64__
+  int stop = __atomic_load_n((uint32_t *)((char *)s + INTERRUPT), __ATOMIC_RELAXED) != 0;
+  __atomic_store_n(&REALM_WORD(s, CALL_LIMIT), stop ? UINTPTR_MAX : top - STACK_BUDGET + CALL_MARGIN, __ATOMIC_RELAXED);
+#else
+  (void)s, (void)top;
+#endif
+}
+
+// All realms of ROOT run on the stack below TOP from now on.
+static void use_stack(ljs_script *root, uintptr_t top) {
+  js_host_lock(root);
+  for (ljs_script *r = root; r; r = (void *)REALM_WORD(r, REALM_NEXT)) js_limit_calls(r, top);
+  js_host_unlock(root);
+}
+
 // Compile the first script of a new realm in the group of S. LOADER also
 // gives it the module loader of S.
 ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
@@ -2498,6 +2517,9 @@ ljs_script *js_make_realm(ljs_script *s, const char *source, int loader) {
   js_host_lock(owner);
   *(uint32_t *)((char *)child + INTERRUPT) = *(uint32_t *)((char *)owner + INTERRUPT);
   *(uint32_t *)((char *)child + DEBUG_ARMED) = *(uint32_t *)((char *)owner + DEBUG_ARMED);
+#ifdef __aarch64__
+  REALM_WORD(child, CALL_LIMIT) = REALM_WORD(owner, CALL_LIMIT);
+#endif
   ljs_script **head = (void *)((char *)owner + REALM_NEXT);
   *(ljs_script **)((char *)child + REALM_NEXT) = *head;
   *head = child;
@@ -2513,7 +2535,14 @@ ENGINE_ABI ljs_script *js_new_realm(ljs_script *s, int shadow) {
   if (!child) return NULL;
   *(size_t *)((char *)child + REALM_STATE) = REALM_LIVE;
   if (!shadow) ljs_set_realm_host(child, setup);
-  return js_run(child, NULL) ? NULL : child;
+  // The setup runs on the stack of the new realm. S can be in its own setup.
+  uintptr_t here = (uintptr_t)&child, top = REALM_WORD(owner, STACK_TOP);
+  for (ljs_script *r = owner; r; r = (void *)REALM_WORD(r, REALM_NEXT))
+    if (REALM_WORD(r, STACK_TOP) - here < STACK_SPACE) top = REALM_WORD(r, STACK_TOP);
+  use_stack(owner, REALM_WORD(child, STACK_TOP));
+  int status = js_run(child, NULL);
+  use_stack(owner, top);
+  return status ? NULL : child;
 }
 
 static int run(ljs_script *s, const char **result, size_t mode) {
