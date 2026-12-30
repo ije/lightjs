@@ -296,10 +296,9 @@ static uint64_t to_script(ljs_script *s, const ljs_value *v) {
       return array;
     }
     case LJS_ARRAY: {
-      // No script runs before the last item is there, so nothing sees the holes or moves the items.
-      uint64_t array = ENGINE(s, array, v->length, 0), *slots = (uint64_t *)WORD(POINTER(array), ARR_ELEMENTS);
+      uint64_t array = ENGINE(s, array, 0, 0);
       const ljs_value *items = (const void *)v->data;
-      for (size_t i = 0; i < v->length; i++) slots[i] = items[i].type < LJS_STRING ? immediate(items + i) : to_script(s, items + i);
+      for (size_t i = 0; i < v->length; i++) ENGINE(s, push, to_script(s, items + i), array);
       return array;
     }
     case LJS_EXTERNAL: {
