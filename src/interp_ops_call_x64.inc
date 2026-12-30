@@ -184,7 +184,7 @@ Linterp_stage_deep:
   jmp Linterp_stage_ready
 // Test if a call can replace the frame K, which must be below TAIL_SPACE.
 // In: T = instruction after the call
-// Out: ZF = 1 if only a Return follows
+// Out: ZF = 1 if the call is in tail position
 // Clobbers: H, T
 Linterp_replaceable:
   lea H,[SP+TAIL_SPACE]
@@ -195,17 +195,43 @@ Linterp_replaceable:
   cmp qword ptr [K+160],0
   je 3f
   mov H,[K+FRAME_CONSTS]
-  mov H,[H+CODE_HDR_DESC]
-  test dword ptr [H+FLAGS],RETURNS_CALL
-  jz 3f
-Linterp_only_return:
+// Test if a call is in tail position: strict code, only a Return follows
+// and no handler of the function covers it.
+// In: T = instruction after the call, H = constants of its code
+// Out: ZF = 1 if the frame of the function can be replaced
+// Clobbers: H, T
+Linterp_tail_site:
+  keep(A,H)
+  mov A,[H+CODE_HDR_DESC]
+  test dword ptr [A+FLAGS],RETURNS_CALL
+  jz 5f
+  mov A,T
+1:
   cmp word ptr [T],OP_Jmp
   jne 2f
   movsxd H,dword ptr [T+2]
   lea T,[T+H*2+6]
-  jmp Linterp_only_return
+  jmp 1b
 2:
   cmp word ptr [T],OP_Return
+  jne 6f
+  mov H,[SP+8]
+  sub A,[H+CODE_HDR_CODE]
+  mov H,[H+CODE_HDR_HANDLERS]
+  test H,H
+  jz 6f
+4:
+  cmp dword ptr [H+RANGE_START],-1
+  je 6f
+  add H,RANGE_SIZE
+  cmp da,[H-RANGE_SIZE+RANGE_START]
+  jbe 4b
+  cmp da,[H-RANGE_SIZE+RANGE_END]
+  ja 4b
+5:
+  test SP,SP
+6:
+  take(A,H)
   ret
 3:
   test SP,SP

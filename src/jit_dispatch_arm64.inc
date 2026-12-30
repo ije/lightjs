@@ -125,7 +125,7 @@ Ljit_call_target:
   b Ljit_call_enter_frame
 // Out: w0 = 1 if only a Return follows the call at BCP in a function whose
 // frame can be replaced
-// Clobbers: x1, x2, flags
+// Clobbers: x1, x2, x15-x17, flags
 Ljit_tail_site:
   ldurh w0,[BCP,-2]
   cmp w0,OP_Call
@@ -134,19 +134,10 @@ Ljit_tail_site:
   add x1,BCP,CALL_OPERANDS
 // In: x0 = descriptor, x1 = instruction after a call
 Ljit_only_return:
-  ldr x0,[x0,FLAGS]
-  tst x0,RETURNS_CALL
-  b.EQ 9f
-1:
-  ldrh w2,[x1]
-  cmp w2,OP_Jmp
-  b.NE 2f
-  ldursw x2,[x1,2]
-  add x1,x1,x2,lsl 1
-  add x1,x1,6
-  b 1b
-2:
-  cmp w2,OP_Return
+  ldr x2,[x0,FNDESC_CONSTS]
+  mov x0,x30
+  bl Linterp_tail_site
+  mov x30,x0
   cset w0,EQ
   ret
 9:

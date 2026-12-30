@@ -80,21 +80,9 @@ Linterp_call_deep:
   b.NE Linterp_call_fits
   ldr x1,[K,FRAME_RETURN]
   cbz x1,Linterp_call_fits
-  ldr x1,[K,FRAME_CONSTS]
-  ldr x1,[x1,CODE_HDR_DESC]
-  ldr x1,[x1,FLAGS]
-  tst x1,RETURNS_CALL
-  b.EQ Linterp_call_fits
-1:
-  ldrh w1,[x9]
-  cmp w1,OP_Jmp
-  b.NE 2f
-  ldursw x1,[x9,2]
-  add x9,x9,x1,lsl 1
-  add x9,x9,6
-  b 1b
-2:
-  cmp w1,OP_Return
+  ldr x2,[K,FRAME_CONSTS]
+  mov x1,x9
+  bl Linterp_tail_site
   b.NE Linterp_call_fits
   // Code of a direct eval has the callee of its caller.
   ldr x12,[x11,FRAME_CALLEE]
@@ -104,6 +92,44 @@ Linterp_call_deep:
   b.NE Linterp_call_fits
   ldr x10,[x11,FRAME_ARGC]
   b Linterp_tail_call
+// Test if a call is in tail position: strict code, only a Return follows
+// and no handler of the function covers it.
+// In: x1 = instruction after the call, x2 = constants of its code
+// Out: Z = 1 if the frame of the function can be replaced
+// Clobbers: x1, x2, x15-x17, flags
+Linterp_tail_site:
+  ldr x16,[x2,CODE_HDR_DESC]
+  ldr x16,[x16,FLAGS]
+  eor x16,x16,RETURNS_CALL
+  tst x16,RETURNS_CALL
+  b.NE 9f
+  ldp x16,x15,[x2,CODE_HDR_CODE]
+  sub x2,x1,x16
+1:
+  ldrh w16,[x1]
+  cmp w16,OP_Jmp
+  b.NE 2f
+  ldursw x16,[x1,2]
+  add x1,x1,x16,lsl 1
+  add x1,x1,6
+  b 1b
+2:
+  cmp w16,OP_Return
+  b.NE 9f
+  cbz x15,9f
+3:
+  ldp w16,w17,[x15,RANGE_START]
+  cmn w16,1
+  b.EQ 9f
+  add x15,x15,RANGE_SIZE
+  cmp x2,x16
+  b.LS 3b
+  cmp x2,x17
+  b.HI 3b
+  // A handler covers the call: Z = 0.
+  cmp sp,0
+9:
+  ret
 // Optimized code is too deep in the stack to start.
 // In: PC = offset of its first instruction, x16 = valid word, ACC
 Linterp_deep:

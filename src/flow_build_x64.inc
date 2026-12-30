@@ -451,7 +451,8 @@ Lflow_stack:
   cmp C,OP_Call
   jne 2f
   lea T,[E+FLOW_CALL_SIZE]
-  call Linterp_only_return
+  mov H,[P+FNDESC_CONSTS]
+  call Linterp_tail_site
   je 3f
 2:
   movzx edx,word ptr [E]
