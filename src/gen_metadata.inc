@@ -183,7 +183,7 @@ Lgen_function_metadata:
   bits(A,B)
   st(A,R,FLAGS)
 #ifdef __aarch64__
-  // Count this.x assignments. Each capacity has its own transition tree, so
+  // Count the targets this.x of assignments, also in a sequence. Each capacity has its own transition tree, so
   // later additions always check the right limit. One below the default
   // needs a body with nothing else. T marks other statements.
   ldr E,[R,FNDESC_CTOR_FIELDS]
@@ -200,30 +200,48 @@ Lgen_function_metadata:
   ld(D,C,FUNC_BODY)
   cmp D,-1
   eq 7f
-  imm(E,0)
-  imm(T,0)
+  mov E,0
+  mov T,0
+  mov B,0
 71:
-  jz(D,74f)
-  ld32(f,D,AST_KIND)
-  cmp F,AST_ASSIGN
-  ne 72f
-  ld(G,D,AST_A)
-  jnz(G,72f)
-  ld(F,D,AST_B)
-  ld32(g,F,AST_KIND)
-  cmp G,AST_MEMBER
-  ne 72f
-  ld(F,F,AST_A)
-  ld32(f,F,AST_KIND)
-  cmp F,AST_THIS
-  ne 72f
-  plus(E,1)
-  jump 73f
+  cbnz D,72f
+  cbz B,74f
+  // Go on behind the sequence.
+  ldr D,[B,AST_NEXT]
+  mov B,0
+  b 71b
 72:
-  imm(T,1)
+  ldr wf,[D,AST_KIND]
+  cmp F,AST_SEQUENCE
+  ccmp B,0,0,EQ
+  b.NE 721f
+  mov B,D
+  ldr D,[D,AST_A]
+  b 71b
+721:
+  // Each target of a chain like this.a = this.b = 0 can be a field.
+  mov G,D
+  mov x9,E
+722:
+  ldr wf,[G,AST_KIND]
+  cmp F,AST_ASSIGN
+  b.NE 73f
+  ldr F,[G,AST_A]
+  cbnz F,73f
+  ldp x10,G,[G,AST_B]
+  ldr wf,[x10,AST_KIND]
+  cmp F,AST_MEMBER
+  b.NE 722b
+  ldr F,[x10,AST_A]
+  ldr wf,[F,AST_KIND]
+  cmp F,AST_THIS
+  cinc E,E,EQ
+  b 722b
 73:
-  ld(D,D,AST_NEXT)
-  jump 71b
+  cmp E,x9
+  csinc T,T,xzr,NE
+  ldr D,[D,AST_NEXT]
+  b 71b
 74:
   cmp E,SHAPE_FIELDS
   hi 75f

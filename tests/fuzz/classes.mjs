@@ -23,6 +23,7 @@ export default function (r) {
       () => `log(${expression()});`,
       () => `log(${expression()});`,
       () => `${get('this')} = ${expression()};`,
+      () => `${r.times(2 + r.int(9), i => `this.${r.pick([...'abc'])}${r.int(12)}`).join(' = ')} = ${expression()}${r.pick([';', ', this.a = 1;'])}`,
       () => `${get('super')} = ${expression()};`,
       () => own.length ? `this.${r.pick(own)} ${r.pick(['=', '??=', '+=', '||='])} ${expression()};` : ';',
       () => own.length ? `this.${r.pick(own)}++;` : ';',
