@@ -160,7 +160,7 @@
 #ifdef LJS_TEST262
   \row AgentStart,AgentClock,Lagent_method
 #endif
-  \row HostCall,HostCall,Lhost_call
+  \row HostCall,HostCall,Lhost_call,0,Ldirect_host,Ldirect_slow
   \row HostContext,HostContext,Lhost_context
   \row HostIsProxy,HostIsProxy,Lhost_is_proxy
   \row HostStack,StackSet,Lstack_native

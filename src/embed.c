@@ -798,14 +798,14 @@ static __attribute__((noinline)) uint64_t given(ljs_script *s, const ljs_value *
   return js_engine(s, js_op_raise, STRING("The host gave an invalid value"), TypeErr, environment);
 }
 
-// The other direction of js_switch. PAIR points at the function and its
-// receiver. The arguments come before it, the first one last. ENVIRONMENT
-// names the caller in the stack of an error.
+// The other direction of js_switch. FIRST points at the first argument, and the
+// others follow in steps of STEP words. ENVIRONMENT names the caller in the stack
+// of an error.
 #ifdef __x86_64__
 __attribute__((force_align_arg_pointer))
 #endif
 __attribute__((visibility("hidden")))
-ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t count, uintptr_t environment) {
+ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *first, size_t count, uintptr_t environment, ptrdiff_t step) {
   struct host *h = host_of(s);
   struct frame frame;
   frame.up = h->top;
@@ -819,7 +819,7 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *pair, size_t cou
     args = b->values;
   }
   size_t budget = MAX_VALUES;
-  for (size_t i = 0; i < count; i++) args[i] = to_host(s, pair[-2 * (ptrdiff_t)i - 2], &frame.blocks, &budget, 0);
+  for (size_t i = 0; i < count; i++) args[i] = to_host(s, first[step * (ptrdiff_t)i], &frame.blocks, &budget, 0);
   frame.args = args;
   if (h->call) {
     void *outside = h->outside;

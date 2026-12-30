@@ -148,7 +148,7 @@ region checks, exits and representation choices.
 - Calls enter `Ldispatch` in `function_dispatch`. `native_table` has the entry and flags of each
   built-in by its immediate ID, and `Lnative_method` in `native_call` goes there. A direct entry
   (`native_direct`) reads the arguments in the frame of the caller and runs no code of the
-  script. Add a row in the order of the IDs for a new one. `builtin_table` has the names.
+  script. Only `Ldirect_host`, for host calls on ARM64, can run some, and marks its frame for `js_frame_pairs`. Add a row in the order of the IDs for a new one. `builtin_table` has the names.
 - `Literation_open` makes a record that steps arrays, strings, typed arrays, maps and sets in place, without an iterator
   object. `ITERATION_CHANGED` tells if a script gave a built-in iterator a `return` method, which only then is looked up.
 - A layout lends its keys to a `for-in` loop. On ARM64 the record then has the kind word of the object as its mode, and

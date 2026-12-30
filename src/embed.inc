@@ -678,9 +678,30 @@ Lhost_call:
   entry_frame A,B,1f
   mov A,S
   mov B,D
+  minus(B,16)
   mov C,F
   mov D,K
+  imm(E,-2)
   system(js_host_call)
   jump Ldispatch_done
 1:
   jump Lthrow_type_error
+
+#ifdef __aarch64__
+// The direct entry, see native_direct. The registers of the caller are in its frame, so
+// the host can run scripts like the general call.
+Ldirect_host:
+  entry_frame A,B,Ldirect_slow
+  interp_save
+  // js_frame_pairs looks for a return address below the frame of the caller. This
+  // one of the interpreter ends the search, so the pc counts.
+  far_addr x9,Linterp_native_result
+  stp x9,x9,[sp,-16]!
+  mov A,S
+  sub B,x11,8
+  mov C,x10
+  mov D,K
+  mov E,-1
+  system(js_host_call)
+  b Ldirect_done
+#endif

@@ -1,5 +1,5 @@
 // Direct entries of built-in functions. They read the arguments in the frame of the
-// caller, and run no code of the script. For values that need more they go to
+// caller, and run no code of the script, except Ldirect_host. For values that need more they go to
 // Ldirect_slow, which makes the general call.
 // In: C = id, frame of the callee and argument count in x11 and x10, or G and A on x64
 // Out: go to Ldirect_done with the result in A
