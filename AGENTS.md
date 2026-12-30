@@ -82,6 +82,10 @@ region checks, exits and representation choices.
   rebuilds intervals in scheduled order. Follow `Lopt_regalloc` →
   `Lopt_emit` and `Lopt_exit`. For baseline branches, see `Ljit_arrive`
   in `jit_edges` and `Ljit_merge`.
+- On ARM64 a miss of a named access reads the record of its site (`interp_site`) and the code stays. `Linterp_exit_any`
+  counts misses and failed guards. A baseline has at most `BASE_VERSIONS` versions, and each needs eight times the misses
+  of the one before. The last one (`FN_CHECKED`) leaves at no guess of types: `jit_checked` has its arithmetic.
+  `OPT_TRIES` limits failed optimized code, and `FN_NO_OPT` stops a repeated attempt without new feedback.
 - x64 uses `R`. `opt_loop_build` records live slots. Liveness also runs
   `ssa_uses` after folding immediates. Allocation follows node order.
   Follow `Lopt_assign` → `Lopt_emit_guards` → `Lopt_ready` and `Lopt_bails`.
