@@ -338,12 +338,7 @@ Lsegmenter_unicode:
   cmp A,SEGMENT_ITERATION
   eq Lsegmenter_iteration
   ld(C,B,80)
-  jnz(C,Lsegmenter_dictionary)
-  // Without a dictionary, the default rules of Unicode divide these scripts
-  // between all characters.
-  intl_table(C,TABLE_WORDS_CJ)
-  jz(C,Lsegmenter_step)
-  jump Lwords_prepare
+  jz(C,Lwords_prepare)
 Lsegmenter_dictionary:
   ld(D,B,40)
   mov E,P

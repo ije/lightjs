@@ -468,6 +468,7 @@ Lis_ctor:
 1:
   cmp D,NativeRef+IteratorCtor
   eq 2f
+#ifndef LJS_NO_INTL
   cmp D,IntlLocale
   lo 1f
   cmp D,IntlSegmenter
@@ -477,6 +478,7 @@ Lis_ctor:
   eq 2f
   jump Lnot_ctor
 1:
+#endif
   cmp D,TmDate
   lo 1f
   cmp D,TmZoned
@@ -674,6 +676,11 @@ Lreflect_local:
   cmp D,UriErr
   ls 9f
 1:
+  cmp D,TmDate
+  lo 1f
+  cmp D,TmZoned
+  ls 9f
+1:
   tagged D,DisposableCtor
   cmp C,D
   lo 1f
@@ -702,17 +709,15 @@ Lreflect_local:
   invoke(Lconstruct)
   jump 8f
 1:
-  tagged D,TmDate
-  cmp C,D
-  lo 1f
-  plus(D,IntlSegmenter-TmDate)
-  cmp C,D
-  hi 1f
+#ifndef LJS_NO_INTL
   tagged D,IntlLocale
   cmp C,D
-  lo 2f
+  lo 1f
+  plus(D,IntlSegmenter-IntlLocale)
+  cmp C,D
+  hi 1f
   cmp C,E
-  eq 2f
+  eq 9b
   // Read the new target's prototype before coercing constructor options.
   keep(A,B)
   mov B,E
@@ -732,10 +737,8 @@ Lreflect_local:
   untag D
   st(E,D,PROTO)
   jump Lreflect_finish
-2:
-  invoke(Lconstruct)
-  jump 8f
 1:
+#endif
   tagged D,NativeRef+SetCtor
   cmp C,D
   lo 1f

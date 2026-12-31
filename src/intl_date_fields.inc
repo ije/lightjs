@@ -13,11 +13,11 @@ Lintl_date_token:
   lo 2f
   minus(C,50)
   shlq(C,1)
-  intl_table(A,TABLE_DATE_LITERALS)
+  far_addr A,Lintl_date_literals
   plus(A,C)
   ld(A,A,0)
   mask(A,65535)
-  intl_table(B,TABLE_DATE_NAMES)
+  far_addr B,Lintl_date_names
   plus(A,B)
   addr(B,Lintl_literal)
   jump Lintl_date_word
@@ -101,7 +101,7 @@ Lintl_date_label:
   ld(A,A,0)
   mask(A,65535)
   keep(G,H)
-  intl_table(G,TABLE_DATE_NAMES)
+  far_addr G,Lintl_date_names
   plus(G,A)
 4:
   cmp C,0
@@ -384,7 +384,7 @@ Lintl_date_include:
   minus(B,2)
 6:
   ld16(b,B,0)
-  intl_table(A,TABLE_DATE_NAMES)
+  far_addr A,Lintl_date_names
   plus(A,B)
   jump 2f
 9:

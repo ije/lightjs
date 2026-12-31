@@ -205,10 +205,8 @@ region checks, exits and representation choices.
   other threads while the script runs, if that costs little (`copy_pays` in
   `host.c`). Otherwise the script stops for the mark.
 
-- Intl reads its locale tables through `intl_table` with an id from `TABLE_*`. `intl_directory`
-  lists their offsets, both for the English set in the engine (`intl_english`) and for the
-  file of all languages (`intl_file.S`) that hosts pass to `ljs_set_intl_data`. Raise
-  `INTL_VERSION` when a table changes its layout. Without the dictionary `TABLE_WORDS_CJ` is NULL.
+- Intl reads the tables of all languages and the word dictionaries at the end of
+  `engine.S`. Use `far_addr` to reach them on both CPUs.
 - `LJS_NO_INTL` replaces `intl` and `temporal_calendar` with `intl_none`. Locale methods
   then give the text of `toString`.
 
@@ -237,8 +235,8 @@ follow `Lref_compile` in `wasm_ref` → `Lref_emit` in `wasm_jit` →
 ## Build and test
 
 Use trusted inputs. There is no execution timeout. `make` builds
-`build/<arm64|x64>/liblightjs.a` and `lightjs-intl.bin`, the data of all languages for
-`ljs_set_intl_data`. `make NO_INTL=1` builds without `Intl` and the calendars of `Temporal`
+`build/<arm64|x64>/liblightjs.a` with all Intl data.
+`make NO_INTL=1` builds without `Intl` and the non-ISO calendars of `Temporal`
 in `build/<arm64|x64>-no-intl`. Test shared changes on both CPUs.
 On Apple silicon use e.g. `arch -x86_64 make ARCH=x64 test262` for x64.
 On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 systems also run `ARCH=x64`.
@@ -249,8 +247,7 @@ On Windows use `mingw32-make` and `clang` of llvm-mingw in Git Bash. ARM64 syste
   With `TEST262_DEBUG=1` it runs debug code. Do this after a change of the parser, codegen or `debug.c`.
 - After a change of object layouts, property records or frames, check `inspect.c` with `make api`.
 - `make api` tests the host API for long-lived scripts.
-- After a change of Intl or its tables, also run `make NO_INTL=1 api test262`. With `TEST262_ENGLISH=1`
-  the tests run without the data file, and tests of other languages fail.
+- After a change of Intl or its tables, also run `make NO_INTL=1 api test262`.
 - `make fuzz` compares random programs with V8 in Node.js for `FUZZ_SECONDS` (30) in `FUZZ_JOBS` (4).
   It writes reduced failures to `build/fuzz`. Repeat one with `node tests/fuzz.mjs numbers:1234`.
   Each file in `tests/fuzz` generates one kind of program. With `FUZZ_DEBUG=1` it runs debug code, with
@@ -265,7 +262,6 @@ node scripts/collation.mjs | cmp - src/intl_collation_data.inc
 node scripts/currencies.mjs --check
 node scripts/dates.mjs | cmp - src/intl_date_data.inc
 node scripts/decimal.mjs | cmp - src/decimal_data.inc
-node scripts/english.mjs | cmp - src/intl_english.inc
 node scripts/numbers.mjs | cmp - src/intl_number_data.inc
 node scripts/segmenter.mjs | cmp - src/intl_segmenter_data.inc
 node scripts/units.mjs | cmp - src/intl_units.inc

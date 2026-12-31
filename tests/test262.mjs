@@ -5,10 +5,9 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { constants } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
+import { intl, output } from './build.mjs'
 
-const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
-const intl = !process.env.NO_INTL
-const engine = join(import.meta.dirname, '..', 'build', cpu + (intl ? '' : '-no-intl') + (process.env.CHECK ? '-check' : ''), 'test262')
+const engine = join(output, 'test262')
 const checkout = join(import.meta.dirname, 'TEST262')
 const root = join(checkout, 'test')
 const groups = process.argv.slice(2)

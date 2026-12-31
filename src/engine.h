@@ -472,52 +472,6 @@
 #define SYNTAX_NAME 0x2e50  // raw name of the import or export that is wrong
 #define SYNTAX_REQUEST 0x2e58  // raw specifier of the module without it
 #define ASYNC_OWNER 0x2e60  // raw object of an async function that has just reached its first await, or 0
-#define INTL_TABLES 0x2e68  // addresses of the tables of Intl, see TABLE_*
-// Tables of intl_directory.inc. ljs_set_intl_data replaces those of English.
-#define INTL_VERSION "2"
-#define TABLE_SUPPORTED 0
-#define TABLE_REGION 1
-#define TABLE_LANGUAGE 2
-#define TABLE_MAXIMUM 3
-#define TABLE_UNDEFINED 4
-#define TABLE_LIKELY 5
-#define TABLE_SCRIPTS 6
-#define TABLE_REGIONS 7
-#define TABLE_DATE_LOCALES 8
-#define TABLE_DATE_ROWS 9
-#define TABLE_DATE_TABLES 10
-#define TABLE_DATE_GROUPS 11
-#define TABLE_DATE_LITERALS 12
-#define TABLE_DATE_PATTERNS 13
-#define TABLE_DATE_NAMES 14
-#define TABLE_ZONE_CODES 15
-#define TABLE_ZONE_RULES 16
-#define TABLE_ZONE_NAMES 17
-#define TABLE_DISPLAY_LANGUAGES 18
-#define TABLE_DISPLAY_TABLES 19
-#define TABLE_RELATIVE_CODES 20
-#define TABLE_RELATIVE_PLURALS 21
-#define TABLE_RELATIVE_RULES 22
-#define TABLE_RELATIVE_TEXT 23
-#define TABLE_UNIT_LANGUAGES 24
-#define TABLE_UNIT_ENGLISH 25
-#define TABLE_UNIT_RULES 26
-#define TABLE_UNIT_OFFSETS 27
-#define TABLE_UNITS_EN 28
-#define TABLE_CURRENCY_BLOCKS 29
-#define TABLE_CURRENCY_PLACES 30
-#define TABLE_CURRENCY_SCRIPTS 31
-#define TABLE_CURRENCY_LANGUAGES 32
-#define TABLE_CURRENCY_DATA 33
-#define TABLE_WORDS_CJ 34
-#define TABLE_WORDS_CJ_DATA 35
-#define TABLE_WORDS_THAI 36
-#define TABLE_WORDS_THIRD 37
-#define TABLE_WORDS_TAILS 38
-#define TABLE_WORDS_KANA 39
-#define TABLE_WORDS_VOICED 40
-#define TABLE_WORDS_KANA_COST 41
-#define INTL_TABLE_COUNT 42
 #define SCAN_HINTS 0x2e80
 #define SCAN_HINT_COUNT 16
 // Four rows of a large array and the time of its last scan for numeric
@@ -2582,7 +2536,10 @@ _\name:
 #define TmZoned 2944
 #define TmNow 3072
 #define TmEnd 3200
-#define IntlLocale 3200
+#ifdef LJS_NO_INTL
+#define HostRealm TmEnd
+#else
+#define IntlLocale TmEnd
 #define IntlCollator 3264
 #define IntlDateTime 3328
 #define IntlDisplay 3392
@@ -2596,42 +2553,43 @@ _\name:
 #define IntlCanonical 3969
 #define IntlValues 3970
 #define IntlEnd 4032
-#define HostRealm 4032
-#define HostScript 4033
-#define HostDDA 4034
-#define HostGC 4035
-#define SetTimeout 4036
-#define SetInterval 4037
-#define ClearTimeout 4038
-#define ClearInterval 4039
-#define QueueMicrotask 4040
-#define AsyncOp 4041
-#define PerformanceNow 4042
-#define StructuredClone 4043
-#define DomException 4044
-#define DomName 4045
-#define DomMessage 4046
-#define DomCode 4047
-#ifdef LJS_TEST262
-#define AgentStart 4048
-#define AgentBroadcast 4049
-#define AgentReceive 4050
-#define AgentReport 4051
-#define AgentGet 4052
-#define AgentLeaving 4053
-#define AgentSleep 4054
-#define AgentClock 4055
+#define HostRealm IntlEnd
 #endif
-#define HostCall 4056
-#define HostContext 4057
-#define HostIsProxy 4058
-#define HostStack 4059
-#define StackGet 4060  // of the own stack of an error, see stack.inc
-#define StackSet 4061
-#define HostClone 4062
-#define HostDecode 4063
-#define HostEncode 4064
-#define HostWatchRef 4065
+#define HostScript (HostRealm + 1)
+#define HostDDA (HostRealm + 2)
+#define HostGC (HostRealm + 3)
+#define SetTimeout (HostRealm + 4)
+#define SetInterval (HostRealm + 5)
+#define ClearTimeout (HostRealm + 6)
+#define ClearInterval (HostRealm + 7)
+#define QueueMicrotask (HostRealm + 8)
+#define AsyncOp (HostRealm + 9)
+#define PerformanceNow (HostRealm + 10)
+#define StructuredClone (HostRealm + 11)
+#define DomException (HostRealm + 12)
+#define DomName (HostRealm + 13)
+#define DomMessage (HostRealm + 14)
+#define DomCode (HostRealm + 15)
+#ifdef LJS_TEST262
+#define AgentStart (HostRealm + 16)
+#define AgentBroadcast (HostRealm + 17)
+#define AgentReceive (HostRealm + 18)
+#define AgentReport (HostRealm + 19)
+#define AgentGet (HostRealm + 20)
+#define AgentLeaving (HostRealm + 21)
+#define AgentSleep (HostRealm + 22)
+#define AgentClock (HostRealm + 23)
+#endif
+#define HostCall (HostRealm + 24)
+#define HostContext (HostRealm + 25)
+#define HostIsProxy (HostRealm + 26)
+#define HostStack (HostRealm + 27)
+#define StackGet (HostRealm + 28)  // of the own stack of an error, see stack.inc
+#define StackSet (HostRealm + 29)
+#define HostClone (HostRealm + 30)
+#define HostDecode (HostRealm + 31)
+#define HostEncode (HostRealm + 32)
+#define HostWatchRef (HostRealm + 33)
 #define HostLast StackSet
 #define NATIVE_COUNT (HostWatchRef + 1)
 // Flags of a built-in function in native_table.

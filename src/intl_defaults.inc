@@ -242,14 +242,14 @@ Lintl_date_defaults:
   ld(A,R,40)
   ld(A,A,LOCALE_BASE)
   untag A
-  intl_table(B,TABLE_DATE_LOCALES)
+  far_addr B,Lintl_date_locales
   invoke(Llocale_alias)
   cmp B,0
   ne 1f
   ld(A,R,40)
   ld(A,A,LOCALE_LANG)
   untag A
-  intl_table(B,TABLE_DATE_LOCALES)
+  far_addr B,Lintl_date_locales
   invoke(Llocale_alias)
   cmp B,0
   eq 2f
@@ -257,7 +257,7 @@ Lintl_date_defaults:
   byte(a,A,0)
   minus(A,1)
   shlq(A,5)
-  intl_table(B,TABLE_DATE_ROWS)
+  far_addr B,Lintl_date_rows
   plus(A,B)
   st(A,R,INTL_dateData)
 2:

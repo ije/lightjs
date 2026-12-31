@@ -2,9 +2,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { build, output } from './build.mjs'
 
-const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
-const build = join(import.meta.dirname, '..', 'build')
 const revision = 'a17d4e0aabe52719fab1074f4b566d16d08a563c'
 const dir = join(build, 'javascript-zoo', revision)
 const v8v7 = ['richards', 'deltablue', 'crypto', 'raytrace', 'earley-boyer', 'regexp', 'splay', 'navier-stokes']
@@ -33,7 +32,7 @@ await Promise.all(tests.map(async test => {
 
 const repeats = Number(process.env.BENCH_RUNS ?? 1)
 if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats % 2 === 0) throw new Error('BENCH_RUNS must be a positive odd integer')
-const engines = { lightjs: join(build, cpu, 'bench'), d8: process.env.D8 }
+const engines = { lightjs: join(output, 'bench'), d8: process.env.D8 }
 const options = { encoding: 'utf8', timeout: 180000 }
 const isMac = process.platform === 'darwin'
 const isWindows = process.platform === 'win32'

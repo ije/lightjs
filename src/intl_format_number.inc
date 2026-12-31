@@ -67,21 +67,21 @@ Lintl_currency4: .asciz "CLF","UYW",""
 // Out: A = unit table; slots 464 and 496 of the formatter
 Lintl_unit_table:
   entry
-  intl_table(B,TABLE_UNIT_LANGUAGES)
+  far_addr B,Lintl_unit_languages
   invoke(Llocale_alias)
   cmp B,0
   ne 1f
-  intl_table(A,TABLE_UNIT_ENGLISH)
+  far_addr A,Lintl_unit_english
 1:
   byte(a,A,0)
   minus(A,48)
-  intl_table(B,TABLE_UNIT_RULES)
+  far_addr B,Lintl_unit_rules
   plus(B,A)
   byte(b,B,0)
   minus(B,1)
   st(B,R,496)
   shlq(A,1)
-  intl_table(B,TABLE_UNIT_OFFSETS)
+  far_addr B,Lintl_unit_offsets
   plus(A,B)
   ld(A,A,0)
   mask(A,65535)
@@ -225,7 +225,7 @@ Lintl_unit_pattern:
   invoke(Llocale_alias)
   cmp B,0
   ne 1f
-  intl_table(B,TABLE_UNITS_EN)
+  far_addr B,Lintl_units_en
   invoke(Llocale_alias)
 1:
   take(C,D)

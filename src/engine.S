@@ -114,12 +114,16 @@ Lengine_start:
 #include "embed.inc"
 #ifndef LJS_NO_INTL
 .p2align 3
-.globl ext(js_intl_english)
-ext(js_intl_english):
-Lintl_file:
-#include "intl_directory.inc"
-#include "intl_english.inc"
-Lintl_file_end:
+#include "intl_locale_data.inc"
+#include "intl_date_data.inc"
+.p2align 1
+#include "intl_zone_names.inc"
+#include "intl_display_data.inc"
+#include "intl_relative_data.inc"
+.p2align 1
+#include "intl_units.inc"
+#include "intl_currency_blocks.inc"
+#include "intl_words_data.inc"
 #endif
 
 Lengine_end:

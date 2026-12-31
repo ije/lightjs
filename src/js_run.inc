@@ -138,7 +138,6 @@ Lrun_script:
   st(B,S,APPEND_OPEN)
   st(B,S,APPEND_END)
   st(B,S,ZONE_CACHE)
-  st(B,S,CURRENCY_NAMES)
   st(B,S,DATE_PROTO)
   st(B,S,DATE_ZONE)
 #ifdef LJS_CHECK_HEAP
@@ -149,8 +148,11 @@ Lrun_script:
   st(E,S,MEMBER_EPOCH)
 1:
 #endif
+#ifndef LJS_NO_INTL
+  st(B,S,CURRENCY_NAMES)
   st(B,S,INTL_FALLBACK)
   st(B,S,LOCAL_FORMATS)
+#endif
   ld(C,S,REALM_ROOT)
   st(B,C,FORIN_CLEAN)
   st(B,C,FORIN_CLEAN+8)

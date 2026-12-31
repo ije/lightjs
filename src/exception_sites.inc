@@ -527,6 +527,7 @@ Lthrow_regexp_global_name:
   plus(C,StringMethods)
   jump Lthrow_regexp_global
 
+#ifndef LJS_NO_INTL
 // R = descriptor of an Intl option
 Lthrow_option:
   mov B,R
@@ -550,6 +551,7 @@ Lthrow_intl_kind:
   mov H,C
   plus(C,R)
   jump Lthrow_intl_receiver_text
+#endif
 Lthrow_view_method:
   plus(C,NativeRef)
   jump Lthrow_view_detached

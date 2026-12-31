@@ -217,6 +217,7 @@ text decorator_result,"The result of a decorator\11Ka\11N, an \11R or undefined:
 text read_only_field,"\11Jset\11Pfield"
 text initializer,"addInitializer cannot be called after\11Pdecorator has finished"
 text hint_lost,"\11Ihint"
+#ifndef LJS_NO_INTL
 text intl_new,"Constructor Intl.\5C requires 'new'"
 text intl_method,"A method of Intl\11Ha\11M"
 text intl_receiver_text,"Method Intl.\5H\11G\5C\11C"
@@ -232,6 +233,7 @@ text range_missing,"The range must have a start and an end"
 text range_kind,"The start and\11Pend of\11Prange must have\11Psame type"
 text display_type,"Required option \"type\" must\11Obe undefined"
 text list_item,"Iterable yielded a\11V which\11Ha string"
+#endif
 text wasm_type,"WebAssembly: \11I\11S or receiver"
 text temporal_type,"Temporal: \11I\11S or receiver"
 text shadow_value,"Only primitives and\11Ns can pass between a ShadowRealm and its caller"
@@ -282,6 +284,7 @@ text set_offset,"offset is out of bounds"
 text atomic_index,"\11Iatomic access index"
 text time,"\11Itime\11V"
 text sum_size,"Math.sumPrecise: too many\11Vs"
+#ifndef LJS_NO_INTL
 text locale,"Incorrect locale information provided"
 text option_range,"\4B\11V is out of range."
 text currency,"\11Icurrency code : \4A"
@@ -295,6 +298,7 @@ text range_number,"The range must\11Ohave NaN"
 text relative_number,"Value need to be finite number for Intl.RelativeTimeFormat\11Gformat()"
 text unit_argument,"\11Iunit \11S for Intl.RelativeTimeFormat\11Gformat() '\1A'"
 text duration_style,"\11Istyle for Intl.DurationFormat"
+#endif
 text wasm_range,"WebAssembly: \11Isize or index"
 text temporal_range,"Temporal: \11Ivalue"
 texts syntax

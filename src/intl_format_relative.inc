@@ -52,7 +52,7 @@ Lintl_relative:
   ld(A,G,40)
   ld(A,A,LOCALE_LANG)
   untag A
-  intl_table(B,TABLE_RELATIVE_CODES)
+  far_addr B,Lintl_rel_codes
   invoke(Llocale_alias)
   imm(C,1)
   cmp B,0
@@ -75,7 +75,7 @@ Lintl_relative:
   plus(C,8)
 2:
   calendar_mul C,42
-  intl_table(H,TABLE_RELATIVE_RULES)
+  far_addr H,Lintl_rel_rules
   plus(H,C)
   ld(A,R,0)
   invoke(Ldate_integer)
@@ -107,7 +107,7 @@ Lintl_relative:
   mask(A,65535)
   cmp A,0
   eq 3f
-  intl_table(B,TABLE_RELATIVE_TEXT)
+  far_addr B,Lintl_rel_text
   plus(A,B)
   imm(C,0)
   st(C,R,120)
@@ -131,9 +131,9 @@ Lintl_relative_fractional:
   plus(SP,16)
   untag A
   ld(B,R,32)
-  intl_table(C,TABLE_RELATIVE_PLURALS)
+  far_addr C,Lintl_rel_plurals
   plus(B,C)
-  byte(b,B,0)
+  byte(b,B,-1)
   shlq(B,3)
   addr(C,Lintl_plural_rules-8)
   plus(B,C)
@@ -181,7 +181,7 @@ Lintl_relative_pattern:
   mask(A,65535)
   shrq(B,16)
   mask(B,65535)
-  intl_table(C,TABLE_RELATIVE_TEXT)
+  far_addr C,Lintl_rel_text
   plus(A,C)
   plus(B,C)
   st(A,R,40)

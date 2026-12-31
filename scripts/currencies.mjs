@@ -1,7 +1,6 @@
 // Write src/intl_currency_data.bin with the names of currencies, their index in
 // src/intl_currency_blocks.inc and the constants of the decoder in
-// src/intl_currency_data.inc. With --check compare the files instead. With
-// --english print the index and names of English for intl_english.inc.
+// src/intl_currency_data.inc. With --check compare the files instead.
 //
 // A block holds the names of one language or region, one line per currency of
 // Lintl_currency_codes: the plural forms from zero to many and other, joined
@@ -18,11 +17,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const english = process.argv.includes('--english')
 const data = readFileSync(new URL('../src/intl_locale_data.inc', import.meta.url), 'utf8')
 const between = (from, to, pattern) => Array.from(data.split(from)[1].split(to)[0].matchAll(pattern), m => m[1])
 const languages = between('Lintl_supported:', 'Lintl_region:', /\.asciz "([^"]{2,3})"/g)
-  .filter(l => Intl.getCanonicalLocales(l)[0] === l && (!english || l === 'en')).sort()
+  .filter(l => Intl.getCanonicalLocales(l)[0] === l).sort()
 const regions = [...between('Lintl_region:', 'Lintl_language:', /\.asciz "([A-Z]{2})",/g), '001', '150', '419']
 const scripts = ['', 'Arab', 'Cyrl', 'Deva', 'Hans', 'Hant', 'Latn']
 
@@ -417,14 +415,10 @@ const table = [
   '  .ascii ' + scripts.slice(1).map(s => '"' + s + '"').join(','), '  .long 0',
   '// The number of languages and their keys.',
   'Lcurrency_languages:', ...wrap('.short', [count, ...blocks.slice(0, count).map(b => number(b.name.padEnd(3, '@')))]),
-  'Lcurrency_data:'
+  'Lcurrency_data:',
+  '  .incbin "src/intl_currency_data.bin"', '.p2align 2', ''
 ]
 const bytes = Buffer.concat(blocks.map(b => b.data))
-if (english) {
-  console.log([...table.slice(2), ...wrap('.byte', [...bytes]), '.p2align 2'].join('\n'))
-  process.exit()
-}
-table.push('  .incbin "src/intl_currency_data.bin"', '.p2align 2', '')
 for (const [name, text] of [['intl_currency_data.bin', bytes], ['intl_currency_blocks.inc', Buffer.from(table.join('\n'))],
   ['intl_currency_data.inc', Buffer.from(source)]]) {
   const path = new URL('../src/' + name, import.meta.url)

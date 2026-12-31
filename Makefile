@@ -4,7 +4,7 @@ NODE ?= node
 ARCH ?= $(shell uname -m)
 OS := $(if $(filter Windows_NT,$(OS)),Windows,$(shell uname -s))
 CPU := $(if $(filter x64 x86_64,$(ARCH)),x64,arm64)
-# NO_INTL=1 leaves out Intl and the calendars of Temporal.
+# NO_INTL=1 omits Intl, its data and the non-ISO calendars of Temporal.
 OUT := build/$(CPU)$(if $(NO_INTL),-no-intl)$(if $(CHECK),-check)
 
 export NO_INTL
@@ -13,7 +13,6 @@ CFLAGS ?= -O3 -Wall -Wextra
 LDLIBS += -lm -pthread
 
 LIB := $(OUT)/liblightjs.a
-INTL := $(if $(NO_INTL),,$(OUT)/lightjs-intl.bin)
 HOST := $(addprefix $(OUT)/,host.o embed.o debug.o inspect.o json_error.o pages.o stack.o threads.o wasm_engine.o)
 
 ifeq ($(OS),Darwin)
@@ -36,7 +35,7 @@ BUILD = $(CC) $(TARGET) $(CPPFLAGS)
 COMPILE = $(BUILD) -MMD -MP -c $< -o $@
 
 .PHONY: all test262 bench api fuzz
-all: $(LIB) $(INTL)
+all: $(LIB)
 
 $(OUT):
 	mkdir -p $@
@@ -53,14 +52,7 @@ $(OUT)/engine_test262.o: src/engine.S | $(OUT)
 	$(COMPILE) -DLJS_TEST262
 
 ifndef NO_INTL
-$(OUT)/intl_file.o: src/intl_words_data.bin src/intl_currency_data.bin
-
-$(OUT)/intl_file$(EXE): src/intl_file.c $(OUT)/intl_file.o
-	$(BUILD) $(CFLAGS) $(LDFLAGS) $^ -o $@
-
-# Hosts pass this file to ljs_set_intl_data.
-$(INTL): $(OUT)/intl_file$(EXE)
-	$< $@
+$(OUT)/engine.o $(OUT)/engine_test262.o: src/intl_words_data.bin src/intl_currency_data.bin
 endif
 
 # Resolve private Wasm symbols before indexing the static archive.
@@ -93,10 +85,10 @@ $(OUT)/fuzz$(EXE): tests/fuzz.c $(LIB)
 $(OUT)/test262$(EXE): tests/test262.c $(OUT)/engine_test262.o $(HOST)
 	$(BUILD) -DLJS_TEST262 $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-bench fuzz test262: %: $(OUT)/%$(EXE) $(INTL)
+bench fuzz test262: %: $(OUT)/%$(EXE)
 	@$(NODE) tests/$@.mjs
 
-api: $(OUT)/api$(EXE) $(INTL)
+api: $(OUT)/api$(EXE)
 	@$<
 
 -include $(wildcard $(OUT)/*.d)

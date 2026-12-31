@@ -1,5 +1,5 @@
 // Tests of the host API for long-lived scripts.
-#include "intl.h"
+#include "lightjs.h"
 #ifdef __APPLE__
 #include <malloc/malloc.h>
 #undef TRUE
@@ -2936,8 +2936,6 @@ static void dates(void) {
   ljs_free(s);
 }
 
-static const char *program;
-
 static void intl(void) {
   ljs_value out;
   ljs_script *s = start("0");
@@ -2946,27 +2944,14 @@ static void intl(void) {
   CHECK(is_text(out, "undefined1234.5-10"));
   CHECK(!eval(s, "Temporal.PlainDate.from('2024-02-29').toLocaleString()", &out) && is_text(out, "2024-02-29"));
   CHECK(!eval(s, "try { Temporal.PlainDate.from('2024-02-29[u-ca=gregory]') } catch (e) { e.name }", &out) && is_text(out, "RangeError"));
-  CHECK(load_intl(program) != LJS_OK);
+  CHECK(!eval(s, "'Intl' in globalThis", &out) && out.type == LJS_BOOLEAN && !out.number);
 #else
   const char *german = "new Intl.NumberFormat('de').format(1234.5) + new Intl.DateTimeFormat('de', {month: 'long', timeZone: 'UTC'}).format(0)";
   const char *words = "Array.from(new Intl.Segmenter('zh', {granularity: 'word'}).segment('\xe4\xbb\x8a\xe5\xa4\xa9\xe5\x8e\xbb'), s => s.segment).join('|')";
-  CHECK(!eval(s, german, &out) && is_text(out, "1,234.5January"));
-  CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a|\xe5\xa4\xa9|\xe5\x8e\xbb"));
-  // The data must be whole and of this version.
-  static const char bad[4096] = "LJSINTL0";
-  CHECK(ljs_set_intl_data(NULL, 0) == LJS_INVALID);
-  CHECK(ljs_set_intl_data(bad, sizeof bad) == LJS_INVALID);
-  CHECK(ljs_set_intl_data("LJSINTL1", 8) == LJS_INVALID);
-  CHECK(!load_intl(program));
-  CHECK(load_intl(program) == LJS_INVALID);
-  // A script and its new realms keep the tables that it began with.
+  CHECK(!eval(s, german, &out) && is_text(out, "1.234,5Januar"));
   ljs_script *realm = ljs_new_realm(s, NULL);
   CHECK(realm);
-  CHECK(!eval(s, german, &out) && is_text(out, "1,234.5January"));
-  CHECK(!eval(realm, german, &out) && is_text(out, "1,234.5January"));
-  ljs_free(s);
-  s = start("0");
-  CHECK(!eval(s, german, &out) && is_text(out, "1.234,5Januar"));
+  CHECK(!eval(realm, german, &out) && is_text(out, "1.234,5Januar"));
   CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a\xe5\xa4\xa9|\xe5\x8e\xbb"));
   CHECK(!eval(s, "['lv', 'sl', 'ka', 'ar', 'ro', 'si', 'fr'].map(l => [[1, 10], [100, 101], [0, 2]].map(r => new Intl.PluralRules(l).selectRange(...r))).join(' ')", &out));
   CHECK(is_text(out, "other,one,other other,few,two one,other,other few,other,zero few,few,few other,other,other other,other,other"));
@@ -2975,7 +2960,6 @@ static void intl(void) {
 }
 
 int main(int argc, char **argv) {
-  program = argv[0];
   static const struct { const char *name; void (*run)(void); } tests[] = {
     {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"large numbers", large_numbers}, {"finalizers", finalizers}, 
 #ifndef LJS_CHECK_HEAP

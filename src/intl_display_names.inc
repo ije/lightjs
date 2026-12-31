@@ -233,9 +233,9 @@ Ldisplay_names_find:
   ld(A,R,40)
   ld(A,A,LOCALE_LANG)
   untag A
-  intl_table(B,TABLE_DISPLAY_LANGUAGES)
+  far_addr B,Ldisplay_names_languages
   invoke(Llocale_alias)
-  intl_table(D,TABLE_DISPLAY_TABLES)
+  far_addr D,Ldisplay_names_tables
   cmp B,0
   eq 1f
   byte(a,A,0)
