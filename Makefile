@@ -13,7 +13,7 @@ CFLAGS ?= -O3 -Wall -Wextra
 LDLIBS += -lm -pthread
 
 LIB := $(OUT)/liblightjs.a
-HOST := $(addprefix $(OUT)/,host.o embed.o debug.o inspect.o json_error.o pages.o stack.o threads.o wasm_engine.o)
+HOST := $(addprefix $(OUT)/,host.o embed.o debug.o inspect.o pages.o stack.o threads.o wasm_engine.o)
 
 ifeq ($(OS),Darwin)
   TARGET := -arch $(CPU:x64=x86_64)

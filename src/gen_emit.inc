@@ -414,6 +414,7 @@ Lgen_depth:
 // The same to the context of function D.
 Lgen_depth_fn:
   ld(C,S,PARSE_FN)
+Lgen_depth_from:
   imm(B,0)
 1:
   ld32(e,C,FUNC_NITER)
@@ -428,7 +429,9 @@ Lgen_depth_fn:
 3:
   ld(C,C,FUNC_OUTER)
   mask(C,-1-OUTER_ALL)
-  jump 1b
+  jnz(C,1b)
+  // A scope outside an eval can have no path to its declaration target.
+  imm(B,0)
 2:
   ret
 

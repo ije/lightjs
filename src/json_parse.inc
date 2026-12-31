@@ -1,27 +1,6 @@
 // JSON.parse and the reviver.
 
-Ljson_module:
-  addr(C,Ltext_json_module_text)
-  jump Lresolution_text
-Ljson_invalid:
-  ld(B,S,MODULE_CURRENT)
-  cmp B,0
-  ne Ljson_module
-  ld(A,S,JSON_SOURCE)
-  minus(SP,512)
-  mov B,SP
-  imm(C,0)
-  cmp R,JsonRaw
-  ne 1f
-  imm(C,1)
-1:
-  system(js_json_error)
-  mov C,A
-  plus(C,1)
-  mov B,SP
-  invoke(Lerror_copy)
-  imm(B,SyntaxErr)
-  jump Lraise_error
+#include "json_error.inc"
 
 Ljson_parse:
   keep(P,K)
@@ -33,10 +12,10 @@ Ljson_parse:
   cmp R,JsonRaw
   ne 1f
   mov J,P
-  invoke(Ljson_space)
-  cmp P,J
-  ne Ljson_invalid
-  jz(A,Ljson_invalid)
+  byte(a,P,0)
+  jz(A,Ljson_bad_raw)
+  cmp A,32
+  ls Ljson_invalid
   cmp A,123
   eq Ljson_invalid
   cmp A,91
@@ -61,7 +40,7 @@ Ljson_parse:
   ne 3f
   byte(a,P,0)
   cmp A,0
-  ne Ljson_invalid
+  ne Ljson_bad_raw
   invoke(Lnew_object)
   mov R,A
   tagged A,1
@@ -82,7 +61,7 @@ Ljson_parse:
   keep(A,R)
   invoke(Ljson_space)
   cmp A,0
-  ne Ljson_invalid
+  ne Ljson_trailing
   take(A,R)
   cmp K,0
   eq 4f
@@ -276,7 +255,8 @@ Ljson_first:
   eq Ljson_members_done
 Ljson_member_key:
   cmp A,34
-  ne Ljson_invalid
+  ne Ljson_bad_first_key
+Ljson_read_key:
   // Reuse the previous record's key at this position for plain ASCII names.
   cmp R,INLINE_BYTES
   hs 7f
@@ -391,7 +371,7 @@ Ljson_member_key:
   keep(A,R)
   json_token
   cmp A,58
-  ne Ljson_invalid
+  ne Ljson_bad_colon
   plus(P,1)
   ld(B,SP,0)
   mov C,R
@@ -511,10 +491,12 @@ Ljson_member_key:
   cmp A,125
   eq Ljson_members_done
   cmp A,44
-  ne Ljson_invalid
+  ne Ljson_bad_member
   plus(P,1)
   json_token
-  jump Ljson_member_key
+  cmp A,34
+  ne Ljson_bad_key
+  jump Ljson_read_key
 Ljson_members_done:
   plus(P,1)
   mov A,R
@@ -807,7 +789,7 @@ Ljson_elements:
   cmp A,93
   eq 3f
   cmp A,44
-  ne Ljson_invalid
+  ne Ljson_bad_element
   plus(P,1)
   jump 1b
 3:
@@ -833,10 +815,15 @@ Ljson_number:
   byte(b,P,0)
   minus(B,48)
   cmp B,9
-  hi Ljson_invalid
+  hi Ljson_no_digit
   plus(P,1)
   cmp B,0
-  eq 2f
+  ne 1f
+  byte(a,P,0)
+  minus(A,48)
+  cmp A,9
+  ls Ljson_bad_zero
+  jump 2f
 1:
   byte(a,P,0)
   minus(A,48)
@@ -899,7 +886,7 @@ Ljson_digits:
   byte(a,P,0)
   minus(A,48)
   cmp A,9
-  hi Ljson_invalid
+  hi Ljson_no_digits
 1:
   plus(P,1)
   byte(a,P,0)
@@ -932,7 +919,7 @@ Ljson_decode:
   cmp A,34
   eq 6f
   cmp A,32
-  lo Ljson_invalid
+  lo Ljson_bad_string
   cmp A,192
   hs 7f
   cmp A,92
@@ -945,7 +932,7 @@ Ljson_decode:
   addr(E,Ljson_decoded)
 2:
   cmp B,E
-  eq Ljson_invalid
+  eq Ljson_bad_escape
   byte(f,B,0)
   plus(B,1)
   cmp A,F
@@ -968,7 +955,7 @@ Ljson_decode:
   bits(E,32)
   minus(E,97)
   cmp E,5
-  hi Ljson_invalid
+  hi Ljson_bad_unicode
   plus(E,10)
 5:
   shlq(A,4)
@@ -980,7 +967,7 @@ Ljson_decode:
   jump 1b
 7:
   cmp A,192
-  eq Ljson_invalid
+  eq Ljson_bad_string
   cmp A,237
   ne 3b
   surrogate_tail P

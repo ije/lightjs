@@ -1,3 +1,5 @@
+#include "utf8.inc"
+
 // The JIT keeps G, H and T live across integer reads.
 Lu32:
   read(a)
@@ -120,50 +122,7 @@ Lname:
   plus(C,1)
   cmp D,128
   lo 1b
-  cmp D,0xc2
-  lo Lbad
-  cmp D,0xf4
-  hi Lbad
-  imm(E,1)
-  cmp D,0xe0
-  lo 4f
-  cmp C,P
-  eq Lbad
-  byte(f,C,0)
-  plus(E,1)
-  cmp D,0xe0
-  ne 2f
-  cmp F,0xa0
-  lo Lbad
-2:
-  cmp D,0xed
-  ne 3f
-  cmp F,0xa0
-  hs Lbad
-3:
-  cmp D,0xf0
-  lo 4f
-  plus(E,1)
-  cmp D,0xf0
-  ne 5f
-  cmp F,0x90
-  lo Lbad
-5:
-  cmp D,0xf4
-  ne 4f
-  cmp F,0x90
-  hs Lbad
-4:
-  cmp C,P
-  hs Lbad
-  byte(d,C,0)
-  plus(C,1)
-  mask(D,0xc0)
-  cmp D,0x80
-  ne Lbad
-  minus(E,1)
-  cmp E,0
-  ne 4b
+  utf8_tail Lbad
   jump 1b
 6:
   leave

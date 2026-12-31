@@ -56,6 +56,7 @@ struct point {
 static _Thread_local int debugging;
 
 extern const unsigned char js_op_length[] __attribute__((visibility("hidden")));
+extern ENGINE_ABI uint32_t js_debug_depth(uintptr_t from, uintptr_t to);
 
 void ljs_set_debug(int on) {
   debugging = on;
@@ -189,19 +190,6 @@ void js_line(const char *text, size_t offset, uint32_t *line, uint32_t *column) 
   *column = end - start + 1;
 }
 
-// See Lgen_depth_fn. The target of eval declarations is not around the scopes
-// outside it, but those have no sites.
-static uint32_t depth(uintptr_t from, uintptr_t to) {
-  uint32_t hops = 0;
-  while (from) {
-    hops += HALF(from, FUNC_NITER) != 0;
-    if (from == to) return hops;
-    hops += WORD(from, FUNC_NCONTEXT) != 0;
-    from = WORD(from, FUNC_OUTER) & ~(uintptr_t)OUTER_ALL;
-  }
-  return 0;
-}
-
 // The innermost scope from C outwards that has names. HOPS leads there.
 static struct scope *named(struct scope *c, uint32_t *hops) {
   *hops = 0;
@@ -315,25 +303,25 @@ static struct scope *scope_at(ljs_script *s, struct debug *d, uintptr_t key) {
   list_locals(c, key);
   c->hops = HALF(f, FUNC_NITER) != 0;
   if (parent && WORD(parent, SCOPE_FN) != f)
-    c->up = depth(f, WORD(parent, SCOPE_FN)) - (HALF(WORD(parent, SCOPE_FN), FUNC_NITER) != 0);
+    c->up = js_debug_depth(f, WORD(parent, SCOPE_FN)) - (HALF(WORD(parent, SCOPE_FN), FUNC_NITER) != 0);
   c->strict = flags & FUNC_FLAG_STRICT;
   if (!c->strict) c->own = (void *)(flags & FUNC_FLAG_SCRIPT ? WORD(s, EVAL_VARS) : WORD(f, FUNC_SCOPE));
   c->declarations = -1;
   uintptr_t target = flags & FUNC_FLAG_EVAL_CALL ? f : WORD(s, EVAL_TARGET);
-  if (!c->strict && target) c->declarations = (uint64_t)depth(f, target) << 32 | WORD(target, FUNC_EVAL_SLOT);
+  if (!c->strict && target) c->declarations = (uint64_t)js_debug_depth(f, target) << 32 | WORD(target, FUNC_EVAL_SLOT);
   uintptr_t owner = f;
   while (WORD(owner, FUNC_FLAGS) & FUNC_FLAG_ARROW) owner = WORD(owner, FUNC_PARENT);
   outer = WORD(owner, FUNC_FLAGS);
   if (outer & FUNC_FLAG_TARGET) {
     c->target_slot = WORD(owner, FUNC_NCONTEXT) - 1;
-    c->target_hops = depth(f, owner);
+    c->target_hops = js_debug_depth(f, owner);
   }
   c->flags = outer & (FUNC_FLAG_METHOD | FUNC_FLAG_FIELD | FUNC_FLAG_DERIVED);
   if (outer & FUNC_FLAG_CLASS) c->flags |= FUNC_FLAG_METHOD;
   if (c->flags && flags & FUNC_FLAG_ARROW) c->flags |= FUNC_FLAG_SUPER_ARROW;
   for (uintptr_t p = f; p; p = WORD(p, FUNC_PARENT))
     if (WORD(p, FUNC_FLAGS) & FUNC_FLAG_EVAL_CALL)
-      c->objects[c->object_count++] = (struct object){depth(f, p), WORD(p, FUNC_EVAL_SLOT)};
+      c->objects[c->object_count++] = (struct object){js_debug_depth(f, p), WORD(p, FUNC_EVAL_SLOT)};
   uintptr_t known = WORD(key, SCOPE_NAMES);
   c->names = known > 1 ? copy_names((struct names *)known) : list_names(s, key);
   uint32_t hops;

@@ -1432,6 +1432,9 @@ static void messages(void) {
     {"'x' in 'y'", "TypeError: Cannot use 'in' operator to search for 'x' in y"},
     {"JSON.parse('{a}')", "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"},
     {"JSON.parse('[1')", "SyntaxError: Expected ',' or ']' after array element in JSON at position 2 (line 1 column 3)"},
+    {"JSON.parse('[\"\\u{1f603}\",\\r\\n 01]')", "SyntaxError: Unexpected number in JSON at position 10 (line 2 column 3)"},
+    {"JSON.parse('{\"x\":0,}')", "SyntaxError: Expected double-quoted property name in JSON at position 7 (line 1 column 8)"},
+    {"JSON.parse('['.repeat(1026) + 'x')", "SyntaxError: Unexpected token 'x', ...\"[[[[[[[[[[x\" is not valid JSON"},
     {"JSON.parse('a')", "SyntaxError: Unexpected token 'a', \"a\" is not valid JSON"},
     {"JSON.parse('\"a\\0b\"')", "SyntaxError: Bad control character in string literal in JSON at position 2 (line 1 column 3)"},
     {"JSON.parse('\\x01')", "SyntaxError: Unexpected token '\1', \"\1\" is not valid JSON"},
@@ -1515,7 +1518,8 @@ static void context(void) {
   CHECK(!eval(s, "{ let deep = []; for (let i = 0; i < 1e6; i++) deep = [deep]; let name; try { __ljsClone(deep) } catch (e) { name = e.name } name + __ljsClone([[7]])[0][0] }", &out)
     && is_text(out, "RangeError7"));
   // UTF-8 without a host call.
-  CHECK(!eval(s, "{ let bytes = new Uint8Array(40), bad = []; for (let t of ['', 'a', 'abcdefghijklm', 'a\\0b', '\\0', '\\u00e9\\u20ac\\u{1f600}x', '\\ud7ff\\ue000', 'long' + 'er text'.repeat(3) + String(Math.E).slice(0, 4)]) {"
+  CHECK(!eval(s, "{ let bytes = new Uint8Array(40), bad = []; for (let t of ['', 'a', 'abcdefghijklm', 'a\\0b', '\\0', 'a'.repeat(15) + '\\0' + 'b'.repeat(16),"
+    "'\\u00e9\\u20ac\\u{1f600}x', '\\ud7ff\\ue000', 'long' + 'er text'.repeat(3) + String(Math.E).slice(0, 4)]) {"
     "bytes.fill(255); let n = __ljsEncode(t, bytes), back = __ljsDecode(bytes.subarray(0, n), true); if (back !== t || back.length !== t.length || bytes[n] !== 255) bad.push(t) } bad.length }", &out)
     && is_number(out, 0));
   CHECK(!eval(s, "{ let b = new Uint8Array(9), n = __ljsEncode('\\udc00a\\ud800\\0', b); [n, ...b].join() }", &out) && is_text(out, "8,239,191,189,97,239,191,189,0,0"));
@@ -1589,6 +1593,10 @@ static void imports(void) {
   ljs_script *page = ljs_new_realm(s, "var log = []");
   CHECK(!ljs_set_loader(page, some, &other));
   CHECK(!eval(page, "import('app:late').then(m => log.push(m.default)); 0", NULL) && !eval(page, "log.join()", &out) && is_text(out, "7"));
+  ljs_module json = {"bad.json", "[x]", 0};
+  CHECK(!ljs_set_loader(page, some, &json));
+  CHECK(!eval(page, "import('bad.json', {with: {type: 'json'}}).catch(e => log.push(e.message)); 0", NULL));
+  CHECK(!eval(page, "log[1]", &out) && is_text(out, "Unexpected token 'x', \"[x]\" is not valid JSON"));
   ljs_free(s);
 }
 

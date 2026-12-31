@@ -90,6 +90,7 @@ extern ENGINE_ABI long js_begin(ljs_script *);
 extern ENGINE_ABI uint64_t js_engine(ljs_script *, void (*)(void), uint64_t, uint64_t, uint64_t);
 extern ENGINE_ABI void js_switch(void **, void *, void (ENGINE_ABI *)(void *), void *);
 extern ENGINE_ABI void js_release_pages(ljs_script *, char *, char *);
+extern ENGINE_ABI int js_host_bytes(uint64_t, const char **, size_t *);
 
 extern ENGINE_ABI void js_outside(void **, void *, void (ENGINE_ABI *)(void *), void *);
 
@@ -97,6 +98,7 @@ extern ENGINE_ABI void js_outside(void **, void *, void (ENGINE_ABI *)(void *), 
 ROUTINE(flat);
 ROUTINE(alloc);
 ROUTINE(text);
+ROUTINE(decode);
 ROUTINE(seal);
 ROUTINE(copy);
 ROUTINE(call);
@@ -164,12 +166,6 @@ static int is_string(uint64_t v) {
   return v >= StrTag && v < ArrTag;
 }
 
-static int is_shared(uint64_t v) {
-  char *p = POINTER(v);
-  uintptr_t kind = WORD(p, OBJ_KIND);
-  return kind == SharedMarker || (kind != BufferMarker && WORD(POINTER(WORD(p, TYPED_BUFFER)), OBJ_KIND) == SharedMarker);
-}
-
 static struct block *new_block(struct block **list, size_t count) {
   struct block *b = malloc(sizeof *b + count * sizeof(ljs_value));
   if (!b) return NULL;
@@ -191,21 +187,8 @@ static void free_blocks(struct block **list) {
   }
 }
 
-// With STRICT, return undefined for a text with invalid sequences.
-static uint64_t text(ljs_script *s, const char *data, size_t length, int strict) {
-  int broken = 0;
-  if (length >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
-  uint64_t counts = js_text_copy(NULL, data, length, &broken);
-  size_t size = (uint32_t)counts;
-  if (strict && broken) return Tag;
-  if (size >= SCRIPT_BYTES - POOL_SPACE) ENGINE(s, raise, STRING(""), RangeErr);
-  char *out = (char *)ENGINE(s, text, size + STR_HEAD + 1, 0) + STR_HEAD;
-  WORD(out, STR_COUNTS) = counts;
-  // Each U+0000 makes the text longer.
-  if (size == length && !broken) memcpy(out, data, length);
-  else js_text_copy(out, data, length, NULL);
-  out[size] = 0;
-  return StrTag | (uintptr_t)out;
+static uint64_t text(ljs_script *s, const char *data, size_t length) {
+  return ENGINE(s, decode, (uintptr_t)data, length);
 }
 
 // Walk the external values and give the ones after the first SKIP back to the
@@ -247,7 +230,7 @@ static int valid(ljs_script *s, const ljs_value *v, size_t count, int depth) {
 // Run a later script.
 static uint64_t evaluate(ljs_script *s, const char *name, const char *data, size_t length) {
   debug_of(s)->name = name;
-  return ENGINE(s, eval, (uintptr_t)POINTER(text(s, data, length, 0)), 0);
+  return ENGINE(s, eval, (uintptr_t)POINTER(text(s, data, length)), 0);
 }
 
 // The result of ljs_skeleton.
@@ -297,9 +280,9 @@ static inline uint64_t immediate(const ljs_value *v) {
 static uint64_t to_script(ljs_script *s, const ljs_value *v) {
   if (v->type < LJS_STRING) return immediate(v);
   switch (v->type) {
-    case LJS_STRING: return text(s, v->data, v->length, 0);
-    case LJS_JSON: return ENGINE(s, json, (uintptr_t)POINTER(text(s, v->data, v->length, 0)), 0);
-    case LJS_ERROR: return ENGINE(s, raise, text(s, v->data, v->length, 0), Error);
+    case LJS_STRING: return text(s, v->data, v->length);
+    case LJS_JSON: return ENGINE(s, json, (uintptr_t)POINTER(text(s, v->data, v->length)), 0);
+    case LJS_ERROR: return ENGINE(s, raise, text(s, v->data, v->length), Error);
     case LJS_BYTES: {
       uint64_t array = ENGINE(s, bytes, number(v->length), 0);
       if (v->length) memcpy((void *)WORD(POINTER(array), TYPED_DATA), v->data, v->length);
@@ -409,22 +392,10 @@ static ljs_value to_host_cell(ljs_script *s, uint64_t v, struct block **blocks, 
     out.type = LJS_ARRAY;
     out.data = (const char *)b->values;
     out.length = length;
-  } else if (v >= ObjTag && v < BoxTag) {
-    static const unsigned char sizes[] = {2, 1, 8, 8, 0, 1, 1, 2, 2, 4, 4, 4, 8};
-    uintptr_t kind = WORD(p, OBJ_KIND);
-    if (kind == BufferMarker || kind == SharedMarker) {
-      out.type = LJS_BYTES;
-      out.data = (const char *)WORD(p, TB_DATA);
-      out.length = WORD(p, TB_SIZE);
-    } else if (kind == TypedMarker || kind == ViewMarker) {
-      out = (ljs_value){.type = LJS_BYTES};
-      if (!p[TYPED_BAD]) {
-        out.data = (const char *)WORD(p, TYPED_DATA);
-        out.length = WORD(p, TYPED_COUNT) * sizes[WORD(p, TYPED_KIND) - Float16View];
-      }
-    }
+  } else if (js_host_bytes(v, &out.data, &out.length)) {
+    out.type = LJS_BYTES;
 #ifdef _WIN32
-    if (out.type == LJS_BYTES) js_commit(out.data, out.length);
+    js_commit(out.data, out.length);
 #endif
   }
   return out;
@@ -472,12 +443,12 @@ static ENGINE_ABI long call(ljs_script *s, void *data) {
     return LJS_OK;
   }
   // A getter on the path can suspend, and then the text of the host is gone.
-  const char *path = POINTER(text(s, c->text, strlen(c->text), 0)), *name = path, *end;
+  const char *path = POINTER(text(s, c->text, strlen(c->text))), *name = path, *end;
   uint64_t f = ObjTag | ((uintptr_t)s + GLOBAL_THIS), receiver;
   do {
     receiver = f;
     end = strchr(name, '.');
-    f = ENGINE(s, get, text(s, name, end ? (size_t)(end - name) : strlen(name), 0), receiver);
+    f = ENGINE(s, get, text(s, name, end ? (size_t)(end - name) : strlen(name)), receiver);
     if (end) name = end + 1;
   } while (end && f != Tag && f != Tag + 1);
   if (end || !ENGINE(s, callable, f, 0)) {
@@ -514,7 +485,7 @@ static ENGINE_ABI long make_skeleton(ljs_script *s, void *data) {
   static const uint32_t none[SKELETON_LIST / 4];
   // The parser of debug code finds the same functions.
   WORD(s, DEBUG_STATE) = 0;
-  uint64_t list = ENGINE(s, eval, (uintptr_t)POINTER(text(s, c->text, c->length, 0)), SKELETON_ONLY);
+  uint64_t list = ENGINE(s, eval, (uintptr_t)POINTER(text(s, c->text, c->length)), SKELETON_ONLY);
   const uint32_t *from = list ? (const uint32_t *)list : none;
   size_t size = skeleton_bytes(from);
   struct skeleton *k = *c->skeleton = malloc(sizeof *k + size);
@@ -526,7 +497,7 @@ static ENGINE_ABI long make_skeleton(ljs_script *s, void *data) {
 
 static ENGINE_ABI long run_frame(ljs_script *s, void *data) {
   struct command *c = data;
-  const char *source = POINTER(text(s, c->text, c->length, 0));
+  const char *source = POINTER(text(s, c->text, c->length));
   if (c->locals) {
     // The registers of the frame are in a context of their own meanwhile.
     uint64_t *context = (uint64_t *)ENGINE(s, alloc, js_debug_locals(c->locals, 0, NULL, 0), 0);
@@ -773,7 +744,7 @@ static __attribute__((noinline)) uint64_t answered(ljs_script *s, const ljs_valu
   }
   if (!result) return Tag;
   if (result->type == LJS_ERROR)
-    js_engine(s, js_op_raise, text(s, result->data, result->length, 0), Error, environment);
+    js_engine(s, js_op_raise, text(s, result->data, result->length), Error, environment);
   if (result->type == LJS_SCRIPT) return evaluate(s, NULL, result->data, result->length);
   if (result->type == LJS_CODE) return evaluate_code(s, (const ljs_code *)result->data);
   uint64_t value = Tag;
@@ -849,50 +820,6 @@ ENGINE_ABI uint64_t js_host_call(ljs_script *s, const uint64_t *first, size_t co
   const ljs_value *result = h->result;
   if (result && result->type < LJS_STRING && !stopped(s)) return immediate(result);
   return answered(s, result, environment);
-}
-
-// The bodies of __ljsDecode and __ljsEncode. The arguments are below PAIR.
-__attribute__((visibility("hidden")))
-ENGINE_ABI uint64_t js_host_decode(ljs_script *s, const uint64_t *pair) {
-  size_t budget = 0;
-  ljs_value bytes = to_host(s, pair[-2], NULL, &budget, MAX_DEPTH);
-  // Another thread can change shared memory between the two passes of text.
-  if (bytes.type != LJS_BYTES || is_shared(pair[-2])) return Tag;
-  return text(s, bytes.data, bytes.length, pair[-4] == Tag + 3);
-}
-
-__attribute__((visibility("hidden")))
-ENGINE_ABI uint64_t js_host_encode(ljs_script *s, const uint64_t *pair) {
-  size_t budget = 0;
-  if (!is_string(pair[-2])) return Tag;
-  ljs_value from = to_host(s, pair[-2], NULL, &budget, 0), to = to_host(s, pair[-4], NULL, &budget, MAX_DEPTH);
-  // The result is never longer than the internal form.
-  if (to.type != LJS_BYTES || from.length > to.length) return Tag;
-  const char *p = from.data, *end = p + from.length;
-  char *out = (char *)to.data;
-  if (from.flags & LJS_ASCII) {
-    memcpy(out, p, from.length);
-    p = end;
-    out += from.length;
-  }
-  while (p < end) {
-    // U+0000 is C0 80, and a lone surrogate starts with ED A0 or higher.
-    const char *zero = memchr(p, 0xc0, end - p), *stop = zero ? zero : end;
-    const char *lone = memchr(p, 0xed, stop - p);
-    if (lone) stop = lone;
-    memcpy(out, p, stop - p);
-    out += stop - p;
-    p = stop;
-    if (lone) {
-      memcpy(out, (unsigned char)p[1] < 0xa0 ? p : "\xef\xbf\xbd", 3);
-      out += 3;
-      p += 3;
-    } else if (zero) {
-      *out++ = 0;
-      p += 2;
-    }
-  }
-  return number((double)(out - to.data));
 }
 
 // From here on, the code runs on the stack of the embedder.

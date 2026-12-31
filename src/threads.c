@@ -311,54 +311,6 @@ ENGINE_ABI int js_async_request(ljs_script *s, const char *operation, const char
   return 1;
 }
 
-// Measure host text in the internal form: U+0000 takes two bytes and each
-// invalid sequence becomes U+FFFD and sets INVALID if that is not NULL. With OUT,
-// also write it. Return its counts, see STR_COUNTS.
-__attribute__((visibility("hidden")))
-uint64_t js_text_copy(char *out, const char *data, size_t length, int *invalid) {
-  typedef signed char block __attribute__((vector_size(16)));
-  const unsigned char *p = (const void *)data, *end = p + length;
-  size_t size = 0, units = 0;
-  while (p < end) {
-    const unsigned char *start = p;
-    for (block b[4]; end - p >= 64; p += 64) {
-      memcpy(b, p, 64);
-      uint64_t ascii[2];
-      block all = (block)(b[0] > 0) & (block)(b[1] > 0) & (block)(b[2] > 0) & (block)(b[3] > 0);
-      memcpy(ascii, &all, 16);
-      if ((ascii[0] & ascii[1]) != UINT64_MAX) break;
-    }
-    for (uint64_t w; end - p >= 8; p += 8) {
-      memcpy(&w, p, 8);
-      if ((w | (w - 0x0101010101010101)) & 0x8080808080808080) break;
-    }
-    while (p < end && *p && *p < 0x80) p++;
-    size_t n = p - start;
-    if (n) {
-      if (out) memcpy(out + size, start, n);
-      size += n;
-      units += n;
-    }
-    // Text in other scripts has long runs of characters of several bytes.
-    while (p < end && (!*p || *p >= 0x80)) {
-      const void *from = p;
-      unsigned c = *p++, tail = c < 0xc2 || c > 0xf4 ? 0 : 1 + (c > 0xdf) + (c > 0xef);
-      unsigned low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80, high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
-      n = tail + 1;
-      for (; tail && p < end && *p >= low && *p <= high; tail--, p++) low = 0x80, high = 0xbf;
-      if (!c) from = "\xc0\x80", n = 2;
-      else if (tail || n == 1) {
-        from = "\xef\xbf\xbd", n = 3;
-        if (invalid) *invalid = 1;
-      }
-      if (out) memcpy(out + size, from, n);
-      size += n;
-      units += 1 + (n == 4);
-    }
-  }
-  return (uint64_t)units << 32 | size;
-}
-
 static int complete(ljs_script *s, uint64_t id, const char *data, size_t length, int status) {
   if (!s || !id || (!data && length)) return LJS_INVALID;
   struct threads *g = *(struct threads **)((char *)s + THREAD_GROUP);

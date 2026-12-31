@@ -629,20 +629,21 @@ Lhost_clone:
   imm(A,Tag)
   jump Ldispatch_done
 
-// D points at the function, F counts the arguments before it.
-.macro host_text name
-  literal Tag
-  cmp F,2
-  lo Ldispatch_done
-  mov A,S
-  mov B,D
-  system(\name)
-  jump Ldispatch_done
-.endm
-Lhost_decode:
-  host_text js_host_decode
-Lhost_encode:
-  host_text js_host_encode
+// The debugger records scopes during code generation, starting at any function.
+// In: arg0 = starting function, B = owner
+// Out: A = context hops, or 0 if the owner is outside the chain
+// Clobbers: B, C, D, E
+// Preserves: F, G, H, T, P, K, J, S, R
+wasm_entry js_debug_depth
+  entry
+  mov C,arg0
+  mov D,B
+  invoke(Lgen_depth_from)
+  mov A,B
+  leave
+
+#include "text_copy.inc"
+#include "embed_text.inc"
 
 // Give a WeakRef a number, or take the number of a watched one with a dead target.
 Lhost_watch_ref:

@@ -19,6 +19,7 @@ void js_host_unlock(ljs_script *s);
 void js_limit_calls(ljs_script *s, uintptr_t top);
 void js_host_release(ljs_script *s, void *memory);
 void js_release_arenas(ljs_script *s);
+ENGINE_ABI uint64_t js_text_copy(char *out, const char *data, size_t length, int *invalid);
 ENGINE_ABI void *js_wasm_alloc(ljs_script *s, size_t size, unsigned kind, size_t bytes);
 size_t js_wasm_bytes(ljs_script *s);
 size_t js_opened(ljs_script *s);
