@@ -1,7 +1,10 @@
-#include "win32.h"
 #include "lightjs.h"
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 static int report(int status) {
   switch (status) {
@@ -25,7 +28,10 @@ static int run(const char *source) {
 }
 
 int main(int argc, char **argv) {
-  binary_streams();
+#ifdef _WIN32
+  _setmode(0, _O_BINARY);
+  _setmode(1, _O_BINARY);
+#endif
   int eval = argc > 1 && !strcmp(argv[1], "-e");
   if (eval && argc == 3) return run(argv[2]);
   if (eval || argc > 2) {

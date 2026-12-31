@@ -295,7 +295,6 @@ Lbinary_after_delete:
   cmp R,Is
   ls Lequality
 1:
-Lbinary_number:
   imm(C,Tag)
   cmp A,C
   hs 1f

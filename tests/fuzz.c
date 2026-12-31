@@ -1,9 +1,27 @@
-#include "win32.h"
 #include "lightjs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+
+static void CALLBACK on_alarm(void *data, BOOLEAN fired) {
+  (void)data, (void)fired;
+  TerminateProcess(GetCurrentProcess(), 142); // 128 + SIGALRM
+}
+
+static void alarm(unsigned seconds) {
+  static HANDLE timer;
+  if (timer) DeleteTimerQueueTimer(NULL, timer, NULL);
+  timer = NULL;
+  if (seconds) CreateTimerQueueTimer(&timer, NULL, on_alarm, NULL, seconds * 1000, 0,
+                                     WT_EXECUTEINTIMERTHREAD | WT_EXECUTEONLYONCE);
+}
+#else
 #include <unistd.h>
+#endif
 
 struct output {
   size_t length;
@@ -27,7 +45,10 @@ static void print(const char *text, int last, void *context) {
 // process, and the runner reports its signal.
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
-  binary_streams();
+#ifdef _WIN32
+  _setmode(0, _O_BINARY);
+  _setmode(1, _O_BINARY);
+#endif
   unsigned seconds = (unsigned)atoi(argv[1]);
   ljs_set_debug(getenv("FUZZ_DEBUG") != NULL);
   static char source[LJS_MAX_SOURCE + 1];

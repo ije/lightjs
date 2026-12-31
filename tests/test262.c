@@ -1,4 +1,10 @@
-#include "win32.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include "lightjs.h"
 #include "../src/engine.h"
 #include "../src/threads.h"
@@ -6,7 +12,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+
+#ifdef _WIN32
+static void CALLBACK on_alarm(void *data, BOOLEAN fired) {
+  (void)data, (void)fired;
+  TerminateProcess(GetCurrentProcess(), 142); // 128 + SIGALRM
+}
+
+static void alarm(unsigned seconds) {
+  static HANDLE timer;
+  if (timer) DeleteTimerQueueTimer(NULL, timer, NULL);
+  timer = NULL;
+  if (seconds) CreateTimerQueueTimer(&timer, NULL, on_alarm, NULL, seconds * 1000, 0,
+                                     WT_EXECUTEINTIMERTHREAD | WT_EXECUTEONLYONCE);
+}
+#endif
 
 #define FIELD(base, offset, type) (*(type *)((char *)(base) + (offset)))
 
@@ -215,7 +235,13 @@ static const ljs_module *load(const char *from, const char *specifier, void *con
   memcpy(path, from, n);
   strcpy(path + n, specifier);
   n = strlen(checkout->root);
-  if (!realpath(path, full) || strncmp(full, checkout->root, n) || full[n] != '/') goto missing;
+#ifdef _WIN32
+  if (!_fullpath(full, path, sizeof full) || _access(full, 0)) goto missing;
+  for (char *p = full; *p; p++) if (*p == '\\') *p = '/';
+#else
+  if (!realpath(path, full)) goto missing;
+#endif
+  if (strncmp(full, checkout->root, n) || full[n] != '/') goto missing;
   for (struct fixture *p = checkout->files; p; p = p->next)
     if (!strcmp(p->path, full)) return &p->module;
   FILE *fp = fopen(full, "rb");
@@ -259,7 +285,10 @@ static int read_text(char *data, size_t size, size_t capacity) {
 int main(int argc, char **argv) {
   enum { COMPILE_ONLY = 1, ASYNC = 2, MODULE = 4, NO_BLOCK = 8 };
   if (argc != 3) return 2;
-  binary_streams();
+#ifdef _WIN32
+  _setmode(0, _O_BINARY);
+  _setmode(1, _O_BINARY);
+#endif
   ljs_set_debug(getenv("TEST262_DEBUG") != NULL);
   static char source[LJS_MAX_SOURCE + 1], prelude[LJS_MAX_SOURCE + 1], path[PATH_MAX];
   size_t size, prefix, path_length;

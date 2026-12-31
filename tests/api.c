@@ -350,34 +350,144 @@ static void iteration(void) {
   ljs_free(s);
 }
 
-static size_t read_file(const char *name, char *source, size_t space) {
-  FILE *file = fopen(name, "rb");
-  CHECK(file);
-  size_t size = fread(source, 1, space, file);
-  fclose(file);
-  return size;
-}
-
 // Threads mark large blocks too.
 static void marks(void) {
-  static char source[1 << 16];
-  size_t size = read_file("tests/marks.js", source, sizeof source);
+  static const char source[] =
+    "(function () {\n"
+    "  let seed = 7\n"
+    "  const rnd = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n\n"
+    "  const sizes = [10, 120, 127, 128, 130, 500, 1015, 1016, 1017, 4000, 20000, 130000, 300000]\n"
+    "  const make = (d, id) => {\n"
+    "    const n = d ? sizes[rnd(d > 2 ? 6 : 9)] : 3\n"
+    "    const a = new Array(n)\n"
+    "    for (let i = 0; i < n; i++) a[i] = d && i % ((n >> 3) + 1) === 0 ? make(d - 1, id + i) : {id: id + i, s: 'v' + (id + i)}\n"
+    "    return {id, n, a}\n"
+    "  }\n"
+    "  const sum = o => {\n"
+    "    let count = 0\n"
+    "    const stack = [o]\n"
+    "    while (stack.length) {\n"
+    "      const x = stack.pop()\n"
+    "      if (x.a.length !== x.n) throw 'len'\n"
+    "      for (let i = 0; i < x.n; i++) {\n"
+    "        const y = x.a[i]\n"
+    "        if (y.a) stack.push(y)\n"
+    "        else {\n"
+    "          if (y.id !== x.id + i || y.s !== 'v' + y.id) throw 'bad ' + x.id + ' ' + i\n"
+    "          count++\n"
+    "        }\n"
+    "      }\n"
+    "    }\n"
+    "    return count\n"
+    "  }\n"
+    "  const roots = new Map(), weak = new WeakMap(), keys = [], counts = []\n"
+    "  for (let r = 0; r < 60; r++) {\n"
+    "    const o = make(3, r * 1000), k = {r}\n"
+    "    keys[r % 12] = k\n"
+    "    counts[r % 12] = sum(o)\n"
+    "    weak.set(k, {big: o, m: new Map([[k, o]]), s: new Set(Array.from({length: 3000}, (_, i) => ({i})))})\n"
+    "    if (r % 7 === 0) roots.set(r % 3, new Array(sizes[9 + rnd(4)]).fill(0).map((_, i) => ({i})))\n"
+    "    for (let i = 0; i < 4e5; i++) ({i, q: [i]})\n"
+    "    for (let j = 0; j < keys.length; j++) {\n"
+    "      const v = weak.get(keys[j])\n"
+    "      if (!v) throw 'lost'\n"
+    "      if (j === r % 12 || r % 10 === 0) {\n"
+    "        if (sum(v.big) !== counts[j]) throw 'count'\n"
+    "        let i = 0\n"
+    "        for (const e of v.s) if (e.i !== i++) throw 'set'\n"
+    "      }\n"
+    "    }\n"
+    "    for (const b of roots.values()) for (let i = 0; i < b.length; i += 17) if (b[i].i !== i) throw 'root'\n"
+    "  }\n"
+    "  return 'ok'\n"
+    "})()\n";
   ljs_value out;
   ljs_script *s = start("");
   ljs_script *page = ljs_new_realm(s, NULL);
-  CHECK(page && !ljs_eval(page, "marks.js", source, size, &out) && is_text(out, "ok"));
+  CHECK(page && !eval(page, source, &out) && is_text(out, "ok"));
   ljs_free(s);
 }
 
 // The caches of a realm and its machine code notice changes by any realm.
 static void changes(void) {
-  static char source[1 << 16];
-  size_t size = read_file("tests/realms.js", source, sizeof source);
+  static const char source[] =
+    "let failures = ''\n"
+    // [name, script with hot() and the object o, change of o, result before, result after]
+    "const tests = [\n"
+    "  ['proto value', 'class A{m(){return 1}} class B extends A{} var b=new B; var hot=()=>b.m(); var o=A.prototype', o => { o.m = () => 2 }, 1, 2],\n"
+    "  ['shadow', 'class A{m(){return 1}} class B extends A{} class C extends B{} var b=new C; var hot=()=>b.m(); var o=B.prototype', o => { o.m = () => 2 }, 1, 2],\n"
+    "  ['shadow define', 'class A{get x(){return 1}} class B extends A{} class C extends B{} var b=new C; var hot=()=>b.x; var o=B.prototype', o => { Object.defineProperty(o, 'x', { get: () => 2 }) }, 1, 2],\n"
+    "  ['absent then present', 'var p={q:1}; var b=Object.create(p); var hot=()=>b.zz; var o=p', o => { o.zz = 2 }, undefined, 2],\n"
+    "  ['absent on Object.prototype', 'var b={a:1}; var hot=()=>b.zy; var o=Object.prototype', o => { o.zy = 2 }, undefined, 2],\n"
+    "  ['delete', 'function F(){} F.prototype.k=1; F.prototype.l=3; var b=new F; var hot=()=>b.k; var o=F.prototype', o => { delete o.k }, 1, undefined],\n"
+    "  ['global', 'var hot=()=>gname; globalThis.gname=1; var o=globalThis', o => { o.gname = 2 }, 1, 2],\n"
+    "  ['global accessor', 'globalThis.gacc=1; var hot=()=>gacc; var o=globalThis', o => { Object.defineProperty(o, 'gacc', { get: () => 2 }) }, 1, 2],\n"
+    "  ['builtin global', 'var hot=()=>Math.abs(-1); var o=globalThis', o => { o.Math = { abs: () => 2 } }, 1, 2],\n"
+    "  ['builtin method', 'var hot=()=>\"abc\".indexOf(\"b\"); var o=String.prototype', o => { o.indexOf = () => 2 }, 1, 2],\n"
+    "  ['builtin array method', 'var arr=[1,2]; var hot=()=>arr.indexOf(2); var o=Array.prototype', o => { o.indexOf = () => 2 }, 1, 2],\n"
+    "  ['number proto', 'var n=5; var hot=()=>n.nn; var o=Number.prototype', o => { o.nn = 2 }, undefined, 2],\n"
+    "  ['number proto from Object', 'var n=5; var hot=()=>n.nm; var o=Object.prototype', o => { o.nm = 2 }, undefined, 2],\n"
+    "  ['constructor prototype', 'function G(){this.a=1} G.prototype.v=1; var hot=()=>new G().v; var o=G', o => { o.prototype = { v: 2 } }, 1, 2],\n"
+    "  ['setter added', 'class A{} class B extends A{constructor(){super();this.w=1}} var hot=()=>new B().w; var o=B.prototype', o => { Object.defineProperty(o, 'w', { get: () => 2, set() {} }) }, 1, 2],\n"
+    "  ['assigned setter', 'class A{} class B extends A{constructor(){super();}} var hot=()=>{var t=new B();t.w=1;return t.w}; var o=A.prototype', o => { Object.defineProperty(o, 'w', { get: () => 2, set() {} }) }, 1, 2],\n"
+    "  ['setPrototypeOf', 'class A{m(){return 1}} class B extends A{} var b=new B; var hot=()=>b.m(); var o=B.prototype', o => { Object.setPrototypeOf(o, { m: () => 2 }) }, 1, 2],\n"
+    "  ['iterator', 'var arr=[1]; var hot=()=>{for(const x of arr)return x}; var o=Array.prototype', o => { o[Symbol.iterator] = function* () { yield 2 } }, 1, 2],\n"
+    "  ['spread', 'var arr=[1]; var hot=()=>[...arr][0]; var o=Array.prototype', o => { o[Symbol.iterator] = function* () { yield 2 } }, 1, 2],\n"
+    "  ['iterator next', 'var arr=[1]; var hot=()=>{var [x]=arr;return x}; var o=Object.getPrototypeOf([][Symbol.iterator]())', o => { o.next = () => ({ value: 2, done: false }) }, 1, 2],\n"
+    "  ['species', 'var arr=[1]; var hot=()=>arr.map(x=>x).length; var o=Array', o => { Object.defineProperty(o, Symbol.species, { value: function () { return { length: 2 } } }) }, 1, 2],\n"
+    "  ['array constructor', 'var arr=[1]; var hot=()=>arr.slice().length; var o=Array.prototype', o => { o.constructor = { [Symbol.species]: function () { this.q = 1 } } }, 1, 1],\n"
+    "  ['hole', 'var arr=[,1]; var hot=()=>arr[0]; var o=Array.prototype', o => { o[0] = 2 }, undefined, 2],\n"
+    "  ['hole on Object', 'var arr=[,1]; var hot=()=>arr[0]; var o=Object.prototype', o => { o[0] = 2 }, undefined, 2],\n"
+    "  ['past the end', 'var arr=[1]; var hot=()=>arr[3]; var o=Array.prototype', o => { o[3] = 2 }, undefined, 2],\n"
+    "  ['string index', 'var s=\"a\"; var hot=()=>s[3]; var o=String.prototype', o => { o[3] = 2 }, undefined, 2],\n"
+    "  ['string index on Object', 'var s=\"a\"; var hot=()=>s[4]; var o=Object.prototype', o => { o[4] = 2 }, undefined, 2],\n"
+    "  ['arguments', 'function f(){return arguments[2]} var hot=()=>f(1); var o=Object.prototype', o => { o[2] = 2 }, undefined, 2],\n"
+    "  ['store setter on index', 'var got=0; var hot=()=>{var a=[];a.length=1;a[0]=1;return a[0]}; var o=Array.prototype', o => { Object.defineProperty(o, 0, { get: () => 2, set() {} }) }, 1, 2],\n"
+    "  ['push setter', 'var hot=()=>{var a=[];a.push(1);return a[0]}; var o=Array.prototype', o => { Object.defineProperty(o, 0, { get: () => 2, set() {} }) }, 1, 2],\n"
+    "  ['proto of Array.prototype', 'var arr=[,1]; var hot=()=>arr[0]; var o=Array.prototype', o => { Object.setPrototypeOf(o, { 0: 2 }) }, undefined, 2],\n"
+    "  ['regexp exec', 'var hot=()=>\"abc\".replace(/b/,\"1\")[1]; var o=RegExp.prototype', o => { o.exec = () => null }, '1', 'b'],\n"
+    "  ['regexp flags', 'var hot=()=>\"abcb\".replace(/b/g,\"1\"); var o=RegExp.prototype', o => { Object.defineProperty(o, 'flags', { get: () => '' }) }, 'a1c1', 'a1cb'],\n"
+    "  ['regexp exec deleted', 'RegExp.prototype.exec=RegExp.prototype.exec; var hot=()=>{try{return \"abc\".search(/b/)}catch(e){return 2}}; var o=RegExp.prototype', o => { delete o.exec }, 1, 1],\n"
+    "  ['instanceof', 'class A{} var b=new A; var hot=()=>b instanceof A; var o=A', o => { Object.defineProperty(o, Symbol.hasInstance, { value: () => false }) }, true, false],\n"
+    "  ['in', 'var b=Object.create({}); var hot=()=>\"yy\" in b; var o=Object.getPrototypeOf(b)', o => { o.yy = 1 }, false, true],\n"
+    "  ['toString', 'class A{toString(){return \"1\"}} var b=new A; var hot=()=>`${b}`; var o=A.prototype', o => { o.toString = () => '2' }, '1', '2'],\n"
+    "  ['valueOf', 'class A{valueOf(){return 1}} var b=new A; var hot=()=>b+0; var o=A.prototype', o => { o.valueOf = () => 2 }, 1, 2],\n"
+    "  ['default text', 'var b={}; var hot=()=>\"\"+b; var o=Object.prototype', o => { o.toString = () => '2' }, '[object Object]', '2'],\n"
+    "  ['toPrimitive', 'var b={}; var hot=()=>\"\"+b; var o=Object.prototype', o => { o[Symbol.toPrimitive] = () => '2' }, '[object Object]', '2'],\n"
+    "  ['super', 'class A{m(){return 1}} class B extends A{m(){return super.m()}} var b=new B; var hot=()=>b.m(); var o=A.prototype', o => { o.m = () => 2 }, 1, 2],\n"
+    "  ['super setter', 'var z=0; class A{set v(x){z=1}} class B extends A{s(){super.v=1;return z}} var b=new B; var hot=()=>{z=0;return b.s()}; var o=A.prototype', o => { Object.defineProperty(o, 'v', { set(x) { } }) }, 1, 0],\n"
+    "  ['freeze', 'var b={a:0}; var hot=()=>{b.a=0;b.a=1;return b.a}; var o=b', o => { o.a = 0; Object.freeze(o) }, 1, 0],\n"
+    "  ['numeric keys', 'var b={}; for(let i=0;i<9;i++)b[i]=1; var hot=()=>b[3]; var o=b', o => { delete o[3] }, 1, undefined],\n"
+    "  ['array trim', 'var a=[]; a[4294967000]=1; a.x=1; var hot=()=>a[4294967000]; var o=a', o => { o.length = 0 }, 1, undefined],\n"
+    "  ['collection method', 'var m=new Map([[1,1]]); var hot=()=>m.get(1); var o=Map.prototype', o => { o.get = () => 2 }, 1, 2],\n"
+    "  ['private', 'class A{#p=1;g(){return this.#p}} var b=new A; var hot=()=>b.g(); var o=A.prototype', o => { o.g = () => 2 }, 1, 2],\n"
+    "  ['field initializer', 'class A{p=1} var hot=()=>new A().p; var o=Object.prototype', o => { Object.defineProperty(o, 'p', { get: () => 2, set() {}, configurable: true }) }, 1, 1],\n"
+    "]\n"
+    "for (const [name, source, change, before, after] of tests) {\n"
+    "  for (const from of ['self', 'main', 'sibling', 'child']) {\n"
+    // The main realm keeps its own prototypes.
+    "    if (from === 'child' && /var o=(Array|String|Object|Number|RegExp|Map|globalThis)/.test(source)) continue\n"
+    "    const child = createRealm()\n"
+    "    const owner = from === 'child' ? eval : code => child.eval(code)\n"
+    "    const other = { self: owner, main: eval, sibling: code => createRealm().eval(code), child: code => child.eval(code) }[from]\n"
+    "    const { hot, o } = owner(`(function () { ${source}; return { hot, o } })()`)\n"
+    "    const repeat = owner('(function (hot, n) { let r; for (let i = 0; i < n; i++) r = hot(); return r })')\n"
+    "    const check = (when, n, want) => {\n"
+    "      const got = repeat(hot, n)\n"
+    "      if (!Object.is(got, want)) failures += `${name}, changed by ${from}, ${when}: ${String(got)}\\n`\n"
+    "    }\n"
+    "    check('before', 20000, before)\n"
+    "    other(`(${change})`)(o)\n"
+    "    check('first', 1, after)\n"
+    "    check('after', 20000, after)\n"
+    "  }\n"
+    "}\n"
+    "failures\n";
   ljs_value out;
   ljs_script *s;
   CHECK(!ljs_compile(&s, "0", NULL));
   ljs_set_realm_host(s, "globalThis");
-  CHECK(!ljs_start(s, NULL) && !ljs_eval(s, "realms.js", source, size, &out) && is_text(out, ""));
+  CHECK(!ljs_start(s, NULL) && !eval(s, source, &out) && is_text(out, ""));
   ljs_free(s);
 }
 
@@ -719,15 +829,94 @@ static void full_pools(void) {
 
 // Machine code that has no room for a cell enters the right handler with the right locals.
 static void refills(void) {
-  static char source[1 << 14];
-  size_t size = read_file("tests/refill.js", source, sizeof source);
+  static const char source[] =
+    "(function () {\n"
+    "  let ballast = []\n"
+    "  const fill = () => { try { for (;;) ballast.push(new Array(100000).fill(0)) } catch {} }\n"
+    // Keep the call out of line so it saves its pc inside the try.
+    "  const nothing = () => { try { return 0 } catch {} }\n"
+    "  function Pair(last, n) { this.last = last; this.n = n }\n"
+    "  const kinds = {\n"
+    "    object(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; last = {last, n}; n++ } }\n"
+    "      catch (e) { const x = last.n; last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last.n] },\n"
+    "    array(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; last = [last, n]; n++ } }\n"
+    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last[1]] },\n"
+    "    clone(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; const a = last; last = [1, 2, 3]; last[0] = a; last[1] = n; n++ } }\n"
+    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last[1]] },\n"
+    "    closure(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; const p = last, q = n; last = k => k ? p : q; n++ } }\n"
+    "      catch (e) { const x = last(0); last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last(0)] },\n"
+    "    context(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; { let p = last, q = n, r = m; last = {f() { return p }, g: () => q + r - r} } n++ } }\n"
+    "      catch (e) { const x = last.g(); last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last.g()] },\n"
+    "    text(limit) { let n = 0, m = 0, last = null, t = 'a text that is long enough for a rope';\n"
+    "      try { while (n < limit) { m = n * 3; last = {last, n, s: t + (n & 1 ? 'x' : 'y')}; n++ } }\n"
+    "      catch (e) { const x = last.n; last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last.n] },\n"
+    "    made(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; last = new Pair(last, n); last.a = new Array(); n++ } }\n"
+    "      catch (e) { const x = last.n; if (last.last) last.last.last = null; last.last = last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last.n] },\n"
+    // The last saved pc is inside the try, but the allocation is outside.
+    "    behind(limit) {\n"
+    "      const f = limit => {\n"
+    "        let n = 0, last = null\n"
+    "        while (n < limit) {\n"
+    "          try { nothing() } catch { return ['wrong handler'] }\n"
+    "          last = {last, n, s: 'a text that is long enough for a rope' + (n & 1 ? 'x' : 'y'), a: [n]}\n"
+    "          const g = () => last; last.g = g; n++\n"
+    "        }\n"
+    "        return [0, n, (n - 1) * 3, last.n]\n"
+    "      }\n"
+    "      let r = 0\n"
+    "      try { r = f(limit) } catch (e) { return [e.name, 1, 0, 0] }\n"
+    "      return r\n"
+    "    },\n"
+    // The inner handler ends before the allocation.
+    "    nested(limit) {\n"
+    "      let n = 0, m = 0, last = null\n"
+    "      try { while (n < limit) { try { nothing() } catch { return ['wrong handler'] } m = n * 3; last = [last, n]; n++ } }\n"
+    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] } finally { m = -1 }\n"
+    "      return [0, n, (n - 1) * 3, last[1]]\n"
+    "    },\n"
+    "    pattern(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; const r = /a/; r.last = last; r.n = n; last = r; n++ } }\n"
+    "      catch (e) { const x = last.n; last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last.n] },\n"
+    "    round(limit) { let n = 0, m = 0, last = null;\n"
+    "      try { for (let i = 0; i < limit; i++) { m = i * 3; const p = last; last = k => k ? p : i; n = i + 1 } }\n"
+    "      catch (e) { const x = last(0); last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last(0)] },\n"
+    "    passed(limit) { function f() { return arguments } let n = 0, m = 0, last = null;\n"
+    "      try { while (n < limit) { m = n * 3; last = f(last, n); n++ } }\n"
+    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] }\n"
+    "      return [0, n, m, last[1]] }\n"
+    "  }\n"
+    // The array of the last pair can be the allocation that fails.
+    "  const right = ([, n, m, last], name) => (last === n - 1 || name === 'made' && last === n) && (m === n * 3 || m === (n - 1) * 3)\n"
+    "  for (const name in kinds) {\n"
+    "    const run = kinds[name]\n"
+    "    for (let i = 0; i < 60; i++) { const r = run(500); if (r[0] || !right(r, name)) return `${name}: ${r}` }\n"
+    "    for (let i = 0; i < 2; i++) {\n"
+    "      fill()\n"
+    "      let r = run(1e9)\n"
+    "      ballast = []\n"
+    "      if (r[0] !== 'RangeError' || !(name === 'behind' || right(r, name))) return `${name}: ${r}`\n"
+    "    }\n"
+    "  }\n"
+    "  return 'ok'\n"
+    "})()\n";
   ljs_value out;
-#ifdef __aarch64__
   ljs_script *s = start("");
-#else
-  ljs_script *s = start("var x64 = true");
-#endif
-  CHECK(!ljs_eval(s, "refill.js", source, size, &out) && is_text(out, "ok"));
+  CHECK(!eval(s, source, &out) && is_text(out, "ok"));
   ljs_free(s);
 }
 #endif
@@ -862,6 +1051,9 @@ static void ropes(void) {
 static void natives(void) {
   ljs_value out;
   ljs_script *s = start("");
+  CHECK(!eval(s, "[Math.imul, Math.pow, Math.atan2].every(f => {"
+    "  try { f(1n, {valueOf() { throw new RangeError() }}) } catch (e) { return e instanceof TypeError }"
+    "})", &out) && out.type == LJS_BOOLEAN && out.number);
   CHECK(!eval(s, "[Object.freeze(Math.max) === Math.max, Object.seal(parseInt) === parseInt, Object.isFrozen(Math.max),"
     "typeof Iterator.from(isNaN) === 'object', [].sort.call(Math.min) === Math.min, [].indexOf.call(Math.min, undefined) === -1,"
     "!(0 in [].slice.call(Math.min))].every(Boolean)", &out) && out.type == LJS_BOOLEAN && out.number == 1);

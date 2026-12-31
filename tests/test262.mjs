@@ -5,7 +5,10 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { constants } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { intl, output } from './build.mjs'
+
+const build = join(import.meta.dirname, '..', 'build')
+const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
+const output = join(build, cpu + (process.env.NO_INTL ? '-no-intl' : '') + (process.env.CHECK ? '-check' : ''))
 
 const engine = join(output, 'test262')
 const checkout = join(import.meta.dirname, 'TEST262')
@@ -42,7 +45,7 @@ for (const group of groups.length ? groups : ['.']) {
     console.error('No tests in ' + target)
     process.exit(1)
   }
-  for (const file of selected.sort()) if (intl || !relative(root, file).includes('intl402')) files.add(file)
+  for (const file of selected.sort()) if (!process.env.NO_INTL || !relative(root, file).includes('intl402')) files.add(file)
 }
 
 const host = `console.log = function log() {};

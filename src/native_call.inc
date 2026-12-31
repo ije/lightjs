@@ -228,7 +228,7 @@ Lnative_method:
   native_unary Lnative_math,Lunary_number
 
   native_binary Lnative_is,Lequality
-  native_binary Lnative_binary_math,Lbinary_number
+  native_binary Lnative_binary_math,Lbinary_coerce
   native_binary Lnative_create,Lobject_create
   native_binary Lnative_set_proto,Lset_proto
   native_binary Lnative_own_query,Lown_key_query

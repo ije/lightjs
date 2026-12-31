@@ -2,7 +2,10 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { build, output } from './build.mjs'
+
+const build = join(import.meta.dirname, '..', 'build')
+const cpu = ['x64', 'x86_64'].includes(process.env.ARCH || process.arch) ? 'x64' : 'arm64'
+const output = join(build, cpu + (process.env.NO_INTL ? '-no-intl' : '') + (process.env.CHECK ? '-check' : ''))
 
 const revision = 'a17d4e0aabe52719fab1074f4b566d16d08a563c'
 const dir = join(build, 'javascript-zoo', revision)

@@ -2,20 +2,20 @@
 
 Lbinary_coerce:
   imm(C,Tag)
-  cmp A,C
-  lo 1f
-  keep(B,B)
-  invoke(Lto_number)
-  take(B,C)
-1:
-  imm(C,Tag)
   cmp B,C
-  lo 2f
+  lo 1f
   keep(A,A)
   mov A,B
   invoke(Lto_number)
   mov B,A
   take(A,C)
+1:
+  imm(C,Tag)
+  cmp A,C
+  lo 2f
+  keep(B,B)
+  invoke(Lto_number)
+  take(B,C)
 2:
   cmp R,38
   eq Lbinary_bitwise
