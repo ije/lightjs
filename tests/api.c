@@ -1977,17 +1977,18 @@ static void *sampled(void *data) {
 
 // Host memory of live objects gives the script a larger budget until the host returns it.
 static void charges(void) {
-  ljs_script *s = start("function churn(n) { let k; for (let i = 0; i < n; i++) k = {a: i, b: [i]}; return k.a }");
-  ljs_value n = NUMBER(900000);
-  size_t used[3];
+  // Open 80 MiB. Without the charge the budget varies from 16 to 64 MiB.
+  ljs_script *s = start("function churn() { for (let i = 0; i < 160; i++) new ArrayBuffer(512 << 10) }");
   for (int i = 0; i < 3; i++) {
     if (i) ljs_charge(s, i == 1 ? 400 << 20 : -(400 << 20));
     ljs_gc(s);
-    CHECK(!ljs_call(s, "churn", &n, 1, NULL));
-    used[i] = ljs_heap_bytes(s);
+    CHECK(!ljs_call(s, "churn", NULL, 0, NULL));
+#ifdef LJS_CHECK_HEAP
+    CHECK(ljs_heap_bytes(s) < (80 << 20));  // Always mark after 256 KiB.
+#else
+    CHECK((ljs_heap_bytes(s) >= (80 << 20)) == (i == 1));
+#endif
   }
-  // The check build marks at each 256 KB.
-  if (used[0] > 0x100000) CHECK(used[0] < 0x1800000 && used[1] > 0x1800000 && used[2] < 0x1800000);
   ljs_free(s);
 }
 
