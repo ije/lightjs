@@ -974,7 +974,6 @@ Lrepeat:
   mov A,T
   mov C,H
   system(memset)
-  mov A,T
   jump Lreturn_string
 5:
   // Every joint makes a pair.
