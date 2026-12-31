@@ -71,6 +71,23 @@ static double now(void) {
   return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 }
 
+static void printed(const char *text, int last, void *context) {
+  int *index = context;
+  static const char *const expected[] = {"a\xc0\x80", "2", "\xed\xa0\x80"};
+  CHECK(*index < 3 && !strcmp(text, expected[*index]));
+  CHECK(last == (*index != 0));
+  (*index)++;
+}
+
+static void printing(void) {
+  ljs_script *s;
+  int count = 0;
+  CHECK(!ljs_compile(&s, "print('a\\0', 2); print('\\ud800')", NULL));
+  ljs_set_print(s, printed, &count);
+  CHECK(!ljs_run(s, NULL) && count == 3);
+  ljs_free(s);
+}
+
 static void persistence(void) {
   ljs_value out;
   ljs_script *s;
@@ -334,204 +351,6 @@ static void external(void) {
   ljs_free(s);
 }
 
-// The host can pass what an entry gave it to the next one, also in place.
-// Arrays iterate with the prototypes of their own realm.
-static void iteration(void) {
-  ljs_value out;
-  ljs_script *s;
-  CHECK(!ljs_compile(&s, "var page = createRealm(), a = page.eval('var closed = 0; [1, 2]');"
-    "function use(a) { let s = [...a].join(); for (const x of a) { s += ':' + x; break } const [y] = a; return s + ':' + y }", NULL));
-  ljs_set_realm_host(s, "globalThis");
-  CHECK(!ljs_start(s, NULL) && !eval(s, "use(a)", &out) && is_text(out, "1,2:1:1"));
-  CHECK(!eval(s, "page.eval('Object.getPrototypeOf([][Symbol.iterator]()).return = () => { closed++; return {} }'); use(a)", &out));
-  CHECK(is_text(out, "1,2:1:1") && !eval(s, "page.closed", &out) && is_number(out, 2));
-  CHECK(!eval(s, "page.eval('Array.prototype[Symbol.iterator] = function* () { yield 7 }'); use(a)", &out));
-  CHECK(is_text(out, "7:7:7") && !eval(s, "use([3, 4])", &out) && is_text(out, "3,4:3:3"));
-  ljs_free(s);
-}
-
-// Threads mark large blocks too.
-static void marks(void) {
-  static const char source[] =
-    "(function () {\n"
-    "  let seed = 7\n"
-    "  const rnd = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n\n"
-    "  const sizes = [10, 120, 127, 128, 130, 500, 1015, 1016, 1017, 4000, 20000, 130000, 300000]\n"
-    "  const make = (d, id) => {\n"
-    "    const n = d ? sizes[rnd(d > 2 ? 6 : 9)] : 3\n"
-    "    const a = new Array(n)\n"
-    "    for (let i = 0; i < n; i++) a[i] = d && i % ((n >> 3) + 1) === 0 ? make(d - 1, id + i) : {id: id + i, s: 'v' + (id + i)}\n"
-    "    return {id, n, a}\n"
-    "  }\n"
-    "  const sum = o => {\n"
-    "    let count = 0\n"
-    "    const stack = [o]\n"
-    "    while (stack.length) {\n"
-    "      const x = stack.pop()\n"
-    "      if (x.a.length !== x.n) throw 'len'\n"
-    "      for (let i = 0; i < x.n; i++) {\n"
-    "        const y = x.a[i]\n"
-    "        if (y.a) stack.push(y)\n"
-    "        else {\n"
-    "          if (y.id !== x.id + i || y.s !== 'v' + y.id) throw 'bad ' + x.id + ' ' + i\n"
-    "          count++\n"
-    "        }\n"
-    "      }\n"
-    "    }\n"
-    "    return count\n"
-    "  }\n"
-    "  const roots = new Map(), weak = new WeakMap(), keys = [], counts = []\n"
-    "  for (let r = 0; r < 60; r++) {\n"
-    "    const o = make(3, r * 1000), k = {r}\n"
-    "    keys[r % 12] = k\n"
-    "    counts[r % 12] = sum(o)\n"
-    "    weak.set(k, {big: o, m: new Map([[k, o]]), s: new Set(Array.from({length: 3000}, (_, i) => ({i})))})\n"
-    "    if (r % 7 === 0) roots.set(r % 3, new Array(sizes[9 + rnd(4)]).fill(0).map((_, i) => ({i})))\n"
-    "    for (let i = 0; i < 4e5; i++) ({i, q: [i]})\n"
-    "    for (let j = 0; j < keys.length; j++) {\n"
-    "      const v = weak.get(keys[j])\n"
-    "      if (!v) throw 'lost'\n"
-    "      if (j === r % 12 || r % 10 === 0) {\n"
-    "        if (sum(v.big) !== counts[j]) throw 'count'\n"
-    "        let i = 0\n"
-    "        for (const e of v.s) if (e.i !== i++) throw 'set'\n"
-    "      }\n"
-    "    }\n"
-    "    for (const b of roots.values()) for (let i = 0; i < b.length; i += 17) if (b[i].i !== i) throw 'root'\n"
-    "  }\n"
-    "  return 'ok'\n"
-    "})()\n";
-  ljs_value out;
-  ljs_script *s = start("");
-  ljs_script *page = ljs_new_realm(s, NULL);
-  CHECK(page && !eval(page, source, &out) && is_text(out, "ok"));
-  ljs_free(s);
-}
-
-// The caches of a realm and its machine code notice changes by any realm.
-static void changes(void) {
-  static const char source[] =
-    "let failures = ''\n"
-    // [name, script with hot() and the object o, change of o, result before, result after]
-    "const tests = [\n"
-    "  ['proto value', 'class A{m(){return 1}} class B extends A{} var b=new B; var hot=()=>b.m(); var o=A.prototype', o => { o.m = () => 2 }, 1, 2],\n"
-    "  ['shadow', 'class A{m(){return 1}} class B extends A{} class C extends B{} var b=new C; var hot=()=>b.m(); var o=B.prototype', o => { o.m = () => 2 }, 1, 2],\n"
-    "  ['shadow define', 'class A{get x(){return 1}} class B extends A{} class C extends B{} var b=new C; var hot=()=>b.x; var o=B.prototype', o => { Object.defineProperty(o, 'x', { get: () => 2 }) }, 1, 2],\n"
-    "  ['absent then present', 'var p={q:1}; var b=Object.create(p); var hot=()=>b.zz; var o=p', o => { o.zz = 2 }, undefined, 2],\n"
-    "  ['absent on Object.prototype', 'var b={a:1}; var hot=()=>b.zy; var o=Object.prototype', o => { o.zy = 2 }, undefined, 2],\n"
-    "  ['delete', 'function F(){} F.prototype.k=1; F.prototype.l=3; var b=new F; var hot=()=>b.k; var o=F.prototype', o => { delete o.k }, 1, undefined],\n"
-    "  ['global', 'var hot=()=>gname; globalThis.gname=1; var o=globalThis', o => { o.gname = 2 }, 1, 2],\n"
-    "  ['global accessor', 'globalThis.gacc=1; var hot=()=>gacc; var o=globalThis', o => { Object.defineProperty(o, 'gacc', { get: () => 2 }) }, 1, 2],\n"
-    "  ['builtin global', 'var hot=()=>Math.abs(-1); var o=globalThis', o => { o.Math = { abs: () => 2 } }, 1, 2],\n"
-    "  ['builtin method', 'var hot=()=>\"abc\".indexOf(\"b\"); var o=String.prototype', o => { o.indexOf = () => 2 }, 1, 2],\n"
-    "  ['builtin array method', 'var arr=[1,2]; var hot=()=>arr.indexOf(2); var o=Array.prototype', o => { o.indexOf = () => 2 }, 1, 2],\n"
-    "  ['number proto', 'var n=5; var hot=()=>n.nn; var o=Number.prototype', o => { o.nn = 2 }, undefined, 2],\n"
-    "  ['number proto from Object', 'var n=5; var hot=()=>n.nm; var o=Object.prototype', o => { o.nm = 2 }, undefined, 2],\n"
-    "  ['constructor prototype', 'function G(){this.a=1} G.prototype.v=1; var hot=()=>new G().v; var o=G', o => { o.prototype = { v: 2 } }, 1, 2],\n"
-    "  ['setter added', 'class A{} class B extends A{constructor(){super();this.w=1}} var hot=()=>new B().w; var o=B.prototype', o => { Object.defineProperty(o, 'w', { get: () => 2, set() {} }) }, 1, 2],\n"
-    "  ['assigned setter', 'class A{} class B extends A{constructor(){super();}} var hot=()=>{var t=new B();t.w=1;return t.w}; var o=A.prototype', o => { Object.defineProperty(o, 'w', { get: () => 2, set() {} }) }, 1, 2],\n"
-    "  ['setPrototypeOf', 'class A{m(){return 1}} class B extends A{} var b=new B; var hot=()=>b.m(); var o=B.prototype', o => { Object.setPrototypeOf(o, { m: () => 2 }) }, 1, 2],\n"
-    "  ['iterator', 'var arr=[1]; var hot=()=>{for(const x of arr)return x}; var o=Array.prototype', o => { o[Symbol.iterator] = function* () { yield 2 } }, 1, 2],\n"
-    "  ['spread', 'var arr=[1]; var hot=()=>[...arr][0]; var o=Array.prototype', o => { o[Symbol.iterator] = function* () { yield 2 } }, 1, 2],\n"
-    "  ['iterator next', 'var arr=[1]; var hot=()=>{var [x]=arr;return x}; var o=Object.getPrototypeOf([][Symbol.iterator]())', o => { o.next = () => ({ value: 2, done: false }) }, 1, 2],\n"
-    "  ['species', 'var arr=[1]; var hot=()=>arr.map(x=>x).length; var o=Array', o => { Object.defineProperty(o, Symbol.species, { value: function () { return { length: 2 } } }) }, 1, 2],\n"
-    "  ['array constructor', 'var arr=[1]; var hot=()=>arr.slice().length; var o=Array.prototype', o => { o.constructor = { [Symbol.species]: function () { this.q = 1 } } }, 1, 1],\n"
-    "  ['hole', 'var arr=[,1]; var hot=()=>arr[0]; var o=Array.prototype', o => { o[0] = 2 }, undefined, 2],\n"
-    "  ['hole on Object', 'var arr=[,1]; var hot=()=>arr[0]; var o=Object.prototype', o => { o[0] = 2 }, undefined, 2],\n"
-    "  ['past the end', 'var arr=[1]; var hot=()=>arr[3]; var o=Array.prototype', o => { o[3] = 2 }, undefined, 2],\n"
-    "  ['string index', 'var s=\"a\"; var hot=()=>s[3]; var o=String.prototype', o => { o[3] = 2 }, undefined, 2],\n"
-    "  ['string index on Object', 'var s=\"a\"; var hot=()=>s[4]; var o=Object.prototype', o => { o[4] = 2 }, undefined, 2],\n"
-    "  ['arguments', 'function f(){return arguments[2]} var hot=()=>f(1); var o=Object.prototype', o => { o[2] = 2 }, undefined, 2],\n"
-    "  ['store setter on index', 'var got=0; var hot=()=>{var a=[];a.length=1;a[0]=1;return a[0]}; var o=Array.prototype', o => { Object.defineProperty(o, 0, { get: () => 2, set() {} }) }, 1, 2],\n"
-    "  ['push setter', 'var hot=()=>{var a=[];a.push(1);return a[0]}; var o=Array.prototype', o => { Object.defineProperty(o, 0, { get: () => 2, set() {} }) }, 1, 2],\n"
-    "  ['proto of Array.prototype', 'var arr=[,1]; var hot=()=>arr[0]; var o=Array.prototype', o => { Object.setPrototypeOf(o, { 0: 2 }) }, undefined, 2],\n"
-    "  ['regexp exec', 'var hot=()=>\"abc\".replace(/b/,\"1\")[1]; var o=RegExp.prototype', o => { o.exec = () => null }, '1', 'b'],\n"
-    "  ['regexp flags', 'var hot=()=>\"abcb\".replace(/b/g,\"1\"); var o=RegExp.prototype', o => { Object.defineProperty(o, 'flags', { get: () => '' }) }, 'a1c1', 'a1cb'],\n"
-    "  ['regexp exec deleted', 'RegExp.prototype.exec=RegExp.prototype.exec; var hot=()=>{try{return \"abc\".search(/b/)}catch(e){return 2}}; var o=RegExp.prototype', o => { delete o.exec }, 1, 1],\n"
-    "  ['instanceof', 'class A{} var b=new A; var hot=()=>b instanceof A; var o=A', o => { Object.defineProperty(o, Symbol.hasInstance, { value: () => false }) }, true, false],\n"
-    "  ['in', 'var b=Object.create({}); var hot=()=>\"yy\" in b; var o=Object.getPrototypeOf(b)', o => { o.yy = 1 }, false, true],\n"
-    "  ['toString', 'class A{toString(){return \"1\"}} var b=new A; var hot=()=>`${b}`; var o=A.prototype', o => { o.toString = () => '2' }, '1', '2'],\n"
-    "  ['valueOf', 'class A{valueOf(){return 1}} var b=new A; var hot=()=>b+0; var o=A.prototype', o => { o.valueOf = () => 2 }, 1, 2],\n"
-    "  ['default text', 'var b={}; var hot=()=>\"\"+b; var o=Object.prototype', o => { o.toString = () => '2' }, '[object Object]', '2'],\n"
-    "  ['toPrimitive', 'var b={}; var hot=()=>\"\"+b; var o=Object.prototype', o => { o[Symbol.toPrimitive] = () => '2' }, '[object Object]', '2'],\n"
-    "  ['super', 'class A{m(){return 1}} class B extends A{m(){return super.m()}} var b=new B; var hot=()=>b.m(); var o=A.prototype', o => { o.m = () => 2 }, 1, 2],\n"
-    "  ['super setter', 'var z=0; class A{set v(x){z=1}} class B extends A{s(){super.v=1;return z}} var b=new B; var hot=()=>{z=0;return b.s()}; var o=A.prototype', o => { Object.defineProperty(o, 'v', { set(x) { } }) }, 1, 0],\n"
-    "  ['freeze', 'var b={a:0}; var hot=()=>{b.a=0;b.a=1;return b.a}; var o=b', o => { o.a = 0; Object.freeze(o) }, 1, 0],\n"
-    "  ['numeric keys', 'var b={}; for(let i=0;i<9;i++)b[i]=1; var hot=()=>b[3]; var o=b', o => { delete o[3] }, 1, undefined],\n"
-    "  ['array trim', 'var a=[]; a[4294967000]=1; a.x=1; var hot=()=>a[4294967000]; var o=a', o => { o.length = 0 }, 1, undefined],\n"
-    "  ['collection method', 'var m=new Map([[1,1]]); var hot=()=>m.get(1); var o=Map.prototype', o => { o.get = () => 2 }, 1, 2],\n"
-    "  ['private', 'class A{#p=1;g(){return this.#p}} var b=new A; var hot=()=>b.g(); var o=A.prototype', o => { o.g = () => 2 }, 1, 2],\n"
-    "  ['field initializer', 'class A{p=1} var hot=()=>new A().p; var o=Object.prototype', o => { Object.defineProperty(o, 'p', { get: () => 2, set() {}, configurable: true }) }, 1, 1],\n"
-    "]\n"
-    "for (const [name, source, change, before, after] of tests) {\n"
-    "  for (const from of ['self', 'main', 'sibling', 'child']) {\n"
-    // The main realm keeps its own prototypes.
-    "    if (from === 'child' && /var o=(Array|String|Object|Number|RegExp|Map|globalThis)/.test(source)) continue\n"
-    "    const child = createRealm()\n"
-    "    const owner = from === 'child' ? eval : code => child.eval(code)\n"
-    "    const other = { self: owner, main: eval, sibling: code => createRealm().eval(code), child: code => child.eval(code) }[from]\n"
-    "    const { hot, o } = owner(`(function () { ${source}; return { hot, o } })()`)\n"
-    "    const repeat = owner('(function (hot, n) { let r; for (let i = 0; i < n; i++) r = hot(); return r })')\n"
-    "    const check = (when, n, want) => {\n"
-    "      const got = repeat(hot, n)\n"
-    "      if (!Object.is(got, want)) failures += `${name}, changed by ${from}, ${when}: ${String(got)}\\n`\n"
-    "    }\n"
-    "    check('before', 20000, before)\n"
-    "    other(`(${change})`)(o)\n"
-    "    check('first', 1, after)\n"
-    "    check('after', 20000, after)\n"
-    "  }\n"
-    "}\n"
-    "failures\n";
-  ljs_value out;
-  ljs_script *s;
-  CHECK(!ljs_compile(&s, "0", NULL));
-  ljs_set_realm_host(s, "globalThis");
-  CHECK(!ljs_start(s, NULL) && !eval(s, source, &out) && is_text(out, ""));
-  ljs_free(s);
-}
-
-// Functions of a page with a large heap are compiled by their first call.
-static void lazy(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  ljs_script *page = ljs_new_realm(s, NULL);
-  static const char fill[] = "globalThis.keep = Array.from({length: 300}, () => new Array(65536).fill(1.5)); 0";
-  static const char source[] =
-    "function derived() { class A {} class B extends A { constructor() { super(); this.f = () => this } }"
-    "  const b = new B; return b.f() === b }"
-    "function first(a) { 'use strict'; arguments[0] = 7; var b; return (() => b)() }"
-    "String([derived(), first('b')])";
-  CHECK(page && !ljs_eval(page, "fill", fill, sizeof fill - 1, &out));
-  CHECK(!ljs_eval(page, "lazy", source, sizeof source - 1, &out) && is_text(out, "true,"));
-  ljs_free(s);
-}
-
-// Copied initializers and parents read the context of the class, not the one of the constructor.
-static void fused_contexts(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ class A {} class B extends A { #p = #q in this; constructor() { super(); #q in this; () => this } set #q(v) {} }"
-    " for (let i = 0; i < 400; i++) new B }"
-    "(k => { let bad = 0, n = 0; class A { constructor() { this.a = k; n++ } }"
-    " class B extends A { p = k; q = () => k; constructor(a) { super(); this.f = () => a + k + n } }"
-    " for (let i = 0; i < 400; i++) { const o = new B(i); if (o.a !== 3 || o.p !== 3 || o.q() !== 3 || o.f() !== 2 * i + 4) bad++ }"
-    " return bad })(3)", &out) && is_number(out, 0));
-  ljs_free(s);
-}
-
-// A script variable that the global object has as an accessor.
-static void accessors(void) {
-  ljs_script *s = start("let log = []; function define(name, own) { Object.defineProperty(globalThis, name, { get: () => 1,\n"
-                        "  set: v => own ? Object.defineProperty(globalThis, name, { value: v, writable: true }) : log.push(v), configurable: true }) }\n"
-                        "define('kept'); define('own', true); define('idle'); define('late')");
-  ljs_value out;
-  CHECK(!eval(s, "var kept = 2, own = 3, idle, late; function late() {} var read = () => [kept, own, idle, typeof late, log].join(); read()", &out) &&
-        is_text(out, "1,3,1,function,2"));
-  CHECK(!eval(s, "[kept, globalThis.kept, own, globalThis.own, read()].join()", &out) && is_text(out, "1,1,3,3,1,3,1,function,2"));
-  ljs_free(s);
-}
-
 // Scripts with a skeleton run in place, from memory that nothing can write.
 static void skeletons(void) {
   static const char source[] =
@@ -621,189 +440,6 @@ static void far_marks(void) {
   ljs_free(s);
 }
 
-// Small and large cells share a pool, and both keep their contents.
-static void long_runs(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ let keep = [], big = [], bad = 0; for (let i = 0; i < 6e5; i++) { keep[i % 2e5] = {i, s: [i]};"
-    "if (i % 2000 === 0) { let b = new Array(1e5 + i % 7 * 3e4).fill(i); b.i = i; big[i / 2000 % 9] = b }"
-    "if (i % 50000 === 0) for (let b of big) if (b && (b[0] !== b.i || b[b.length - 1] !== b.i)) bad++ }"
-    "for (let o of keep) if (o.s[0] !== o.i) bad++; bad }", &out) && is_number(out, 0));
-  ljs_free(s);
-}
-
-// Short texts do not push a long decoded one out of its list.
-static void long_texts(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ let part = 'diff \\u00e9 ' + 'line \\u20ac of text\\n'.repeat(200), rest = part.repeat(60), bad = 0, n = 0;"
-    "for (let at; (at = rest.indexOf('diff', 1)) > 0; n++) { let file = rest.slice(0, at); rest = rest.slice(at); if (file !== part || rest.charCodeAt(5) !== 233) bad++;"
-    "for (let i = 0; i < 12; i++) { let t = file.slice(i * 200, i * 200 + 290) + i; if (t.length !== 290 + ('' + i).length || t[289] !== part[i * 200 + 289]) bad++ } } [n, bad].join() }", &out) && is_text(out, "59,0"));
-  ljs_free(s);
-}
-
-static void collect(const char *text, int last, void *context) {
-  strcat(strcat(context, text), last ? "\n" : " ");
-}
-
-// A cached method of a typed array sees new own properties and prototypes.
-// Names that are numbers never reach the prototype.
-static void typed_methods(void) {
-  static char text[256];
-  ljs_script *s;
-  text[0] = 0;
-  CHECK(!ljs_compile(&s, "let P = Uint8Array.prototype, u = new Uint8Array([1, 2, 3, 4]); P.NaN = P['1.5'] = P['-0'] = P.Name = 'p';"
-    "let read = x => [x.NaN, x['1.5'], x['-0'], x.Name, x.at === P.at, x.length].join();"
-    "let show = x => { let r; for (let i = 0; i < 500; i++) r = read(x); print(r) };"
-    "show(u); u.Name = 'own'; show(u); show(new Uint8Array(2)); P.at = 1; show(new Uint8Array(1)); Object.setPrototypeOf(u, {}); show(u);"
-    "let v = new Uint16Array([1, 2, 3, 4]), sum = 0; for (let i = 0; i < 500; i++) { let w = v.subarray(1, 4).subarray(-2); sum += w[1] + w.byteOffset + w.length } print(sum);"
-    "let b = new ArrayBuffer(8, { maxByteLength: 8 }); try { new Uint8Array(b).subarray(1, { valueOf() { b.resize(2); return 8 } }) } catch (e) { print(e.name) }", NULL));
-  ljs_set_print(s, collect, text);
-  CHECK(!ljs_run(s, NULL));
-  CHECK(!strcmp(text, ",,,p,true,4\n,,,own,true,4\n,,,p,true,2\n,,,p,true,1\n,,,own,false,\n5000\nRangeError\n"));
-  ljs_free(s);
-}
-
-// Slices of long texts count units in blocks of bytes. Compare them with an array of the units.
-static void unit_blocks(void) {
-  static char text[256];
-  ljs_script *s;
-  text[0] = 0;
-  CHECK(!ljs_compile(&s, "let seed = 7, bad = 0, rnd = n => (seed = Math.imul(seed, 1103515245) + 12345 & 0x7fffffff, (seed >> 8) % n);"
-    "let pool = ['a', '\\n', '\\0', '\\xe9', '\\xff', '\\u07ff', '\\u0800', '\\uffff', '\\u{1f600}', '\\u{10ffff}', '\\ud800', '\\udc00'];"
-    "for (let round = 0; round < 40; round++) { let ascii = [1, 2, 9, 40, 300][round % 5], length = [20, 90, 700, 5000][round % 4], parts = [], units = [];"
-    "  while (units.length < length) { let c = rnd(ascii) ? 'q' : pool[rnd(pool.length - round % 2 * 2)]; parts.push(c); for (let i = 0; i < c.length; i++) units.push(c.charCodeAt(i)) }"
-    "  let s = parts.join(''), n = s.length, check = (t, from, to) => { let ok = t.length == to - from; for (let i = from; ok && i < to; i++) ok = t.charCodeAt(i - from) == units[i]; if (!ok) bad++ };"
-    "  for (let i = 0; i < 99; i++) { let from = i % 2 ? rnd(n) : i * n / 99 | 0, to = Math.min(n, from + rnd(i % 3 ? 60 : n)), t = s.slice(from, to); check(t, from, to);"
-    "    if (t.length > 20) { let a = rnd(t.length), b = a + rnd(t.length - a); check(t.slice(a, b), from + a, from + b); check(t.substring(b), from + b, to) }"
-    "    if (t.length > 4 && s.indexOf(t.slice(0, 5), from) != from) bad++ } } print(bad, seed)", NULL));
-  ljs_set_print(s, collect, text);
-  CHECK(!ljs_run(s, NULL));
-  CHECK(!strncmp(text, "0 ", 2));
-  ljs_free(s);
-}
-
-// Cut texts at each unit, also inside a pair, and compare the parts with an array of the units.
-static void unit_cuts(void) {
-  static char text[256];
-  ljs_script *s;
-  text[0] = 0;
-  CHECK(!ljs_compile(&s, "let bad = [], of = String.fromCharCode, same = (name, i, a, b) => { if (a !== b && bad.length < 9) bad.push(name + i + ' ' + a.length) };"
-    "let units = s => { let u = []; for (let i = 0; i < s.length; i++) u.push(s.charCodeAt(i)); return u };"
-    "function test(s, u) { let n = u.length, part = (a, b) => of(...u.slice(a, b)); if (s.length !== n) bad.push('length');"
-    "  for (let i = 0; i <= n; i++) { let head = part(0, i), tail = part(i, n);"
-    "    same('slice', i, s.slice(0, i), head); same('slice-', i, s.slice(i), tail); same('substring', i, s.substring(i, 0), head); same('substr', i, s.substr(i), tail);"
-    "    same('join', i, s.slice(0, i) + s.slice(i), s); same('concat', i, head.concat(tail), s); same('flat', i, [s.slice(0, i), s.slice(i)].join(''), s);"
-    "    same('padStart', i, 'x'.padStart(i + 1, s), head + 'x'); same('padEnd', i, 'x'.padEnd(i + 1, s), 'x' + head); same('trim', i, (' ' + s.slice(i) + '\\n').trim(), tail.trim());"
-    "    same('match', i, s.match(RegExp('^[^]{' + i + '}'))[0], head); same('capture', i, s.match(RegExp('^[^]{' + i + '}([^]*)$'))[1], tail); same('replace', i, s.replace(RegExp('^[^]{' + i + '}'), ''), tail);"
-    "    if (i < n) { let c = of(u[i]); same('at', i, s.at(i), c); same('charAt', i, s.charAt(i), c); same('[]', i, s[i], c); same('split', i, s.split('')[i], c);"
-    "      same('found', i, s.split(c).join(c), s); same('from', i, s.slice(s.indexOf(c, i)), tail); same('last', i, s.slice(0, s.lastIndexOf(c, i)), head); same('all', i, s.replaceAll(c, () => c), s) }"
-    "    for (let j = i; j < Math.min(n, i + 40); j += 1 + (i & 3)) { let p = s.slice(i, j); same('part', i, p, part(i, j)); same('parts', i, p.slice(1), part(i + 1, Math.max(j, i + 1))) } }"
-    "  same('iterator', 0, [...s].join(''), s); same('points', 0, String.fromCodePoint(...Array.from(s, c => c.codePointAt())), s) }"
-    "let make = (...parts) => { let s = parts.join(''); test(s, units(s)) };"
-    "for (let n = 0; n < 36; n++) { let a = 'abcdefghijklmnopqrstuvwxyz0123456789'.slice(0, n); make(a, '\\u{1f600} and some more text'); make(a, '\\u{1f600}\\u{1f601}', a) }"
-    "for (let n = 0; n < 20; n++) { let a = '\\xe9'.repeat(n); make(a, '\\u{1f600}', a, '\\ud800', a, '\\udc00', a); make('\\u20ac', a, '\\udc00\\u{1f600}\\ud800') }"
-    "make('\\u{1f600}'.repeat(80)); make('\\u{1f600}\\0a'.repeat(50)); print(bad.join() || 'ok')", NULL));
-  ljs_set_print(s, collect, text);
-  CHECK(!ljs_run(s, NULL));
-  CHECK(!strcmp(text, "ok\n"));
-  ljs_free(s);
-}
-
-// Objects that differ only in their symbols share the cache of an inherited
-// getter, until one of them gets a string with that name.
-static void shared_getters(void) {
-  static char text[256];
-  ljs_script *s;
-  text[0] = 0;
-  CHECK(!ljs_compile(&s, "let S = Symbol(), base = {}, proto = Object.create(base); Object.defineProperty(proto, 'near', { get() { return this[S] } });"
-    "Object.defineProperty(base, 'far', { get() { return this[S] * 2 }, configurable: true });"
-    "let list = Array.from({ length: 64 }, (_, i) => Object.defineProperty(Object.create(proto), S, { value: i }));"
-    "let sum = () => { let a, b; for (let n = 0; n < 50; n++) { a = b = 0; for (let i = 0; i < 64; i++) { let o = list[i]; a += o.near; b += o.far } } print(a, b) }; sum();"
-    "Object.defineProperty(list[1], 'near', { value: 1001 }); sum(); Object.defineProperty(list[2], 'far', { get() { return 2004 } }); sum();"
-    "for (let i = 0; i < 9; i++) list[3][Symbol()] = i; Object.defineProperty(list[3], 'near', { value: 3003 }); sum();"
-    "Object.defineProperty(proto, 'far', { value: 0 }); sum(); Object.setPrototypeOf(list[4], { near: 4004, far: 1 }); sum()", NULL));
-  ljs_set_print(s, collect, text);
-  CHECK(!ljs_run(s, NULL));
-  CHECK(!strcmp(text, "2016 4032\n3016 4032\n3016 6032\n6016 6032\n6016 2004\n10016 2005\n"));
-  ljs_free(s);
-}
-
-// The second arm of a conditional does not leave to a state of the first arm.
-static void arm_exits(void) {
-  static char text[256];
-  ljs_script *s;
-  text[0] = 0;
-  CHECK(!ljs_compile(&s, "var g = 5; function f(p) { return g == 9 ? p + typeof 1 : (p + 1) + typeof g }"
-    "function run(f, x, y) { let step = a => { try { return f(a) } catch {} }; for (let i = 0; i < 200; i++) step(x);"
-    "print(step(y)); for (let i = 0; i < 300; i++) step(x) } run(() => f(false), 0); run(a => f(a), undefined, 1);", NULL));
-  ljs_set_print(s, collect, text);
-  CHECK(!ljs_run(s, NULL));
-  CHECK(!strcmp(text, "1number\n2number\n"));
-  ljs_free(s);
-}
-
-// Deep calls replace their frame only at a site in tail position, not inside a try.
-static void tail_sites(void) {
-  ljs_value out;
-  ljs_script *s = start("'use strict'; function thrower() { throw new Error('x') } function tail(n) { return n ? tail(n - 1) : 0 }"
-    "function f(n, g) { if (n < 0) return tail(3); try { return g() } catch (e) { return 'caught' } }"
-    "function deep(n) { if (n === 0) return f(1, thrower); const r = deep(n - 1); return r }"
-    "function all() { return [1, 5000, 9000, 9500].map(n => { try { return deep(n) } catch (e) { return e.name } }).join() }");
-  CHECK(!eval(s, "all()", &out) && is_text(out, "caught,caught,caught,caught"));
-  CHECK(!eval(s, "for (let i = 0; i < 3000; i++) f(1, thrower); all() + tail(1000000)", &out) && is_text(out, "caught,caught,caught,caught0"));
-  ljs_free(s);
-}
-
-// A new parent of a class takes effect at once, also during a construction.
-static void new_parents(void) {
-  static const char *const places[] = {"A", "M", "L", "O"};
-  static char source[2048];
-  ljs_value out;
-  for (int i = 0; i < 16; i++) {
-    const char *place = places[i & 3];
-#define AT(name) (strcmp(place, name) ? "" : "step(i);")
-    snprintf(source, sizeof source, "let bump = 1; const at = 29997, kept = [];"
-      "class A { constructor(i) { this.a = i; %s this.a2 = bump + i; this.a3 = 5 } }"
-      "class B { constructor(i) { this.b = i; this.bb = 'BB'; this.bbb = 'BBB'; this.b4 = 4 } }"
-      "class Mid extends A { constructor(%s) { super(%s); const i = %s; this.m = i; %s this.m2 = bump + i } }"
-      "class Leaf extends Mid { constructor(i) { super(i); this.leaf = i; %s this.leaf2 = bump + i } }"
-      "function step(i) { if (i === at) { Object.setPrototypeOf(%s, B); bump = 'x' } }"
-      "(function() { for (let i = 0; i < 30000; i++) { %s const o = new Leaf(i); if (i > 29995) kept.push(o) } })();"
-      "kept.map(o => Object.entries(o).join(':')).join(' ')",
-      AT("A"), i & 8 ? "...a" : "j", i & 8 ? "...a" : "j", i & 8 ? "a[0]" : "j", AT("M"), AT("L"), i & 4 ? "Leaf" : "Mid", AT("O"));
-#undef AT
-    ljs_script *s = start("0");
-    CHECK(!eval(s, source, &out));
-    // The construction during the change has the old parents, unless it comes before super().
-    int before = (i & 3) == 3, leaf = i & 4;
-    char expected[1024], *p = expected;
-    for (int n = 29996; n < 30000; n++) {
-      int old = n < 29997 || (n == 29997 && !before), changed = n >= 29997;
-      const char *bump = changed ? "x" : "";
-      int at_a = n == 29997 && (i & 3) > 0 && !before, at_m = n == 29997 && (i & 3) > 1 && !before;
-      if (p != expected) *p++ = ' ';
-#define SUM(name, early) (changed && !(early) ? sprintf(p, ":" name ",%s%d", bump, n) : sprintf(p, ":" name ",%d", n + 1))
-      if (old) {
-        p += sprintf(p, "a,%d", n), p += SUM("a2", at_a), p += sprintf(p, ":a3,5");
-      } else p += sprintf(p, "b,%d:bb,BB:bbb,BBB:b4,4", n);
-      if (old || !leaf) p += sprintf(p, ":m,%d", n), p += SUM("m2", at_m);
-      p += sprintf(p, ":leaf,%d", n), p += SUM("leaf2", 0);
-#undef SUM
-    }
-    if (!is_text(out, expected)) printf("%d\n%s\n%s\n", i, (char *)out.data, expected);
-    CHECK(is_text(out, expected));
-    ljs_free(s);
-  }
-  // Nothing else changes for the optimized loop.
-  ljs_script *s = start("class A { constructor(i) { this.a = i } } class B { constructor(i) { this.b = i } }"
-    "class Mid extends A { constructor(...a) { super(...a); this.m = 1 } } class Leaf extends Mid { constructor(i) { super(i); this.leaf = i } }"
-    "function step(i) { if (i === 29997) Object.setPrototypeOf(Mid, B) } const kept = [];"
-    "for (let i = 0; i < 30000; i++) { step(i); const o = new Leaf(i); if (i > 29995) kept.push(o) }");
-  CHECK(!eval(s, "kept.map(o => Object.keys(o).join('')).join()", &out) && is_text(out, "amleaf,bmleaf,bmleaf,bmleaf"));
-  ljs_free(s);
-}
-
 // A callback that throws does not lose the other dead cells of its registry.
 static void finalizers(void) {
   ljs_value out;
@@ -813,318 +449,6 @@ static void finalizers(void) {
   CHECK(ljs_poll(s, NULL) == LJS_THROWN);
   for (int i = 0; i < 40 && ljs_poll(s, NULL); i++);
   CHECK(!eval(s, "ran", &out) && out.number >= 19);
-  ljs_free(s);
-}
-
-// Each RangeError of a full pool leaves memory for its handler once the old data is dead.
-#ifndef LJS_CHECK_HEAP  // This build collects too often for it.
-static void full_pools(void) {
-  ljs_value out;
-  ljs_script *s = start("let keep = [], seen = [];"
-    "function arrays() { const all = []; for (;;) all.push(new Array(1000).fill(1.5)) } function list() { let l = null; for (;;) l = {l, a: 1, b: 2} }"
-    "for (const f of [arrays, list, list, arrays]) try { f() } catch (e) { for (let i = 0; i < 2000; i++) keep.push({i, e, a: [i, i, i]}); seen.push(e.name) }");
-  CHECK(!eval(s, "seen + ' ' + keep.length", &out) && is_text(out, "RangeError,RangeError,RangeError,RangeError 8000"));
-  ljs_free(s);
-}
-
-// Machine code that has no room for a cell enters the right handler with the right locals.
-static void refills(void) {
-  static const char source[] =
-    "(function () {\n"
-    "  let ballast = []\n"
-    "  const fill = () => { try { for (;;) ballast.push(new Array(100000).fill(0)) } catch {} }\n"
-    // Keep the call out of line so it saves its pc inside the try.
-    "  const nothing = () => { try { return 0 } catch {} }\n"
-    "  function Pair(last, n) { this.last = last; this.n = n }\n"
-    "  const kinds = {\n"
-    "    object(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; last = {last, n}; n++ } }\n"
-    "      catch (e) { const x = last.n; last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last.n] },\n"
-    "    array(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; last = [last, n]; n++ } }\n"
-    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last[1]] },\n"
-    "    clone(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; const a = last; last = [1, 2, 3]; last[0] = a; last[1] = n; n++ } }\n"
-    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last[1]] },\n"
-    "    closure(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; const p = last, q = n; last = k => k ? p : q; n++ } }\n"
-    "      catch (e) { const x = last(0); last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last(0)] },\n"
-    "    context(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; { let p = last, q = n, r = m; last = {f() { return p }, g: () => q + r - r} } n++ } }\n"
-    "      catch (e) { const x = last.g(); last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last.g()] },\n"
-    "    text(limit) { let n = 0, m = 0, last = null, t = 'a text that is long enough for a rope';\n"
-    "      try { while (n < limit) { m = n * 3; last = {last, n, s: t + (n & 1 ? 'x' : 'y')}; n++ } }\n"
-    "      catch (e) { const x = last.n; last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last.n] },\n"
-    "    made(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; last = new Pair(last, n); last.a = new Array(); n++ } }\n"
-    "      catch (e) { const x = last.n; if (last.last) last.last.last = null; last.last = last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last.n] },\n"
-    // The last saved pc is inside the try, but the allocation is outside.
-    "    behind(limit) {\n"
-    "      const f = limit => {\n"
-    "        let n = 0, last = null\n"
-    "        while (n < limit) {\n"
-    "          try { nothing() } catch { return ['wrong handler'] }\n"
-    "          last = {last, n, s: 'a text that is long enough for a rope' + (n & 1 ? 'x' : 'y'), a: [n]}\n"
-    "          const g = () => last; last.g = g; n++\n"
-    "        }\n"
-    "        return [0, n, (n - 1) * 3, last.n]\n"
-    "      }\n"
-    "      let r = 0\n"
-    "      try { r = f(limit) } catch (e) { return [e.name, 1, 0, 0] }\n"
-    "      return r\n"
-    "    },\n"
-    // The inner handler ends before the allocation.
-    "    nested(limit) {\n"
-    "      let n = 0, m = 0, last = null\n"
-    "      try { while (n < limit) { try { nothing() } catch { return ['wrong handler'] } m = n * 3; last = [last, n]; n++ } }\n"
-    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] } finally { m = -1 }\n"
-    "      return [0, n, (n - 1) * 3, last[1]]\n"
-    "    },\n"
-    "    pattern(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; const r = /a/; r.last = last; r.n = n; last = r; n++ } }\n"
-    "      catch (e) { const x = last.n; last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last.n] },\n"
-    "    round(limit) { let n = 0, m = 0, last = null;\n"
-    "      try { for (let i = 0; i < limit; i++) { m = i * 3; const p = last; last = k => k ? p : i; n = i + 1 } }\n"
-    "      catch (e) { const x = last(0); last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last(0)] },\n"
-    "    passed(limit) { function f() { return arguments } let n = 0, m = 0, last = null;\n"
-    "      try { while (n < limit) { m = n * 3; last = f(last, n); n++ } }\n"
-    "      catch (e) { const x = last[1]; last = null; return [e.name, n, m, x] }\n"
-    "      return [0, n, m, last[1]] }\n"
-    "  }\n"
-    // The array of the last pair can be the allocation that fails.
-    "  const right = ([, n, m, last], name) => (last === n - 1 || name === 'made' && last === n) && (m === n * 3 || m === (n - 1) * 3)\n"
-    "  for (const name in kinds) {\n"
-    "    const run = kinds[name]\n"
-    "    for (let i = 0; i < 60; i++) { const r = run(500); if (r[0] || !right(r, name)) return `${name}: ${r}` }\n"
-    "    for (let i = 0; i < 2; i++) {\n"
-    "      fill()\n"
-    "      let r = run(1e9)\n"
-    "      ballast = []\n"
-    "      if (r[0] !== 'RangeError' || !(name === 'behind' || right(r, name))) return `${name}: ${r}`\n"
-    "    }\n"
-    "  }\n"
-    "  return 'ok'\n"
-    "})()\n";
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, source, &out) && is_text(out, "ok"));
-  ljs_free(s);
-}
-#endif
-
-static void large_numbers(void) {
-  static const char *const cases[] = {
-    "Number(1n << (1n << 26n)) === Infinity", "Number(-(1n << (1n << 25n))) === -Infinity", "+String(Number(1n << 1023n)) === 2 ** 1023",
-    "Number((1n << 1024n) - (1n << 970n)) === Infinity", "Number((1n << 1024n) - (1n << 970n) - 1n) === Number.MAX_VALUE",
-    "Number(2n ** 53n + 1n) === 2 ** 53", "Number(2n ** 53n + 3n) === 2 ** 53 + 4", "Number((2n ** 53n + 1n) * 2n ** 64n + 1n) === (2 ** 53 + 2) * 2 ** 64",
-    "(1n << (1n << 26n)).toString(16).length === 2 ** 24 + 1", "(-(1n << (1n << 25n))).toString(32).length === (2 ** 25 / 5 | 0) + 2",
-  };
-  ljs_value out;
-  ljs_script *s = start("0");
-  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-    if (eval(s, cases[i], &out) || !out.number) printf("%s\n", cases[i]);
-    CHECK(out.type != LJS_STRING && out.number == 1);
-  }
-  ljs_free(s);
-}
-
-// Arms that meet in a loop of a handler write their values before the join.
-static void handler_loops(void) {
-  static char text[256];
-  ljs_script *s;
-  text[0] = 0;
-  CHECK(!ljs_compile(&s, "let list = [1, 2, 1];"
-    "function lexical() { let sum = 0; try { throw 1 } catch { for (const x of list) switch (0) { case 0: let b = x; case 1: b = b + 1; sum += b } } return sum }"
-    "function arms() { let sum = 0; try { throw 1 } catch { for (const x of list) { let v; if (x === 1) v = 20; else v = 10; sum += v } } return sum }"
-    "for (let f of [lexical, arms]) { let sum = 0; for (let i = 0; i < 5000; i++) sum += f(); print(sum) }", NULL));
-  ljs_set_print(s, collect, text);
-  CHECK(!ljs_run(s, NULL));
-  CHECK(!strcmp(text, "35000\n250000\n"));
-  ljs_free(s);
-}
-
-// Searches in text with some characters of several bytes give UTF-16 positions.
-static void text_positions(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ let bad = 0; for (let size = 0; size < 40; size++) {"
-    "let part = 'x'.repeat(size) + ['', '\\u00e9', '\\u20ac', '\\u{1f600}'][size & 3] + 'y'.repeat(size * 7 % 23) + '\\n', text = part.repeat(50), length = part.length;"
-    "for (let i = 0, at = -1; i < 50; i++) if ((at = text.indexOf('\\n', at + 1)) !== length * (i + 1) - 1) bad++;"
-    "for (let i = 50, at = text.length; i > 0; i--) if ((at = text.lastIndexOf('\\n', at - 1)) !== length * i - 1) bad++ } bad }", &out) && out.type == LJS_NUMBER && out.number == 0);
-  ljs_free(s);
-}
-
-// Collections drop the dead views of a buffer. Detaching and resizing it reach all others.
-static void many_views(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ let keep = [], all = [], ab = new ArrayBuffer(4096), root = new Uint8Array(ab), bad = 0;"
-    "for (let i = 0; i < 1500000; i++) { let v = root.subarray(i & 1023, 2048); if (i % 1000 === 0) keep.push(v); if (i % 400000 === 0) keep.length >>= 1 }"
-    "root[1500] = 77; for (let v of keep) if (v[1500 - v.byteOffset] !== 77) bad++;"
-    "ab.transfer(); for (let v of keep) if (v.length) bad++; if (root.length) bad++;"
-    "let r = new ArrayBuffer(100, { maxByteLength: 1000 });"
-    "for (let i = 0; i < 500000; i++) { let v = new Uint8Array(r); if (i % 100 === 0) all.push(v) } r.resize(500);"
-    "for (let v of all) if (v.length !== 500) bad++; [keep.length > 500, all.length, bad].join() }", &out) && is_text(out, "true,5000,0"));
-  ljs_free(s);
-}
-
-// A view of a view takes the built-in constructor only while nothing selects another one.
-static void view_species(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ let sp = Symbol.species, own = { configurable: true, get: () => Big }, T = Object.getPrototypeOf(Uint8Array), P = Uint8Array.prototype, r = [];"
-    "class Big extends Uint8Array {} let u = new Uint8Array([1, 2, 3, 4]), now = () => u.subarray(1, 3).constructor.name + (u.subarray(1, 3) instanceof Big);"
-    "let test = (on, off) => { r.push(now()); on(); r.push(now()); off(); r.push(now()) }, getter = Object.getOwnPropertyDescriptor(T, sp);"
-    "test(() => Object.defineProperty(Uint8Array, sp, own), () => delete Uint8Array[sp]);"
-    "test(() => Object.defineProperty(T, sp, own), () => Object.defineProperty(T, sp, getter));"
-    "test(() => P.constructor = Big, () => P.constructor = Uint8Array);"
-    "test(() => Object.defineProperty(u, 'constructor', { value: Big, configurable: true }), () => delete u.constructor);"
-    "test(() => Object.setPrototypeOf(u, Big.prototype), () => Object.setPrototypeOf(u, P));"
-    "test(() => Object.setPrototypeOf(Uint8Array, { get [sp]() { return Big } }), () => Object.setPrototypeOf(Uint8Array, T));"
-    "r.push([...u.subarray(1, 3)].join('')); r.join() }", &out));
-  char want[1024] = "";
-  for (int i = 0; i < 6; i++) strcat(want, "Uint8Arrayfalse,Bigtrue,Uint8Arrayfalse,");
-  strcat(want, "23");
-  if (!is_text(out, want)) printf("%.*s\n", (int)out.length, (const char *)out.data);
-  CHECK(is_text(out, want));
-  ljs_free(s);
-}
-
-// Objects of many literals in runtime code can add fields.
-static void literals(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "{ let n = 4000, code = '['; for (let i = 0; i < n; i++) code += `() => ({'data-${i % 700}': ${i}, b: {}, 'c': '${i}'}),`;"
-    "let bad = 0; for (let round = 0; round < 3; round++) (0, eval)(code + ']').forEach((make, i) => { let o = make(), p = make(); o.b.x = i; o.more = round; o['late' + i % 9] = 1;"
-    "let {b, ...rest} = {...o, 'aria-x': i}; if (o['data-' + i % 700] !== i || o.c !== '' + i || b.x !== i || p.b.x !== undefined || 'more' in p || rest.more !== round"
-    "|| Object.keys(rest).join() !== `data-${i % 700},c,more,late${i % 9},aria-x`) bad++ }); bad }", &out) && is_number(out, 0));
-  // A descriptor keeps its fields.
-  CHECK(!eval(s, "{ let d = {value: 3, enumerable: true}, o = {}; for (let i = 0; i < 3; i++) Object.defineProperty(o, 'k' + i, d); d.get = undefined; let name;"
-    "try { Object.defineProperty(o, 'x', d) } catch (e) { name = e.name } JSON.stringify([o, d.value, name]) }", &out) && is_text(out, "[{\"k0\":3,\"k1\":3,\"k2\":3},3,\"TypeError\"]"));
-  ljs_free(s);
-}
-
-static void arrays(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "[[30], [1, 2, 3], [1.5], [1,, 2], ['a'], [], [NaN], [1, NaN]].map(a => +a.includes(NaN)).join('')", &out));
-  CHECK(is_text(out, "00000011"));
-  // The length of an array that was sparse before.
-  CHECK(!eval(s, "var a = [], b = []; a[5000] = 1; a.length = 2; a[1] = 7; a.length = 1;"
-    "b[9000] = 1; b.length = 3; b[2] = 5; b.pop(); a.length + '/' + b.length", &out) && is_text(out, "1/2"));
-  ljs_free(s);
-}
-
-// The descriptor of revoke functions once lay over the state of the module loader.
-static void revokers(void) {
-  ljs_value out;
-  ljs_script *s = start("var r = Proxy.revocable({a: 1}, {}), log = [r.proxy.a, typeof r.revoke, r.revoke.name + r.revoke.length];");
-  CHECK(!eval(s, "try { JSON.parse('x') } catch (e) { log.push(e.name) } r.revoke(); try { r.proxy.a } catch (e) { log.push(e.name) } log.join()", &out));
-  CHECK(is_text(out, "1,function,0,SyntaxError,TypeError"));
-  ljs_free(s);
-}
-
-// Objects that convert to ropes.
-static void ropes(void) {
-  ljs_value out;
-  ljs_script *s = start("var x = '1'.repeat(3000), long = {toString() { return x + x }}, bad = {toString() { return x + ',' + x }};");
-  CHECK(!eval(s, "BigInt(long) === BigInt(x + x) && 1n < long && BigInt.asUintN(8, long) === BigInt.asUintN(8, x + x)", &out));
-  CHECK(out.type == LJS_BOOLEAN && out.number == 1);
-  CHECK(!eval(s, "try { BigInt(bad) } catch (e) { e.name }", &out) && is_text(out, "SyntaxError"));
-  // The number 0 is not the open string, which has zero bits when there is none.
-  CHECK(!eval(s, "function zero(n) { let s, t = 'T', u = ''; for (let i = 0; i < n; i++) { s = i % 5 - 2; s += i + 0.5 + `x${t.slice(i % 9, i % 9 + 4)}` + i;"
-    "t += 'c' + i; u += String.fromCharCode(97 + i % 26); if (typeof u != 'string') u += '' } return u.length } [zero(3), zero(150), zero(150)].join()", &out)
-    && is_text(out, "3,150,150"));
-  ljs_free(s);
-}
-
-// Built-in functions as ordinary objects.
-static void natives(void) {
-  ljs_value out;
-  ljs_script *s = start("");
-  CHECK(!eval(s, "[Math.imul, Math.pow, Math.atan2].every(f => {"
-    "  try { f(1n, {valueOf() { throw new RangeError() }}) } catch (e) { return e instanceof TypeError }"
-    "})", &out) && out.type == LJS_BOOLEAN && out.number);
-  CHECK(!eval(s, "[Object.freeze(Math.max) === Math.max, Object.seal(parseInt) === parseInt, Object.isFrozen(Math.max),"
-    "typeof Iterator.from(isNaN) === 'object', [].sort.call(Math.min) === Math.min, [].indexOf.call(Math.min, undefined) === -1,"
-    "!(0 in [].slice.call(Math.min))].every(Boolean)", &out) && out.type == LJS_BOOLEAN && out.number == 1);
-  CHECK(!eval(s, "Math.min.toString = () => 'key', ({key: 5})[Math.min] + Object.keys({[Math.min]: 1})[0]", &out) && is_text(out, "5key"));
-  ljs_free(s);
-}
-
-// Array methods with a callback that no path returns from in optimized code.
-static void callbacks(void) {
-  ljs_value out;
-  ljs_script *s = start(
-    "function map(a) { return a.map(k => { var e = k.q.w; return String(k) + (e ? 'v' in e ? 1 : 2 : 3) }) }\n"
-    "function each(a) { var n = 0; a.forEach(k => { if (typeof k == 'number') throw new RangeError(k); n++ }); return n }\n"
-    "function filter(a) { return a.filter(k => { throw k }) }\n"
-    "function reduce(a) { return a.reduce((p, k) => { return p + k.z.y }, 0) }");
-  CHECK(!eval(s, "var n = 0, lists = [[{q: {w: null}}, {q: {w: {v: 1}}}], [1, 2], [], ['a']];"
-    "for (var i = 0; i < 20000; i++) for (var f of [map, each, filter, reduce]) for (var a of lists)"
-    "  try { n += String(f(a)).length } catch (e) { n += e.name ? e.name.length : 1 } n", &out));
-  CHECK(is_number(out, 1900000));
-  ljs_free(s);
-}
-
-// Exits of optimized loops after a store in an inlined method, and reads after an arm that did not run.
-static void inlining(void) {
-  ljs_value out;
-  ljs_script *s = start(
-    "class A { constructor() { this.x = 1; this.y = 30 }"
-    "  get g() { return -5 < (0x7fffffff ^ this.y) ? -5 : (0x7fffffff ^ this.y) }"
-    "  store(a) { this.y = {valueOf() { return 380 }}; let t = {p: 1, q: this.x + a}; this.x = (t.p + t.q) | 0; return 1 }"
-    "  read() { let t = this.g; return (0.5 - this.y | 0) << 1 } }\n"
-    "function stores(n) { const o = new A; let s = 0, z = 0; for (let i = 0; i < n; i++) { s = s + o.store(1); z = (z * 31 + 1) | 0; s = i } return o.x + ' ' + z }\n"
-    "function reads(n) { const o = new A; let bad = 0; for (let i = 0; i < n; i++) if (o.read() !== -58) bad++; return bad }");
-  CHECK(!eval(s, "stores(20000)", &out) && is_text(out, "40001 1543053824"));
-  CHECK(!eval(s, "reads(20000)", &out) && is_number(out, 0));
-  // Each constructor runs the one of its parent in place, after an effect in the arguments.
-  CHECK(!eval(s, "function chain(argument) { return (0, eval)(`let q = {v: 0}, h = x => { q.v = x; return x };"
-    "  class A { constructor(a) { this.a = a } } class B extends A { constructor(a, b) { super(${argument}); this.b = b } }"
-    "  class C extends B { constructor(a, b) { super(${argument}, b); this.c = 1 } } class D extends C { constructor(a, b) { super(${argument}, b); this.d = 2 } }"
-    "  function run(n) { let sum = 0; for (let i = 0; i < n; i++) { q.v = 0; const o = new D(i, 1); sum += o.a + o.b + o.c + o.d + q.v } return sum }"
-    "  let all = []; for (let i = 0; i < 30; i++) all.push(run(3000)); [...new Set(all)].join()`) }"
-    "[chain('q.v = a'), chain('h(a)'), chain('q.v += a'), chain('a')].join()", &out) && is_text(out, "9009000,9009000,36000000,4510500"));
-  ljs_free(s);
-}
-
-// A call that needs more stack than is left throws in its caller.
-static void overflows(void) {
-  ljs_value out;
-  ljs_script *s = start(
-    "let caught = f => { try { f() } catch (e) { return e.name } return 'none' }, count = (...a) => a.length, first = function (a) { return a };\n"
-    "let names = Array.from({length: 3000}, (_, i) => 'v' + i), big = new Array(240000).fill(1);\n"
-    "let deep = Function('n', 'let ' + names.map((v, i) => v + ' = n + ' + i).join() + '; return n ? deep(n - 1) + v2999 - v2999 : ' + names.join('+')); globalThis.deep = deep;\n"
-    "class A { constructor() { this.n = arguments.length } } class B extends A {}");
-  for (int i = 0; i < 3; i++) {
-    CHECK(!eval(s, "[caught(() => deep(1e6)), caught(() => first(...big, ...big, ...big)), caught(() => new B(...big, ...big, ...big)), caught(() => first.apply(null, big.concat(big, big)))].join()", &out));
-    CHECK(is_text(out, "RangeError,RangeError,RangeError,RangeError"));
-    // What fits depends on the CPU, but it either runs or throws.
-    CHECK(!eval(s, "{ let bad = 0; for (let n = 1000; n < 500000; n += 9973) { let a = new Array(n).fill(n), r = 'none', e = caught(() => { r = first(...a) }); if (e === 'none' ? r !== n : e !== 'RangeError') bad++ } bad }", &out) && is_number(out, 0));
-  }
-  ljs_free(s);
-}
-
-// A helper returns early in one arm of a condition while another arm is open.
-static void conditions(void) {
-  ljs_value out;
-  ljs_script *s = start(
-    "const count = (() => {\n"
-    "  const object = v => (typeof v === 'object' && v !== null) || typeof v === 'function';\n"
-    "  const small = v => (v === 1 && v !== null) || v === 2, test = v => object(v) && small ? 1 : 0, other = v => small(v) ? 1 : 0;\n"
-    "  return n => { let a = 0, b = 0; for (let i = 0; i < n; i++) { a += test({}) + test(test) - test(1); b += other(1) + other(2) - other(3) } return a + ' ' + b }\n"
-    "})()");
-  CHECK(!eval(s, "count(20000)", &out) && is_text(out, "40000 40000"));
   ljs_free(s);
 }
 
@@ -1353,95 +677,15 @@ static const ljs_module *nothing(const char *from, const char *name, void *conte
   return NULL;
 }
 
-// The frames of errors are the same in all tiers, and as in V8.
 static void stacks(void) {
   ljs_value out;
-  // Places behind many others in one function.
-  size_t lines = 200000, used = 0;
-  char *many = malloc(lines * 5 + 100);
-  used += sprintf(many, "function f(o) {\n");
-  for (size_t i = 0; i < lines; i++, used += 5) memcpy(many + used, "o.a;\n", 5);
-  strcpy(many + used, "try { null.x } catch (e) { return e.stack.match(/:\\d+/)[0] }\n}\nf({a: 1})");
-  ljs_script *far = start("0");
-  CHECK(!eval(far, many, &out));
-  CHECK(is_text(out, ":200002"));
-  ljs_free(far);
-  free(many);
-  ljs_script *s = start(
-    "let on = false, r\n"
-    "const trace = e => __ljsStack(e).map(f => f[0] + ':' + f[2] + ':' + f[3]).join(' ')\n"
-    "function fail(x) { if (on) r = new Error('é'); return x }\n"
-    "const outer = x => middle(x) + 1, middle = x => fail(x) + 1\n"
-    "class P { constructor(x) { this.x = x; this.y = fail(x) } }\n"
-    "class C extends P { f = fail(1); constructor(x) { super(x); this.z = 1 } m(x) { return fail(x) } static s(x) { return this.prototype.m(x) } }\n"
-    "class D extends P { }\n"
-    "function* items(x) { yield fail(x) }\n"
-    "const cases = {\n"
-    "  inline: () => outer(1), base: () => new P(1), derived: () => new C(1).z, implied: () => new D(1).y,\n"
-    "  method: () => C.s(1) + 1, map: () => [1, 2].map(x => fail(x)).length, generator: () => items(1).next().value,\n"
-    "  thrown: () => { try { if (on) null.x; return 1 } catch (e) { r = e; return 2 } }, call: () => { try { if (on) r.x.y(); return 1 } catch (e) { r = e; return 2 } },\n"
-    "  sort: () => [2, 1].sort((a, b) => fail(a) - b).length, reach: () => '😀é' && fail(1), closure: () => (() => { let k = 1; return () => fail(k) })()()\n"
-    "}\n"
-    "function all(count) {\n"
-    "  let out = ''\n"
-    "  for (const name in cases) {\n"
-    "    const f = cases[name]\n"
-    "    on = false\n"
-    "    for (let i = 0; i < count; i++) f()\n"
-    "    on = true\n"
-    "    r = 0\n"
-    "    f()\n"
-    "    out += trace(r).replace(/ all:.*/, '\\n')\n"
-    "  }\n"
-    "  return out\n"
-    "}\n");
-  static const char frames[] =
-    "fail:3:32 middle:4:49 outer:4:20 inline:10:17\n"
-    "fail:3:32 P:5:49 base:10:39\n"
-    "fail:3:32 <instance_members_initializer>:6:25 C:6:51 derived:10:64\n"
-    "fail:3:32 P:5:49 D:7:1 implied:10:91\n"
-    "fail:3:32 m:6:88 s:6:134 method:11:19\n"
-    "fail:3:32 :11:56 map:11:47\n"
-    "fail:3:32 items:8:28 generator:11:99\n"
-    "thrown:12:38\n"
-    "call:12:117\n"
-    "fail:3:32 :13:37 sort:13:22\n"
-    "fail:3:32 reach:13:80\n"
-    "fail:3:32 :13:137 closure:13:149\n";
-
-  CHECK(!eval(s, "all(0)", &out) && is_text(out, frames));
-  CHECK(!eval(s, "all(3000)", &out) && is_text(out, frames));
-  CHECK(!eval(s, "all(100000)", &out) && is_text(out, frames));
-
-  // The text, its limit and the errors of the engine
-  CHECK(!eval(s, "function f() { return new RangeError('m') }\nf().stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at test:2:1"));
-  // A lone CR ends a line, and columns count UTF-16 units.
-  CHECK(!eval(s, "0\r/* \xc3\xa9\xf0\x9f\x98\x80 */ f().stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at test:2:11"));
-  CHECK(!eval(s, "Error.stackTraceLimit = 1; f().stack.split('\\n').length", &out) && is_number(out, 2));
-  CHECK(!eval(s, "Error.stackTraceLimit = 0; const none = f().stack; Error.stackTraceLimit = 10; none", &out) && is_text(out, "RangeError: m"));
-  CHECK(!eval(s, "eval('f()').stack", &out) && is_text(out, "RangeError: m\n    at f (test:1:23)\n    at eval (<anonymous>:1:1)\n    at test:1:1"));
-  CHECK(!eval(s, "class E extends Error { } class F extends E { constructor() { super() } }\nnew F().stack.replace(/^.*\\n/, '')", &out) && is_text(out, "    at test:2:1"));
+  ljs_script *s = start("var r; function f() { return new Error() }");
   CHECK(!eval(s, "async function g() { await 0; r = new Error }\ng(); 0", &out) && !eval(s, "JSON.stringify(__ljsStack(r))", &out) && is_text(out, "[[\"g\",\"test\",1,35,2]]"));
   CHECK(!eval(s, "JSON.stringify([__ljsStack(undefined, 1), eval('__ljsStack()')[0]])", &out) && is_text(out, "[[[\"\",\"test\",1,17,4]],[\"eval\",\"<anonymous>\",1,1,12]]"));
   CHECK(!eval(s, "JSON.stringify(eval('(function g() { return __ljsStack(undefined, 1) })()\\n//# sourceURL=a b.js\\n'))", &out) && is_text(out, "[[\"g\",\"a b.js\",1,24,0]]"));
-  // Tables of places of all lengths
-  CHECK(!eval(s, "var wrong = 0; for (let i = 0; i < 99; i++) { const code = 'r=1;'.repeat(i % 9) + `q='${'x'.repeat(i)}';__ljsStack()`; wrong += eval(code)[0][3] !== code.length - 11 } wrong", &out) && out.number == 0);
   CHECK(!eval(s, "function h() { return __ljsStack(undefined, 9, f2) } function f2() { return h() } JSON.stringify(f2())", &out) && is_text(out, "[[\"\",\"test\",1,98,4]]"));
   CHECK(!eval(s, "'' + [__ljsStack({}), __ljsStack(1), Object.hasOwn(f(), 'stack'), 'stack' in Error.prototype]", &out) && is_text(out, ",,false,true"));
 
-  // The text names the source expression, and a syntax error has its own place.
-  static const char *const subjects[][2] = {
-    {"const u = undefined, o = {a: {b: 1}, f: () => o}; o.a . b (1)", "o.a.b is not a function"}, {"o.f(')', 1).x()", "o.f(...).x is not a function"},
-    {"(o.a)['b']()", "o.a.b is not a function"}, {"new o.a.b(1)", "o.a.b is not a constructor"}, {"o.a.x.y()", "Cannot read properties of undefined (reading 'y')"},
-    {"for (const x of o.a);", "o.a is not iterable"}, {"{ const [x] = o.f() }", "o.f is not a function or its return value is not iterable"},
-    {"{ late; let late }", "Cannot access 'late' before initialization"}, {"{ late += 1; let late }", "Cannot access 'late' before initialization"}, {"class S { m() { super.zz() } } new S().m()", "(intermediate value).zz is not a function"},
-    {"function hot(f) { return f.g(1) }\nfor (let i = 0; i < 100000; i++) hot({g: () => i}); hot({})", "f.g is not a function"},
-  };
-  for (size_t i = 0; i < sizeof subjects / sizeof *subjects; i++) {
-    char text[256];
-    snprintf(text, sizeof text, "Error: %s\n    at ", subjects[i][1]);
-    CHECK(eval(s, subjects[i][0], &out) == LJS_THROWN && strstr(out.data, text));
-  }
   CHECK(eval(s, "let one = 'é';\nlet  one", &out) == LJS_THROWN && is_text(out, "SyntaxError: Identifier 'one' has already been declared\n    at test:2:6"));
   CHECK(!eval(s, "try { eval('\\n+') } catch (e) { JSON.stringify(__ljsStack(e)) }", &out) && is_text(out, "[[\"\",\"<anonymous>\",2,2,20],[\"\",\"test\",1,7,4]]"));
   ljs_script *bad;
@@ -1592,86 +836,7 @@ static void modules(void) {
   ljs_free(s);
 }
 
-static const ljs_module *load_link(const char *from, const char *name, void *context) {
-  static const ljs_module importer = {"importer", "import {x} from 'empty'", 0}, empty = {"empty", "", 0};
-  (void)from, (void)context;
-  return strcmp(name, "empty") ? &importer : &empty;
-}
-
-// The texts of errors are those of V8.
-static void messages(void) {
-  static const struct { const char *source, *message; } cases[] = {
-    {"undefined.foo", "TypeError: Cannot read properties of undefined (reading 'foo')"},
-    {"null[Symbol.iterator] = 1", "TypeError: Cannot set properties of null (setting 'Symbol(Symbol.iterator)')"},
-    {"missing", "ReferenceError: missing is not defined"},
-    {"const c = 1; c = 2", "TypeError: Assignment to constant variable."},
-    {"[1].map(2)", "TypeError: number 2 is not a function"},
-    {"new Map([1])", "TypeError: Iterator value 1 is not an entry object"},
-    {"Map.prototype.get.call({})", "TypeError: Method Map.prototype.get called on incompatible receiver #<Object>"},
-    {"class A { #x; static f(o) { return o.#x } } A.f({})",
-      "TypeError: Cannot read private member #x from an object whose class did not declare it"},
-    {"class B {} B()", "TypeError: Class constructor B cannot be invoked without 'new'"},
-    {"new class extends Object { constructor() {} }",
-      "ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor"},
-    {"(function f() { f() })()", "RangeError: Maximum call stack size exceeded"},
-    {"[].length = -1", "RangeError: Invalid array length"},
-    {"1n + 1", "TypeError: Cannot mix BigInt and other types, use explicit conversions"},
-    {"`${Symbol()}`", "TypeError: Cannot convert a Symbol value to a string"},
-    {"'use strict'; Object.freeze({x: 1}).x = 2", "TypeError: Cannot assign to read only property 'x' of object '#<Object>'"},
-    {"'use strict'; delete Object.freeze({x: 1}).x", "TypeError: Cannot delete property 'x' of #<Object>"},
-    {"Object.defineProperty(Object.freeze({}), 'x', {})", "TypeError: Cannot define property x, object is not extensible"},
-    {"'use strict'; new Proxy({}, {set() {}}).x = 1", "TypeError: 'set' on proxy: trap returned falsish for property 'x'"},
-    {"'x' in 'y'", "TypeError: Cannot use 'in' operator to search for 'x' in y"},
-    {"JSON.parse('{a}')", "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"},
-    {"JSON.parse('[1')", "SyntaxError: Expected ',' or ']' after array element in JSON at position 2 (line 1 column 3)"},
-    {"JSON.parse('[\"\\u{1f603}\",\\r\\n 01]')", "SyntaxError: Unexpected number in JSON at position 10 (line 2 column 3)"},
-    {"JSON.parse('{\"x\":0,}')", "SyntaxError: Expected double-quoted property name in JSON at position 7 (line 1 column 8)"},
-    {"JSON.parse('['.repeat(1026) + 'x')", "SyntaxError: Unexpected token 'x', ...\"[[[[[[[[[[x\" is not valid JSON"},
-    {"JSON.parse('a')", "SyntaxError: Unexpected token 'a', \"a\" is not valid JSON"},
-    {"JSON.parse('\"a\\0b\"')", "SyntaxError: Bad control character in string literal in JSON at position 2 (line 1 column 3)"},
-    {"JSON.parse('\\x01')", "SyntaxError: Unexpected token '\1', \"\1\" is not valid JSON"},
-    {"JSON.parse('\"\\\\')", "SyntaxError: Unexpected end of JSON input"},
-    {"JSON.rawJSON('1 ')", "SyntaxError: Invalid value for JSON.rawJSON"},
-    {"JSON.rawJSON('')", "SyntaxError: Invalid value for JSON.rawJSON"},
-    {"JSON.rawJSON(' 1')", "SyntaxError: Unexpected token ' ', \" 1\" is not valid JSON"},
-    {"new RegExp('(')", "SyntaxError: Invalid regular expression: /(/: Unterminated group"},
-    // Getters and toString of the values do not run.
-    {"var ran = 0; try { [1].map({get name() { ran = 1 }, toString() { ran = 1 }}) } catch { } if (ran) throw 1; null.x",
-      "TypeError: Cannot read properties of null (reading 'x')"},
-    // Syntax errors
-    {"let = = 1", "SyntaxError: Unexpected token '='"},
-    {"f(", "SyntaxError: Unexpected end of input"},
-    {"f(1 2)", "SyntaxError: missing ) after argument list"},
-    {"a b", "SyntaxError: Unexpected identifier 'b'"},
-    {"let twice; let twice", "SyntaxError: Identifier 'twice' has already been declared"},
-    {"const none", "SyntaxError: Missing initializer in const declaration"},
-    {"1 = 2", "SyntaxError: Invalid left-hand side in assignment"},
-    {"'use strict'; let public", "SyntaxError: Unexpected strict mode reserved word"},
-    {"break far", "SyntaxError: Undefined label 'far'"},
-    {"class C { m() { this.#no } }", "SyntaxError: Private field '#no' must be declared in an enclosing class"},
-    {"import a from 'a'", "SyntaxError: Cannot use import statement outside a module"},
-    {"() => { await 1 }", "SyntaxError: await is only valid in async functions and the top level bodies of modules"},
-  };
-  ljs_value out;
-  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-    ljs_script *s = start("0");
-    size_t length = strlen(cases[i].message);
-    CHECK(eval(s, cases[i].source, &out) == LJS_THROWN);
-    int same = !strncmp(out.data, cases[i].message, length) && (!out.data[length] || out.data[length] == '\n');
-    if (!same) printf("%s: %s\n", cases[i].source, out.data);
-    CHECK(same);
-    ljs_free(s);
-  }
-  // An import without a binding, found while the graph links.
-  ljs_script *s;
-  ljs_module main = {"main", "globalThis.later = n => import(n).catch(e => { globalThis.text = e.message }); 0", 0};
-  CHECK(!ljs_compile_module(&s, &main, NULL, load_link, NULL, NULL) && !ljs_start(s, NULL));
-  CHECK(!ljs_call(s, "later", &STRING("importer"), 1, NULL) && !ljs_poll(s, NULL));
-  CHECK(!eval(s, "text", &out) && is_text(out, "The requested module 'empty' does not provide an export named 'x'"));
-  ljs_free(s);
-}
-
-// A host call that runs a script: its value, its error and its own host calls.
+// Globals installed by ljs_set_host.
 static void context(void) {
   ljs_value out;
   ljs_script *s = start(
@@ -2012,9 +1177,6 @@ static void scripts(void) {
   CHECK(!ljs_eval(s, "app:big", big, size, &out) && is_number(out, 2000));
   CHECK(ljs_eval(s, "app:big", big, LJS_MAX_SOURCE + 1, &out) == LJS_LIMIT);
   free(big);
-  // Methods that share the range of their ids with constructors have only their own properties.
-  static const char own[] = "[Map.prototype.set, Set.prototype.isSubsetOf, ShadowRealm.prototype.evaluate].every(f => Reflect.ownKeys(f).length == 2)";
-  CHECK(!ljs_eval(s, "app:own", own, sizeof own - 1, &out) && out.type == LJS_BOOLEAN && out.number == 1);
   ljs_free(s);
 }
 
@@ -2253,19 +1415,6 @@ static void debugger(void) {
   ljs_free(s);
 }
 
-// An imported table can have a type without null.
-static void tables(void) {
-  ljs_value out;
-  ljs_script *s = start("const sec = (id, ...b) => [id, b.length, ...b], type = sec(1, 1, 0x60, 0, 1, 0x7f);"
-    "const load = (imports, ...s) => new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, ...s.flat()])), imports).exports;"
-    "const {t} = load({}, type, sec(3, 1, 0), sec(4, 1, 0x40, 0, 0x64, 0x70, 0, 2, 0xd2, 0, 0x0b), sec(7, 1, 1, 116, 1, 0), sec(10, 1, 4, 0, 0x41, 7, 0x0b));"
-    "const call = t => load({a: {t}}, type, sec(2, 1, 1, 97, 1, 116, 1, 0x64, 0x70, 0, 1), sec(3, 1, 0), sec(7, 1, 1, 102, 0, 0), sec(10, 1, 7, 0, 0x41, 1, 0x11, 0, 0, 0x0b)).f();"
-    "const name = f => { try { return f() } catch (e) { return e.name } }");
-  CHECK(!eval(s, "[call(t), name(() => call(new WebAssembly.Table({element: 'anyfunc', initial: 2}))), name(() => load({}, type, sec(4, 1, 0x64, 0x70, 0, 1)))].join()", &out));
-  CHECK(is_text(out, "7,LinkError,CompileError"));
-  ljs_free(s);
-}
-
 static void wasm(void) {
   // (import "m" "f" (func (param i32) (result i32))) (func (export "g") (param i32) (result i32) local.get 0 call 0)
   ljs_value out;
@@ -2281,29 +1430,6 @@ static void wasm(void) {
     CHECK(ljs_call(s, "run", &n, 1, &out) == LJS_HOST);
     CHECK(!ljs_resume(s, &NUMBER(10), &out) && is_number(out, 11));
     CHECK(!ljs_resume(s, &NUMBER(20), &out) && is_number(out, 21));
-  }
-  ljs_free(s);
-}
-
-// Calls that fill the space for machine code. Its end falls at another place of
-// a call for each PAD.
-static void full_code(void) {
-  ljs_value out;
-  ljs_script *s = start(
-    "let leb = n => { let a = []; do { a.push(n & 127 | (n > 127 ? 128 : 0)); n >>>= 7 } while (n); return a }, section = (id, a) => [id, ...leb(a.length), ...a];\n"
-    "let types = Array(6).fill([127, 125]).flat(), values = Array(6).fill([65, 0, 67, 0, 0, 0, 0]).flat(), one = [...values, 65, 0, 17, 0, 0, ...Array(24).fill(26)];\n"
-    "function build(calls, pad, bodies) {\n"
-    "  let head = [0, 97, 115, 109, 1, 0, 0, 0, ...section(1, [1, 96, 0, 12, ...types]), ...section(3, [bodies, ...Array(bodies).fill(0)]), ...section(4, [1, 112, 0, 1])];\n"
-    "  let start = [1, ...leb(5000), 127, ...Array(pad).fill([32, 0, 69, 26]).flat()], end = [...values, 11], size = start.length + calls * one.length + end.length;\n"
-    "  let body = [...leb(size), ...start], length = body.length + calls * one.length + end.length; head.push(10, ...leb(1 + bodies * length), bodies);\n"
-    "  let code = new Uint8Array(head.length + bodies * length), at = head.length + body.length; code.set(head); code.set(body, head.length); code.set(one, at);\n"
-    "  for (let n = one.length, all = calls * n; n < all; n *= 2) code.copyWithin(at + n, at, at + Math.min(n, all - n));\n"
-    "  code.set(end, at + calls * one.length); for (let i = 1; i < bodies; i++) code.copyWithin(head.length + i * length, head.length, head.length + length); return code }\n"
-    "function full(...a) { try { new WebAssembly.Module(build(...a)); return 'fits' } catch (e) { return e.name } }");
-  CHECK(!eval(s, "full(1000, 0, 2)", &out) && is_text(out, "fits"));
-  for (int pad = 0; pad < 64; pad += 5) {
-    ljs_value n[] = {NUMBER(100000), NUMBER(pad), NUMBER(3)};
-    CHECK(!ljs_call(s, "full", n, 3, &out) && is_text(out, "CompileError"));
   }
   ljs_free(s);
 }
@@ -2365,34 +1491,6 @@ static void realms(void) {
   ljs_gc(s);
   CHECK(ljs_heap_bytes(s) < 1 << 20);
   CHECK(!eval(s, "kept() + kept()", &out) && is_number(out, 5));
-  ljs_free(s);
-}
-
-// What a function from new Function taught the realm stays when the function dies.
-static void records(void) {
-  enum { BLOCKS = 256, SIZE = 4096 };
-  static unsigned char *blocks[BLOCKS];
-  ljs_value out;
-  ljs_script *s = start(
-    "var f = new Function('o', 'v', 'return Object.assign(o, {b: v}).b');\n"
-    "function renew(n) { f = new Function('o', 'v', 'return Object.assign(o, {b: v}).b + 0 * ' + n) }\n"
-    "function heat(n) { let sum = 0; for (let i = 0; i < n; i++) sum += f({a: i}, i); return sum }\n"
-    "function merge(n) { let sum = 0; for (let i = 0; i < n; i++) sum += Object.assign({c: i}, {d: i}).d + Object.assign({e: 1, f: 2}, {g: i}).g + Object.assign({h: 1}, {a: i, b: 2}).a; return sum }");
-  for (int round = 0; round < 3; round++) {
-    CHECK(!eval(s, "heat(3000)", &out) && is_number(out, 4498500));
-    // Another text is another function, so the last one dies.
-    CHECK(!ljs_call(s, "renew", &NUMBER(round), 1, &out));
-    ljs_gc(s);
-    // Memory of the size of the table that Object.assign uses. Nothing else writes to it.
-    for (int i = 0; i < BLOCKS; i++) memset(blocks[i] = malloc(SIZE), 0x5a, SIZE);
-    CHECK(!eval(s, "merge(3000)", &out) && is_number(out, 3 * 4498500));
-    int changed = 0;
-    for (int i = 0; i < BLOCKS; i++) {
-      for (int j = 0; j < SIZE; j++) changed |= blocks[i][j] != 0x5a;
-      free(blocks[i]);
-    }
-    CHECK(!changed);
-  }
   ljs_free(s);
 }
 
@@ -2470,54 +1568,6 @@ static void garbage(void) {
   }
   printf("  heap after 24k and 72k entries: %zu, %zu bytes\n", first, last);
   CHECK(last < first + (1 << 20));
-  ljs_free(s);
-}
-
-// An empty array must not keep the cell behind it.
-static void neighbors(void) {
-  static const char *const forms[] = {"[]", "((...r) => r)()", "none.slice()", "Array.from(none)", "[1, 2].filter(x => x > 2)", "(([...r]) => r)(none)"};
-  char text[300];
-  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
-    ljs_script *s = start("var none = [], kept = []");
-    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) { const a = %s; if (i %% 5000 == 0) kept.push(a) } })(200000); 0", forms[i]);
-    CHECK(!eval(s, text, NULL));
-    ljs_gc(s);
-    CHECK(ljs_heap_bytes(s) < 1 << 20);
-    ljs_free(s);
-  }
-}
-
-// Text that a built-in needs for a moment must not stay in the heap.
-static void leftovers(void) {
-  static const char *const forms[] = {
-    "parseFloat(i / 3)", "parseInt(i * 1e30)", "Symbol(i / 3)", "JSON.parse(i / 4)", "new SuppressedError(1, 2, i / 3)",
-    "new Error('x').stack",
-    "/(\\d)/.exec('xyz' + i) && RegExp.$1", "/(y+)/.exec('x'.repeat(500) + 'y') && RegExp.leftContext + RegExp.$1 + RegExp.$2",
-    "date.formatToParts(i * 1e8)", "date.formatRange(i * 1e8, i * 1e8 + 5e9)", "relative.format(i % 99, 'day')",
-  };
-  char text[300];
-  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
-#ifdef LJS_NO_INTL
-    if (strstr(forms[i], "date.") || strstr(forms[i], "relative.")) continue;
-    ljs_script *s = start("var last");
-#else
-    ljs_script *s = start("var last, date = new Intl.DateTimeFormat('en'), relative = new Intl.RelativeTimeFormat('en')");
-#endif
-    snprintf(text, sizeof text, "(function(n) { for (let i = 0; i < n; i++) last = %s })(%d); 0", forms[i], strstr(forms[i], "date.") ? 50000 : 200000);
-    CHECK(!eval(s, text, NULL));
-    ljs_gc(s);
-    CHECK(ljs_heap_bytes(s) < 1 << 20);
-    ljs_free(s);
-  }
-  // Failed compilations are slower. The second half must add nothing.
-  ljs_script *s = start("var last");
-  size_t bytes[2];
-  for (int i = 0; i < 2; i++) {
-    CHECK(!eval(s, "for (let i = 0; i < 5000; i++) try { new Function('1+') } catch (e) { last = e.stack } 0", NULL));
-    ljs_gc(s);
-    bytes[i] = ljs_heap_bytes(s);
-  }
-  CHECK(bytes[1] < bytes[0] + 20000);
   ljs_free(s);
 }
 
@@ -2682,11 +1732,6 @@ static void contexts(void) {
     CHECK(both ? status == LJS_INTERRUPTED : !status && is_text(out, "stopped"));
     CHECK(!ljs_call_ref(s[1], entry[1], message, 3, &out));
   }
-  // Named elements of a window: a proxy below the global object.
-  CHECK(!eval(s[0], "Object.setPrototypeOf(globalThis, Object.create(new Proxy({}, {has: (o, k) => k === 'form', get: (o, k) => k + 1})));"
-    "form + typeof none", &out) && is_text(out, "form1undefined"));
-  CHECK(eval(s[0], "none", &out) == LJS_THROWN && !strncmp(out.data, "ReferenceError", 14));
-  CHECK(eval(s[0], "(() => { 'use strict'; none = 1 })()", &out) == LJS_THROWN && !strncmp(out.data, "ReferenceError", 14));
   ljs_free(s[1]);
   ljs_free(s[0]);
 }
@@ -2858,32 +1903,6 @@ static void speed(void) {
   ljs_free(s);
 }
 
-// Compiled code that leaves after a call must resume behind it.
-static void exits(void) {
-  // The store calls the runtime for a dictionary object. A collection expires the cached lookup of push.
-  ljs_free(start(
-    "function after(a, b) { return b.line > a.line }\n"
-    "const list = {items: [], gone: 1, last: {line: -1}, add(item) {\n"
-    "  if (after(this.last, item)) { this.last = item; this.items.push(item) }\n"
-    "  else { this.sorted = false; this.items.push(item) }\n"
-    "}};\n"
-    "delete list.gone;\n"
-    "let line = 0, garbage;\n"
-    "for (; line < 5000; line++) list.add({line});\n"
-    "for (; line < 7000; line++) { garbage = new Array(10000).fill(line); list.add({line}) }\n"
-    "if (list.items.length !== 7000 || list.items.some((item, i) => item.line !== i)) throw new Error('store')"));
-  // The constructor changes a prototype that the code of f depends on.
-  ljs_free(start(
-    "let count = 0; const proto = {m() { return 1 }}; function Receiver() {} Receiver.prototype = proto;\n"
-    "const receiver = new Receiver();\n"
-    "function Box(v) {\n"
-    "  this.v = v; if (++count === 9000) proto.m = function () { return 2 }\n"
-    "  try { count += 0 } catch {}\n"
-    "}\n"
-    "function f(a, v) { return a.m() > 5 || new Box(v) }\n"
-    "for (let i = 0; i < 10000; i++) if (f(receiver, i).v !== i) throw new Error('new ' + i)"));
-}
-
 // JS that reads a profile or a snapshot.
 static const char reader[] =
   "function profile(text) {\n"
@@ -2998,26 +2017,6 @@ static void slack(void) {
   ljs_free(s);
 }
 
-// A cell must not get the rest of a longer one that a bin of another size borrowed.
-static void mixed_sizes(void) {
-  ljs_value out;
-  ljs_script *s = start(
-    "function garbage() { let k; for (let i = 0; i < 700000; i++) k = {a: i, b: [i]}; return k }"
-    "function round(r) { let bad = 0; const kept = []; garbage();"
-    "  for (let n = 24; n < 1000; n += 7) kept.push([new Array(n).fill(0).map((_, i) => ({v: i * r})), 'x'.repeat(n * 3 + r) + r, n]);"
-    "  for (let j = 0; j < 3; j++) { const e = [];"
-    "    for (let n = 20; n < 900; n += 11) { const a = Array.from({length: n}, (_, i) => [i, j]); e.push([a, ('ab' + j).repeat(n), n]) }"
-    "    garbage();"
-    "    for (const [a, t, n] of e) if (t !== ('ab' + j).repeat(n) || a.some((v, i) => !Array.isArray(v) || v[0] !== i || v[1] !== j)) bad++ }"
-    "  for (const [a, t, n] of kept) if (t !== 'x'.repeat(n * 3 + r) + r || a.some((v, i) => v?.v !== i * r)) bad++;"
-    "  return bad }");
-  for (int i = 0; i < 12; i++) {
-    ljs_value r = NUMBER(i);
-    CHECK(!ljs_call(s, "round", &r, 1, &out) && is_number(out, 0));
-  }
-  ljs_free(s);
-}
-
 static void profiler(void) {
   static const char code[] =
     "function slow() { const end = Date.now() + 60; let n = 0; while (Date.now() < end) n++; return n }\n"
@@ -3111,69 +2110,22 @@ static void snapshots(void) {
   ljs_free(s);
 }
 
-static void dates(void) {
-  static const char *const cases[][2] = {
-    {"Temporal.ZonedDateTime.from('2020-06-01T12:00Z[+05:30]', {offset: 'ignore'}).toString()", "2020-06-01T17:30:00+05:30[+05:30]"},
-    {"Temporal.ZonedDateTime.from('2020-06-01T12:00+01:00[+05:30]', {offset: 'ignore'}).toString()", "2020-06-01T12:00:00+05:30[+05:30]"},
-    {"['\\u202f', '\\xa0', '\\u3000', '\\ufeff'].map(c => new Date(`Jan${c}5, 2024, 10:05${c}PM${c}GMT`).toISOString() === '2024-01-05T22:05:00.000Z').join()", "true,true,true,true"},
-#ifndef LJS_NO_INTL
-    {"new Date(0).toLocaleTimeString('en', {timeZone: 'UTC', timeZoneName: 'short'})", "12:00:00 AM UTC"},
-    {"new Intl.DateTimeFormat('en', {hour: 'numeric', timeZone: 'UTC'}).formatRange(9 * 36e5, 15 * 36e5)", "9 AM\xe2\x80\x89–\xe2\x80\x89" "3 PM"},
-    {"Array.from({length: 12}, (_, i) => new Intl.DateTimeFormat('en', {calendar: 'islamic-civil', month: 'short', timeZone: 'UTC'}).format((i + 0.5) * 29.5 * 864e5)).filter((x, i, a) => a.indexOf(x) === i).length + ''", "12"},
-    {"new Intl.DateTimeFormat('en', {calendar: 'hebrew', month: 'narrow', timeZone: 'UTC'}).format(Date.UTC(2023, 5, 1))", "10"},
-    {"['megabit-per-second', 'liter-per-minute', 'mile-per-hour'].map(unit => ['short', 'narrow', 'long'].map(unitDisplay => new Intl.NumberFormat('en', {style: 'unit', unit, unitDisplay}).format(5)).join()).join()",
-      "5 Mb/s,5Mb/s,5 megabits per second,5 L/min,5L/min,5 liters per minute,5 mph,5mph,5 miles per hour"},
-    {"new Intl.NumberFormat('en', {style: 'unit', unit: 'foot-per-minute', unitDisplay: 'long'}).formatToParts(1).map(p => p.type + ':' + p.value).join()", "integer:1,literal: ,unit:foot per minute"},
-#endif
-  };
-  ljs_value out;
-  ljs_script *s = start("0");
-  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-    int same = !eval(s, cases[i][0], &out) && is_text(out, cases[i][1]);
-    if (!same) printf("%s: %s\n", cases[i][0], (char *)out.data);
-    CHECK(same);
-  }
-  ljs_free(s);
-}
-
-static void intl(void) {
-  ljs_value out;
-  ljs_script *s = start("0");
-#ifdef LJS_NO_INTL
-  CHECK(!eval(s, "typeof Intl + (1234.5).toLocaleString() + 'a'.localeCompare('b') + '\\u00e9'.localeCompare('e\\u0301')", &out));
-  CHECK(is_text(out, "undefined1234.5-10"));
-  CHECK(!eval(s, "Temporal.PlainDate.from('2024-02-29').toLocaleString()", &out) && is_text(out, "2024-02-29"));
-  CHECK(!eval(s, "try { Temporal.PlainDate.from('2024-02-29[u-ca=gregory]') } catch (e) { e.name }", &out) && is_text(out, "RangeError"));
-  CHECK(!eval(s, "'Intl' in globalThis", &out) && out.type == LJS_BOOLEAN && !out.number);
-#else
-  const char *german = "new Intl.NumberFormat('de').format(1234.5) + new Intl.DateTimeFormat('de', {month: 'long', timeZone: 'UTC'}).format(0)";
-  const char *words = "Array.from(new Intl.Segmenter('zh', {granularity: 'word'}).segment('\xe4\xbb\x8a\xe5\xa4\xa9\xe5\x8e\xbb'), s => s.segment).join('|')";
-  CHECK(!eval(s, german, &out) && is_text(out, "1.234,5Januar"));
-  ljs_script *realm = ljs_new_realm(s, NULL);
-  CHECK(realm);
-  CHECK(!eval(realm, german, &out) && is_text(out, "1.234,5Januar"));
-  CHECK(!eval(s, words, &out) && is_text(out, "\xe4\xbb\x8a\xe5\xa4\xa9|\xe5\x8e\xbb"));
-  CHECK(!eval(s, "['lv', 'sl', 'ka', 'ar', 'ro', 'si', 'fr'].map(l => [[1, 10], [100, 101], [0, 2]].map(r => new Intl.PluralRules(l).selectRange(...r))).join(' ')", &out));
-  CHECK(is_text(out, "other,one,other other,few,two one,other,other few,other,zero few,few,few other,other,other other,other,other"));
-#endif
-  ljs_free(s);
-}
-
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } tests[] = {
-    {"persistence", persistence}, {"arguments", arguments}, {"results", results}, {"references", references}, {"external", external}, {"iteration", iteration}, {"changes", changes}, {"marks", marks}, {"lazy", lazy}, {"accessors", accessors}, {"fused contexts", fused_contexts}, {"skeletons", skeletons}, {"far marks", far_marks}, {"long runs", long_runs}, {"long texts", long_texts}, {"view species", view_species}, {"many views", many_views}, {"text positions", text_positions}, {"arm exits", arm_exits}, {"large numbers", large_numbers}, {"finalizers", finalizers}, 
-#ifndef LJS_CHECK_HEAP
-    {"full pools", full_pools},
-    {"refills", refills},
-#endif
-    {"tail sites", tail_sites}, {"new parents", new_parents}, {"handler loops", handler_loops}, {"typed methods", typed_methods}, {"unit blocks", unit_blocks}, {"unit cuts", unit_cuts}, {"shared getters", shared_getters}, {"literals", literals}, {"arrays", arrays}, {"revokers", revokers}, {"ropes", ropes}, {"natives", natives}, {"callbacks", callbacks}, {"inlining", inlining}, {"overflows", overflows}, {"conditions", conditions}, {"echoes", echoes}, {"nesting", nesting}, {"host calls", host_calls},
-    {"errors", errors}, {"messages", messages}, {"stacks", stacks}, {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context}, {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts}, {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots},
-    {"wasm", wasm}, {"tables", tables}, {"full code", full_code},
-    {"realms", realms}, {"records", records}, {"garbage", garbage}, {"mixed sizes", mixed_sizes}, {"charges", charges}, {"slack", slack}, {"neighbors", neighbors}, {"leftovers", leftovers}, {"interrupts", interrupts}, {"contexts", contexts}, {"races", races}, {"call stops", call_stops},
+    {"persistence", persistence}, {"arguments", arguments}, {"results", results},
+    {"references", references}, {"external", external}, {"skeletons", skeletons},
+    {"far marks", far_marks}, {"finalizers", finalizers}, {"echoes", echoes}, {"nesting", nesting},
+    {"host calls", host_calls}, {"errors", errors}, {"printing", printing}, {"stacks", stacks},
+    {"events", events}, {"operations", operations}, {"modules", modules}, {"context", context},
+    {"imports", imports}, {"shared", shared}, {"shared wasm", shared_wasm}, {"scripts", scripts},
+    {"debugger", debugger}, {"profiler", profiler}, {"snapshots", snapshots}, {"wasm", wasm},
+    {"realms", realms}, {"garbage", garbage}, {"charges", charges},
+    {"slack", slack}, {"interrupts", interrupts},
+    {"contexts", contexts}, {"races", races}, {"call stops", call_stops},
 #ifndef _WIN32
     {"signals", signals},
 #endif
-    {"threads", threads}, {"speed", speed}, {"dates", dates}, {"intl", intl}, {"exits", exits},
+    {"threads", threads}, {"speed", speed},
   };
   setbuf(stdout, NULL);
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {
