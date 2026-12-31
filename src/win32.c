@@ -136,6 +136,13 @@ size_t js_page_size(void) {
   return 0x1000;
 }
 
+// A nested callback can run out of host stack before the script reaches its limit.
+int js_stack_low(void) {
+  ULONG_PTR low, high;
+  GetCurrentThreadStackLimits(&low, &high);
+  return (uintptr_t)&low - low < 64 * 1024;
+}
+
 // ARM64 systems emulate x64. To suspend such a thread, they overwrite memory below
 // its sp, where the engine keeps live data.
 int js_thread_stops(void) {
