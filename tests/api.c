@@ -2010,8 +2010,13 @@ static void slack(void) {
   else CHECK(ljs_slack(s) && ljs_heap_bytes(s) < live + 0x800000 && !ljs_slack(s));
   for (double due; isfinite(due = ljs_next_event(s)); turns++) {
     CHECK(due <= 5000 && turns < 100);
-    if (due) usleep(due * 1000);
-    else CHECK(ljs_poll(s, NULL) >= 0);
+    if (!due) CHECK(ljs_poll(s, NULL) >= 0);
+    else {
+      // Round up so a fraction of a millisecond still sleeps on Windows.
+      long ms = (long)ceil(due);
+      struct timespec delay = {ms / 1000, ms % 1000 * 1000000};
+      nanosleep(&delay, NULL);
+    }
   }
   if (getenv("SLACK_TRACE")) printf("turns %zu\n", turns);
   CHECK(!ljs_call(s, "test", NULL, 0, &out) && is_text(out, "0,true,9,x"));
