@@ -371,7 +371,7 @@ static void skeletons(void) {
     "var all = [outer(1), list, A.make().f()(), new B().n, new B().m(), c.n, strings(), place, String(bad), outer.length]\n"
     "all.join('|')\n//# sourceURL=app.js";
   static const char result[] = "true|1,1,4,1|5|B|3|2|a\n<1>|at bad (app:10:25)|function bad() { return missing }|1";
-  size_t length = 0, page = (size_t)getpagesize();
+  size_t length = 0, page = 4096;
   CHECK(!ljs_skeleton("function f( {", 13, &length));
   CHECK(!ljs_skeleton("'\0'", 3, &length) && !ljs_skeleton("'\xff'", 3, &length));
   void *skeleton = ljs_skeleton(source, sizeof source - 1, &length);
