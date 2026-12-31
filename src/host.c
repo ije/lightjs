@@ -60,7 +60,8 @@ static void *map_pages(size_t size, int prot, int flags) {
   // Each miss doubles the stride, so a large foreign mapping costs few tries.
   for (uintptr_t tries = 0, skip = 0; tries < 256; tries++, skip = skip ? skip * 2 : step) {
     uintptr_t hint = __atomic_load_n(&cursor, __ATOMIC_RELAXED) + skip;
-    if (hint < low || hint > high - step) hint = low, skip = 0;
+    // Packed tags look like pointers near the top of the 47-bit range.
+    if (hint < low || hint >= high / 2 || hint > high - step) hint = low, skip = 0;
     __atomic_store_n(&cursor, hint + step, __ATOMIC_RELAXED);
     char *p = mmap((void *)hint, size, prot, flags, -1, 0);
     if (p == MAP_FAILED || (uintptr_t)p + size <= high) return p;
